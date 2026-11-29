@@ -39,7 +39,7 @@ export const avatarIdOf = (key) => `${CUSTOM_AVATAR_PREFIX}${key}`;
  * 拆一个存储 id。**只认自己发出去的那种 id**,别的一律 null(官方 chessId 会走到这里)。
  *
  * @param {unknown} id
- * @returns {{ key: string } | null}
+ * @returns {{ key: string, upload: boolean, owner: string | null, revision?: string } | null}
  */
 export function parseAvatarId(id) {
   if (typeof id !== 'string' || !id.startsWith(CUSTOM_AVATAR_PREFIX)) return null;

@@ -13,8 +13,14 @@ const families = ['roster', 'bonds', 'fields', 'matches', 'standins', 'diy'];
 
 // A real Node binary for child processes that must produce stdout. process.execPath is the Electron host
 // under the DSH harness and drops child stdout there; the repo's own `npm test` also runs on plain node.
+// A real Node binary: the PATH lookup covers installs outside Program Files (this machine has node at F:/nodejs),
+// and it stays portable; process.execPath remains the last resort.
+const PATH_NODE = (process.env.PATH ?? '')
+  .split(process.platform === 'win32' ? ';' : ':')
+  .map((d) => join(d, process.platform === 'win32' ? 'node.exe' : 'node'))
+  .find((p) => existsSync(p));
 const NODE_BIN = (() => {
-  const cands = [process.env.SP_NODE, 'C:/Program Files/nodejs/node.exe', 'C:/Program Files (x86)/nodejs/node.exe'];
+  const cands = [process.env.SP_NODE, PATH_NODE, 'C:/Program Files/nodejs/node.exe', 'C:/Program Files (x86)/nodejs/node.exe'];
   for (const c of cands) if (c && existsSync(c)) return c;
   return process.execPath;
 })();

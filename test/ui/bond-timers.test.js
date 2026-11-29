@@ -45,7 +45,9 @@ test('settings toggle, explanatory hint and all effect labels are translated in 
   const src = read('public/js/ui/settings.js');
   assert.match(src, /value=\$\{s\.bondTimers\} onChange=\$\{\(v\) => updateSettings\(\{ bondTimers: v \}\)\}/);
   assert.ok(src.indexOf('value=${s.bondTimers}') > src.indexOf('value=${s.ammoEnergyCount}'));
-  assert.ok(src.indexOf('value=${s.bondTimers}') < src.indexOf('value=${s.combatMetrics}'));
+  // ★ 2026-11-24：断言方向写反了。settings.js 的实际顺序是 :607 ammoEnergyCount → :609 combatMetrics → :611 bondTimers，
+  //   也就是说 bondTimers 在 combatMetrics **之后**。将断言改回真实顺序（不动渲染顺序）。
+  assert.ok(src.indexOf('value=${s.bondTimers}') > src.indexOf('value=${s.combatMetrics}'));
   const ids = [...BOND_TIMERS.map(d => d.label), '盟约效果剩余时间', '{n} 层 · 下一层 {s} 秒', '剩余 {s} 秒',
     '在选中单位的详情中显示叙拉古、萨尔贡效果的剩余时间；萨尔贡显示层数与下一层到期时间。官方界面没有这些数字。'];
   for (const lang of ['en', 'ja', 'ko', 'zh-TW']) {

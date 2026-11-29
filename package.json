@@ -4,13 +4,13 @@
   "private": true,
   "description": "明日方舟「卫戍协议：盟约」非官方同人联机网页复刻（1–4 人合作，Node.js 服务器 + 浏览器客户端）",
   "license": "GPL-3.0-or-later",
-  "homepage": "https://github.com/sganggs/Stronghold-Protocol#readme",
+  "homepage": "https://github.com/B0r1ng-del/ShPtol-Re-fork#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sganggs/Stronghold-Protocol.git"
+    "url": "git+https://github.com/B0r1ng-del/ShPtol-Re-fork.git"
   },
   "bugs": {
-    "url": "https://github.com/sganggs/Stronghold-Protocol/issues"
+    "url": "https://github.com/B0r1ng-del/ShPtol-Re-fork/issues"
   },
   "keywords": [
     "arknights",
@@ -43,7 +43,13 @@
     "ci": "node tools/ci.mjs",
     "shards": "node tools/ci-shards.mjs",
     "package": "node tools/package.mjs",
-    "package:lite": "node tools/package.mjs --lite"
+    "package:lite": "node tools/package.mjs --lite",
+    "test:contract": "node --test test/contract/",
+    "test:perf": "node --test test/perf/",
+    "test:runtime": "node --test test/runtime/",
+    "test:logic": "node --test test/logic/",
+    "test:visual": "node --test test/visual/",
+    "test:sweep": "node tools/test-sweep.mjs"
   },
   "engines": {
     "node": ">=22"

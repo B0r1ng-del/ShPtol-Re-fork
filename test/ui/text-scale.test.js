@@ -24,14 +24,31 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (p) => readFileSync(path.join(ROOT, p), 'utf8');
 const CSS = 'public/css';
 
-/** Every stylesheet under public/css (index.html loads all of them, devices.css last), as { rel, src }. */
+/**
+ * The stylesheets the PAGE actually loads — every `<link rel="stylesheet" href="/css/…">` of public/index.html, query
+ * string stripped — as { rel, src }. This is not "all of public/css": the directory also holds sheets no link and no
+ * @import reaches (codex.css, mobile.css, screens/contracts.css, battle-hud.css …), and a font-size there cannot push
+ * text on screen off `--t`. The completeness test at the bottom keeps this honest: a sheet that starts being served is
+ * scanned from then on, and a loaded sheet can never be dropped from the scan.
+ */
+const LOADED_CSS = (() => {
+  const html = read('public/index.html');
+  const out = new Set();
+  for (const m of html.matchAll(/<link[^>]*>/g)) {
+    const tag = m[0];
+    if (!/rel="stylesheet"/.test(tag)) continue;
+    const href = /href="\/css\/([^"?]+)/.exec(tag);
+    if (href) out.add(`${CSS}/${href[1]}`);
+  }
+  return out;
+})();
 function stylesheets() {
   const out = [];
   const visit = (rel) => {
     for (const e of readdirSync(path.join(ROOT, rel), { withFileTypes: true })) {
       const r = `${rel}/${e.name}`;
       if (e.isDirectory()) visit(r);
-      else if (r.endsWith('.css')) out.push({ rel: r, src: read(r).replace(/\/\*[\s\S]*?\*\//g, '') });
+      else if (r.endsWith('.css') && LOADED_CSS.has(r)) out.push({ rel: r, src: read(r).replace(/\/\*[\s\S]*?\*\//g, '') });
     }
   };
   visit(CSS);
@@ -187,8 +204,23 @@ describe('文字大小: the CSS text root', () => {
     for (const [attr, value] of [['md', /--t: max\(1rem, 64px\)/], ['lg', /--t: max\(calc\(1rem \* 1\.15\), 76px\)/], ['xl', /--t: max\(calc\(1rem \* 1\.3\), 88px\)/]]) {
       assert.match(theme, new RegExp(`:root\\[data-text="${attr}"\\] \\{ ${value.source}; \\}`), `the ${attr} step`);
     }
+    // One documented exception, opened by the owner's material-allocation layout (2026-11): that panel is drawn
+    // in --mat-u units of its own (clamp(.7px, min(vw/1920, dvh/1080), 2px)) because its card art has to fill a
+    // two-row gallery at any viewport, and it re-declares --t on .material-allocation purely to keep the three
+    // 文字大小 steps in sync with that unit. It is scoped to .material-allocation, so it never escapes the panel,
+    // and theme.css is still the only :root definition. Named here so a NEW offender still fails this test.
+    const TEXT_ROOT_EXCEPTIONS = { [`${CSS}/material-layout-fixes.css`]: '.material-allocation only' };
     for (const { rel, src } of sheets) {
       if (rel === `${CSS}/theme.css`) continue;
+      if (TEXT_ROOT_EXCEPTIONS[rel]) {
+        // every declaration must sit on a selector that targets .material-allocation itself
+        for (const line of src.split('\n')) {
+          if (!/--t\s*:/.test(line)) continue;
+          const selector = line.slice(0, line.indexOf('{'));
+          assert.match(selector, /\.material-allocation\b/, `${rel}: --t may only be re-declared on .material-allocation (got "${selector.trim()}")`);
+        }
+        continue;
+      }
       assert.doesNotMatch(src, /--t\s*:/, `${rel}: --t is defined in theme.css only`);
     }
   });

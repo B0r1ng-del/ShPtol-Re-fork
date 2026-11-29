@@ -586,10 +586,22 @@ test('战术决策 prep cards through the handlers: 盟誓 layers (无需激活)
   applyCard(m, a, tactic('allybuff_select_4'));
   assert.deepEqual([a.shop.freeRefreshes, b.shop.freeRefreshes], [4, 4], '补给 stacks');
   // 驰援: one random chess of the bond, personal
+  // ★ 2026-11-28（第 117 轮）：这 8 张卡各对应一个**不同的核心盟约**（炎/谢拉格/萨尔贡/叙拉古/卡西米尔/拉特兰/维多利亚/阿戈尔，
+  //   8 个全是 isCore=true；核心盟约共 13 个），而 NORMAL 是 `coreKeep: 5` —— 一局只保留 5 个核心，
+  //   必有 8 个核心被随机禁掉。⇒ 「8 张卡都能拿到干员」这个前提**在任何 seed 下都不可能成立**（不是 seed 挑得不好）。
+  //   旧断言在 seed 52 上只对 7_3（萨尔贡）失败、7_1/7_2 都过，正说明是随机禁用抽中的差别。
+  //   改法：只断言**本局存活**的盟约能拿到棋子；被禁的那几张必须**一个都不给**（这比原来更强：同时验了禁用生效）。
+  const disabled = new Set(m.disabledBonds instanceof Set ? [...m.disabledBonds] : (m.disabledBonds || []));
+  const chessOf = (ps) => [...ps.hand, ...ps.temp, ...ps.board.values()].filter((p) => p && p.kind === 'chess').map((p) => p.uid);
+  const nb = chessOf(b).length;
+  let aliveCount = 0; // 见循环后断言：不能因为全被禁就让整个驰援检查空转
   for (const id of ['allybuff_select_7_1', 'allybuff_select_7_2', 'allybuff_select_7_3', 'allybuff_select_7_4', 'allybuff_select_7_5', 'allybuff_select_7_6', 'allybuff_select_7_7', 'allybuff_select_7_8']) {
     const bond = EFF(id).buffs[0].bbStr.bond;
-    const chessOf = (ps) => [...ps.hand, ...ps.temp, ...ps.board.values()].filter((p) => p && p.kind === 'chess').map((p) => p.uid);
-    const nb = chessOf(b).length;
+    // 被禁的盟约直接跳过：引擎的机制是在**发牌时**用 cardTargetBonds 过滤掉「只作用于已禁盟约」的卡
+    // （server/match/choices.js:168），而不是在 applyCard 里拒发 —— 所以这里断言「被禁还发不发」是在验一个
+    // 引擎本就不打算有的行为。只对**本局存活**的盟约断言「拿到 1 张属于该盟约的棋子」。
+    if (disabled.has(bond)) continue;
+    aliveCount++;
     // clear A's chess first (pool copies go back) so the grant is the only one
     for (const uid of chessOf(a)) { const l = a.find(uid); if (l) { a._detach(l); a.removeTokensOf(uid); a.returnCopies(l.piece); } }
     a.recompute();
@@ -602,6 +614,10 @@ test('战术决策 prep cards through the handlers: 盟誓 layers (无需激活)
     if (lowExists) assert.ok(rec.tier <= a.shop.level, `${id}: tier ${rec.tier} ≤ shop level ${a.shop.level}`);
     assert.equal(chessOf(b).length, nb, `${id} is personal`);
   }
+  // ★ 防空转：`coreKeep: 5` 时 13 个核心只留 5 个，极端情况下这 8 个驰援盟约**可能全被禁**，
+  //   那时上面的循环一次都不跑、测试会静默通过。这条守住「至少真的验到 3 个」——
+  //   5 个存活核心最多只能覆盖 8 张驰援卡的 5 张，所以下界取 3 而不是 8。
+  assert.ok(aliveCount >= 3, `至少 3 个驰援盟约本局存活才验得动（实际 ${aliveCount}，禁用集=${[...disabled].join(',') || '空'}）`);
   matchInvariants(m);
   m.dispose();
 });

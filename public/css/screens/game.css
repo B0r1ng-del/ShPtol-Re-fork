@@ -305,11 +305,20 @@
 .gtop__cap > .capfx { inset: calc(.08rem + 2px) calc(.13rem + 2px); }
 .capfx .sprite { display: block; image-rendering: pixelated; }
 .gtop__cap.is-fx-wait .capsule > * { visibility: hidden; }
-.gtop__cap.is-fx-enter .capsule > * { animation: capfx-rise 240ms var(--ease-out) both; }
+/* ★ .misstag / .capsule__kills 是**按数据后挂载**的：miss 在联防开打、敌人第一次漏过来时才有值，
+   kills 在 hud.total 第一次到达时才有值。用「作用到所有子元素 + 长延迟 + fill:both」的进场动画
+   会把它们从挂载那一刻就定格在 from 帧 translateY(110%)，也就是**掉到胶囊下面**
+   （用户 2026-11-26 报的「联防阶段动画结束后敌人数量掉到胶囊下面」；实测后插入节点
+   getAnimations() = [{name:'capfx-rise', delay:2800, fill:'both'}]，相对胶囊顶下移 38px）。
+   所以延迟进场只作用于**首屏就在的**静态内容；两类数据节点走自己的零延迟进场。 */
+.gtop__cap.is-fx-enter .capsule > :not(.misstag):not(.capsule__kills) { animation: capfx-rise 240ms var(--ease-out) both; }
 .gtop__cap.is-fx-rest .capsule__icon { animation: capfx-rest-icon 560ms 150ms var(--ease-out) both; }
-.gtop__cap.is-fx-rest .capsule > :not(.capsule__icon) { animation: capfx-slide 260ms 450ms var(--ease-out) both; }
-.gtop__cap.is-fx-clash .capsule > * { animation: capfx-rise 160ms 1870ms var(--ease-out) both; }
-.gtop__cap.is-fx-unite .capsule > * { animation: capfx-rise 160ms 2800ms var(--ease-out) both; }
+.gtop__cap.is-fx-rest .capsule > :not(.capsule__icon):not(.misstag):not(.capsule__kills) { animation: capfx-slide 260ms 450ms var(--ease-out) both; }
+.gtop__cap.is-fx-clash .capsule > :not(.misstag):not(.capsule__kills) { animation: capfx-rise 160ms 1870ms var(--ease-out) both; }
+.gtop__cap.is-fx-unite .capsule > :not(.misstag):not(.capsule__kills) { animation: capfx-rise 160ms 2800ms var(--ease-out) both; }
+/* 数据节点：挂载即就位（零延迟），仍然「升上来」但不滞后，不会掉出胶囊 */
+.gtop__cap[class*="is-fx-"] .capsule > .misstag,
+.gtop__cap[class*="is-fx-"] .capsule > .capsule__kills { animation: capfx-rise 160ms 0ms var(--ease-out) both; }
 /* 回合开始: three kettles (trans_cup 31×29) drop in one after another and bob out of step; at 休整期 they fly up */
 .capfx__k { width: .4rem; animation: capfx-drop 220ms calc(var(--i) * 70ms) var(--ease-out) both; }
 .capfx__k .sprite { width: 100%; height: auto; animation: capfx-bob 420ms calc(300ms + var(--i) * 140ms) steps(1, end) infinite; }
@@ -387,6 +396,69 @@
 .bossbar__fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #b8340d, var(--orange-hi)); box-shadow: 0 0 .1rem rgba(255, 110, 40, .8); transition: width 300ms var(--ease-out); }
 .bossbar__txt { position: absolute; inset: 0; display: grid; place-items: center; font-size: .14rem; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000; }
 
+
+/* ══════════════════════════════════════════════════════════════════════════════════
+   第 105 轮 · 胶囊四态（原版节点树 + 曲线动画）
+   ──────────────────────────────────────────────────────────────────────────────────
+   引擎内部坐标全部是「相对父容器 482×56 的 px + calc(50%)」写法（Unity RectTransform
+   换算结果），所以三层各司其职：
+     .cap4        外框：只占位，尺寸 = 482×56 × scale（组件内联 width/height）
+     .cap4__inner 固定 482×56，按 scale 缩放，transform-origin:0 0（左上角对齐）
+     .cap4__stage 引擎根：必须 position:relative，引擎把子节点绝对定位进去
+   子节点 .cap4__n 一律 absolute，left/top 由引擎写 calc(50% ± Npx)。 */
+
+/* ★ 高度由 .gtop__cap 的可用高定：胶囊槽内边距 .08rem×2，加上槽自身高度。
+   写成 100% 会因父级无定高而塌成 0，反而让实测缩放失效。 */
+.cap4 {
+  position: relative;
+  flex: none;
+  height: var(--cap4-h, .5rem);
+  display: flex;
+  align-items: center;
+}
+.cap4__inner { position: relative; }
+.cap4__stage { position: relative; width: 100%; height: 100%; }
+.cap4__n {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 1;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+.cap4__n > img {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+/* RectMask2D 等价：只有原版真正带 mask 的节点裁切子级 */
+.cap4__n--mask { overflow: hidden; }
+/* BOSS 血条填充：原版 bar_fill 无图，靠 IImage.color 上色；配色沿用项目原有 .bossbar__fill 的橙色渐变 */
+.cap4__n--fill {
+  background: linear-gradient(90deg, #b8340d, var(--orange-hi, #ff8a3d));
+  box-shadow: 0 0 .1rem rgba(255, 110, 40, .8);
+}
+/* 无图无文字的语义层（PhaseCapsule 传进来的 title / aria 与 .sr-only 子节点）：
+   .cap4 是 flex 容器，sr-only 是 absolute，撑不开布局；这里只保证定位参照在胶囊内。 */
+.cap4 > .sr-only { position: absolute !important; }
+/* 原生顶栏画布里的胶囊槽（第 105 轮）：group_mid_screen 是 482×56 的设计盒，
+   整条画布由 transform:scale 放大，所以这里 .cap4 必须填满槽位、不要再有自己的高度。
+   .cap4 默认 height:.5rem 是给旧 DOM 顶栏的（那一层按 rem 排版）。 */
+.nth-capslot > .cap4 { height: 100%; }
+.cap4__n--txt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .85);
+}
+.cap4__n--txt > span { display: block; line-height: 1; }
+
 /* LP tower */
 .lp { display: inline-flex; align-items: center; gap: .05rem; color: var(--mint-400); white-space: nowrap; }
 .lp__icon { width: 1.1em; height: 1.1em; object-fit: contain; flex: none; }
@@ -456,7 +528,7 @@
   display: flex; align-items: center; gap: .12rem; height: .56rem; padding: 0 .16rem 0 .12rem; min-width: 2.3rem;
   background: rgba(10, 14, 12, .55); -webkit-backdrop-filter: blur(.12rem) saturate(1.6); backdrop-filter: blur(.12rem) saturate(1.6);
   border: 2px solid var(--mint-500); color: var(--text-hi);
-  font-size: .22rem; font-weight: 700; letter-spacing: .14em;
+  font-size: .22rem; font-weight: 700; letter-spacing: .08em;
   box-shadow: 0 0 .18rem rgba(23, 249, 183, .15);
   transition: background var(--t-fast), color var(--t-fast), box-shadow var(--t-fast);
 }
@@ -467,7 +539,7 @@
 .readybtn:hover:not(:disabled) { background: rgba(78, 216, 175, .14); box-shadow: 0 0 .26rem rgba(23, 249, 183, .3); }
 .readybtn__box { width: .3rem; height: .3rem; border: 2px solid var(--mint-500); display: grid; place-items: center; flex: none; }
 .readybtn__box .icon { width: .26rem; height: .26rem; }
-.readybtn__label { flex: 1; text-align: left; }
+.readybtn__label { flex: 1 1 auto; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .readybtn__key { font-family: var(--font-num); font-size: .11rem; font-weight: 500; letter-spacing: .06em; color: var(--text-dim); border: 1px solid var(--line-2); padding: 0 .04rem; }
 .readybtn.is-on { background: var(--mint-500); color: var(--text-on-mint); }
 .readybtn.is-on .readybtn__box { border-color: var(--text-on-mint); background: var(--text-on-mint); color: var(--mint-400); }
@@ -861,8 +933,17 @@
 .chud { position: absolute; inset: 0; pointer-events: none; }
 .chud > * { pointer-events: auto; }
 .dpbox {
-  position: absolute; right: .3rem; top: 50%; transform: translateY(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: .02rem; padding: .1rem .12rem;
+  /* ★ 高度只由内容决定：这里**不能**再写 top —— topbar-reference.css 的 `.gm .dpbox` 用
+     bottom 定锚（bottom:18.5%）。绝对定位下同时给出 top 与 bottom 且 height:auto 时，
+     浏览器会把盒子从 top 拉到 bottom（实测 774px 高下 top=387、bottom=143.19 ⇒ 高 243.81px，
+     而内容只有 50px 左右），也就是看到的「竖长条」。
+     居中改由 topbar-reference.css 的 bottom 单独承担，transform 一并去掉：
+     它原本只服务 translateY(-50%) 的居中，留着会再多挪半格。 */
+  position: absolute; right: .3rem;
+  /* 竖排三行（图标 / 数字 / COST）本来就吃掉全部高度，容器只需要一点呼吸位：
+     上下 .05rem + gap .01rem，让整块落在 .7rem 量级，与同屏 .readywrap（.56rem）同档，
+     不再是原来 padding .1rem + gap .02rem 的松散排布。 */
+  display: flex; flex-direction: column; align-items: center; gap: .01rem; padding: .05rem .12rem .04rem;
   /* ACRYLIC (需求方 2026-10-17): the HUD plates join the frosted material the 在线聊天 window and the detail card use. */
   background: rgba(8, 11, 10, .55);
   -webkit-backdrop-filter: blur(.12rem) saturate(1.6);
@@ -872,8 +953,8 @@
 @supports not (backdrop-filter: blur(1px)) {
   .dpbox { background: rgba(8, 11, 10, .88); }
 }
-.dpbox__icon { width: .26rem; height: .26rem; color: var(--mint-500); }
-.dpbox b { font-size: .34rem; line-height: 1; color: #fff; }
+.dpbox__icon { width: .18rem; height: .18rem; color: var(--mint-500); }
+.dpbox b { font-size: .28rem; line-height: 1; color: #fff; }
 /* 重力指示（危机合约 #4「滞空焦点」）：需求方 2026-11-13 选 (c) —— 右上角，与 DP 计数板同侧 */
 .gravhud {
   position: absolute; right: .3rem; top: calc(50% - 1.1rem);

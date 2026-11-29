@@ -40,6 +40,7 @@
   padding: calc(22 * var(--p)) calc(33 * var(--p)) 0 calc(28 * var(--p)) !important;
   border-bottom: 0 !important;
   background: linear-gradient(180deg, rgba(5, 7, 7, 0.92), rgba(5, 7, 7, 0)) !important;
+  -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   z-index: 5 !important;
 }
@@ -1320,6 +1321,7 @@
   opacity: 1 !important;
   /* 战场是 canvas 画的地形块，边缘硬、对比强；轻微模糊 + 降饱和让它退成"看得见的背景"而不是
      抢字的前景。1px 足够，再多就糊成一团色块，反而看不出是战场。 */
+  -webkit-backdrop-filter: blur(1px) saturate(0.82);
   backdrop-filter: blur(1px) saturate(0.82);
 }
 
@@ -1348,17 +1350,26 @@
      （grep 'gtop' × getBoundingClientRect|offsetWidth = 0 命中），所以移除盒模型不会让谁量到 0；
      橙镜锚点量的是 .nth-node[data-nid="btn_check_enemy"]，与本屏互斥（togglePen 里 setDrawer(null)）。
      本屏关闭后这些节点原样回来。 */
+/* ★ 2026-11-28: 下面两条原先是
+     .screen.gm:has(> .gm__hud > .screen.brief.infocheck) …
+   `:has()` 被 test/client-static.test.js:1384 禁用(Firefox ESR 115 / Safari < 15.4 解析错误)，
+   而且纯 CSS 也表达不了：.gtop 在 .gm__hud **里面**，.infocheck 是 .gm__hud 的**兄弟**，没有可用的选择器。
+   改法照项目先例(official/crisis-s1.css:85-89「换成显式类」)：screens/game.js 的 .gm 根类里加
+     drawer && 'has-infocheck'
+   —— `drawer` 正是渲染 MatchInfoScreen 的同一个状态(:2180 `${drawer ? html`<${MatchInfoScreen} …} `)，
+   所以这个类与「.infocheck 在场」同真同假；.gm 根类本来就拼着多个同类状态类(has-sp / has-spdraft /
+   is-pen / has-readywhy …)，test/ui/playtest3.test.js:275 只钉 has-readywhy 那一段，不逐字比整行。 */
 /* ★ .gtop 这一条必须带 !important：public/css/official/topbar-reference.css 里写着
    `.gm .gtop { display: block !important; … }`（原生顶栏的排版权威），普通声明压不过它 ——
    实测：同一条规则里 .chat / .gm__corner 都变成了 none，只有 .gtop 仍是 block，就是被那条 !important 挡住的。
    .chat 与 .gm__corner 没有别处的 !important，所以不需要跟。 */
-.screen.gm:has(> .gm__hud > .screen.brief.infocheck) .gtop {
+.screen.gm.has-infocheck .gtop {
   display: none !important;
 }
 
-.screen.gm:has(> .gm__hud > .screen.brief.infocheck) .chat,
-.screen.gm:has(> .gm__hud > .screen.brief.infocheck) .gm__corner,
-.screen.gm:has(> .gm__hud > .screen.brief.infocheck) .gm__vignette {
+.screen.gm.has-infocheck .chat,
+.screen.gm.has-infocheck .gm__corner,
+.screen.gm.has-infocheck .gm__vignette {
   display: none;
 }
 

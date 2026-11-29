@@ -30,15 +30,15 @@ describe('二.1 (reversed) — 终极模拟 bans 盟约 exactly like 同盟模�
   test('the fork mode has no ban table of its own: bans() resolves the difficulty table, as AC-4 does', () => {
     // the mode record carries no `bans` key at all, so the difficulty's ABYSS table (3 core + 4 add-on) applies
     assert.equal(gd(FORK).mode.bans, undefined, 'the fork mode carries no ban table');
-    assert.deepEqual(gd(FORK).bans('ABYSS'), { core: 3, addon: 4 });
+    assert.deepEqual(gd(FORK).bans('ABYSS'), { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 });
     // …which is byte-for-byte what the official AC-4 co-op room resolves
-    assert.deepEqual(gd(COOP_ABYSS).bans('ABYSS'), { core: 3, addon: 4 });
+    assert.deepEqual(gd(COOP_ABYSS).bans('ABYSS'), { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 });
     assert.deepEqual(gd(FORK).bans('ABYSS'), gd(COOP_ABYSS).bans('ABYSS'), 'the two rooms agree');
     // the other official modes keep the difficulty they were given
-    assert.deepEqual(gd('mode_multi_hard').bans('HARD'), { core: 3, addon: 4 });
-    assert.deepEqual(gd('mode_multi_funny').bans('FUNNY'), { core: 0, addon: 1 });
-    assert.deepEqual(gd('mode_single_normal').bans('NORMAL'), { core: 3, addon: 4 });
-    assert.deepEqual(gd('mode_training_1').bans('TRAINING'), { core: 0, addon: 0 });
+    assert.deepEqual(gd('mode_multi_hard').bans('HARD'), { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 });
+    assert.deepEqual(gd('mode_multi_funny').bans('FUNNY'), { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 });
+    assert.deepEqual(gd('mode_single_normal').bans('NORMAL'), { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 });
+    assert.deepEqual(gd('mode_training_1').bans('TRAINING'), { core: 0, coreKeep: 0, addon: 0, extraChess: 0, coreUnder12: 0 });
   });
 
   test('GameData.bans() still honours a mode table when one exists, and a partial one means 0 for the rest', () => {
@@ -55,9 +55,9 @@ describe('二.1 (reversed) — 终极模拟 bans 盟约 exactly like 同盟模�
         },
       },
     };
-    assert.deepEqual(new GameData(patched, 'mode_partial_bans').bans('ABYSS'), { core: 2, addon: 0 });
-    assert.deepEqual(new GameData(patched, 'mode_empty_bans').bans('ABYSS'), { core: 0, addon: 0 });
-    assert.deepEqual(new GameData(patched, 'mode_bad_bans').bans('ABYSS'), { core: 3, addon: 4 }, 'a malformed table falls back');
+    assert.deepEqual(new GameData(patched, 'mode_partial_bans').bans('ABYSS'), { core: 2, coreKeep: 0, addon: 0, extraChess: 0, coreUnder12: 0 });
+    assert.deepEqual(new GameData(patched, 'mode_empty_bans').bans('ABYSS'), { core: 0, coreKeep: 0, addon: 0, extraChess: 0, coreUnder12: 0 });
+    assert.deepEqual(new GameData(patched, 'mode_bad_bans').bans('ABYSS'), { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 }, 'a malformed table falls back');
   });
 
   test('the per-match draw removes 盟约 and 干员 from the fork mode, over many seeds', () => {
@@ -65,8 +65,9 @@ describe('二.1 (reversed) — 终极模拟 bans 盟约 exactly like 同盟模�
     assert.equal(g.modeInactiveBonds.size, 0, 'no statically inactive bond (the mode record has none)');
     let sawBanned = 0;
     for (let seed = 1; seed <= 40; seed++) {
-      const { drawn, staticOff, banned } = drawDisabledBonds(g, createRng(seed));
-      assert.equal(drawn.length, 7, `seed ${seed}: 3 core + 4 add-on, as AC-4`);
+      // 终极模拟 seats SIX (六博士) ⇒ the official 「six core alliances below twelve match seats」 branch: 6 + 5.
+      const { drawn, staticOff, banned } = drawDisabledBonds(g, createRng(seed), { seats: ULTIMATE_SEATS });
+      assert.equal(drawn.length, 8, `seed ${seed}: 6 core (below twelve seats) + 5 add-on`);
       assert.deepEqual(staticOff, [], `seed ${seed}: nothing statically off`);
       if (banned.length) sawBanned++;
     }
@@ -78,7 +79,8 @@ describe('二.1 (reversed) — 终极模拟 bans 盟约 exactly like 同盟模�
     try {
       const m = fork.m;
       assert.equal(m.modeId, FORK);
-      assert.equal(m.disabledBonds.length, 7, '3 core + 4 add-on, like 同盟模拟');
+      // 终极模拟 is SIX seats ⇒ 6 core + 5 add-on; 同盟 (2 seats) below twelve seats means 6 + 5 there too.
+      assert.equal(m.disabledBonds.length, 8, '保留 5 主盟约（禁 3）+ 5 附加');
       assert.deepEqual(m.staticInactiveBonds, []);
       assert.ok(m.pool.entries.size < m.gd.visibleChess.length, 'and that removes 干员 from the pool');
     } finally {
@@ -86,7 +88,7 @@ describe('二.1 (reversed) — 终极模拟 bans 盟约 exactly like 同盟模�
     }
     const coop = makeMatch({ mode: 'coop', difficulty: 'ABYSS', humans: 2, seed: 5, fake: true });
     try {
-      assert.equal(coop.m.disabledBonds.length, 7, 'the official AC-4 room, unchanged');
+      assert.equal(coop.m.disabledBonds.length, 8, 'the AC-4 room: 保留 5 主盟约 + 5 附加');
     } finally {
       coop.m.dispose();
     }
@@ -113,7 +115,7 @@ describe('二.1 (reversed) — 终极模拟 bans 盟约 exactly like 同盟模�
         assert.equal(m.roomMode, 'ultimate');
         assert.equal(m.modeId, FORK);
         assert.equal(m.players.size, ULTIMATE_SEATS, 'all six 博士 are seated');
-        assert.equal(m.disabledBonds.length, 7, `seed ${seed}: the AC-4 draw`);
+        assert.equal(m.disabledBonds.length, 8, `seed ${seed}: the AC-4 draw, 6 core (six seats) + 5 add-on`);
       } finally {
         six.m.dispose();
       }
@@ -141,7 +143,7 @@ describe('二.1 (reversed) — 终极模拟 bans 盟约 exactly like 同盟模�
         const m = h.m;
         assert.equal(m.difficulty, 'ABYSS', `${asked}: the room runs the one 终极模拟 table`);
         assert.equal(m.modeId, FORK, `${asked}: the fork record, not an id that is not in config.modes`);
-        assert.equal(m.disabledBonds.length, 7, `${asked}: the AC-4 draw, whatever was asked for`);
+        assert.equal(m.disabledBonds.length, 8, `${asked}: the AC-4 draw (6 core below twelve seats + 5 add-on), whatever was asked for`);
       } finally {
         h.m.dispose();
       }

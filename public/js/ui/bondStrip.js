@@ -32,7 +32,12 @@
 
 import { cloneElement } from '../../vendor/preact.module.js';
 import { useRef } from '../../vendor/hooks.module.js';
-import { html, BondDisc, Icon, MicroLabel, Tooltip } from './components.js';
+import { html, Icon, MicroLabel, Tooltip } from './components.js';
+// 盟约圆盘改用原版预制体（离线演示版 js/ui/bondStrip.js:40 同款接法）。
+// components.js 的 BondDisc 是旧的自绘 SVG 圆环（尺寸/字形/描边都靠手算，视觉上是拼凑的），
+// nativeAutocheUi 的 NativeBondDisc 走 autochess_hud_bond_item 预制体 + bond_N_M.png 原生底图，
+// 尺寸/层数进度/禁用态/主题皮都由 assets 里的 layout 决定。
+import { NativeLayersDisabled, NativeBondDisc as BondDisc } from './nativeAutocheUi.js';
 import { RichText, UnitThumb, BondGlyph, GIcon } from './gameComponents.js';
 import { sortBonds, bondMembers, nextThreshold, bondTier, harmonyMembers, HARMONY_BOND, memberHeadCount, briefingBondTip, diyGetter, diyRecordFor, memberStandIn, standInForText } from './gameLogic.js';
 import { formatBondEffect } from './richText.js';
@@ -67,9 +72,13 @@ function BondScroller({ count, children }) {
  */
 function BondStripImpl({ bonds, layersDisabled = false, onOpen, openId = null, owner = null }) {
   const sorted = sortBonds(bonds, (id) => data.lookup('bonds', id));
+  // 用户要求（第72轮）：删除「BONDS 部署干员以激活盟约」这个虚线提示框，盟约圆盘区域一直显示。
+  // 空态改成渲染真正的空条（.bstrip 但无 .bstrip--empty），保留 tabindex/role 结构：
+  // 这样一旦有成员，圆盘就地出现，不需要元素换壳；未激活时它就是一条完全透明的空容器，
+  // 不再有任何虚线框或提示文案。owner 视角的空条同理，只是不显示 OwnerTag。
   if (!sorted.length) {
-    return html`<div class=${cx('bstrip', 'bstrip--empty', owner && 'is-other')} data-owner=${owner || null}>
-      ${owner ? html`<${OwnerTag} owner=${owner} />` : html`<${MicroLabel}>BONDS</${MicroLabel}>`}<span>${owner ? t('{owner} 尚未激活盟约', { owner }) : t('部署干员以激活盟约')}</span></div>`;
+    return html`<div tabindex="0" class=${cx('bstrip', owner && 'is-other')} role="list"
+        aria-label=${owner ? t('{owner} 的盟约', { owner }) : t('我的盟约')} data-owner=${owner || null} data-empty="1"></div>`;
   }
   const m = data.get('assets');
   const shown = sorted;
@@ -85,7 +94,8 @@ function BondStripImpl({ bonds, layersDisabled = false, onOpen, openId = null, o
         return html`<div key=${b.bondId} role="listitem" data-bond=${b.bondId} data-off="1"
             class=${cx('bslot', 'is-off', openId === b.bondId && 'is-open')}>
           <${BondDisc} name=${name} icon=${bondIconUrl(m, b.bondId)} tier=${0} maxTier=${Math.max(1, th.length)} active=${false}
-            disabled=${true} size="sm" showName=${true} layersDisabled=${layersDisabled} onClick=${() => onOpen(b.bondId)}
+            disabled=${true} members=${b.count ?? 0} required=${th[0] ?? 1} selected=${openId === b.bondId}
+            size="sm" showName=${true} layersDisabled=${layersDisabled} onClick=${() => onOpen(b.bondId)}
             title=${t('{tip} · {n} 名成员', { tip: briefingBondTip(name, 'off'), n: b.count ?? 0 })} />
           <span class="bslot__count bslot__off">${t('本局禁用')}</span>
         </div>`;
@@ -95,14 +105,19 @@ function BondStripImpl({ bonds, layersDisabled = false, onOpen, openId = null, o
           class=${cx('bslot', b.active && 'is-active', openId === b.bondId && 'is-open')}>
         <${BondDisc} name=${rec?.name || b.bondId} icon=${bondIconUrl(m, b.bondId)} layers=${rec?.noStack ? undefined : b.layers ?? 0}
           tier=${b.tier ?? 0} maxTier=${Math.max(1, th.length)} active=${!!b.active} size="sm" showName=${true}
+          members=${b.count ?? 0} required=${th[0] ?? 1} selected=${openId === b.bondId}
           layersDisabled=${layersDisabled} onClick=${() => onOpen(b.bondId)}
           title=${`${rec?.name || b.bondId} ${b.count ?? 0}/${next ?? th[th.length - 1] ?? '-'}${b.harmony > 0 ? t('（含调和 +{harmony}）', { harmony: b.harmony }) : ''}`} />
         <span class=${cx('bslot__count', 'num', next == null && 'is-max')}>${b.count ?? 0}<small>/${next ?? th[th.length - 1] ?? '-'}</small></span>
       </div>`;
     })}
   </div>`;
-  const content = html`<${BondScroller} count=${sorted.length}>${strip}<//>`;
-  return layersDisabled ? html`<${Tooltip} text=${t('层数叠加已禁用')} placement="bottom">${content}<//>` : content;
+  // 用原生预制体的「层数叠加已禁用」牌（离线演示版同款），而不是通用 Tooltip —— 图二里那块
+  // 是带底框的预制件，深色半透明底 + 上沿描边，和圆盘同属一套美术。
+  if (layersDisabled) {
+    return html`<div class="native-frozen-bonds">${strip}<${NativeLayersDisabled} /></div>`;
+  }
+  return html`<${BondScroller} count=${sorted.length}>${strip}<//>`;
 }
 
 /**

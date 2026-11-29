@@ -148,9 +148,9 @@ export function AwayOverlay({ onBack = () => {} }) {
  * `extra` beside it in one capsule (the draft's 本局信息) | "1/2 确认本局信息" ……… `status` (the draft's turn: 请选择策略 /
  * X 正在选择策略… / 策略选择完成) | 玩法说明 and the countdown.
  * @param {{ step: number, of: number, title: string, micro: string, pub: any, total?: number|null, onExit: Function,
- *   extra?: any, status?: any }} props
+ *   extra?: any, status?: any, speaker?: boolean }} props
  */
-export function StepHeader({ step, of, title, micro, pub, total, onExit, extra = null, status = null }) {
+export function StepHeader({ step, of, title, micro, pub, total, onExit, extra = null, status = null, speaker = false }) {
   const conn = useStore((s) => s.connection, shallowEqual);
   return html`<header class="stephead">
     <div class="stephead__left">
@@ -164,7 +164,7 @@ export function StepHeader({ step, of, title, micro, pub, total, onExit, extra =
         ${extra}
       </div>
       <i class="stephead__sep" aria-hidden="true"></i>
-      <h1 class="stephead__title"><b class="num">${step}</b><span class="num stephead__of">/${of}</span><span class="stephead__name">${title}</span></h1>
+      <h1 class="stephead__title"><b class="num">${step}</b><span class="num stephead__of">/${of}</span><span class="stephead__name">${speaker ? html`<span class="setup-speaker" aria-hidden="true"></span>` : null}${title}</span></h1>
       <${MicroLabel} tone="mint" class="stephead__micro">${micro}</${MicroLabel}>
     </div>
     <div class="stephead__right">

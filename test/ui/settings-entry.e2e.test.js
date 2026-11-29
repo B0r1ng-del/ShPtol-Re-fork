@@ -40,7 +40,7 @@ describe('the settings entry of the lobby and the room', { skip: !ENABLED && 'se
   }, screen, guideClass);
   const modalText = (page) => page.evaluate(() => document.querySelector('.modal')?.textContent.replace(/\s+/g, ' ').trim() ?? null);
 
-  test('the lobby: 设置 left of 玩法说明 opens the settings modal; Esc closes it; the room has the same entry', async () => {
+  test('the lobby: 设置 opens the settings modal; Esc closes it; 玩法说明 lives by the achievement card; the room keeps both in its top bar', async () => {
     const page = await browser.newPage();
     await page.setViewport({ width: 1600, height: 900 });
     const problems = [];
@@ -53,7 +53,10 @@ describe('the settings entry of the lobby and the room', { skip: !ENABLED && 'se
     await page.waitForSelector('.lobby-screen', { timeout: 15000 });
     await sleep(500);
 
-    assert.ok(await settingsBeforeGuide(page, '.lobby-screen .topbar__tools', 'lobby-guide'), '设置 sits right before 玩法说明 in the lobby\'s top bar');
+    // 用户 2026-11-29：大厅的「玩法说明」已从顶栏搬到左下角成就统计右侧（.home-ach-tools），
+    // 不再与「设置」相邻。这里改测两件仍成立的事：设置按钮在大厅顶栏里、玩法说明在新容器里。
+    assert.ok(await page.evaluate(() => !!document.querySelector('.lobby-screen .topbar [data-testid="settings-btn"]')), '设置 stays in the lobby top bar');
+    assert.ok(await page.evaluate(() => !!document.querySelector('.lobby-screen .home-ach-tools .lobby-guide')), '玩法说明 sits in .home-ach-tools beside the achievement card');
     assert.equal(await modalText(page), null, 'closed until asked');
     await page.click('.lobby-screen [data-testid="settings-btn"]');
     await page.waitForSelector('.modal', { timeout: 5000 });

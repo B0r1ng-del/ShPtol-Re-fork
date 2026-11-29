@@ -13,7 +13,7 @@
 .gm .gtop__right{position:absolute!important;right:.3rem!important;top:.1rem!important;width:2.0rem!important;display:flex!important;flex-direction:column!important;align-items:flex-end!important;gap:.05rem!important;pointer-events:auto!important}
 .gm .gtop__clock{display:flex!important;align-items:flex-start!important;gap:.1rem!important;flex-wrap:nowrap!important}
 .gm .gtop__clock .countdown{font-size:inherit!important}
-.gm .gtop__clock .pausebtn{width:.33rem!important;height:.33rem!important;min-height:0!important;padding:.03rem!important;font-size:.14rem!important}
+.gm .gtop__clock .pausebtn{width:.33rem!important;height:.33rem!important;min-height:0!important;padding:.03rem!important;font-size:calc(.14 * var(--t))!important}
 .gm .gtop__exit,.room-screen .topbar__left>.btn--danger{width:.76rem!important;height:.76rem!important;min-height:.76rem!important;flex:none!important;clip-path:none!important;border-radius:0!important;border:0!important;background:url('/assets/ui/native-autochess/btn_exit.png') center/100% 100% no-repeat!important;color:#eee!important;box-shadow:none!important}
 .gm .gtop__exit>.btn__icon,.room-screen .topbar__left>.btn--danger>.btn__icon{display:none!important}
 .native-hud-center{position:absolute;left:50%;top:0;width:800px;height:156px;transform-origin:50% 0;pointer-events:none}
@@ -76,7 +76,7 @@ button.native-ui-node:disabled{filter:none;opacity:1;cursor:inherit}
 /* Keep the transparent disc hitbox flat instead of inheriting generic button lift/shadows. */
 button.native-bond-disc:hover,button.native-bond-disc:active{background:none;box-shadow:none;translate:none;scale:none}
 .gm .bstrip.is-frozen{opacity:1!important;filter:none!important}
-.gm .gm__bonds>.bonds-toggle{order:2;position:relative;inset:auto;display:inline-flex;align-items:center;justify-content:center;width:max(.75rem,44px);height:44px;min-width:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:#78edcd;opacity:.9;transform:none;pointer-events:auto}
+.gm .gm__bonds>.bonds-toggle{order:2;position:relative;inset:auto;display:inline-flex;align-items:center;justify-content:center;width:max(.75rem,32px,calc(44px * var(--sp-ui, 1)));height:max(.75rem,32px,calc(44px * var(--sp-ui, 1)));min-width:max(.75rem,32px,calc(44px * var(--sp-ui, 1)));min-height:max(.75rem,32px,calc(44px * var(--sp-ui, 1)));margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:#78edcd;opacity:.9;transform:none;pointer-events:auto}
 .gm .gm__bonds>.bonds-toggle>.icon{display:block;width:22px;height:22px;fill:currentColor;transform:rotate(-90deg);filter:drop-shadow(0 1px 2px #000)}
 .gm .gm__bonds>.bonds-toggle[aria-expanded='false']>.icon{transform:rotate(90deg)}
 .gm .gm__bonds>.bonds-toggle:focus-visible{outline:2px solid currentColor;outline-offset:-4px;opacity:1}

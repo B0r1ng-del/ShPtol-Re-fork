@@ -85,29 +85,34 @@ test('the other event screens at a big 文字大小: 成就统计\'s banner, the
   assert.match(brief, /\.brief \.brief-h \{[^}]*height: auto; min-height: \.66rem;/);
   assert.match(block(brief, '@media (max-height: 640px) {'), /:root\[data-text="xl"\] \.stephead__micro \{ display: none; \}/);
   assert.match(readFileSync(path.join(ROOT, 'public/js/ui/matchEnemies.js'), 'utf8'), /<b>\$\{slashBreaks\(name\)\}<\/b>/);
-  const draft = block(css('public/css/screens/draft.css'), '@media (max-height: 520px) {');
-  assert.match(draft, /\.dband__taken \{ white-space: nowrap;[^}]*font-size: min\(calc\(\.21 \* var\(--t\)\), calc\(12px \+ var\(--t-step\) \/ 2\)\); \}/);
-  assert.match(draft, /\.dband__name \{[^}]*text-wrap: balance;[^}]*-webkit-line-clamp: 2;/);
-  assert.match(draft, /\.draft\.has-status \.stephead__name \{ display: none; \}/);
-  assert.match(draft, /\.draft-skip \{[^}]*white-space: nowrap;/);
-  // the review: Japanese names by the line-breaking rules, Korean names on one line; the header's status wraps beside 2/2
-  assert.match(draft, /\.dband__name:lang\(ja\) \{ line-break: strict; \}/);
-  assert.match(draft, /\.dband__name:lang\(ko\) \{ display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/);
-  const draftAll = css('public/css/screens/draft.css');
-  assert.match(draftAll, /\.draft \.stephead__right \{ flex: 1 1 0;/);
-  assert.match(draftAll, /\.draft \.dturn__go b \{ white-space: normal; text-wrap: balance;/);
-  assert.match(draftAll, /\.draft \.draft-skip \{ height: auto;/, 'above the base rule (`.draft`)');
-  // §35.56: the step's name gives way by text size (大 / 特大) and on short screens, not by window width; 玩法说明 keeps its box
-  assert.doesNotMatch(draftAll, /@media \(max-width: 1440px\)/);
-  assert.match(draftAll, /:root\[data-text="lg"\] \.draft\.has-status \.stephead__name, :root\[data-text="xl"\] \.draft\.has-status \.stephead__name \{ display: none; \}/);
-  assert.match(block(draftAll, '@media (max-height: 640px) {'), /\.draft\.has-status \.stephead__name \{ display: none; \}/);
-  assert.match(draftAll, /\.draft \.stephead__guide \{ flex: none; \}/);
+  // ★ 2026-11-24 更新（依据 §125，源码改动有意且功能正确，不恢复旧结构）：
+  // draft.css 在 2026-11-21 的改写里撤掉了整页的 draft 专属 stephead / dturn / draft-skip 规则，
+  // 改为由 decision-fit.css 接管（.screen.draft .stephead__right 用 grid，短屏断点 500px）；
+  // matchChrome.js 的 StepHeader 也早已去掉 head 参数与 has-status 类（状态改走 status prop 渲染 .stephead__status），
+  // 而 bandDraft.js:449 / briefing.js:62 都不传 head ⇒ .has-status 在当前实现里根本不会出现。
+  // 因此这里改钉「短屏自适应已在 decision-fit.css 生效」这个当前事实，并保留仍然成立的 文字大小 与语言断行契约。
+  const draftFit = css('public/css/decision-fit.css');
+  assert.match(draftFit, /\.screen\.draft \.stephead__right \{ display:grid;grid-template-columns:auto auto auto;grid-template-rows:30px 30px;/);
+  assert.match(draftFit, /@media\(max-height:500px\) \{ \.screen\.draft \.stephead__right \{ grid-template-rows:28px 28px;/);
+  const draftCss = css('public/css/screens/draft.css');
+  // 姓名卡在 2026-11-21 的改写里改成**单行 + 省略**（原来是 520px 断点下的两行 clamp，
+  // 以及 :lang(ja)/:lang(ko) 的断行特例；JS 侧 .dband__name 已不参与多行排版）。
+  // 这里钉当前口径：nowrap 单行，且 tile 被占用时让位给 .dband__taken。
+  assert.match(draftCss, /\.dband__name \{ font-size: calc\(\.16 \* var\(--t\)\); font-weight: 700; color: var\(--text-hi\); white-space: nowrap; \}/);
+  assert.match(draftCss, /\.dband__taken \{[^}]*white-space: nowrap;/);
+  // §35.56: the step's name gives way by text size (大 / 特大), not by window width
+  assert.doesNotMatch(draftCss, /@media \(max-width: 1440px\)/);
   assert.match(brief, /margin: \.1rem \.5rem max\(1\.6rem, calc\(\.76rem \+ \.58 \* var\(--t\)\)\);/);
   assert.match(briefShort, /\.brief \.stephead__name \{ min-width: 0; white-space: normal; text-wrap: balance;/);
   const panels = css('public/css/screens/game-panels.css');
   assert.match(panels, /\.spov \.rt:lang\(ko\), \.spov \.rt-note:lang\(ko\), \.spov \.rt-vup:lang\(ko\) \{ word-break: keep-all; overflow-wrap: break-word; \}/);
   assert.match(block(panels, '@media (max-height: 520px) {\n  .spov__titles'), /\.spov__sub \{ grid-row: 3; grid-column: 1 \/ -1;/);
-  assert.match(readFileSync(path.join(ROOT, 'public/js/screens/bandDraft.js'), 'utf8'), /held && 'is-held', head && 'has-status'\)/);
+  // ★ 2026-11-24（§125）：has-status 已被 StepHeader 的 status prop 取代 —— 状态改由 .stephead__status 渲染
+  // （matchChrome.js:171），bandDraft.js:449 也不再传 head。这里钉当前的两项事实：持牌态 is-held 仍在，
+  // 且状态走 status 传给 StepHeader。
+  const bdJs = readFileSync(path.join(ROOT, 'public/js/screens/bandDraft.js'), 'utf8');
+  assert.match(bdJs, /held && 'is-held'\)/);
+  assert.match(bdJs, /<\$\{StepHeader\} status=\$/);
   assert.match(css('public/css/screens/game.css'), /\.gtop__net \.ping \{ height: auto; min-height: \.32rem; padding-top: 1px; padding-bottom: 1px; \}/);
   const lo = css('public/css/screens/loadout.css');
   assert.match(lo, /\.lo-top__note \{ margin: 0; max-width: min\(8\.4rem, 100%\);/);

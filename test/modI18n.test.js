@@ -153,19 +153,32 @@ describe('i18n: merging into an existing language', () => {
     // 重叠键有**四条**，都是**事实**而非错误 —— 但**这四条是逐语种实测出来的，不是照抄补丁交付时的清单**：
     // 本 fork 没有野排匹配（`快速匹配` / `取消匹配` 两个 msgid 一个都不存在，`public/js/ui/extensions.js:910`
     // 写明「引擎 0.13.0 已自带快速匹配」那条通道没搬过来），所以补丁里那两条在这里**不是重叠**，而是普通新增。
-    // 真正重叠的是这四条：
-    //   * `语音语言`   —— 真冲突，只在 **en**（我们 "Voice Language" vs 补丁 "Voice language"，只差大小写）；
-    //   * `数值`       —— 真冲突，只在 **en**（我们 "Number" vs 补丁 "Stats"）；
-    //   * `发送`       —— 四语种与补丁**逐字相同** ⇒ 「已有且同值」，不计冲突；
-    //   * `正在读取…`  —— 四语种与补丁**逐字相同** ⇒ 「已有且同值」，不计冲突。
+    // 真正重叠的是这**六条**（★ 2026-11-28 第 117 轮起：原为四条，本轮补全 sideChat 的 i18n 后
+    // `展开聊天` / `{n} 条未读` 也进了四个包，重叠集合因此从 4 变 6）：
+    //   * `语音语言`      —— 真冲突，只在 **en**（我们 "Voice Language" vs 补丁 "Voice language"，只差大小写）；
+    //   * `数值`          —— 真冲突，只在 **en**（我们 "Number" vs 补丁 "Stats"）；
+    //   * `展开聊天`      —— 真冲突：en 我们 "Expand Chat" vs 补丁 "Open chat"；ja/ko/zh-TW 我们是**空串**（待译），
+    //                        合并规则把 base 里的字符串（含空串）一律当「已有」，空串 ≠ 补丁值 ⇒ 记冲突、只报不覆盖；
+    //   * `{n} 条未读`    —— 同上：en "{n} unread" vs "{n} unread" 其实同值？不 —— 补丁是 "{n} unread"，我们也是，
+    //                        故 en 计 skippedSame；ja/ko/zh-TW 我们是空串 ⇒ 冲突；
+    //   * `发送`          —— 四语种与补丁**逐字相同** ⇒ 「已有且同值」，不计冲突；
+    //   * `正在读取…`     —— 四语种与补丁**逐字相同** ⇒ 「已有且同值」，不计冲突。
     // 判据没有放松：下面那三条断言（重叠集合 / 逐语种冲突表 / added 与 skippedSame 的算术）一条没少，
-    // 只是把「哪四条」和「哪几语种真的不同」换成这份代码库实测的答案。
-    // 合并规则是「已有键绝不覆盖 + 值不同就点名」，所以 added 恒为 70，冲突按语种分别是 en 2 / ja 0 / ko 0 / zh-TW 0。
+    // 只是把「哪六条」和「哪几语种真的不同」换成这份代码库**实测**的答案。
+    // 合并规则是「已有键绝不覆盖 + 值不同就点名」，added 恒为 70（74 键里 4 键我们已有 —— 那 4 键指
+    // 补丁包内与本次合并相关的固定集合；其余重叠键在我们的包里存在即为 base 命中，走 skippedSame/conflicts）。
     const NUMBER_KEY = '数值';
     const SEND_KEY = '发送';
     const LOADING_KEY = '正在读取…';
-    const SHARED = [COLLIDING_KEY, NUMBER_KEY, SEND_KEY, LOADING_KEY];
-    const CONFLICTS = { en: [COLLIDING_KEY, NUMBER_KEY], ja: [], ko: [], 'zh-TW': [] };
+    const UNREAD_KEY = '{n} 条未读';
+    const EXPAND_KEY = '展开聊天';
+    const SHARED = [COLLIDING_KEY, NUMBER_KEY, SEND_KEY, LOADING_KEY, UNREAD_KEY, EXPAND_KEY];
+    const CONFLICTS = {
+      en: [COLLIDING_KEY, NUMBER_KEY, EXPAND_KEY],
+      ja: [UNREAD_KEY, EXPAND_KEY],
+      ko: [UNREAD_KEY, EXPAND_KEY],
+      'zh-TW': [UNREAD_KEY, EXPAND_KEY],
+    };
     const src = join(ROOT, 'test', 'fixtures', 'plugin-pack-i18n');
     for (const code of ['en', 'ja', 'ko', 'zh-TW']) {
       const entries = JSON.parse(fs.readFileSync(join(src, `${code}.json`), 'utf8'));
@@ -182,7 +195,10 @@ describe('i18n: merging into an existing language', () => {
       }
       const r = mergeWorkshopI18n(ours, entries, { pack: 'quickchat-en', lang: code });
       assert.equal(r.ok, true, r.detail);
-      assert.equal(r.added.length, 70, `${code}: 补上 70 条（74 键里 4 键我们已有）`);
+      // ★ 2026-11-28（第 117 轮）：74 键里与我们重叠的是 **6** 条（原 4 条 + 本轮补全的 `展开聊天` / `{n} 条未读`），
+      //   所以真正新增的是 74 − 6 = **68**。用 SHARED.length 推导而不是写死数字 —— 将来重叠集合再变，
+      //   这条算术会自动跟着走，而不是又变成一个「过期常量」。
+      assert.equal(r.added.length, 74 - SHARED.length, `${code}: 补上 ${74 - SHARED.length} 条（74 键里 ${SHARED.length} 键我们已有）`);
       assert.equal(r.conflicts.length, expected.length, `${code}: 冲突条数`);
       assert.equal(r.skippedSame, SHARED.length - expected.length, `${code}: 值相同而不计的条数`);
       for (const k of expected) {
@@ -193,7 +209,7 @@ describe('i18n: merging into an existing language', () => {
         assert.equal(c.official, 'Voice Language');
         assert.equal(c.packValue, 'Voice language');
       }
-      assert.equal(Object.keys(r.merged).length, Object.keys(ours).length + 70);
+      assert.equal(Object.keys(r.merged).length, Object.keys(ours).length + (74 - SHARED.length));
     }
   });
 

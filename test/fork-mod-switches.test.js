@@ -63,27 +63,26 @@ describe('Mod 开关 — the catalogue and its defaults', () => {
 });
 
 describe('Mod 开关 关闭盟约禁用 (noBondBan) — no 盟约 is disabled in any mode', () => {
-  test('bans() returns 0 / 0 in every mode, whatever the difficulty table says', () => {
-    // the official tables, for the record: FUNNY 0 + 1, NORMAL / HARD / ABYSS 3 + 4, 终极模拟 0 + 0
-    assert.deepEqual(gd(FUNNY).bans('FUNNY'), { core: 0, addon: 1 });
-    assert.deepEqual(gd(NORMAL).bans('NORMAL'), { core: 3, addon: 4 });
-    assert.deepEqual(gd(ABYSS).bans('ABYSS'), { core: 3, addon: 4 });
+  test('bans() returns all zeroes in every mode, whatever the difficulty table says', () => {
+    // the official table, for the record (10443 / its offline copy, 2026-11-25): every ordinary difficulty is
+    // 5 core + 5 add-on + 5 extra + 6 below twelve seats; 特训 bans nothing.
+    for (const difficulty of ['FUNNY', 'NORMAL', 'HARD', 'ABYSS']) {
+      assert.deepEqual(gd(FUNNY).bans(difficulty), { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 }, difficulty);
+    }
     for (const [modeId, difficulty] of [[FUNNY, 'FUNNY'], [NORMAL, 'NORMAL'], [ABYSS, 'ABYSS'], ['mode_multi_hard', 'HARD'], ['mode_single_normal', 'NORMAL'], ['mode_ultimate_abyss', 'ABYSS']]) {
-      assert.deepEqual(gd(modeId, { noBondBan: true }).bans(difficulty), { core: 0, addon: 0 }, `${modeId}/${difficulty}`);
+      assert.deepEqual(gd(modeId, { noBondBan: true }).bans(difficulty),
+        { core: 0, coreKeep: 0, addon: 0, extraChess: 0, coreUnder12: 0 }, `${modeId}/${difficulty}`);
     }
   });
 
-  test("the mode's own static list is emptied too — 标准模拟's ten 盟约 come back", () => {
-    // 标准模拟 never activates ten 盟约 (inactiveBondIds). The switch is "no 盟约 is disabled this match", so those ten
-    // must come back with it — otherwise it would be half a switch.
-    const off = gd(FUNNY);
-    assert.equal(off.modeInactiveBonds.size, 10, 'the official list');
-    assert.ok(off.modeInactiveBonds.has('lateranoShip') && off.modeInactiveBonds.has('arcaneShip'));
-    const on = gd(FUNNY, { noBondBan: true });
-    assert.deepEqual([...on.modeInactiveBonds], []);
-    // a mode with no static list is unaffected either way
-    assert.equal(gd(NORMAL).modeInactiveBonds.size, 0);
-    assert.equal(gd(NORMAL, { noBondBan: true }).modeInactiveBonds.size, 0);
+  test('no mode carries a static inactive list any more, with or without the switch', () => {
+    // The official rule is 「Ordinary modes draw these totals randomly; practice keeps fixed exclusions」, and the live
+    // 10443 build ships `inactiveBondIds: []` for every mode (2026-11-25 owner reference: the ten-bond fixed list is
+    // the WRONG v024 mechanism). So the generated data carries none, and the switch has nothing to empty.
+    for (const modeId of [FUNNY, NORMAL, ABYSS, 'mode_multi_hard', 'mode_single_normal', 'mode_training_1']) {
+      assert.equal(gd(modeId).modeInactiveBonds.size, 0, `${modeId}: no static list`);
+      assert.equal(gd(modeId, { noBondBan: true }).modeInactiveBonds.size, 0, `${modeId}: still none with the switch`);
+    }
   });
 
   test('the per-match draw is empty in every mode and over many seeds, and bans no 干员', () => {
@@ -115,7 +114,8 @@ describe('Mod 开关 关闭盟约禁用 (noBondBan) — no 盟约 is disabled in
     // off (and absent) = the official behaviour, unchanged
     const off = makeMatch({ mode: 'coop', difficulty: 'ABYSS', humans: 2, seed: 5, fake: true });
     try {
-      assert.equal(off.m.disabledBonds.length, 7, '3 core + 4 add-on');
+      // 2 seats: 主盟约是「保留 5 个」与座位数无关（底图 8 核心 ⇒ 禁 3），加 5 个附加盟约
+      assert.equal(off.m.disabledBonds.length, 8, '保留 5 主盟约（禁 3）+ 5 附加');
       assert.ok(off.m.pool.entries.size < off.m.gd.visibleChess.length, 'and that removes 干员 from the pool');
       assert.deepEqual(off.m.mods, Object.fromEntries(MOD_KEYS.map((k) => [k, false])));
     } finally {
@@ -218,10 +218,10 @@ describe('Mod 开关 机变不限时间 (untimedSp) — the 机变 draft of any 
 
   test('both switches are independent: turning one on leaves the other alone', () => {
     const onlyBan = gd(NORMAL, { noBondBan: true });
-    assert.deepEqual(onlyBan.bans('NORMAL'), { core: 0, addon: 0 });
+    assert.deepEqual(onlyBan.bans('NORMAL'), { core: 0, coreKeep: 0, addon: 0, extraChess: 0, coreUnder12: 0 });
     assert.equal(onlyBan.spDraftRules.untimed, false, '机变 stays timed');
     const onlySp = gd(NORMAL, { untimedSp: true });
-    assert.deepEqual(onlySp.bans('NORMAL'), { core: 3, addon: 4 }, 'the bans stay drawn');
+    assert.deepEqual(onlySp.bans('NORMAL'), { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 }, 'the bans stay drawn');
     assert.equal(onlySp.spDraftRules.untimed, true);
   });
 });

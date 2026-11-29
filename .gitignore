@@ -9,11 +9,22 @@ public/vendor/
 # matters — test/docs-paths.test.js scans every untracked file for "DESIGN §N" citations, so a captured
 # test log under here used to make that suite fail on its own output.
 .work/
+# _work/ is the real directory name (underscore); the line above says .work/ (dot) and never matched it.
+_work/
+# historical copies of replaced sources: never shipped, and / is mounted on public/ with no extension
+# allowlist, so a file left here is downloadable over HTTP (a *.r19bak held 155 KB of old source).
+*.bak
+*.r[0-9][0-9]bak
+_backup/
+.round*-backup/
+.scratch-shots/
 
 # --- game assets: (c) Hypergryph / Yostar, fetched or extracted locally, NEVER committed ----------
-# tools/fetch-assets.mjs → public/assets/** (~270 MB) and public/fonts/** (+ fonts.css)
+# tools/fetch-assets.mjs → public/assets/** (~270 MB)
 public/assets/
-public/fonts/
+# NOT ignored: public/fonts/ — 7 free OFL files (Bender, Novecento Wide), 225 KB total. index.html:32
+# loads /fonts/fonts.css and every screen depends on those faces, so the release must ship them.
+# The "no official art in git" rule covers /public/assets, not the free fonts.
 # tools/local-extract/extract.py → public/assets/local/** and this per-machine manifest
 # (optional: the client and the tests work without it; docs/DEPLOY.md §6 lists what falls back)
 # Battlefield scenes (0.2.5): extracted files live under public/assets/local/scene/ (already ignored by
@@ -29,7 +40,9 @@ data/local-fx.json
 /node_modules
 /public/vendor
 /public/assets
-/public/fonts
+# /public/fonts is NOT ignored: those are free OFL fonts (Bender, Novecento Wide) written by
+# tools/fetch-assets.mjs, index.html:32 loads /fonts/fonts.css, and 225 KB of them are part of the
+# shipped UI. Only the official game art under /public/assets stays out of the repository.
 /.cache
 
 # --- Python (optional local-client extraction) ----------------------------------------------------
@@ -71,6 +84,17 @@ desktop.ini
 # tools/sim-check.mjs: the corpus and its Node traces for /dev/sim-check.html
 public/dev/simcheck/data/
 
+# --- 官方美术：battle-shop-ui 资源层（AGENTS.md「No game art in git」）------------------
+# 这个目录 643 个文件 / 29 MB，其中 505 webp + 127 png + 4 ttf 是**鹰角官方素材**（商店头像、HUD 面板、
+# 原生字体），绝不能入库。但它**不是可删的垃圾**：public/index.html:61 加载同目录的 battle-shop.css，
+# 而 uiAssets.js 与 resources/assets/ui/ 下的 index.json 是**代码与清单**，被 shopPresentation.js 直接引用。
+# 所以按「美工归美工、代码归代码」精确拆分：只忽略位图与字体，保留 css / js / json。
+# 缺这批美术时 ShopPortrait 会 fallback 到 children（shopPresentation.js:36），商店功能不坏，只是头像退回旧链路。
+public/css/battle-shop-ui/**/resources/assets/**/*.webp
+public/css/battle-shop-ui/**/resources/assets/**/*.png
+public/css/battle-shop-ui/**/resources/assets/**/*.ttf
+public/css/battle-shop-ui/**/resources/assets/**/*.atlas
+
 # --- 本地工作文件：调试脚本、截图、说明文档、issue 草稿 --------------------------------
 # 需求方 2026-10-27：这批文件不进仓库（game/ 里也不推）。.scratch/ 是 issue 追踪目录，
 # 说明文档（.docx/.pdf）与调试用截图/脚本同理。
@@ -81,3 +105,16 @@ public/dev/simcheck/data/
 
 # PowerShell 变量没展开时按字面名建出来的目录（Windows 缓存 db），不是项目文件
 %SystemDrive%/
+# --- 调试截图与探针产物：不上传（需求方 2026-11-29）----------------------------------
+# docs/ 根下 126 张 png 是历轮 UI 比对截图（每张约 2 MB，共 104 MB），不是文档插图 ——
+# 真正的文档插图在 docs/images/ 与 docs/img/（已入库 5 张），不要一并忽略。
+/docs/*.png
+/docs/shots/
+# 排查用的临时探针目录：脚本、UV dump、截图，均无代码引用
+.uvprobe/
+.evidence-taskD/
+public/_abprobe/
+# 登录界面的官方美术（title.js:246/258、loginArrival20261102.js:126 引用）——
+# splash_arknights.png 是鹰角原版登录图 842 KB，按「No game art in git」不入库。
+# 代码保留，缺图时本地解包后仍在原路径可直接加载。
+/public/startup/**/*.png

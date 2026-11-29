@@ -269,12 +269,12 @@ export const enemyBuffMul = (src) => {
  */
 export const MOD_KEYS = Object.freeze([
   'noBondBan', 'untimedSp', 'randomSpVote', 'extraRounds', 'targetedPick', 'uncapLayers', 'uniteLayers',
-  'packRhine', 'packBeanstalk', 'packRelic', 'packKazdel', 'packRem', 'packDong', 'packUrsus',
+  'packRhine', 'packBeanstalk', 'packRelic', 'packKazdel', 'packRem', 'packDong', 'packUrsus', 'packColumbia',
 ]);
 /** Defaults of MOD_KEYS: the official behaviour of each switch (all off). */
 export const MOD_DEFAULTS = Object.freeze({
   noBondBan: false, untimedSp: false, randomSpVote: false, extraRounds: false, targetedPick: false, uncapLayers: false, uniteLayers: false,
-  packRhine: false, packBeanstalk: false, packRelic: false, packKazdel: false, packRem: false, packDong: false, packUrsus: false,
+  packRhine: false, packBeanstalk: false, packRelic: false, packKazdel: false, packRem: false, packDong: false, packUrsus: false, packColumbia: false,
 });
 /**
  * 内容包开关 — the second column of the Mod submenu: whether a ported content pack may be used IN GAME. One key per
@@ -296,7 +296,12 @@ export const MOD_DEFAULTS = Object.freeze({
  * every room contains them like the official content. That is also why they are absent from PACK_KEYS: a pack with no
  * switch has nothing to strip, and `packEnabled(mods, undefined)` is true for exactly that reason.
  */
-export const PACK_KEYS = Object.freeze(['packRhine', 'packBeanstalk', 'packRelic', 'packKazdel', 'packRem', 'packDong', 'packUrsus']);
+// ★ 2026-11-21（第 9 轮·项 5）：加入 packColumbia。
+//   用户的要求是「哥伦比亚不再是一个普通的盟约入口，而是整合进已有的 MOD 菜单，作为一个开关」。
+//   它原先在 S.W.E.E.P. 里被**无条件**塞进盟约候选表（screens/sweep.js 的 sweepBonds()），
+//   等于给了一份没有开关的额外内容 —— 这正是用户看到的「多出来的哥伦比亚盟约」。
+//   挂到 pack 列即复用现成机制：随 room.create.mods 传递、加入者跟随房主、关闭时数据层直接过滤。
+export const PACK_KEYS = Object.freeze(['packRhine', 'packBeanstalk', 'packRelic', 'packKazdel', 'packRem', 'packDong', 'packUrsus', 'packColumbia']);
 export const PACK_AUTHORS = Object.freeze({
   packRhine: 'YUYUYUYUYUYUYUTOUA',
   packBeanstalk: 'B0r1ng-del',
@@ -305,6 +310,9 @@ export const PACK_AUTHORS = Object.freeze({
   packRem: 'YUYUYUYUYUYUYUTOUA',
   packDong: 'Weedy-wendi',
   packUrsus: 'Weedy-wendi',
+  // ★ 2026-11-21（第 9 轮·项 5）：哥伦比亚是移植内容（原版没有），按同一套 内容包 机制登记作者。
+  //   test/pack-switches.test.js 要求每个 PACK_KEYS 项都有作者（它是 ⓘ 里显示的那一行）。
+  packColumbia: 'Weedy-wendi',
 });
 /**
  * Whether a data record of pack `packId` may be used under these switches. No `packId` = the original content (`null`

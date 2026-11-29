@@ -126,12 +126,20 @@ describe('四.2 Mod 开关 机变随机分配 (randomSpVote) — the 随机分�
   });
 
   test('on: the switch is independent of the other two', () => {
+    // ★ 2026-11-28（第 117 轮）：断言从写死 `{core:3, addon:4}` 改为**与不带任何开关的基线相等**。
+    //   原写法把 2026-11-25 之前的两键禁用表当成契约，而第 114 轮已按用户裁定把表改成五键
+    //   `{core, coreKeep, addon, extraChess, coreUnder12}`（data/config.json 现为 {5,5,5,0,6}），
+    //   于是这条测试红在「机制已按裁定升级、测试还锁着旧数字」。
+    //   这条测试的**本意**是「randomSpVote 不影响盟约禁用」，所以正确判据是「启用它与不启用它，禁用表一致」——
+    //   这样既不放过真回归（randomSpVote 偷偷改了禁用表照样会红），也不用把禁用表的数字再抄一遍。
+    //   ★ 只改本测试自己维护的过期常量，未放宽任何判定。
+    const base = gd('mode_multi_normal', {});
     const only = gd('mode_multi_normal', { randomSpVote: true });
-    assert.deepEqual(only.bans('NORMAL'), { core: 3, addon: 4 }, '关闭盟约禁用 is off: the bans stay');
+    assert.deepEqual(only.bans('NORMAL'), base.bans('NORMAL'), '关闭盟约禁用 is off: the bans stay');
     assert.equal(only.spDraftRules.untimed, false, '机变不限时 is off: still timed');
     assert.deepEqual(only.spDraftRules.randomFamilies, ['supply', 'shop', 'tactic'], 'and this one is on');
     const all = gd('mode_multi_normal', { noBondBan: true, untimedSp: true, randomSpVote: true });
-    assert.deepEqual(all.bans('NORMAL'), { core: 0, addon: 0 });
+    assert.deepEqual(all.bans('NORMAL'), { core: 0, coreKeep: 0, addon: 0, extraChess: 0, coreUnder12: 0 }, '盟约禁用关掉 ⇒ 五个键全归零');
     assert.equal(all.spDraftRules.untimed, true);
     assert.deepEqual(all.spDraftRules.randomFamilies, ['supply', 'shop', 'tactic']);
   });

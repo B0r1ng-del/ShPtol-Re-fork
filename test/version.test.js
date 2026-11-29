@@ -71,7 +71,10 @@ test('GPL-3.0-or-later: LICENSE, package metadata and notices', () => {
   assert.match(license, /END OF TERMS AND CONDITIONS/);
   assert.equal(pkg.license, 'GPL-3.0-or-later');
   assert.equal(lock.packages[''].license, 'GPL-3.0-or-later');
-  assert.match(pkg.repository.url, /github\.com\/sganggs\/Stronghold-Protocol/);
+  // The field must name the repository this code actually lives in. It was the upstream (sganggs) while this was a
+  // plain clone; the fork publishes under B0r1ng-del/ShPtol-Re-fork, and the upstream — required for GPL provenance —
+  // is credited in NOTICE.md and README ("本仓库与上游") instead of in repository.url.
+  assert.match(pkg.repository.url, /github\.com\/B0r1ng-del\/ShPtol-Re-fork/);
   for (const f of ['NOTICE.md', 'THIRD-PARTY-NOTICES.md', 'tools/local-extract/LICENSE-Ark-Unpacker.txt']) {
     assert.ok(existsSync(join(ROOT, f)), f);
   }

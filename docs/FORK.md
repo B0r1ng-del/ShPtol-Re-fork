@@ -224,8 +224,17 @@ exists. The fork's per-mode rules land on top of it one change at a time, each o
     and a failure still surfaces as a toast.
   `test/lobby-enemy-buff.test.js` (protocol, host-only, defaults, un-ready, solo allowed, kept across matches),
   `test/match/enemy-buff.test.js` (the four multipliers' engine behaviour: ordinary spawns, the boss branch's split —
-  ATK/DEF/RES yes, HP no —, the shared pool, every mode, the summons' flag, and that no buff changes any number),
-  `test/ui/host-config.test.js` (the panel rows and the markup).
+  ATK/DEF/RES yes, HP no —, the shared pool, every mode, the summons' flag, and that no buff changes any number).
+  - **UI removed (2026-10-27, owner: 「在房间配置菜单里删除图二的内容，不要有代码残留」).** The four sliders and their
+    hint / warning lines are **gone from the client**: `HOST_ENEMY_ROWS`, `enemyBuffPanel`, `enemyBuffTotal`,
+    `EnemyBuffSection` and the screen's `setEnemyBuff` sender were deleted, together with the `.ebuff__rows` /
+    `.ebuff__row` / `.ebuff__hint` / `.ebuff__warn` rules and the four `ebuff-*` testids. The **wire contract was
+    deliberately kept**: `HOST_ENEMY_KEYS` / `HOST_ENEMY_DEFAULTS` / `HOST_ENEMY_MAX_STEPS` / `normalizeEnemyBuff` /
+    `enemyBuffMul`, `room.setEnemyBuff` and every `server/` consumer still work, so a room carried over from a build
+    that set a buff (or a client that still sends it) is still honoured — only this client's control surface is gone.
+    `.ebuff` / `.ebuff__head` / `.ebuff__title` stayed: they are the 「对局选项」 switch column's own classes
+    (`MatchOptionSection`). The msgids 「敌方血量」/「敌方防御」/「敌方法抗」, the four tips, the hint and the warning were
+    dropped from all four packs; **「敌方攻击」 was kept** because `shared/crisis.js` still uses it for a 危机合约 axis.
 - **二.8 自选编队 10 个名额** — the 自选编队 tab has **5 slots per tier (5 × 5阶 + 5 × 6阶 = 10)** instead of the official
   2 + 2. A 自选 slot is not a UI concept: it is a `data/chess.json` record pair (`…_diyN_a` normal / `…_diyN_b` elite)
   listed in `data/backups.json` `diy.slots`, and both files are build products of `tools/build-data.mjs` (the official

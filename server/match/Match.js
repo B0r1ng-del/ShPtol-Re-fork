@@ -592,7 +592,9 @@ export class Match {
     this.factions = setup.factions;
     this.bossId = setup.bossId;
     this.hiddenBossId = setup.hiddenBossId;
-    const bans = drawDisabledBonds(this.gd, this.rngSetup);
+    // 「six core alliances below twelve match seats, otherwise five」: the seat count decides which official number applies
+    // (`config.bans.*.coreUnder12` — the six-博士 终极模拟 room is exactly the case that needs it).
+    const bans = drawDisabledBonds(this.gd, this.rngSetup, { seats: this.order.length });
     this.disabledBonds = bans.drawn;
     this.staticInactiveBonds = bans.staticOff;
     this.bannedChess = bans.banned;

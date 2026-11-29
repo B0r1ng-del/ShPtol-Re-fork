@@ -68,10 +68,12 @@ test('the pre-game end fits the official 3 s BATTLE_CHECK: the held draft + 协�
   const ends = [...css.matchAll(/animation: pboot-[a-z-]+ (\d+)ms (?:calc\()?(\d+)ms/g)].map((m) => Number(m[1]) + Number(m[2]));
   assert.ok(ends.length >= 6, ends.join(','));
   assert.ok(Math.max(...ends) <= min, `the entrance ends by ${Math.max(...ends)} ms, BOOT_MIN_MS ${min}`);
-  // the draft screen's fade to black ends with the hold
+  // The held draft no longer fades out: 第72轮 (the owner) removed the 收起/淡出 pass, and .draft.is-held carries no
+  // animation any more — it stays fully on screen for the whole hold and is only made inert (bandDraft.js). Assert the
+  // contract that actually holds now: no fade rule, and the hold still ends when DRAFT_HOLD_MS does.
   const draft = read('public/css/screens/draft.css');
-  const [, dur, delay] = draft.match(/\.draft\.is-held \{ pointer-events: none; animation: pg-out (\d+)ms ease-in (\d+)ms forwards; \}/);
-  assert.equal(Number(dur) + Number(delay), hold);
+  assert.doesNotMatch(draft, /\.draft\.is-held \{[^}]*animation:/, 'the held draft does not fade (it is held, not dismissed)');
+  assert.equal(hold, 700, 'DRAFT_HOLD_MS is the whole hold — nothing ahead of it eats into BATTLE_CHECK');
   // the held screen is only to look at
   assert.match(read('public/js/screens/bandDraft.js'), /inert=\$\{held \? true : undefined\}/);
 });

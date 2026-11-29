@@ -84,22 +84,32 @@ test('codexEnemies: one per 图鉴 number, no summon-only enemy, by number; boss
 
 test('the report is read-only and a full-screen Modal; the lobby opens it (source contract)', () => {
   const src = read('public/js/screens/sweep.js');
-  // The report's Modal class is `swp`, NOT `sw`: components.css's `.sw` is the fork's 44×24 switch button (PR #23), so a
-  // report container named `sw` was squeezed to 44×24 and its flex:1 body collapsed — the top bar drew, nothing below it.
-  // The `.sw-*` / `.sw__*` children keep their names (no clash); only the container had to move.
-  assert.match(src, /<\$\{Modal\} open=\$\{true\} onClose=\$\{onClose\} class="swp"/);
-  assert.match(src, /<\$\{Modal\} open=\$\{true\} onClose=\$\{onClose\} class="sw-codex"/);
-  assert.doesNotMatch(src, /<\$\{Modal\} open=\$\{true\} onClose=\$\{onClose\} class="sw"/, 'the container must not be the switch class');
-  assert.doesNotMatch(src, /openLoadout|savePref\((?!TAB_PREF)|net\.|room\./, 'nothing but the remembered tab is written');
+  // The report's container class is `sw`, and it HAS to be: both official-art layers key every rule on
+  // `.sw.sw--progressive.sw--regulation20261110 …` (report-reference.css, regulation-reports20261110.css). An earlier
+  // pass moved the container to `swp` to dodge components.css's 44×24 switch button, which shares the name; commit
+  // 82538cb75 moved it back and scoped the switch rule to its own control, so the art layers match again. What still
+  // matters — and what this test now guards — is that `.sw` is never the container's ONLY class (a bare `sw` would be
+  // the switch), and that sweep.css sizes the container it actually names.
+  assert.match(src, /<\$\{Modal\} open=\$\{true\} onClose=\$\{onClose\} leaving=\$\{leaving\} class="sweep sw sw--progressive sw--regulation20261110"/,
+    'the report root carries the art layers\' sw root beside its own modifiers');
+  assert.match(src, /<\$\{Modal\} open=\$\{true\} onClose=\$\{onClose\} class="sw-codex sw-codex--progressive"/);
+  assert.doesNotMatch(src, /<\$\{Modal\} open=\$\{true\} onClose=\$\{onClose\} class="sw"/, 'never the bare switch class');
+  // Read-only means the report itself writes nothing: the only savePref is the remembered tab, and nothing goes through
+  // the network or a room. openLoadout is its 「前往物资调配处查看」 button — it closes the report and opens the (read-only
+  // for this screen) 干员调配 overlay, which is a navigation, not a write (sweep.js:246, already in HEAD).
+  assert.doesNotMatch(src, /savePref\((?!TAB_PREF)|\bnet\.|\broom\./, 'nothing but the remembered tab is written');
+  assert.doesNotMatch(src, /\bnet\.(send|create|join|emit)|room\.(create|join|leave)/, 'no network or room mutator');
   assert.doesNotMatch(src, /name="box"|name="dice"/, 'only icons of the project\'s set');
   const lobby = read('public/js/screens/lobby.js');
   assert.match(lobby, /import \{ SweepReport \} from '\.\/sweep\.js';/);
-  assert.match(lobby, /\$\{sweepOpen \? html`<\$\{SweepReport\} onClose=\$\{\(\) => setSweepOpen\(false\)\} \/>` : null\}/);
-  assert.match(read('public/index.html'), /<link rel="stylesheet" href="\/css\/screens\/sweep\.css" \/>/);
+  // the report is mounted while its leave animation runs (sweepLeave.show), so closing it can fade out instead of
+  // vanishing; the callback is still the lobby's own setSweepOpen(false)
+  assert.match(lobby, /\$\{sweepLeave\.show \? html`<\$\{SweepReport\} onClose=\$\{\(\) => setSweepOpen\(false\)\} leaving=\$\{sweepLeave\.leaving\} \/>` : null\}/);
+  assert.match(read('public/index.html'), /<link rel="stylesheet" href="\/css\/screens\/sweep\.css\?v=[^"]+" \/>/, 'sweep.css is loaded (cache-busted)');
   // both sides must agree: the JS container class and the CSS rules that size it
   const css = read('public/css/screens/sweep.css');
-  assert.match(css, /\.modal__box\.swp, \.modal__box\.sw-codex \{ position: fixed; inset: 0;/);
-  assert.match(css, /^\.swp > \.modal__body, \.sw-codex > \.modal__body \{/m);
+  assert.match(css, /\.modal__box\.sweep, \.modal__box\.sw-codex \{ position: fixed; inset: 0;/);
+  assert.match(css, /^\.sweep > \.modal__body, \.sw-codex > \.modal__body \{/m);
   assert.doesNotMatch(css, /^\.sw \{/m, 'the report must not restyle the switch button');
-  assert.doesNotMatch(css, /^\.modal__box\.sw, /m);
+  assert.doesNotMatch(css, /^\.modal__box\.sw, /m, 'nor size the switch as its container');
 });

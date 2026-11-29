@@ -69,7 +69,10 @@ test('信标 on an elite: the teammate receives that elite with its 3 pool copie
 test('信标 on a normal operator still sends the normal card', () => {
   const { h, m, equip } = setup({ seed: 35 });
   const p0 = h.ps('p_0'), p1 = h.ps('p_1');
-  const cid = plain((c) => c.tier === 2 && c.bonds.length)[0];
+  // 盟约禁用 (config.bans) bans whole alliances per match, so the card is taken from the ones this match's pool
+  // actually holds rather than the first of the sorted list; the precondition is asserted, not assumed.
+  const cid = plain((c) => c.tier === 2 && c.bonds.length).find((id) => m.pool.has(id));
+  assert.ok(cid, 'fixture: this seed must offer a plain tier-2 operator');
   assert.deepEqual(equip(giveItem(m, p0, BEACON), give(m, p0, cid, 'hand')), OK);
   h.toPrep(2);
   assert.deepEqual(ofBase(m, p1, cid).map((p) => [p.id, p.poolCopies]), [[cid, 1]]);

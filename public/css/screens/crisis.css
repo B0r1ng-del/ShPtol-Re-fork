@@ -257,6 +257,7 @@
     repeating-linear-gradient(135deg, rgba(255, 255, 255, .022) 0 2px, transparent 2px 4px),
     radial-gradient(120% 80% at 50% 0%, rgba(255, 255, 255, .16), transparent 62%),
     linear-gradient(180deg, rgba(20, 24, 30, .52), rgba(12, 14, 18, .68));
+  -webkit-backdrop-filter: blur(7px) saturate(.82) brightness(.94);
   backdrop-filter: blur(7px) saturate(.82) brightness(.94);
   -webkit-backdrop-filter: blur(7px) saturate(.82) brightness(.94);
 }
@@ -282,6 +283,7 @@
 .cs-page.is-arclight .cs-rpanel.cs-rpanel {
   background: none;
   box-shadow: none;
+  -webkit-backdrop-filter: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }

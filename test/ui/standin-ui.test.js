@@ -261,7 +261,15 @@ describe('match UI of a not-owned chess', () => {
     assert.match(card.props['aria-label'], /^Sharp（银灰的替补），价格 3/);
     assert.ok(srcsOf(card).some((u) => u.includes('char_609_acguad_1')), 'the stand-in\'s portrait');
     assert.ok(!srcsOf(card).some((u) => u.includes('svrash')), 'not the replaced operator\'s');
-    assert.ok(textOf(nodes.find((v) => hasClass(v, 'scard__class'))).includes(sharp().subProfessionName), 'the stand-in\'s class (无畏者)');
+    // The card's class is drawn as the operator's CLASS GLYPH now, not as the 职阶 name: shopBar.js's CLASS_GLYPH (the
+    // eight 2026-11-24 reference glyphs) puts <Img class="scard__prof"> in the name bar's icon gutter and the
+    // `.scard__class` span is gone. The stand-in's own profession is what picks the glyph, so that is what we pin —
+    // and the name bar still carries nothing but the name (diy-ui.test.js:390 relies on that too).
+    const prof = nodes.find((v) => hasClass(v, 'scard__prof'));
+    assert.ok(prof, 'the stand-in\'s class glyph');
+    assert.match(prof.props.src, /\/assets\/prof\/class\/\w+\.png$/, 'a class glyph of the shared set');
+    assert.equal(nodes.filter((v) => hasClass(v, 'scard__class')).length, 0, 'no 职阶 text line any more');
+    assert.equal(nodes.find((v) => hasClass(v, 'scard__name')).props.children, 'Sharp', 'the name bar still holds only the name');
     const bonds = nodes.filter((v) => hasClass(v, 'scard__bond')).map((v) => v.key);
     assert.deepEqual(bonds, getChess(SILVER).bonds, 'the chess\'s bonds still count');
     const skill = nodes.find((v) => v?.type && v.props?.lo);

@@ -809,7 +809,20 @@ test('外勤医疗: 联防右侧 Touch retains its prepared targeting order', ()
 // 自制策略 (二.3 东国/乌萨斯, no packId: always present — dong-ursus.test.js "the 5 custom strategies need NO switch")
 
 test('天尊救我 泰拉大陆调查团: a round that lost LP ⇒ next round start grants 1 operator of (shop level + 1) tier, on the highest-layer active bond', () => {
-  const { m, ps, at } = setup({ band: 'band_palico' });
+  // The grant draws a real card out of the shared pool, and 盟约禁用 (config.bans, five-key table from 2026-11-25) removes
+  // whole alliances per match — a seed that bans 萨尔贡 leaves this bond with nothing to grant. Take the first seed that
+  // keeps it, and assert the precondition instead of assuming it.
+  const seed = (() => {
+    for (let s = 41; s < 101; s++) {
+      const probe = setup({ band: 'band_palico', seed: s });
+      const ok = !probe.m.disabledBonds.includes('sargonShip');
+      probe.m.dispose();
+      if (ok) return s;
+    }
+    throw new Error('no seed in 41..100 keeps sargonShip out of the ban draw');
+  })();
+  const { m, ps, at } = setup({ band: 'band_palico', seed });
+  assert.ok(!m.disabledBonds.includes('sargonShip'), `fixture: seed ${seed} must keep 萨尔贡 enabled`);
   ps.shop.level = 2;
   ps.bonds = { yanShip: { count: 3, active: true, tier: 3, layers: 4 }, sargonShip: { count: 3, active: true, tier: 3, layers: 9 } };
   ps.layers = { yanShip: 4, sargonShip: 9 };

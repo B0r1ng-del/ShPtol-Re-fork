@@ -110,6 +110,17 @@ export default [
     },
   },
   {
+    // tools/visual-baseline.mjs serializes its pixelDiff() into the page with page.evaluate, so Image / document are the
+    // PAGE's globals at run time even though the file itself is Node code. Same reason test/** gets browser globals.
+    files: ['tools/visual-baseline.mjs'],
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: 'module',
+      globals: { ...globals.node, ...globals.browser },
+    },
+    rules,
+  },
+  {
     // Node test runner, plus browser tests whose page.evaluate callbacks use DOM globals.
     // PIXI is the page global those render tests read inside evaluate().
     files: ['test/**/*.js'],

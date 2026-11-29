@@ -119,13 +119,25 @@ test('user: Given a faction strategy teammate, When scoring shared high-tier che
 test('user: Given a teammate faction strategy, When buying or taking a reward, Then prefer an alternative but retain an immediate own merge', () => {
   const yu = 'chess_char_6_03_a';
   const nearl = 'chess_char_6_17_a';
+  // 盟约禁用 (config.bans, five-key table from 2026-11-25) bans whole alliances per match, and this scenario drives real
+  // shop slots for both cards: take the first seed whose pool still holds both, and assert that precondition.
+  const bothLegalSeed = (() => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const h = makeMatch({ humans: 2, seed }).start().toPrep();
+      try {
+        if (!h.m.bannedChess.includes(yu) && !h.m.bannedChess.includes(nearl) && h.m.pool.has(yu) && h.m.pool.has(nearl)) return seed;
+      } finally { h.m.dispose(); }
+    }
+    throw new Error('no seed in 1..60 keeps both tier-6 cards unbanned');
+  })();
   for (const { reward = false, ownPair = false, band = 'band_duyaoy', expected } of [
     { expected: nearl },
     { reward: true, expected: nearl },
     { ownPair: true, expected: yu },
     { band: null, expected: yu },
   ]) {
-    const { m } = makeMatch({ humans: 2, seed: 11 }).start().toPrep();
+    const { m } = makeMatch({ humans: 2, seed: bothLegalSeed }).start().toPrep();
+    assert.ok(!m.bannedChess.includes(yu) && !m.bannedChess.includes(nearl), `fixture: seed ${bothLegalSeed} must keep both cards unbanned`);
     const [ps, mate] = m.order;
     try {
       mate.bandId = band;
@@ -320,9 +332,31 @@ test('bounty Arts (教鞭): kept after a battle with leaks, used after a perfect
     assert.equal(m.errorCount, 0);
     m.dispose();
   }
+  // 盟约禁用 (config.bans) shrinks the tier-1 pool, so a fixed seed can no longer offer a card for every free hand
+  // slot. Take the first seed that still fills the whole hand, and state the precondition instead of assuming it.
+  const fillersFor = (h) => {
+    const ps = h.m.order[0];
+    const owned = new Set(ps.allChess().map((p) => h.m.gd.baseIdOf(p.id)));
+    return Object.values(DATA.chess).filter((c) => c.visible && !c.isGolden && c.tier === 1 && h.m.pool.left(c.chessId) >= 1 && !owned.has(c.chessId));
+  };
+  const fullHandSeed = (() => {
+    for (let seed = 4; seed <= 60; seed++) {
+      const h = makeMatch({ mode: 'solo', difficulty: 'NORMAL', seats: [{ seat: 0, playerId: 'p_0', name: 'P', isBot: false, connected: true }], seed }).start();
+      try {
+        const m = h.m;
+        m.setAutoplay(m.order[0], true);
+        h.run(() => m.phase === PHASE.PREP && m.round === 1);
+        m.order[0].lp = 999;
+        h.run(() => m.phase === PHASE.PREP && m.round === 3);
+        const free = m.order[0].hand.filter((x) => x == null).length;
+        if (fillersFor(h).length >= free) return seed;
+      } finally { h.m.dispose(); }
+    }
+    throw new Error('no seed in 4..60 fills a whole hand with tier-1 operators');
+  })();
   for (const human of [false, true]) {
     const seat = human ? { seat: 0, playerId: 'p_0', name: 'P', isBot: false, connected: true } : { seat: 0, playerId: 'ai_0', name: 'AI', isBot: true, connected: true };
-    const h = makeMatch({ mode: 'solo', difficulty: 'NORMAL', seats: [seat], seed: 4 }).start();
+    const h = makeMatch({ mode: 'solo', difficulty: 'NORMAL', seats: [seat], seed: fullHandSeed }).start();
     const m = h.m;
     const ps = m.order[0];
     if (human) assert.ok(m.setAutoplay(ps, true).ok, 'AI 托管 on');
@@ -331,8 +365,9 @@ test('bounty Arts (教鞭): kept after a battle with leaks, used after a perfect
     h.run(() => m.phase === PHASE.PREP && m.round === 3);
     m.lastResults.set(ps.playerId, leaky);
     // a full hand at the prep end with the 教鞭 in it
-    const owned = new Set(ps.allChess().map((p) => m.gd.baseIdOf(p.id)));
-    const fillers = Object.values(DATA.chess).filter((c) => c.visible && !c.isGolden && c.tier === 1 && m.pool.left(c.chessId) >= 1 && !owned.has(c.chessId));
+    const fillers = fillersFor(h);
+    const freeSlots = ps.hand.filter((x) => x == null).length;
+    assert.ok(fillers.length >= freeSlots, `fixture: seed ${m.seed} must offer ${freeSlots} tier-1 fillers, got ${fillers.length}`);
     giveItem(m, ps, WHIP);
     for (let i = 0; ps.hand.some((x) => x == null); i++) give(m, ps, fillers[i].chessId, 'hand');
     const chessBefore = ps.allChess().length;
@@ -671,9 +706,17 @@ test('user: Given a full lineup with its last operator in a crowded hand, When p
 });
 
 test('user: Given equally scored purchases, When buying with limited funds, Then prefer the cheaper offer without overriding a real score advantage', () => {
-  for (const expensive of ['chess_char_3_06_a', 'chess_char_3_05_a']) {
+  // Two tier-3 cards this seed's pool actually holds: 盟约禁用 (config.bans) can ban either one, so they are looked
+  // up instead of hard-coded, and the precondition is asserted before the purchase is scored.
+  const expensivePool = (m) => ['chess_char_3_06_a', 'chess_char_3_05_a'].filter((id) => m.pool.has(id));
+  const poolProbe = makeMatch({ mode: 'solo', seed: 11 }).start().toPrep();
+  const expensives = expensivePool(poolProbe.m);
+  poolProbe.m.dispose();
+  assert.ok(expensives.length > 0, 'fixture: seed 11 must offer at least one of the two tier-3 cards');
+  for (const expensive of expensives) {
     for (const reverse of [false, true]) {
       const { m } = makeMatch({ mode: 'solo', seed: 11 }).start().toPrep();
+      assert.ok(m.pool.has(expensive), `fixture: seed 11 must offer ${expensive}`);
       const ps = m.order[0];
       try {
         for (const p of ps.allChess()) ps.sell(p.uid);

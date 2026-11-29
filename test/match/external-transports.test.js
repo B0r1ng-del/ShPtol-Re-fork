@@ -7,11 +7,18 @@ import { externalConfig } from '../../server/match/externalConfig.js';
 import { httpDecision, StdioAI } from '../../server/ai/transport.js';
 import { exampleServer } from '../../tools/ai/http.mjs';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 // ★ 子进程必须用**真 node**启动，不能用 process.execPath：本 harness 下它是
 //   F:\DeepSeek\DeepSeek Harness.exe（Electron），连 process.stdout.write('HELLO1') 都只回来一个 \r\n，
 //   于是 stdio 传输拿不到任何回包 —— 单跑偶尔过、全量并发必超时（实测 14 例并发红、单跑 16/16 全绿）。
-const NODE_BIN = [process.env.SP_NODE, 'C:/Program Files/nodejs/node.exe', 'C:/Program Files (x86)/nodejs/node.exe']
+// A real Node binary: the PATH lookup covers installs outside Program Files (this machine has node at F:/nodejs),
+// and it stays portable; process.execPath remains the last resort.
+const PATH_NODE = (process.env.PATH ?? '')
+  .split(process.platform === 'win32' ? ';' : ':')
+  .map((d) => join(d, process.platform === 'win32' ? 'node.exe' : 'node'))
+  .find((p) => existsSync(p));
+const NODE_BIN = [process.env.SP_NODE, PATH_NODE, 'C:/Program Files/nodejs/node.exe', 'C:/Program Files (x86)/nodejs/node.exe']
   .find((p) => p && existsSync(p)) ?? process.execPath;
 
 const observation = { v: 'sp-ai/1', id: 'test', public: {}, private: { canReady: true }, context: { kind: 'prep' }, results: [] };

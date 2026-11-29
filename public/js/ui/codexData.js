@@ -27,6 +27,8 @@
 //     所以"可能出现在哪些回合"能算准,而**哪些敌人**填进 S 位是每局洗牌决定的(waves.js 的 TypeSchedule),
 //     所以特殊类只报"回合 4–13 的 S 位",不假装知道具体哪一回合。
 
+import { t, N_ } from '../../../shared/i18n.js';
+
 const arr = (v) => (Array.isArray(v) ? v : Object.values(v && typeof v === 'object' ? v : {}));
 const str = (v) => (typeof v === 'string' && v ? v : '');
 const num = (v, d = null) => (Number.isFinite(v) ? v : d);
@@ -110,20 +112,21 @@ function bondNeedText(b, thresholds) {
   if (!thresholds.length) return '';
   const golden = b.countsGoldenOnly === true;
   const hand = b.countsHand === true;
-  const mode = b.countMode === 'BOARD_AND_DECK' ? '在场或整备区'
-    : b.countMode === 'BOARD_ALL_CHESS' ? '场上全部棋子'
-      : '在场';
-  const who = golden ? '精锐干员' : '干员';
-  const tail = b.maxInactiveBondCount >= 0 ? `（本局最多 ${b.maxInactiveBondCount} 个未激活）` : '';
-  return `${mode}${who} ${thresholds.join(' / ')} 名${hand ? '（含整备区）' : ''}${tail}`;
+  const mode = b.countMode === 'BOARD_AND_DECK' ? t('在场或整备区')
+    : b.countMode === 'BOARD_ALL_CHESS' ? t('场上全部棋子')
+      : t('在场');
+  const who = golden ? t('精锐干员') : t('干员');
+  const tail = b.maxInactiveBondCount >= 0 ? t('（本局最多 {n} 个未激活）', { n: b.maxInactiveBondCount }) : '';
+  // whole sentence, not fragments: docs/I18N.md §1 (markup inside a sentence) — the translator gets the word order
+  return t('{mode}{who} {n} 名{hand}{tail}', { mode, who, n: thresholds.join(' / '), hand: hand ? t('（含整备区）') : '', tail });
 }
 
 // ---- 装备 --------------------------------------------------------------------------------------------------------
 
 /** 装备 `category` 的中文名(数据里是英文枚举)。查不到原样显示,所以新增分类不会变成空白。 */
 export const CATEGORY_NAME = Object.freeze({
-  STAT: '属性', ECONOMY: '经济', BOND: '盟约', RECRUIT: '招募', ON_HIT: '受击',
-  SP: '技力', SURVIVAL: '生存', SET: '套装', MAGIC: '法术', BOND_SIGNATURE: '盟约专属', BOND_GRANT: '给予盟约',
+  STAT: N_('属性'), ECONOMY: N_('经济'), BOND: N_('盟约'), RECRUIT: N_('招募'), ON_HIT: N_('受击'),
+  SP: N_('技力'), SURVIVAL: N_('生存'), SET: N_('套装'), MAGIC: N_('法术'), BOND_SIGNATURE: N_('盟约专属'), BOND_GRANT: N_('给予盟约'),
 });
 
 /** 一件装备(未合并)。 */
@@ -196,10 +199,10 @@ export function itemTree(items) {
     for (const p of prices) {
       const entries = inTier.filter((x) => x.price === p).sort((a, b) => a.name.localeCompare(b.name, 'zh'));
       if (!entries.length) continue;
-      costs.push({ id: `t${t}c${p}`, name: `${p} 费装备`, micro: `COST ${p}`, price: p, entries });
+      costs.push({ id: `t${t}c${p}`, name: t('{p} 费装备', { p }), micro: `COST ${p}`, price: p, entries });
     }
     if (!costs.length) continue;
-    out.push({ id: `t${t}`, name: `${t} 级装备`, micro: `TIER ${t}`, tier: t, count: inTier.length, costs });
+    out.push({ id: `t${t}`, name: t('{tier} 级装备', { tier: t }), micro: `TIER ${t}`, tier: t, count: inTier.length, costs });
   }
   return out;
 }
@@ -212,10 +215,10 @@ export function itemTree(items) {
  * `slot` = 这一档的敌人填的波次占位符(见文件头),`rounds` 由 `slotRounds` 从数据算出,不写死。
  */
 export const ENEMY_RANKS = Object.freeze([
-  { id: 'normal', name: '普通敌人', micro: 'NORMAL', slot: 'N' },
-  { id: 'elite', name: '精英敌人', micro: 'ELITE', slot: 'E' },
-  { id: 'bossless', name: '其他首领级', micro: 'BOSS · NO POOL', slot: null },
-  { id: 'boss', name: '首领', micro: 'BOSS', slot: null },
+  { id: 'normal', name: N_('普通敌人'), micro: 'NORMAL', slot: 'N' },
+  { id: 'elite', name: N_('精英敌人'), micro: 'ELITE', slot: 'E' },
+  { id: 'bossless', name: N_('其他首领级'), micro: 'BOSS · NO POOL', slot: null },
+  { id: 'boss', name: N_('首领'), micro: 'BOSS', slot: null },
 ]);
 
 /**
@@ -229,11 +232,11 @@ export const ENEMY_RANKS = Object.freeze([
  * @type {readonly { id: string, name: string, micro: string, acType: string|null }[]}
  */
 export const ENEMY_SUBS = Object.freeze([
-  { id: 'plain', name: '普通', micro: 'PLAIN', acType: null },
-  { id: 'fly', name: '飞行', micro: 'FLY', acType: 'FLY' },
-  { id: 'element', name: '元素', micro: 'ELEMENT', acType: 'ELEMENT' },
-  { id: 'invisible', name: '隐秘', micro: 'INVISIBLE', acType: 'INVISIBLE' },
-  { id: 'reflection', name: '反射', micro: 'REFLECTION', acType: 'REFLECTION' },
+  { id: 'plain', name: N_('普通'), micro: 'PLAIN', acType: null },
+  { id: 'fly', name: N_('飞行'), micro: 'FLY', acType: 'FLY' },
+  { id: 'element', name: N_('元素'), micro: 'ELEMENT', acType: 'ELEMENT' },
+  { id: 'invisible', name: N_('隐秘'), micro: 'INVISIBLE', acType: 'INVISIBLE' },
+  { id: 'reflection', name: N_('反射'), micro: 'REFLECTION', acType: 'REFLECTION' },
 ]);
 
 /** 一个敌人属于哪一档(外层)。 */
@@ -368,8 +371,8 @@ export function buildCodex(data = {}) {
   // --- 盟约:大小两组;详情走弹窗,所以列表可以紧凑 ---
   const bt = arr(bonds).map(bondEntry).filter(Boolean);
   const bondGroups = [
-    { id: 'core', name: '大盟约', micro: 'CORE', core: true },
-    { id: 'sub', name: '小盟约', micro: 'SUB', core: false },
+    { id: 'core', name: N_('大盟约'), micro: 'CORE', core: true },
+    { id: 'sub', name: N_('小盟约'), micro: 'SUB', core: false },
   ].map((g) => ({ ...g, entries: bt.filter((e) => e.core === g.core).sort(byName) })).filter((g) => g.entries.length);
 
   // --- 装备:级别 → 费用 两级折叠 ---

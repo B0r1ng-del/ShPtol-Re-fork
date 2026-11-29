@@ -57,6 +57,12 @@ import { GameScreen } from './screens/game.js';
 import { preloadBootArt } from './ui/protocolBoot.js';
 import { audio, installAudio } from './audio.js';
 import { installClickSound } from './ui/clickSound.js';
+// ★ 2026-11-21（第 9 轮·项 3）：从离线演示版移植的两件交互件，离线版在 boot() 里同一行调用
+//   （离线 main.js:598 `installProtocolCursor();installInteractionFeedback();`）：
+//   · protocolCursor —— 跟随鼠标的手部指针 + 点按涟漪，纯 DOM，不喷 canvas（用户：「不要用普通鼠标箭头或临时 CSS 圆点代替」）
+//   · interactionFeedback —— 全站点按反馈（click 委托，70ms 去抖，audio.sfx('click')）
+import { installProtocolCursor } from './ui/protocolCursor.js';
+import { installInteractionFeedback } from './ui/interactionFeedback.js';
 import { installLobbyMedia } from './ui/lobbyMedia.js';
 import { settingsStore } from './ui/settings.js';
 import { GuideHost } from './ui/guide.js';
@@ -492,12 +498,14 @@ function startRouteTransition(renderNow) {
 function App() {
   const route = useStore(selectRoute);
   // 画面上正在显示的那个画面比 store 慢一拍：换屏时先让浏览器拍下旧画面，再提交新画面，两次之间做交叉淡化。
-  const [viewRoute, setViewRoute] = useState(route);
+  const [{ viewRoute, loginEntry }, setView] = useState({ viewRoute: route, loginEntry: false });
 
   useEffect(() => {
     if (route === viewRoute) return undefined;
     let alive = true;
-    startRouteTransition(() => { if (alive) setViewRoute(route); });
+    startRouteTransition(() => {
+      if (alive) setView({ viewRoute: route, loginEntry: viewRoute === 'title' && route === 'lobby' });
+    });
     return () => { alive = false; };
   }, [route, viewRoute]);
   const combatActive = useStore((s) => selectRoute(s) === 'game' && s.room?.inMatch === true
@@ -527,7 +535,7 @@ function App() {
   const Screen = crashCount >= 2 && viewRoute !== 'lobby' ? LobbyScreen : SCREENS[viewRoute] || LobbyScreen;
   return html`<div class="app-root">
     <div class="app-bg" aria-hidden="true"></div>
-    ${error ? html`<${ScreenCrashed} error=${error} reset=${reload} />` : html`<${Screen} key=${viewRoute + ':' + reloadKey} />`}
+    ${error ? html`<${ScreenCrashed} error=${error} reset=${reload} />` : html`<${Screen} key=${viewRoute + ':' + reloadKey} loginEntry=${loginEntry && reloadKey === 0} />`}
     <${TrustedNotice} />
     <${ConnectionBanner} />
     <${ToastHost} />
@@ -584,6 +592,10 @@ async function boot() {
   installTrafficMeter();
   // touch / hover / fullscreen classes, zoom-gesture blocking, rotation re-layout (ui/device.js, css/devices.css)
   installDeviceSupport();
+  // ★ 2026-11-21（第 9 轮·项 3）：位置与离线版 main.js:598 对齐 —— 设备支持之后、素材 worker 之前。
+  //   这里装的是「手部指针跟随 + 点按按压特效」和「点击音」，两者都是全站级的，只在 boot 里装一次。
+  installProtocolCursor();
+  installInteractionFeedback();
   // Hashed art a player imported. HTTPS or localhost only; a failure here must not stop boot.
   void registerImportedAssetWorker();
   // A page restored from the back/forward cache has a dead socket and a stale token choice: start over.

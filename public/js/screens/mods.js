@@ -12,7 +12,7 @@
 // A host who wants to change them once the room exists uses 房主配置, which writes the room itself (room.setMods); the
 // two surfaces edit the same MOD_KEYS, so neither can disagree with the other about what a switch means.
 
-import { html, Fragment, Modal, Button, SwitchRow } from '../ui/components.js';
+import { html, Fragment, Modal, Portal, Button, SwitchRow } from '../ui/components.js';
 import { useState } from '../../vendor/hooks.module.js';
 import { t } from '../../../shared/i18n.js';
 import { PACK_AUTHORS } from '../../../shared/constants.js';
@@ -79,6 +79,11 @@ export function ModMenuButton({ class: cls, variant = 'secondary' }) {
       <span class="btn__label">${t('Mod 菜单')}</span>
       ${n ? html`<span class="lo-entry__n num" aria-label=${t('{n} 项已开启', { n })}>${n}</span>` : null}
     <//>
+    ${/* ★ 2026-11-28（用户报「Mod 菜单和设置菜单被破坏，位置错位」）：弹窗必须走 Portal 挂到 body。
+          与 ui/settings.js 的 SettingsButton 同一处缺陷：被渲染成 fragment 的第二个孩子 ⇒ 成为调用方
+          DOM 位置的直接子节点。lobby.js:1082 的 <header class="home-top"> 是 display:flex + absolute，
+          `.modal{position:fixed;inset:0}` 的元素在 flex 容器里仍参与排布，被压成 header 的高度 40px，
+          内容整体溢出到屏幕外。实测把节点移到 body 后高度由 40 恢复为 914。 */''}
     <${ModMenuDialog} open=${open} onClose=${() => setOpen(false)} />
   <//>`;
 }

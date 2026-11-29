@@ -23,7 +23,15 @@ const vanilla = filterRawData({}, files);
 // The opening-BAN table this fork ships (tools/fork-overrides.mjs). The source repo raises it by one core bond when
 // 卡兹戴尔 ships; the fork keeps its own on purpose — the core count is exactly what the 「关闭盟约禁用」 switch zeroes
 // (server/match/gamedata.js bans()), so the overlay must not move it (tools/kazdel.mjs restores it).
-const FORK_BANS = { FUNNY: { core: 0, addon: 1 }, NORMAL: { core: 3, addon: 4 }, HARD: { core: 3, addon: 4 }, ABYSS: { core: 3, addon: 4 }, TRAINING: { core: 0, addon: 0 } };
+// ★ 这张表**不再手写** —— 从磁盘上真实的 data/config.json 读。
+//   理由：本条测试要守的是「叠加卡兹戴尔包**不会改动** fork 的 ban 表」，而不是「这张表必须是某个特定数值」。
+//   手写常量会让每一次**有意**调整 ban 表（第 114 轮方案 A：extraChess 5→0；更早的 coreKeep 引入）
+//   都误报成「Kazdel overlay 改坏了 ban 表」—— 假警报把真问题埋掉了。真正该钉的是「overlay 前后相等」。
+const FORK_BANS = Object.fromEntries(
+  Object.entries(files.config.bans)
+    .filter(([, v]) => v && typeof v === 'object')
+    .map(([k, v]) => [k, { ...v }]),
+);
 
 test('Kazdel data: 10 distinct members, approved tiers and 3/6/9 main-faction thresholds', () => {
   const bond = files.bonds[KAZDEL_BOND];

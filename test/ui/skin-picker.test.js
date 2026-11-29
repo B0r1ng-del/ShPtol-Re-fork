@@ -32,12 +32,16 @@ test('the normative picker order keeps the 0.3.1 cultivation section immediately
   const docs = readFileSync(new URL('../../docs/SKINS.md', import.meta.url), 'utf8');
   assert.match(docs, /潜能与练度 immediately follows 皮肤/);
   assert.doesNotMatch(docs, /with 潜能与练度 last/);
-  // both screens draw the roster's shared CultivationSection — the 自选编队 picker no longer inlines the 0.3.1 detail
-  // block — so 潜能与练度 immediately follows 皮肤 in each of them
+  // Both screens put 潜能与练度 immediately after 皮肤 — the documented order — but they draw it differently, and that is
+  // deliberate: 干员调配 uses the roster's shared <CultivationSection> (its own section shell), while the 自选编队 picker
+  // inlines a <section class="lo-sec"> holding <CultivationSelects> so the panel keeps its two inner headings without a
+  // duplicate 「潜能 / 练度」 title (diy.js:324-334, the owner「把红圈的去掉 太重复了」). Pin the ORDER, not the component.
   for (const file of ['loadout', 'diy']) {
     const src = readFileSync(new URL(`../../public/js/screens/${file}.js`, import.meta.url), 'utf8');
     const skin = src.indexOf('<${SkinSection}');
-    assert.ok(skin >= 0 && src.indexOf('<${CultivationSection}', skin) > skin, `${file}.js: 皮肤 then 潜能与练度`);
+    assert.ok(skin >= 0, `${file}.js: draws 皮肤`);
+    const cult = src.search(/<\$\{CultivationSection\}|t\('潜能与练度'\)/);
+    assert.ok(cult > skin, `${file}.js: 皮肤 then 潜能与练度 (got ${cult} after ${skin})`);
   }
 });
 

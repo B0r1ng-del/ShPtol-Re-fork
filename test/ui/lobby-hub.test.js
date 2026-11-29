@@ -246,7 +246,11 @@ test('official art only: every key the hub and 选择模拟协议 ask for is in 
 });
 
 test('成就统计 card: the lobby’s only statistics entry (no top-bar 统计数据 chip); this browser’s records read without writing, the official trophy medals', () => {
-  assert.match(lobbySrc, /<\$\{AchievementCard\} onOpen=\$\{\(\) => setAchOpen\(true\)\} \/>/);
+  // 用户 2026-11-16「成就统计ui改为和之前game版一样大小放到左下角」: the card moved out of .home-connect into its own
+  // <aside class="home-ach-slot"> (positioned bottom-left at the game's original size), and its onOpen is the named
+  // openAch — which closes the other layers first, then opens 成就统计. Both halves are pinned here.
+  assert.match(lobbySrc, /<aside class="home-ach-slot"><\$\{AchievementCard\} onOpen=\$\{openAch\} \/><\/aside>/);
+  assert.match(lobbySrc, /const openAch = \(\) => \{ closeLayers\(\); setAchOpen\(true\); \};/);
   assert.match(lobbySrc, /achOpen \? html`<\$\{AchievementDialog\} onClose=/);
   assert.doesNotMatch(lobbySrc, /openStats/, 'the 统计数据 page opens from the window’s 查看完整统计 only');
   // 需求方 2026-11-01 反悔了这条：「把图二的也移植过来，位置在主页的右上角」 —— the source fork's MeChip (avatar, name,
@@ -254,7 +258,7 @@ test('成就统计 card: the lobby’s only statistics entry (no top-bar 统计�
   // 需求方 2026-11-14: the chip now opens 我的账号 (ui/account.js), the reference server's own account dialog — its
   // 统计数据 row is what reaches 成就统计, so the two assertions above still hold.
   assert.match(lobbySrc, /function MeChip\(\{ me, onOpen \}\)/, 'the top-bar name chip (需求方 2026-11-01)');
-  assert.match(lobbySrc, /<\$\{MeChip\} me=\$\{me\} onOpen=\$\{\(\) => setAcctOpen\(true\)\} \/>/, 'it opens 我的账号');
+  assert.match(lobbySrc, /<\$\{MeChip\} me=\$\{me\} onOpen=\$\{openAcct\} \/>/, 'it opens 我的账号');
   assert.match(lobbySrc, /<\$\{AccountDialog\} open=\$\{acctOpen\}/, 'the account dialog is mounted');
   assert.match(lobbySrc, /onStats=\$\{\(\) => \{ setAcctOpen\(false\); setAchOpen\(true\); \}\}/, 'its 统计数据 opens 成就统计');
   assert.doesNotMatch(lobbySrc, /stats-entry/, 'no 统计数据 chip: that page is the window’s 查看完整统计 only');
@@ -636,8 +640,14 @@ test('official versions (DESIGN §35.23): the cards of the version shown, the wa
   assert.match(lobbySrc, /\.\.\.\(mode === 'solo' && soloFree && soloTimed === true \? \{ soloUnlimited: true \} : \{\}\),/);
   assert.match(lobbySrc, /const shownSolo = fallbackDifficulty\(solo, difficulty\);/);
   assert.match(lobbySrc, /const pickDifficulty = \(d\) => \{ setDifficulty\(d\); savePref\('lobby\.difficulty', d\); \};/, 'the pref changes only on a pick');
-  assert.match(lobbySrc, /<\$\{VersionSwitch\} \/>\s*<\$\{ResumeMatchButton\} \/>/, 'the chip before 恢复本机对局');
+  // The version is shown in the hub's centre line as a quiet 「· 版本名」 next to the difficulty, not as a chip in the
+  // top-right pair: that slot now belongs to 恢复本机对局 alone (screens/lobby.js renders <ResumeMatchButton/> without a
+  // VersionSwitch sibling; versionPicker.js's VersionSwitch is no longer mounted there). What still has to hold is that
+  // the name is drawn at all, and only when a version is actually chosen.
+  assert.match(lobbySrc, /<\$\{ResumeMatchButton\} \/>/, '恢复本机对局 is still mounted');
   assert.match(lobbySrc, /data-testid="hub-version"/);
+  assert.match(lobbySrc, /version !== DEFAULT_VERSION \? html`<div class="hub-center__ver" data-testid="hub-version">· \$\{versionLabel\(version\)\}<\/div>` : null/,
+    'the version label appears only when one is chosen');
 });
 
 test('统计数据 replay wait (screens/stats.js ReplayWait): 返回统计 always, 重试 for a failed set outside a room, the line of each case', () => {

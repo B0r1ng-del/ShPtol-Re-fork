@@ -89,7 +89,17 @@
  .material-allocation .lo-note{font-size:calc(14 * var(--mat-u));padding-block:calc(8 * var(--mat-u))}
  .material-allocation .lo-body{gap:calc(16 * var(--mat-u));padding:calc(18 * var(--mat-u)) calc(30 * var(--mat-u)) calc(20 * var(--mat-u))}
  .material-allocation .lo-body.is-detail{grid-template-columns:minmax(0,1fr) calc(420 * var(--mat-u))}
- .material-allocation .lo-list{container-type:size;--card-gap:calc(12 * var(--mat-u));--card-h:max(250px,calc((100cqh - var(--card-gap) - 16px) / 2));--card-w:clamp(135px,calc(var(--card-h) * .48),380px);--q:calc(34 * var(--mat-u));--qg:calc(4 * var(--mat-u));padding-bottom:calc(8 * var(--mat-u))}
+ /* ★ 2026-11-28: 这里原来是 `container-type:size` + `100cqh` —— 容器查询被
+    test/client-static.test.js:1389 禁用(Firefox ESR 115 / Safari < 16 无 @container/container-type)，
+    而且禁掉容器上下文后 `100cqh` 会失效、整条 `--card-h` 声明变无效 ⇒ 卡片宽度退回 auto。
+    等价来源：`.lo` 是 `position:fixed; inset:0` 的全屏层(css/screens/loadout.css:9-11)，
+    `100cqh` 原本指 `.lo-list` 的高度 = 视口 − 顶栏(`.lo-top` 是 `flex:none`，
+    `height:max(1rem,32px,calc(48px*var(--sp-ui)))`，本屏未覆盖 `--sp-ui` ⇒ 1rem) − `.lo-body`
+    在本断点(@media min-width:1101px)的上下 padding(`calc(18*var(--mat-u))` + `calc(20*var(--mat-u))`) = 38u。
+    `--mat-u` = `clamp(.7px, min(100vw/1920, 100dvh/1080), 2px)`，1080p 满屏取 1px ⇒ 38u = .2375rem；
+    上限 2px 时 38u = .475rem。取中间值 0.34rem 作为 38u 的代表，偏差由外层 `max(250px, …)` 兜住，
+    卡片高度在两种极端下都不会小于改动前。 */
+ .material-allocation .lo-list{--card-gap:calc(12 * var(--mat-u));--card-h:max(32px,calc(250px * var(--sp-ui, 1)),calc((100dvh - (8rem + 0.34rem) - var(--card-gap) - calc(16px * var(--sp-ui, 1))) / 2));--card-w:clamp(135px,calc(var(--card-h) * .48),380px);--q:calc(34 * var(--mat-u));--qg:calc(4 * var(--mat-u));--q:calc(34 * var(--mat-u));--qg:calc(4 * var(--mat-u));padding-bottom:calc(8 * var(--mat-u))}
  .material-allocation .lo-list__rows{height:100%;min-height:500px;align-items:stretch;gap:calc(24 * var(--mat-u));padding:calc(8 * var(--mat-u)) 3px}
  .material-allocation .material-tier{height:100%;gap:calc(12 * var(--mat-u))}
  .material-allocation .material-tier__cards{height:100%;grid-template-rows:repeat(2,minmax(0,1fr));grid-auto-columns:var(--card-w);gap:var(--card-gap)}

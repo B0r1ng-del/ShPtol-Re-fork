@@ -91,7 +91,11 @@
 .operator-detail .dgarrison__k{display:none;}.operator-detail .dgarrison__head{margin:0 0 10px;padding:0;border:0;}
 .operator-detail .dgarrison__type{background:#08ae91;color:#062e28;border:0;border-radius:4px;padding:3px 9px;font-size:clamp(13px,1.22vw,28px);line-height:1.25;}
 .operator-detail .dgarrison__icon{width:1em;height:1em;filter:brightness(0);}.operator-detail .dgarrison__text .rt-mint{color:#00b4e5;}
-.operator-detail .dsec--equip:has(.dempty){display:none;}
+/* ★ 2026-11-28: 原 `.operator-detail .dsec--equip:has(.dempty){display:none}` 换成 `.is-empty` 显式类。
+   ui/detailPanel.js:520-522 里 `.dempty` 只在 `items.length === 0` 那个分支渲染，而同一个元素拼的是
+   `cx('dsec--equip', !items.length && 'is-empty')` ⇒ 两者同真同假。`:has()` 另被
+   test/client-static.test.js:1384 禁用(Firefox ESR 115 / Safari < 15.4 解析错误)。 */
+.operator-detail .dsec--equip.is-empty{display:none;}
 .uframe__outer{fill:#ffffff0a;stroke:#fff;stroke-dasharray:none;}.uframe__corner{stroke:#fff;stroke-width:1.5px;}
 @media(max-width:1000px){
  .gm{--operator-panel-width:min(420px,49vw,68vh);--shop-base-unit:min(.076389vw,.192901vh);--shop-width-fraction:.84;--shop-level-width:.6rem;--shop-level-height:.68rem;--corner-size:30px;--corner-icon:20px;}

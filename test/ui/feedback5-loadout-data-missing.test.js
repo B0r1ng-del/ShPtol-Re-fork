@@ -78,7 +78,10 @@ test('the screen: the import asks importRefusal before parsing or applying anyth
   }
   assert.ok(!/if \(!ready\)/.test(body), 'one guard for both cases');
   assert.match(src, /const lost = ready \? missingGameData\(tab\) : \[\];/);
-  assert.match(src, /: lost\.length \? html`<\$\{DataMissing\} files=\$\{lost\} \/>` : tab === 'diy'/);
+  // the tab chain keeps growing (items / ownership / loadout / diy …), so pin the two facts that matter instead of the
+  // whole ternary: the render is guarded by `lost.length`, and 干员数据缺失 replaces the tab's own body with DataMissing.
+  assert.match(src, /lost\.length \? html`<\$\{DataMissing\} files=\$\{lost\} \/>`/, 'lost data shows DataMissing');
+  assert.match(src, /const lost = ready \? missingGameData\(tab\) : \[\];/, 'lost = only what is missing once loaded');
 });
 
 test('the message names the files and what to try, in Chinese and in English', () => {

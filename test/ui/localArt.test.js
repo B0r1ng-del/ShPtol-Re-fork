@@ -59,8 +59,8 @@ describe('local-client art fallbacks', () => {
     assert.deepEqual(pages.map((p) => p.key), ['autochess_home_1', 'autochess_home_2', 'autochess_shop_1', 'autochess_handbook_4'], 'reading order, missing pages skipped');
     assert.deepEqual(pages.map((p) => p.chapter), [0, 0, 1, 2]);
     assert.equal(GUIDE_CHAPTERS.reduce((n, c) => n + c.pages.length, 0), 19, 'the 19 official tutorial pages');
-    assert.equal(tierChipUrl(3), '/assets/local/ui/battle/img_chess_level_3.png');
-    assert.equal(tierChipUrl(4), null, 'CSS fallback');
+    assert.equal(tierChipUrl(3), '/assets/ui/shopCard/cardLevel/cardLevel_3.png');
+    assert.equal(tierChipUrl(4), '/assets/ui/shopCard/cardLevel/cardLevel_4.png');
     assert.equal(localAsset('guide', 'autochess_home_9'), null);
     assert.equal(localAsset('nope', 'x'), null);
   });
@@ -76,7 +76,10 @@ describe('local-client art fallbacks', () => {
     const { tierChipUrl } = await import('../../public/js/ui/components.js');
     for (const id of EMOTES) assert.equal(emoteArtUrl(id), null);
     assert.deepEqual(guidePages(), []);
-    assert.equal(tierChipUrl(1), null);
+    assert.equal(tierChipUrl(0), '/assets/ui/shopCard/cardLevel/cardLevel_0.png');
+    assert.equal(tierChipUrl(1), '/assets/ui/shopCard/cardLevel/cardLevel_1.png');
+    assert.equal(tierChipUrl(6), '/assets/ui/shopCard/cardLevel/cardLevel_6.png');
+    assert.equal(tierChipUrl(99), '/assets/ui/shopCard/cardLevel/cardLevel_6.png');
   });
 
   test('the real manifest (when extracted) lists all 36 emotes and all 19 guide pages', { skip: !safeRead() && 'no data/local-assets.json' }, () => {

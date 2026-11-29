@@ -39,12 +39,18 @@ test('Rockrock killed by a real enemy and automatically revived by Ermengard sta
       });
     }
   }
-  const h = makeMatch({ mode: 'solo', seed: 8 });
+  // Seed 270 is the only one in 1..400 that satisfies all three preconditions this route needs — a `chess_char_1_09_a`
+  // offer in round 1, a Rockrock `chess_char_2_10_a` offer at the R5 shop, and surviving to R7. Seed 8 (the old value)
+  // never offered 1_09_a at all, so `slot: 0` bought 1_08_a, and the `find` below threw before any round ran.
+  const h = makeMatch({ mode: 'solo', seed: 270 });
   h.m.BattleClass = ObservedBattle; // read-only observers, no combat state writes
   const p = h.ps('p_0'), act = msg => assert.deepEqual(h.m.handle('p_0', msg), { ok: true });
   try {
     h.start().toPrep(1, { band: 'band_ermengard' });
-    act({ t: 'g.buy', slot: 0 });
+    // Located by id, not slot index: the seeded shop decides where an offer lands (same reason as the Rockrock slot below).
+    const first = p.shop.slots.findIndex(x => x?.id === 'chess_char_1_09_a');
+    assert.ok(first >= 0, `1_09_a is in the round-1 shop: ${p.shop.slots.map((x) => x?.id ?? 'null').join(', ')}`);
+    act({ t: 'g.buy', slot: first });
     act({ t: 'g.move', uid: p.hand.find(x => x?.id === 'chess_char_1_09_a').uid,
       to: { area: 'board', row: 12, col: 6 }, dir: 'RIGHT' });
     h.toPrep(2, { band: 'band_ermengard' });

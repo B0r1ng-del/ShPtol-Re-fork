@@ -55,6 +55,6 @@ export const EXPANDED_CONTRACTS=Object.freeze([
   ['benefitRelay','战损接棒','FALLEN COMRADES','plus',150,null,{trigger:'deathRelay',cooldown:12,maxTriggers:3,sp:2}],
   ['benefitOpening200','全线策应','FRONTLINE RESONANCE','signal',200,null,{trigger:'opening',sp:4,maxTriggers:1}],
   ['benefitShield200','应急护壁','EMERGENCY BULWARK','shield',200,null,{trigger:'lowHpShield',hpBelow:.35,hpRatio:.1,duration:5,maxTriggers:2}],
- ].map(([id,name,nameEn,icon,minScore,profession,rule])=>({id,name,nameEn,icon,minScore,points:0,set:benefit,benefit:true,
+ ].map(/** @param {any[]} r */ ([id,name,nameEn,icon,minScore,profession,rule])=>({id,name,nameEn,icon,minScore,points:0,set:benefit,benefit:true,
   supportProfession:profession,effect:{supportProtocol:{...rule,profession}},excludes:['benefitOpening','benefitOpening200','benefitRelay','benefitSquadSP'].includes(id)?['benefitOpening','benefitOpening200','benefitRelay','benefitSquadSP'].filter(other=>other!==id):id==='benefitShield'?['benefitShield200']:id==='benefitShield200'?['benefitShield']:[]})),
 ]);

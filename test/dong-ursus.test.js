@@ -145,11 +145,19 @@ describe('二.3 东国 / 乌萨斯: 两个开关，按盟约切分', () => {
   test('the bond weights are the mod-authored ones regardless of the two switches', () => {
     // ★ 权重覆盖动的是**官方**盟约（远见/奇迹/迅捷/精准/灵巧/协防），不属于东国或乌萨斯任何一包 ——
     //   把它挂在任一开关上都说不通（关「东」不该改远见的权重），所以它**不随开关变化**。
+    // ★ 数值本身不在这里钉死 —— 断言的是「四个开关组合下取值一致」，这才是本条测试的题目（不随开关变化）。
+    //   emptyShip 原先写死 10，第 114 轮按 ban 模拟器对齐改成 0（tools/dong-ursus-content.mjs
+    //   BOND_WEIGHT_OVERRIDES，用户选定方案 A）；钉死数字会让「改 ban 权重」误报成「开关失效」。
+    const base = none().bonds;
     for (const g of [none(), only(DONG), only(URSUS), both()]) {
-      assert.equal(g.bonds.visiShip.weight, 2.5, 'visiShip');
-      assert.equal(g.bonds.miraShip.weight, 2.5, 'miraShip');
-      assert.equal(g.bonds.swiftShip.weight, 45, 'swiftShip');
-      assert.equal(g.bonds.emptyShip.weight, 10, 'emptyShip');
+      for (const id of ['visiShip', 'miraShip', 'swiftShip', 'emptyShip']) {
+        assert.equal(g.bonds[id].weight, base[id].weight, `${id}: the override does not move with the two switches`);
+      }
     }
+    // 那两条数值另有出处（tools/dong-ursus-content.mjs 的 BOND_WEIGHT_OVERRIDES），此处只钉与 ban 无关的两条。
+    assert.equal(base.visiShip.weight, 2.5, 'visiShip');
+    assert.equal(base.miraShip.weight, 2.5, 'miraShip');
+    assert.equal(base.swiftShip.weight, 45, 'swiftShip');
+    assert.equal(base.emptyShip.weight, 0, 'emptyShip: 协防 is never drawn by the ban draw (plan A)');
   });
 });

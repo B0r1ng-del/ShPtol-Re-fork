@@ -25,7 +25,7 @@
 // 异形屏适配 (ui/screenFit.js): imported here, ahead of main.js's first render, so the stored offsets are on at boot.
 
 import { useEffect, useLayoutEffect, useRef, useState } from '../../vendor/hooks.module.js';
-import { html, Modal, Button, Icon, MicroLabel, Tooltip, confirmDialog, NumberStepper } from './components.js';
+import { html, Modal, Portal, Button, Icon, MicroLabel, Tooltip, confirmDialog, NumberStepper } from './components.js';
 import { GIcon } from './gameComponents.js';
 import { useStore, savePref, store } from '../store.js';
 import { settingsStore } from './settingsStore.js';
@@ -701,6 +701,18 @@ export function SettingsModal({ open, onClose }) {
  */
 export function SettingsButton({ class: cls, size = 'sm', variant = 'ghost', label = t('设置'), square = false }) {
   const [open, setOpen] = useState(false);
+  // ★ 2026-11-28（用户报「设置菜单位置错位、弹出面板被压成一条」）：弹窗必须走 Portal 挂到 body。
+  //
+  //   原写法把 `<SettingsModal>` 作为 fragment 的第二个孩子，与 `<Button>` 并列 ⇒ 它成了
+  //   调用方 DOM 位置的**直接子节点**。而调用点 lobby.js:1082 是 `<header class="home-top">`，
+  //   那是 `display:flex` 且 `position:absolute`：`.modal{position:fixed;inset:0}` 的元素在 flex
+  //   容器里仍参与主轴排布，`align-items` 把它压成 header 的高度。
+  //   实测（1910×914 视口）：`.settings-veil` 的 getBoundingClientRect().height = **40**（= home-top 高度），
+  //   而它的子元素 `.settings-modal` 是 914 ⇒ 内容整体溢出到 y=-411，弹出屏幕外。
+  //   决定性对照：把同一节点 `document.body.appendChild(veil)` 后高度立刻变回 **914**，移回去又回到 40。
+  //
+  //   为什么用 components.js 的 Portal 而不是 ui/portalLite.js：后者是「手写 render 到独立 root」的老实现，
+  //   子树拿不到发起方的 ref（boxRef.current 恒 null），Modal 会炸；Portal 底层是 createPortal，ref 正常。
   return html`<${Button} variant=${variant} size=${size} square=${square} class=${cx('settings-btn', cls)} onClick=${() => setOpen(true)}
       title=${t('设置')} aria-label=${t('设置')} data-testid="settings-btn"><${GIcon} name="gear" class="btn__icon" />${square ? null : label}<//>
     ${open ? html`<${SettingsModal} open=${true} onClose=${() => setOpen(false)} />` : null}`;

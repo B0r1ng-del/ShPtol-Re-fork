@@ -34,11 +34,16 @@
 // Texts go through t() (docs/I18N.md); the module-level tables hold msgids (N_) translated where they are shown, the
 // config.json mode texts come localized from data.js.
 
+// 需求方 2026-11-16：「加入同盟」整块（密钥输入 + 最近同盟 + 加入同盟 + 观战 + 提示）从主界面隐藏。
+// 只隐藏入口，不删逻辑 —— 相关 state（code / busy / recent）、join() / spectate()、join-panel 样式全部保留，
+// 将来要恢复只需把下面这个开关改回 true。
+const SHOW_JOIN_ALLIANCE = false;
+
 import { TestMark } from '../ui/testConsole.js';
 import { ResumeMatchButton } from '../ui/resumeMatch.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
-import { DIFFICULTIES, DIFFICULTY_NAMES, DIFFICULTY_COLORS, ROOM_CODE_LEN, MAX_SEATS, MAX_SPECTATORS, modeIdFor, ERR, ULTIMATE_SEATS, ULTIMATE_DIFFICULTY } from '../../../shared/constants.js';
-import { html, confirmDialog, Button, Icon, MicroLabel, AvatarFrame, doctorNo, Modal, PingPill, Spinner, DifficultyIcon, TextField } from '../ui/components.js';
+import { DIFFICULTIES, DIFFICULTY_NAMES, DIFFICULTY_COLORS, ROOM_CODE_LEN, MAX_SEATS, MAX_SPECTATORS, modeIdFor, ERR, ULTIMATE_SEATS, ULTIMATE_DIFFICULTY, APP_VERSION } from '../../../shared/constants.js';
+import { html, confirmDialog, Button, Icon, MicroLabel, AvatarFrame, doctorNo, Modal, PingPill, Spinner, DifficultyIcon, TextField, Panel, Tooltip, useLeaving } from '../ui/components.js';
 import { Sprite, Img } from '../ui/gameComponents.js';
 import { uiUrl } from '../ui/assetUrls.js';
 import { peekStatsRecords, trophyMedalOf, aggregateStats, recordsOfSeason } from '../ui/stats.js';
@@ -47,7 +52,9 @@ import { NameCardLayer, namecardOf } from '../ui/namecards.js';
 import { AccountDialog } from '../ui/account.js';
 import { cardStore } from '../ui/seatArt.js';
 import { levelProgress, levelOf } from './settle.js';
-import { OwnBackdrop, LobbyScene, LobbyMediaButton } from '../ui/lobbyMedia.js';
+import { OwnBackdrop, LobbyScene } from '../ui/lobbyMedia.js';
+import { LobbyScene as DemoLobbyScene } from '../ui/lobbyScene.js';
+import { HomeMusicMenu } from '../ui/homeMusicMenu20261102.js';
 import { toast, toastError } from '../ui/toasts.js';
 import { GuideButton, openGuide } from '../ui/guide.js';
 import { RadarScene, CreateArt, JoinArt } from '../ui/allyArt.js';
@@ -61,7 +68,7 @@ import { SweepReport } from './sweep.js';
 import { Emblem } from './title.js';
 import { SettingsButton } from '../ui/settings.js';
 import { PwaInstallButton, detectFeatures, useMediaQuery, SHORT_SCREEN_QUERY } from '../ui/device.js';
-import { LoadoutButton } from './loadout.js';
+import { LoadoutButton, openLoadout } from './loadout.js';
 import { ModMenuButton } from './mods.js';
 import { modsOn } from '../ui/mods.js';
 import * as roomMods from '../roomMods.js';
@@ -797,7 +804,7 @@ export function AllianceSelect({ onClose, onCreate, difficulty = 'FUNNY', mode =
 }
 
 /** Lobby screen component. */
-export function LobbyScreen() {
+export function LobbyScreen({ loginEntry = false } = {}) {
   const conn = useStore((s) => s.connection, shallowEqual);
   const me = useStore((s) => s.me, shallowEqual);
   useData('config', 'assets');
@@ -856,6 +863,18 @@ export function LobbyScreen() {
   const [recent] = useState(recentRooms);
   const marks = loadPref('recentTestRooms', []);
   const [sweepOpen, setSweepOpen] = useState(false);
+  // ★ 2026-11-17（用户第三条）：S.W.E.E.P. 的退场动画。
+  //   sweep.css:9 只有 `sw-in 200ms`（进入），没有退场 —— 点返回是一次硬切。
+  //   这里用项目既有的 useLeaving（components.js:446）把卸载延后 200ms，
+  //   让 .modal__box.sweep 的 sw-out 播完；paused/occluded 仍按 sweepOpen 判断，
+  //   所以退场期间场景保持暂停，不会出现「动画在播但背景又跑起来」的错位。
+  //   ★ 2026-11-17（第 7 轮·闪动修复）：show 现在同时充当「主页该不该重新进场」的闸门
+  //   （见下面 overlayBusy / overlayFullscreen）。时长仍取 200ms：sw-out 与 .modal.is-leaving
+  //   的 modal-fade-out 都是 180ms，200ms 留 20ms 余量正好，不能更长 —— 更长会让遮罩已透明
+  //   而场景仍被 occluded 藏着，中间露出一段没有背景的空档。
+  const sweepLeave = useLeaving(sweepOpen, 200);
+  // 背景替换（用户 2026-11-16，移植自离线演示版）：弹窗开关 + 目录。
+  const [bgOpen, setBgOpen] = useState(false);
   const [achOpen, setAchOpen] = useState(false);
   const [acctOpen, setAcctOpen] = useState(false);
   const [coarse] = useState(() => detectFeatures().coarse);
@@ -888,13 +907,36 @@ export function LobbyScreen() {
   const [allyMode, setAllyMode] = useState('coop');
   // 两个危机合约入口（banner 卡）单独取出：它们不跟三张模式卡排一行，而是合并成一条通栏横幅。
   const crisisCards = MODE_CARDS.filter((c) => c.banner);
+  /* 浮层互斥：主页七个浮层（同盟方式 / 模拟协议 / 危机入口 / 危机选约 / SWEEP / 成就 / 个人档案）
+     原本各管各的 state，没有任何一处负责「先关掉别的」。于是脚本连续点击就能让两个弹窗同时存在，
+     实测量到 proto + ally 并存、互相盖住又盖住主页按钮 —— 用户看到的现象是「点不动」。
+
+     这里不引入新状态：openMode 本来就是三张模式卡的统一入口，把「关掉其他」放在它开头，
+     再让另外三个绕开它的直接入口（SWEEP / 成就 / 档案，见 home-report、home-ach-slot、MeChip）
+     也调用 closeLayers，就形成一个单一收敛点，以后新增浮层只需往 closeLayers 里加一行。
+     ⚠ 不能写成各自 setXxx(false) 散落在点击处 —— 那正是最初漏掉的原因。 */
+  const closeLayers = () => {
+    setAllyOpen(false);
+    setProtoOpen(null);
+    setCrisisEntry(null);
+    setCrisisReturned(false);
+    setCrisisSkin(null);
+    setSweepOpen(false);
+    setAchOpen(false);
+    setAcctOpen(false);
+  };
   const openMode = (m) => {
+    closeLayers();
     if (m === 'solo') { setProtoOpen(m); return; }
     // 危机合约: its own page (ui/crisisSelect.js) — the contract is assembled there, and only a checked one comes back
     if (m === 'crisis') { setCrisisEntry('main'); return; }
     if (m === 'crisisArc') { setCrisisEntry('arclight'); return; }
     setAllyMode(m); setAllyOpen(true);
   };
+  /* 三个绕开 openMode 的入口也走同一个收敛点。 */
+  const openSweep = () => { closeLayers(); setSweepOpen(true); };
+  const openAch = () => { closeLayers(); setAchOpen(true); };
+  const openAcct = () => { closeLayers(); setAcctOpen(true); };
   const pickDifficulty = (d) => { setDifficulty(d); savePref('lobby.difficulty', d); };
   // 扩展模拟 has one difficulty (the server forces ULTIMATE_DIFFICULTY): its page shows AC-4 alone and a card click
   // changes no state — the guard sits here, at the one place both mounts pass their picks through
@@ -960,72 +1002,186 @@ export function LobbyScreen() {
     store.set((s) => ({ session: { ...s.session, entered: false } }));
   };
 
-  return html`<div class="screen lobby-screen lobby-hub">
-    <${HubBackdrop} />
-    <header class="topbar">
-      <div class="topbar__left">
-        <${Button} variant="ghost" size="sm" icon="chevronLeft" onClick=${backToTitle} title=${t('返回标题')}>${t('返回')}<//>
-        <${PingPill} ms=${conn.ping} online=${online} />
-        <span class="topbar__sep" aria-hidden="true"></span>
-        <div class="topbar__tools">
-          <${NoticesButton} />
-          <${SettingsButton} class="lobby-settings" variant="secondary" square=${true} />
-          <${GuideButton} class="lobby-guide" variant="secondary" square=${true} />
-          ${/* Forge 工坊（需求方 2026-10-24，2026-10-25 复报「入口也没了」）：跳**插件工作台** `/studio/`
-               （不是 editor/ 那个独立进程）。地址由服务端的 `/api/studio-link` 给（本机带 key、局域网不带）；
-               没有工作台时 `studioLinkUrl()` 为 null，这一整个按钮就不画 —— 点了 404 的按钮不如不画。
-               v0.3.2 合并时这段渲染被删（`studioLinkUrl` 与注释都还在，所以 lint 不报），这次连同它的取值一起接回来。 */
-            studioHref ? html`<a class="btn btn--secondary btn--square lobby-forge" href=${studioHref} target="_blank" rel="noopener noreferrer"
-              title=${t('Forge 工坊')} aria-label=${t('Forge 工坊')} data-testid="forge-link"><${Icon} name="hammer" /></a>` : null}
-          <${LobbyMediaButton} />
-          <${PwaInstallButton} class="lobby-pwa" square=${true} />
-        </div>
-      </div>
-      <div class="topbar__right">
-        <${VersionSwitch} />
-        <${ResumeMatchButton} />
-        ${/* Mod 菜单 (fork, 需求方 2026-10-16): the 内容包 switches' own dialog, beside 干员调配 as asked. The five
-             game-rule switches are NOT here — they live in 房主配置 → 对局选项. `-X theirs` dropped this render (the
-             import survived), which is why the hub lost the button after the v0.3.2 merge (需求方 2026-10-25 报). */ ''}
-        <${ModMenuButton} class="lobby-modmenu" />
-        <${MeChip} me=${me} onOpen=${() => setAcctOpen(true)} />
-      </div>
+  // ★ 2026-11-17（第 4 轮·全局排查）：把「场景该不该暂停 / 该不该隐藏」收成一处置算。
+  //   原来是在模板里手写两串 || 表达式，每加一个全屏界面就得记得补两处 ——
+  //   这正是 sweepOpen 曾经漏掉、导致退出后立绘残缺的根因（漏一个就永久错一个）。
+  //   现在只有这一张表，新增浮层加一行即可；漏不掉。
+  //   paused   = 任何遮住主页的浮层（省帧，且让视差归零）
+  //   occluded = 只有「真正全屏盖住」的才隐藏场景（普通弹窗不藏背景与助理）
+  //   实测过的真实状态来源（不要臆造变量名）：
+  //   bgOpen 背景替换 / allyOpen 选择同盟方式 / protoOpen 选择模拟协议 / crisisEntry 危机合约入口 /
+  //   crisisSkin 危机合约选关 / acctOpen 个人档案 / achOpen 成就 / sweepOpen S.W.E.E.P. /
+  //   干员调配与统计是独立的 Host（LoadoutHost / StatsHost），不在本组件里，故由下面的
+  //   html 属性 sp-loadout-open 与它们自己的 overlay 负责，不重复计入。
+  // ★ 2026-11-17（第 7 轮·S.W.E.E.P. 返回主界面闪动）：S.W.E.E.P. 一律按 `sweepLeave.show` 计，
+  //   不是 `sweepOpen`。实测证据（浏览器逐帧采样 40 帧）：点返回那一帧 `sweepOpen` 立刻为 false，
+  //   而 `.modal__box.sweep` 还要留在 DOM 里 180ms 播 sw-out —— 于是「主页进场 / 场景回场 / 遮罩退场」
+  //   三套动画在同一段 160~240ms 里各跑各的，两层 UI 叠在一起又被 72% 黑遮罩压暗，肉眼就是闪一下。
+  //   改用 show 后，浮层真正卸完才轮到场景回场，两段相位串行而不是并联。
+  //   ★ S.W.E.E.P. 的两个口径，各管一件事 ——
+  //     paused     = show  （退场那 200ms 里场景照旧停着，不会「动画在播但背景又跑起来」）
+  //     occluded   = open  （场景必须和遮罩同时回场；若也按 show 拖到 200ms，遮罩 157ms 就透明了，
+  //                          中间 40~60ms 会露出一块没有背景的空档 —— 实测 sample c47~c59 scene 恒为 0）
+  //   ★ 原来还有第三个量 enterTick = show（主页进场等浮层卸完再重播），随 data-enter-anim
+  //     那套机制一起删除 —— 返回主页已不再重播进场动画。
+  //   两者相差的只是「谁晚一点」，不会互相打断。
+  const sweepUp = sweepLeave.show;
+  const overlayBusy = bgOpen || allyOpen || !!protoOpen || !!crisisEntry || !!crisisSkin
+    || acctOpen || achOpen || sweepUp;
+  // ★ 第 45 轮（用户：「从 sweep 返回主界面就会闪，其他界面不会」）。
+  //   ⚠ 这里**不能**把 occluded 也改成 sweepUp —— 第 7 轮已实测过：
+  //     occluded 按 show 拖 200ms 会让「遮罩 157ms 已透明、背景还没回场」，
+  //     中间 40~60ms 露出没有背景的空档（sample c47~c59 scene 恒为 0），更闪。
+  //   真正的矛盾在别处（见 sceneCtl 下方的 settle 处理与 lobbyScene 的 paused 语义）：
+  //     paused=true 时 canvas **停止重绘但保留最后一帧**，所以 200ms 退场期间画面不至于空。
+  //   保持第 7 轮的正确口径不变，只在下方给「canvas 恢复」补一个与遮罩对齐的时机。
+  const overlayFullscreen = !!protoOpen || !!crisisEntry || !!crisisSkin || !!sweepOpen;
+  const sceneCtl = { paused: overlayBusy, occluded: overlayFullscreen };
+  // ★ 返回主页不重播进场动画：原 [data-enter-anim] + home-enter 那套已整条删除。
+  //   为什么删：那组 340ms 交错规则由 data-enter-anim 触发，而该属性在**任何浮层关闭**
+  //   （overlayBusy 由 true → false，即 prevBusy 边沿）时都会被置上，于是从同盟模拟 /
+  //   单人模拟 / 背景选择 / S.W.E.E.P. / 危机合约等任意界面返回主页，整片 UI（含主界面助理）
+  //   都会重播一次淡入，肉眼看像重新加载。
+  //   实测证据（1256×774，逐帧采 .home-top 的 getComputedStyle）：
+  //     · 浮层返回：data-enter-anim="1"、animationName=home-enter、340ms、opacity 首帧 0 → 1
+  //     · 登录页进主页 / 返回标题再进主页：data-enter-anim 恒 undefined、
+  //       animationName=login-home-rise、560ms、delay 120ms
+  //   ⇒ 受影响的只有「浮层返回」这一条路径；登录进场走的是下面的 data-login-enter，
+  //     与上面那组规则无关，所以整条切除是安全的。
+  //   主页各区块是**常驻**的（从浮层返回时元素从未卸载），删掉重播后返回就是直接撤掉浮层，
+  //   不再有「像重新加载」的观感 —— 这正是期望行为。
+  //
+  //   ★ 保留 loginEntering：它驱动「登录页 / 标题页 → 主页」的进场动画（data-login-enter），
+  //     那条链一点都不能动。
+  const [loginEntering, setLoginEntering] = useState(() => loginEntry && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  useLayoutEffect(() => {
+    if (!loginEntering) return;
+    const timer = setTimeout(() => setLoginEntering(false), 1560);
+    return () => clearTimeout(timer);
+  }, [loginEntering]);
+
+  // Login has its own entrance; the attribute is dropped once the 1560ms timer above settles.
+  return html`<div class="screen lobby-screen lobby-home home-overhaul"
+    data-login-enter=${loginEntering ? '1' : undefined}>
+    ${null/*
+      ★ 2026-11-16（用户第 4 条）：paused 与 occluded 必须分开。
+        paused   = 暂停干员动画（任何弹窗打开都应该，省帧）
+        occluded = 整个场景隐藏（只有真正全屏覆盖时才该如此）
+        原来两者绑成一个 props，导致点头像(acctOpen)这类普通弹窗也把背景+助理藏掉，
+        而 header/菜单仍然显示 —— 正是用户看到的「背景和助理消失、其他 UI 残留」。
+    */}
+    <${DemoLobbyScene}
+      paused=${sceneCtl.paused}
+      occluded=${sceneCtl.occluded}
+      ${/* ★ 第 45 轮：sweep 退场那 200ms 让背景**即时回场**（transition:none）。
+            sweep 是唯一带 useLeaving 的浮层，遮罩要 180ms 才淡完；
+            若背景这时还在 160ms 淡入，就会在半透明遮罩底下「由暗变亮」⇒ 用户看到的闪。
+            即时回场后，遮罩淡完时背景已就绪 = 干净交接。其他浮层 swallow 恒 false，行为不变。 */''}
+      swallow=${sweepLeave.show && !sweepOpen}
+      picker=${bgOpen} onClose=${() => setBgOpen(false)} />
+    <header class="home-top">
+      <${Button} variant="ghost" size="sm" icon="chevronLeft" square=${true} onClick=${backToTitle}
+        title=${t('返回标题')} aria-label=${t('返回')} data-testid="home-back" />
+      <${SettingsButton} square=${true} />
+      <${PwaInstallButton} square=${true} />
+      <${PingPill} ms=${conn.ping} online=${online} />
+      ${/* ★ 用户 2026-11-29：工坊与玩法说明搬出顶栏，落到左下角成就统计右侧竖排
+           （见 `aside.home-ach-slot` 之后的 `.home-ach-tools`）。顶栏这一组因此清空并移除 ——
+           留一个空 div 会在 .topbar 的 grid gap 里白占一道缝。
+           ★ 两条测试契约随搬迁同步修改：test/studio-link.test.js（原来钉在 topbar__tools 之后
+           2000 字符内）与 test/ui/settings-entry.e2e.test.js（原来钉「设置紧挨玩法说明」）。 */''}
+      <${ModMenuButton} variant="ghost" />
+      <${NoticesButton} />
+      <${ResumeMatchButton} />
+      <div class="home-clock">RHODES ISLAND <span> / </span> STRONGHOLD PROTOCOL</div>
     </header>
 
-    <main class="hub-stage">
-      <${HubTitle} />
-      <aside class="hub-side">
-        <${AchievementCard} onOpen=${() => setAchOpen(true)} />
-        <${HubTile} icon="key" label=${t('密钥加入')} en="JOIN WITH KEY" class="hub-tile--key" onClick=${() => setAllyOpen(true)} />
+    <section class="home-identity"><${MeChip} me=${me} onOpen=${openAcct} /></section>
+    ${/* 用户 2026-11-29（图二红框）：背景替换（眼睛）与音乐（音符）两个圆盘从顶栏下移，
+         落到玩家信息卡右侧、与卡片同一条底边。定位见 home-overhaul 的 .home-circle-tools 段。 */''}
+    <div class="home-circle-tools">
+      <button type="button" class="home-tool" onClick=${() => setBgOpen(true)} title=${t('背景替换')}><${Icon} name="eye" /><span>${t('背景替换')}</span></button>
+      <${HomeMusicMenu} />
+    </div>
+
+    <main class="home-menu">
+      <div class="home-caption"><span>STRONGHOLD PROTOCOL</span><span class=${online?'is-online':''}>● ${online?t('已连接服务器'):t('正在连接服务器')}</span></div>
+
+      <div class="home-simulation">
+        <button type="button" class="home-alliance" onClick=${() => openMode('coop')}>
+          <span class="home-alliance__emblem" aria-hidden="true"><img src="/assets/ui/entry/season_logo.png" alt="" /></span>
+          <span class="home-alliance__copy">
+            <small>ALLIANCE SIMULATION</small>
+            <strong>${t('同盟模拟')}</strong>
+            <span>${t('创建同盟')} <b>↗</b></span>
+          </span>
+        </button>
+        <button type="button" class="home-solo" onClick=${() => openMode('solo')}>
+          <${Icon} name="user" /><strong>${t('单人模拟')}</strong><small>SOLO SIMULATION</small>
+        </button>
+      </div>
+
+      <div class="home-operators home-resources is-parent-child">
+        <button type="button" class="home-materials is-primary" onClick=${() => openLoadout('lobby')}>
+          <strong>${t('干员调配')}</strong><small>OPERATORS / EQUIPMENT</small>
+        </button>
+        <button type="button" class="home-diy is-child" onClick=${() => openLoadout('lobby', null, 'diy')}>
+          <strong>${t('自选编队')}</strong><small>SQUAD CONFIGURATION</small>
+        </button>
+      </div>
+
+      <div class="home-secondary">
+        <button type="button" class="home-report" data-own-click-sound onClick=${openSweep}>
+          ${null /* 用户 2026-11-16：S.W.E.E.P. 原本带一把剑，要求去掉剑只留档案主体。
+             剑来自这一行的 <Icon name="sword">，档案主体由面板右侧的 motif-archive.png 纹章承担。
+             只移除这一个装饰图标，按钮与 setSweepOpen 交互完全不变。 */}
+          <strong>${t('S.W.E.E.P.报告')}</strong><small>TACTICAL REPORT</small>
+        </button>
+      </div>
+
+      <div class="home-modes">
+        ${crisisCards.filter((c) => c.id === 'crisisArc').map((c) => html`<button type="button" key=${c.id}
+            class=${'cc-card home-modes__banner ' + c.cardClass} data-mode=${c.id}
+            data-testid=${'cc-card-' + c.id} onClick=${() => openMode(c.id)}
+            title=${t(c.desc, c.params)} aria-label=${t(c.name)}>
+          <img class="cc-card__banner" src=${c.banner} alt="" draggable=${false} />
+        </button>`)}
+        <button type="button" class="home-mode-chip home-mode-chip--ultimate" onClick=${() => openMode('ultimate')}>
+          <${Icon} name="crown" /><strong>${t('扩展模拟')}</strong><small>EXTENDED</small>
+        </button>
+      </div>
+
+      ${SHOW_JOIN_ALLIANCE ? html`<section class="home-connect" aria-label=${t('加入同盟')}>
+        <${Panel} class="join-panel" tone="amber">
+          <div class="home-connect__head">
+            <span><${Icon} name="key" />${t('加入同盟')}</span>
+            <small>ALLIANCE ACCESS</small>
+            ${recent.length ? html`<span class="recent-chips"><span class="t-lo">${t('最近同盟')}</span>${recent.map((c) => html`<button key=${c} type="button" class="code-chip num" title=${t('填入密钥（不会直接加入）')} onClick=${() => setCode(c)}>${c}${Array.isArray(marks) && marks.includes(c) ? html` <${TestMark} />` : null}</button>`)}</span>` : null}
+          </div>
+          <div class="join-row">
+            <${TextField} size="code" icon="key" value=${code} placeholder=${t('输入同盟密钥 / 粘贴邀请链接')}
+              transform=${normalizeCode} onInput=${(v) => setCode(normalizeCode(v))} onEnter=${() => join()} />
+            <${Button} variant="amber" size="lg" icon="users" loading=${busy === 'join'} disabled=${!codeOk || !online} onClick=${() => join()}>${t('加入同盟')}<//>
+            <${Button} variant="secondary" size="lg" icon="eye" class="join-spectate" loading=${busy === 'spectate'} disabled=${!codeOk || !online} onClick=${spectate}>${t('观战')}<//>
+          </div>
+          <div class="join-foot">${recent.length ? null : html`<span class="t-dim">${t('向同伴索取 {ROOM_CODE_LEN} 位同盟密钥', { ROOM_CODE_LEN })}</span>`}</div>
+        <//>
         <${TipsPanel} />
-      </aside>
-      <aside class="hub-right">
-        <${SweepPlate} onClick=${() => setSweepOpen(true)} />
-        <${LoadoutButton} from="lobby" size="lg" class="hub-plate hub-plate--loadout lobby-loadout" label=${t('干员调配')} />
-        <${AchievementPlate} onOpen=${() => setAchOpen(true)} />
-      </aside>
-      <section class="hub-entries" aria-label=${t('模拟方式')}>
-        ${/* 用户 2026-11-08 18:05：「删除红框的入口,下方的弧光作战入口缩小 40% 移动到下面三个模式上方」
-               —— 红框是重燃那条（.is-rekindle），删；弧光那条从 .hub-right 移到三张模式卡**上方**，尺寸缩 40%。
-               ★ 只保留弧光一条，所以不再用 crisisCards.map，直接取 .is-arclight 那张。 */''}
-        ${/* ★ 包一层 .hub-entries__crisisrow：flex:0 0 100% 让它独占一整行（否则与三张模式卡同排），
-               内部 flex-end 让卡片右对齐到模式卡那一侧。 */''}
-        <div class="hub-entries__crisisrow">
-          ${crisisCards.filter((c) => c.id === 'crisisArc').map((c) => html`<button type="button" key=${c.id}
-              class=${'cc-card hub-entries__crisis ' + c.cardClass} data-mode=${c.id}
-              data-testid=${'cc-card-' + c.id} onClick=${() => openMode(c.id)}
-              title=${t(c.desc, c.params)} aria-label=${t(c.name)}>
-            <img class="cc-card__banner" src=${c.banner} alt="" draggable=${false} />
-          </button>`)}
-        </div>
-        ${MODE_CARDS.filter((c) => !c.banner).map((c) => {
-          const timedCard = c.id === 'solo';
-          const timePoint = timedCard ? soloTimeMsgid('card', { timed: soloTimed, unlimited: soloFree }) : '';
-          const timeShort = timedCard ? soloTimeMsgid('short', { timed: soloTimed, unlimited: soloFree }) : '';
-          return html`<${HubEntry} key=${c.id} card=${c} onOpen=${openMode} timePoint=${timePoint || null} timeShort=${timeShort || null} />`;
-        })}
-      </section>
+      </section>` : null}
     </main>
+
+    ${/* 用户 2026-11-16：「成就统计ui改为和之前game版一样大小放到左下角」。
+         组件与 .hub-ach 样式都是 game 原版（lobby.css:266 起），上一版把它塞进 .home-connect
+         里被压成演示版那条窄条 —— 移出来独立定位，尺寸回到原版。 */ ''}
+    <aside class="home-ach-slot"><${AchievementCard} onOpen=${openAch} /></aside>
+    ${/* 用户 2026-11-29：工坊 + 玩法说明 从顶栏搬到这里，落在成就统计右侧竖排，
+         与成就统计隔 10px，两枚统一 120×45（x=宽、y=高）。定位见 home-game-extras.css 的 3b 段。 */''}
+    <div class="home-ach-tools">
+      ${studioHref ? html`<a class="btn btn--secondary btn--square lobby-forge" href=${studioHref} target="_blank" rel="noopener noreferrer"
+        title=${t('Forge 工坊')} aria-label=${t('Forge 工坊')} data-testid="forge-link"><${Icon} name="hammer" class="btn__icon" /><span class="btn__label">${t('工坊')}</span></a>` : null}
+      <${GuideButton} class="home-ach-guide" />
+    </div>
+    <footer class="home-footer"><span>STRONGHOLD PROTOCOL / ${APP_VERSION}</span><span>${t('非官方同人作品')} · ${t('卫戍协议')}</span></footer>
 
     ${/* 层一：活动入口页（官方 crisisEvent.js 的 CrisisEvent）—— 弧光作战 / 重燃测试作战两个主页，
           用 cc-nav 的两个 tab 互相切换；点主入口大卡才进选择指标。 */''}
@@ -1052,7 +1208,7 @@ export function LobbyScreen() {
     ${protoOpen === 'ultimate' ? html`<${ProtocolSelect} roomMode="ultimate" difficulty=${protoOpen === 'ultimate' ? ULTIMATE_DIFFICULTY : difficulty} onDifficulty=${pickProtoDifficulty}
       onClose=${() => setProtoOpen(null)} onCreate=${() => create('ultimate')} busy=${busy} online=${online}
       testMode=${testMode} asTest=${asTest} onTest=${setAsTest} difficulties=${[ULTIMATE_DIFFICULTY]} />` : null}
-    ${sweepOpen ? html`<${SweepReport} onClose=${() => setSweepOpen(false)} />` : null}
+    ${sweepLeave.show ? html`<${SweepReport} onClose=${() => setSweepOpen(false)} leaving=${sweepLeave.leaving} />` : null}
     ${achOpen ? html`<${AchievementDialog} onClose=${() => setAchOpen(false)} />` : null}
     <${AccountDialog} open=${acctOpen} myId=${me?.playerId ?? null} onClose=${() => setAcctOpen(false)}
       onStats=${() => { setAcctOpen(false); setAchOpen(true); }} />

@@ -40,7 +40,8 @@
       "packKazdel": false,
       "packRem": false,
       "packDong": false,
-      "packUrsus": false
+      "packUrsus": false,
+      "packColumbia": false
     },
     "inMatch": false,
     "seats": [

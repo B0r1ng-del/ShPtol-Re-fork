@@ -8,10 +8,33 @@
   opacity:1;transition:opacity 160ms var(--ease-out),visibility 0s linear 0s}
 /* 被全屏浮层盖住时淡出而不是瞬灭；visibility 延迟到 opacity 走完再切，避免闪。 */
 .lobby-scene.is-occluded{opacity:0;visibility:hidden;transition:opacity 160ms var(--ease-out),visibility 0s linear 160ms}
+/* ★ 第 45 轮（用户：「从 sweep 返回主界面会闪，其他界面不会」）。
+   根因：sweep 是**唯一**带 useLeaving 的浮层——它的遮罩要 180ms 才淡完（sweep.css:21），
+   而背景层回场用基础的 `opacity 160ms`，于是在遮罩还盖着的这 160ms 里，
+   背景在**半透明遮罩底下由暗爬到亮**；等遮罩消失时背景已经亮完 ⇒ 肉眼一次「闪」。
+   其他浮层没有 useLeaving（同一帧遮罩和背景一起变），所以不闪。
+   修法：sweep 退场这 200ms 内给 .lobby-scene 加 is-swallow，让背景**即时回场**
+   （遮罩还盖着，用户看不见这一瞬）。遮罩淡完时背景已完全就绪 = 干净交接。
+   ★ 只在 sweep 退场期生效，不碰进入方向（进入仍要 160ms 淡出，那是第 4 轮修过的闪烁）。 */
+.lobby-scene.is-swallow{transition:none !important}
+/* ★ 第 45 轮（用户：「从 sweep 返回主界面会闪」）——
+   根因：回场时用的是基础规则的 `opacity 160ms`，背景会在**遮罩还在的这 160ms 里**
+   从 0 爬到 1；而 sweep 的遮罩要 **180ms** 才淡完（sweep.css:21 sw-out 180ms）。
+   两者重叠 ⇒ 透过半透明遮罩能看到背景「由暗变亮」，遮罩再消失 = 肉眼一次闪。
+   修法：**回场不淡入**（0s）。遮罩本来就盖着，用户看不到这一瞬；
+   等遮罩淡完时背景已完全就绪，视觉上就是「遮罩退去、画面已在」——干净。
+   注意：这里只改「离开 occluded」的方向，进入时（上面那条）仍保留 160ms 淡出，
+   因为进入时背景必须淡出、不能瞬灭（那是第 4 轮修过的按钮闪烁）。 */
 .lobby-scene__image{position:absolute;inset:-5%;background-position:center;background-size:cover;transition:background-image .4s;animation:lobby-camera 22s ease-in-out infinite alternate}
 .lobby-scene.is-cg .lobby-scene__image{animation:lobby-cg-breathe 9s ease-in-out infinite alternate}
 .lobby-scene__wash{position:absolute;inset:0;background:linear-gradient(90deg,#06131f15,transparent 38%,#07192560 77%,#06101b80),linear-gradient(0deg,#07121de0,transparent 32%,transparent 80%,#07131c80)}
-.lobby-scene canvas{position:absolute;inset:0;width:100%;height:100%}
+/* ★ 第 45 轮（用户：「从登录页进主页，左侧立绘的背景装饰会闪」）：
+   根因 = canvas 初始是 HTML 默认的 **300×150 空白**，而这条 `width/height:100%`
+   会把它拉伸铺满全屏 ⇒ 从挂载到 effect 里 resize() 跑完的那几十毫秒（实测 51ms）
+   屏幕上是一块被拉大的空白，然后突然变成真正的画面 = 背景装饰闪一下。
+   修法：未出首帧前不可见；lobbyScene.js 画完第一帧才写 data-framed。 */
+.lobby-scene > canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.lobby-scene > canvas[data-framed]{opacity:1}
 .home-top{position:absolute;top:max(24px,env(safe-area-inset-top));left:32px;right:32px;display:flex;align-items:center;gap:6px;z-index:2}
 /* 顶部菜单统一语言（需求方 2026-11-16）：延迟/返回/设置/工坊/玩法说明/添加主页/版本/背景替换/Mod
    全部同一高度、同一 1px 细边、同一直角、同一图标尺寸与 6px 图文间距，不再有「两种设计」并存。 */
@@ -57,10 +80,12 @@
 .home-actors{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:15px;max-height:150px;overflow:auto}.home-actors button{padding:7px 13px;background:#1b2630;border:1px solid #ffffff30;color:#fff;cursor:pointer}.home-actors .is-on{border-color:#ef9b39;color:#ffb558}.home-actors small{font-size:10px;color:#e4b46a}
 .home-position{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0;color:#ddd}.home-position label{display:grid;gap:5px;flex:1;min-width:130px;font-size:13px}.home-position input{width:100%;accent-color:#efa23d}.home-position button{color:#fff;background:#263440;border:1px solid #617480;padding:7px}
 .home-setup .lobby-body{position:relative;display:grid;grid-template-columns:1fr 1fr;max-height:65vh;overflow:auto;gap:12px;padding:8px;background:#0b1119}.home-setup .lobby-other{display:none}.home-setup .lobby-left,.home-setup .lobby-right{min-height:0;padding:0}
-.lobby-dynamic-assistant{position:absolute;inset:0;pointer-events:none;transform:translate(calc(var(--scene-x,0px)*1.4),calc(var(--scene-y,0px)*1.4))}.lobby-dynamic-assistant canvas{display:block;pointer-events:none}.assistant-interact{position:absolute;width:28%;height:70%;z-index:1;background:transparent;border:0;cursor:pointer;touch-action:manipulation}.assistant-interact:focus-visible{outline:2px dashed #ffbe6c;outline-offset:-12px}
-.assistant-dialogue{position:absolute;left:4%;bottom:8%;width:43%;z-index:5;background:#102231ed;border-left:3px solid #4ed8af;padding:18px 25px;color:#fff;box-shadow:0 8px 35px #0005;pointer-events:auto}.assistant-dialogue strong{font-size:22px}.assistant-dialogue p{font-size:18px;line-height:1.75;margin:10px 0 0}.assistant-dialogue>button{position:relative;z-index:8;float:right;min-width:40px;min-height:40px;background:none;border:0;color:white;font-size:26px;cursor:pointer}.assistant-search{padding:10px;width:100%;background:#12212c;border:1px solid #77919e;color:#fff;margin-bottom:12px}
-@keyframes lobby-camera{from{transform:translate(var(--scene-x,0px),var(--scene-y,0px)) scale(1.02) rotate(-.3deg)}to{transform:translate(calc(var(--scene-x,0px) - 8px),calc(var(--scene-y,0px) + 5px)) scale(1.065) rotate(.25deg)}}
-@keyframes lobby-cg-breathe{from{transform:translate(var(--scene-x,0px),var(--scene-y,0px)) scale(1.025)}to{transform:translate(calc(var(--scene-x,0px) + 5px),calc(var(--scene-y,0px) - 3px)) scale(1.045)}}
+.lobby-dynamic-assistant{position:absolute;inset:0;pointer-events:none;transform:translate(calc(var(--scene-x,0px)*1.4),calc(var(--scene-y,0px)*1.4))}.lobby-dynamic-assistant canvas{display:block;pointer-events:none}
+/* 背景板：骨架不含这张图（皮肤 bundle 里的大背景纹理不在任何 atlas 页内），由组件按骨架 bounds 定位 */
+.lobby-dynamic-assistant__backdrop{position:absolute;pointer-events:none;object-fit:fill;will-change:transform}.assistant-interact{position:absolute;width:28%;height:70%;z-index:1;background:transparent;border:0;cursor:pointer;touch-action:manipulation}.assistant-interact:focus-visible{outline:2px dashed #ffbe6c;outline-offset:-12px}
+.assistant-dialogue{position:absolute;left:34px;bottom:44px;width:clamp(300px,22vw,430px);max-height:52vh;overflow:auto;box-sizing:border-box;z-index:5;background:#102231ed;border-left:3px solid #4ed8af;padding:18px 25px;color:#fff;box-shadow:0 8px 35px #0005;pointer-events:auto}.assistant-dialogue strong{font-size:22px}.assistant-dialogue p{font-size:18px;line-height:1.75;margin:10px 0 0}.assistant-dialogue>button{position:relative;z-index:8;float:right;min-width:40px;min-height:40px;background:none;border:0;color:white;font-size:26px;cursor:pointer}.assistant-search{padding:10px;width:100%;background:#12212c;border:1px solid #77919e;color:#fff;margin-bottom:12px}
+@keyframes lobby-camera{from{transform:translate(var(--scene-x,0px),var(--scene-y,0px)) scale(1.02)}to{transform:translate(calc(var(--scene-x,0px) - 4px),calc(var(--scene-y,0px) + 2px)) scale(1.05)}}
+@keyframes lobby-cg-breathe{from{transform:translate(var(--scene-x,0px),var(--scene-y,0px)) scale(1.025)}to{transform:translate(calc(var(--scene-x,0px) + 3px),calc(var(--scene-y,0px) - 2px)) scale(1.04)}}
 @media(max-height:760px){.lobby-home .home-menu{top:16%;gap:9px}.home-simulation{min-height:122px}.home-operators button{min-height:76px}.home-rooms{min-height:75px}.home-connect{padding:10px 13px 8px;margin-top:-3px}.home-alliance{padding:15px 20px}.home-personal{bottom:65px}.home-identity{bottom:152px}}
 @media(max-width:1050px){.home-top{left:18px;right:18px;top:15px;gap:4px}.home-top>.btn,.home-top .btn,.home-tool{height:34px;min-width:34px}.home-tool{padding:0 9px}.home-tool span,.home-clock{display:none}.lobby-home .home-menu{width:51%;right:2.5%}.home-duel{left:18px;top:72px;padding:10px 14px;font-size:16px}.home-identity{left:22px}.home-personal{left:22px}.home-personal .btn,.home-personal>button{padding:0 10px}.home-footer{left:22px;font-size:7px}.home-connect .join-row .btn{padding:0 8px}.home-connect .join-row .icon{display:none}.home-connect input::placeholder{font-size:10px}.home-connect .tips__head .micro{display:none}}
 @media(max-height:500px) and (orientation:landscape){
@@ -71,7 +96,7 @@
  .home-rooms{min-height:56px;padding:8px 13px;gap:7px}.home-rooms>div:first-child{gap:3px}.home-rooms strong{font-size:17px}.home-rooms>div>span{font-size:15px}.home-counters>span{font-size:8px!important;gap:3px}.home-counters>span>b{font-size:17px}
  .home-connect{padding:7px 10px 6px;margin-top:-2px}.home-connect .join-row{gap:5px}.home-connect .field__box,.home-connect .join-row .btn{height:29px;min-height:29px}.home-connect .join-row .btn__label{font-size:10px}.home-connect input{font-size:11px}.home-connect .field__box{padding:0 7px}.home-connect .join-foot{min-height:15px;margin-top:4px;font-size:8px;gap:5px}.home-connect .code-chip{min-height:16px;padding:0 5px;font-size:9px}.home-connect .tips{margin-top:5px;padding-top:5px}.home-connect .tips__head{font-size:8px;gap:4px}.home-connect .tips__nav{width:20px;height:16px}.home-connect .tips__text{font-size:9px;line-height:1.4;min-height:13px;margin-top:3px}
  .home-duel{top:61px;font-size:15px;padding:8px 13px}.home-duel small{font-size:6px}.home-duel>span{font-size:22px}.home-identity{bottom:105px;gap:9px}.home-identity__level{width:35px;height:35px;font-size:7px}.home-identity__level>span{font-size:17px}.home-identity strong{font-size:17px}.home-identity small{font-size:7px}.home-personal{bottom:44px}.home-personal .btn,.home-personal>button{height:30px;min-height:30px;padding:0 8px;font-size:10px}.home-personal .btn__label{font-size:10px}.home-personal .icon{width:12px;height:12px}.home-footer{bottom:10px;font-size:6px;letter-spacing:.8px}
- .assistant-dialogue{padding:10px 14px;width:43%;bottom:4%}.assistant-dialogue p{font-size:13px;line-height:1.4}.assistant-dialogue strong{font-size:15px}
+ .assistant-dialogue{left:22px;bottom:30px;width:min(46vw,300px);padding:10px 14px;max-height:46vh}.assistant-dialogue p{font-size:13px;line-height:1.4}.assistant-dialogue strong{font-size:15px}
 }
 @media(orientation:portrait){.lobby-home .home-menu{top:30%;width:88%;right:6%;max-height:64%;overflow-y:auto}.home-identity{top:20%;bottom:auto}.home-duel{top:70px}.home-personal{bottom:50px}.home-backgrounds{grid-template-columns:1fr 1fr}}
 @media(pointer:coarse){.lobby-dynamic-assistant{transform:none}.lobby-home .home-menu{transform:none}.home-simulation>button:hover,.home-operators>button:hover,.home-rooms:hover{transform:none;filter:none}}
@@ -532,10 +557,12 @@
    ★ 形状比例用 aspect-ratio 229/90 锁死，contain 不拉伸。 */
 .lobby-screen.lobby-home .home-menu.home-menu button.home-report::after{
   content:''!important; display:block!important; position:absolute!important;
-  right:0!important; top:5px!important; bottom:5px!important; left:auto!important;
+  /* ★ 用户 2026-11-25：先贴最右侧，再向左移 20px。right:0 是贴右边界，改成 20px 即左移 20。 */
+  /* ★ 用户 2026-11-25：再往下移 5px。原 top/bottom 各 5px（高 80px）⇒ 改 10px/0px，高度仍 80px。 */
+  right:20px!important; top:10px!important; bottom:0px!important; left:auto!important;
   transform:none!important;
-  width:auto!important; height:auto!important; aspect-ratio:229/90!important;
-  background-image:url('/assets/ui/home-motifs/motif-archive.png?v=20')!important;
+  width:auto!important; height:auto!important; aspect-ratio:61/73!important;
+  background-image:url('/assets/ui/home-motifs/motif-archive-crop.png?v=1')!important;
   background-repeat:no-repeat!important; background-position:right center!important;
   background-size:contain!important;
   z-index:-1!important; opacity:.55!important; filter:none!important;
@@ -598,20 +625,144 @@
   .lobby-screen.lobby-home .home-menu.home-menu .home-operators > button.home-diy.is-child::after{width:17%!important;opacity:.4!important;filter:none!important}
   .lobby-screen.lobby-home .home-menu.home-menu button.home-report::after{width:13%!important;opacity:.26!important}
 }
-/* ★ 2026-11-17（第 5 轮·返回主界面生硬）：主页各区块的进场动画。
-   为什么之前完全没有：lobby.css:1157-1184 那套 hub-* 错开进场是给**旧版**大厅（.lobby-hub）写的，
-   而当前主页用的是 .lobby-home.home-overhaul 结构（实测 .screen 的直接子级是
-   lobby-scene / home-top / home-identity / home-menu / home-ach-slot / home-footer，
-   DOM 里根本没有 .lobby-hub）—— 于是两套对不上，新区块从头到尾没有任何进场动画，
-   点返回就是硬切。这不是「动画丢了」，是「动画从来没挂到这版结构上」。
-   现在按原来的节奏补：第一拍顶栏先落（0ms），第二拍两侧与菜单（60~170ms）依次推进，
-   底栏最后（240ms）收口 —— 与 lobby.css:1162-1164 记的「先堡垒和字，再逐层展开」同一语言。
-   地板 .lobby-scene 不动：它本来就是背景，动的只有上面的控件（lobby.css:1165-1170 同款判断）。
-   全部只动 opacity + 4px 位移，不碰 scale —— transform 会与 .home-menu 的 --float-x 视差打架。 */
-/* ★ 2026-11-20（第 8 轮·多页面返回主界面闪动）：home-rise / home-rise-b 两套进场动画
-   **整段删除**。它们与 lobby.js 的 data-enter 重播机制成对出现，是「7 个页面返回主页时
-   整片 UI 闪一下」的直接成因：
-     · from{opacity:0} + backwards ⇒ delay 期间（最长 240ms）强制不可见；
-     · 7 个浮层都是硬翻转卸载，于是「浮层消失」与「5 区块同时从 0 爬升」压进同一帧。
-   离线演示版 grep 完全没有 home-rise / data-enter，本就不重播进场动画 —— 此处对齐离线版。
-   返回时的平滑感由 .lobby-scene{transition:opacity 160ms} 与各浮层自身的退场动画提供。 */
+/* ── @keyframes home-enter：只给「登录页 → 主页」的助理那一拍用 ──────────────────
+   现在唯一的消费者是下方 Title → home only 组里的：
+     .lobby-home[data-login-enter] > .assistant-interact { animation: home-enter 900ms ... 500ms both; }
+
+   ★ 不要再往 .home-top / .home-identity / .home-menu / .home-ach-slot / .home-footer 上挂它。
+     那组 340ms 交错规则曾由 [data-enter-anim] 触发，结果是「从任何功能界面返回主页都重播一次
+     整片淡入（含助理）」，看起来像重新加载 —— 已按用户要求删除，详见下面的说明块。
+   ★ 主页各区块现在是**常驻**的（不像功能页那样整页挂载/卸载），从浮层返回时元素从未卸载，
+     因此没有任何进场动画，返回就是直接把浮层撤掉 —— 这正是期望行为。 */
+@keyframes home-enter {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* ── 返回主页的进场动画（[data-enter-anim] + home-enter）已移除 ──────────────────
+   问题原话（本会话任务书逐字）：「从同盟模拟，单人模拟等界面，就是从主界面进入的所有ui界面
+   再返回主界面，此时主界面所有ui包括主界面助理都会有个淡出效果，看起来像重新加载了一样」。
+
+   实测证据（1256×774，逐帧采 .home-top 的 getComputedStyle）：
+     · 浮层返回（.proto-back 退出选择模拟协议）：data-enter-anim="1"
+       ⇒ animationName=home-enter、340ms、delay 0s，opacity 首帧 0 → 340ms 爬到 1，
+       整片 UI（含助理）重播一次淡入 —— 就是用户说的「像重新加载」。
+     · 登录页进主页（A）/ 主页→返回标题→再进主页（C）：data-enter-anim 恒为 undefined，
+       animationName=login-home-rise、560ms、delay 120ms ——
+       走的是下面 [data-login-enter] 那条链，与这组规则无关。
+
+   所以删掉本组规则，并同步删掉只为它服务的重播机制（lobby.js 里的 enterTick 递增、
+   prevBusy 边沿检测、手动重置 animation 的两个 useLayoutEffect、以及 data-enter-anim 属性）。
+   A 与 C 走的 [data-login-enter] + login-home-rise 完全不受影响。
+
+   ★ 保留上面的 @keyframes home-enter：它仍被 [data-login-enter] > .assistant-interact 使用
+     （见下方 Title → home only 那组规则），删掉会让登录进场的助理动画一起失效。
+   ★ 不再有「减少动态效果」分支：本组规则删掉后这里没有任何动画需要关闭。 */
+/* ══════════════════════════════════════════════════════════════════════════════
+   主界面助理：静态图 → Spine 动态立绘的**交叉淡入**（第 43 轮 · /motion-design）
+   ──────────────────────────────────────────────────────────────────────────────
+   问题（用户：「主界面助理的动态立绘还是会闪跳」）：
+     助理有两套绘制来源，切换是**硬切**：
+       · `lobbyScene.js` 的 canvas 画**静态立绘图**（带布料飘动），条件是 `!dynamicReady`
+       · `DynamicAssistant` 里的 **Spine** 画动态立绘，加载完 `onReady(true)` 后接管
+     Spine 一加载完就把静态图从画面上换掉，两者造型/位置并不逐像素一致，
+     切换瞬间就是一次**跳**；而 `.lobby-dynamic-assistant` 本身**没有任何 opacity 过渡**，
+     所以它是「啪」地出现。
+
+   按 motion-design：
+     · 分类：**State Change**（不是 entrance）⇒ 主属性 = opacity，
+       且「Never opacity-only for important state changes」在这里不适用 ——
+       因为位置/形态由两套渲染器各自负责，我们能控制的只有图层透明度。
+     · 时长：Card 档 200–350ms。取 **280ms**（偏中上，让过渡足够"看得见是渐变"）。
+     · 缓动：**on-screen 状态**用 ease-in-out 族，取 MD3 Standard `cubic-bezier(.2,0,0,1)`。
+       ★ 不用进场曲线（ease-out）：这里不是"出现"，是"两种画法互相接替"，两端都该平滑。
+     · 层次：Spine 容器在静态图之上 ⇒ 只需让 Spine 从 0 淡到 1，
+       静态图自然被覆盖（不必两个都动，避免出现两边都半透明的"重影帧"）。
+   ══════════════════════════════════════════════════════════════════════════════ */
+/* 加载中/未就绪：整层不可见（避免 Spine canvas 空白期也占位露出黑框） */
+.lobby-dynamic-assistant{opacity:0}
+/* 就绪（DynamicAssistant 会写 data-loaded=<actorId>）：淡入接替静态图 */
+.lobby-dynamic-assistant[data-loaded]{
+  opacity:1;
+  transition:opacity 280ms cubic-bezier(.2,0,0,1);
+}
+/* 第一帧之前不能有过渡 —— 否则从 0 到 1 会跟着首帧一起"渐入"，看起来像闪一下 */
+.lobby-dynamic-assistant:not([data-loaded]){transition:none}
+@media (prefers-reduced-motion: reduce){
+  .lobby-dynamic-assistant[data-loaded]{transition:none}
+}
+
+/* Title → home only. Filter opacity composes with scene occlusion and the Spine readiness fade. */
+@keyframes login-home-scene {
+  from { filter: opacity(0); }
+  to { filter: opacity(1); }
+}
+@keyframes login-home-assistant {
+  from { filter: opacity(0); translate: 0 16px; }
+  to { filter: opacity(1); translate: 0 0; }
+}
+@keyframes login-home-rise {
+  from { opacity: 0; translate: 0 12px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes login-home-menu {
+  from { opacity: 0; translate: 10px 0; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lobby-home[data-login-enter] > .lobby-scene {
+    animation: login-home-scene 1050ms cubic-bezier(.4,0,.2,1) both;
+  }
+  .lobby-home[data-login-enter] > .lobby-scene .lobby-dynamic-assistant {
+    animation: login-home-assistant 1500ms cubic-bezier(.4,0,.2,1) 60ms both;
+  }
+  .lobby-home[data-login-enter] > .assistant-interact {
+    animation: home-enter 900ms cubic-bezier(.4,0,.2,1) 500ms both;
+  }
+  .lobby-home[data-login-enter] > .home-top {
+    animation: login-home-rise 560ms cubic-bezier(.05,.7,.1,1) 120ms both;
+  }
+  .lobby-home[data-login-enter] > .home-identity {
+    animation: login-home-rise 620ms cubic-bezier(.05,.7,.1,1) 200ms both;
+  }
+  .lobby-home[data-login-enter] > .home-menu {
+    animation: login-home-menu 700ms cubic-bezier(.05,.7,.1,1) 280ms both;
+  }
+  .lobby-home[data-login-enter] > .home-ach-slot,
+  .lobby-home[data-login-enter] > .home-footer {
+    animation: login-home-rise 520ms cubic-bezier(.05,.7,.1,1) 420ms both;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   r74 ②：S.W.E.E.P.报告面板上方与右侧的两条灰线
+
+   用户 2026-11-25 反馈：面板「上方和右侧还多了一条灰线」。
+
+   实测来源（运行期遍历 styleSheets 逐条比对，命中 6 条 ::before 规则）：
+     home-overhaul-20261102.css 第 1022 行
+       box-shadow: inset 0 0 0 1px var(--ef-ink)   （--ef-ink = #161616）
+   这是一条**四边均匀**的 1px 墨色内描边。左边被第 1015 行的
+   `border-left: 4px solid var(--ef-ink)` 盖住、下边被纸框的层次遮住，
+   所以肉眼只剩**上方**和**右侧**两条 —— 正是用户圈出的位置。
+
+   ★ 不改第 1022 行本身，因为那条规则同时管辖 home-alliance / home-solo /
+     home-materials / home-diy 四张卡，动它会连带改掉它们（用户只指了报告这一张）。
+   改为只对 home-report 追加更高特异性覆盖：去掉上/右，保留左（墨竖条）与下。
+   ══════════════════════════════════════════════════════════════════════════ */
+/* ★ 特异性必须再高一级：源规则第 1015-1022 行的规则组里同时含有 .home-secondary > button.home-report::before，
+   与下面这行原本同为 (0,5,2)；而 home-overhaul 在 index.html 里加载更晚
+   （运行期 order 120199 vs lobby-home 110180）⇒ 平手时它赢，覆盖失效。
+   行为验证：第一版正是这样被压住，computed 仍是四边 1px。
+   手段：把 .home-report 写两遍（合法的重复类选择器，不改行为），提到 (0,6,2) ⇒ 稳压。 */
+.lobby-screen.lobby-home .home-menu .home-secondary > button.home-report.home-report::before{
+  box-shadow: inset 0 -1px 0 var(--ef-ink)!important;
+}
+
+/* ★ 第二个灰线来源：按钮自身的 box-shadow 里带了一条
+   rgba(22,22,22,.125) 0 0 0 1px inset —— 四边均匀的 1px 半透明黑线，
+   在浅色纸卡上就是那条灰线。上一版只处理了 ::before，所以右与上仍在。
+   保留左侧绿条与投影，只去掉那一条 inset 描边。 */
+.lobby-screen.lobby-home .home-menu .home-secondary > button.home-report.home-report{
+  box-shadow: rgb(78,216,175) 5px 0 0 0 inset, rgba(190,199,194,.23) 4px 5px 0 0, rgba(0,0,0,.6) 9px 12px 18px -12px!important;
+}

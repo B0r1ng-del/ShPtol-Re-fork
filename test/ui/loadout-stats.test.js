@@ -248,22 +248,47 @@ test('the 普通 / 精锐 toggle: 精锐 is the shown variant, the tabs say so, 
   assert.match(cap(lone), /^不含技能发动、装备、盟约等局内加成$/, 'nothing to point at without an elite');
 });
 
-test('place in the detail: after the skills, before the modules; the first .lo-seg stays the skill level toggle (e2e selector)', () => {
+test('place in the detail: four mutually exclusive tabs (技能 / 模组 / 皮肤 / 局内数值); the first .lo-seg stays the skill level toggle (e2e selector)', () => {
   const src = read('public/js/screens/loadout.js');
-  const sections = read('public/js/screens/loadoutSections.js');
-  // ★ 2026-10-25: 函数已改名 DetailImpl（loadout.js:537），屏幕用的是末尾 `modComponent('loadout.detail', DetailImpl)`
-  //   包出来的 `<${Detail}>`；顺序本身没变，变的是这条切片的锚点。
-  const detail = src.slice(src.indexOf('function DetailImpl('), src.indexOf('// ---- filters'));
-  const skills = detail.indexOf('<${SkillSection}');
-  const stats = detail.indexOf('<${LoadoutStats} base=${chess}');
-  const mods = detail.indexOf('<${ModuleSection}');
-  assert.ok(skills > 0 && stats > skills && mods > stats, 'skills (and their level toggle) → 局内数值 → modules');
-  // the toggle and the cards render inside the 技能 section (its own module since the 自选编队 picker draws the same one);
-  // the toggle comes first there, so it is still the screen's first .lo-seg (the e2e clicks `.lo-seg button:nth-child(2)`)
-  const skillSection = sections.slice(sections.indexOf('export function SkillSection('), sections.indexOf('export function ModuleSection('));
-  const toggle = skillSection.indexOf("aria-label=${t('技能等级')}");
-  const cards = skillSection.indexOf("aria-label=${t('选择技能')}");
-  assert.ok(toggle > 0 && cards > toggle, 'the skill level toggle and the skill cards, in that order, in SkillSection');
+  // ★ 2026-11-24：详情面板已从 HEAD 的「技能 → 局内数值 → 模组」纵向堆叠，改成**四个互斥标签页**
+  //   （loadout.js:727 detailTab 状态、:755-759 nav、:761-781 四段按 detailTab 条件渲染）。
+  //   依据：工作区实现是当前形态且功能完整（detailTab 出现 6 次、HEAD 0 次；技能段内联进 :766）。
+  //   按强约束 §125 不恢复旧结构，只把本条断言改钉标签页契约；其余断言（.lo-seg 次序、
+  //   LoadoutStats 的 import、statLevel 默认 elite）原样保留。
+  const detail = src.slice(src.indexOf('function Detail('), src.indexOf('// ---- filters'));
+  assert.ok(detail.length > 0, 'the detail pane is defined (function Detail)');
+  // ★ 2026-11-26（第 101 轮，用户要求移植 v024）：详情面板改成**无标签单列**，与 v024 的
+  //   .lo-detail__body 一致 —— v024 上没有 nav.lo-detail-sections，七块按固定顺序纵向平铺：
+  //     此干员语音 → 潜能与练度 → 特质 → 技能 → 局内数值 → 模组 → 皮肤
+  //   （第 104 轮起皮肤已上移，见下方 order 数组的注释。）
+  //   本条断言随之改钉「无标签 + 七块顺序」；其余断言（.lo-seg 次序、LoadoutStats 的 import、
+  //   statLevel 默认 elite、技能段内联）原样保留。
+  assert.ok(!/lo-detail-sections|data-detail-section|detailTab/.test(detail), 'no tab bar: v024 stacks the sections in one scroll body');
+  // ★ 2026-11-26（第 104 轮·需求方指令）：皮肤从末位移到「语音之下、潜能与练度之上」。
+  //   原话「把皮肤调整放到语音调整下面，潜能调整上面」。这个顺序同时恢复了 docs/SKINS.md:135
+  //   的既有规范「潜能与练度 immediately follows 皮肤」—— 第 101 轮把皮肤排到末位时违反了它，
+  //   test/ui/skin-picker.test.js 因此一直是红的，本轮回到绿。
+  const order = [
+    '<${OperatorVoice} charId=',
+    '<${SkinSection} key=${chess.charId}',
+    '<${CultivationSection} charId=',
+    '<${LoadoutGarrisons} chess=',
+    "aria-label=${t('技能等级')}",
+    '<${LoadoutStats} base=${chess}',
+    '<${ModuleSection} m=${m}',
+  ].map((needle) => detail.indexOf(needle));
+  order.forEach((at, i) => assert.ok(at > 0, 'section ' + i + ' is present in the detail pane'));
+  assert.deepEqual([...order].sort((a, b) => a - b), order, 'the seven sections appear in the #104 order (skin under voice)');
+  // 模组 仍只在有精锐记录时出现（v024 的模组段同样只在精锐存在时可装备）
+  assert.ok(detail.indexOf('golden ? html`<${ModuleSection}') > 0, '模组 renders only with an elite record');
+  // 局内数值 and 模组 keep their own components; the skills markup is inline in this pane
+  assert.ok(detail.indexOf('<${LoadoutStats} base=${chess}') > 0, 'the 局内数值 tab draws LoadoutStats');
+  assert.ok(detail.indexOf('<${ModuleSection} m=${m}') > 0, 'the 模组 tab draws ModuleSection');
+  // the toggle and the cards render inside the 技能 tab; the toggle comes first there, so it is still the
+  // screen's first .lo-seg (the e2e clicks `.lo-seg button:nth-child(2)`)
+  const toggle = detail.indexOf("aria-label=${t('技能等级')}");
+  const cards = detail.indexOf("aria-label=${t('选择技能')}");
+  assert.ok(toggle > 0 && cards > toggle, 'the skill level toggle and the skill cards, in that order, in the 技能 tab');
   // one record resolution, shared with the card: chessLoadout, the card's block, trait and talent helpers — no stat arithmetic of its own
   const shared = read('public/js/ui/loadoutStats.js');
   assert.match(src, /import \{ LoadoutStats \} from '\.\.\/ui\/loadoutStats\.js';/);
@@ -293,7 +318,8 @@ test('css: the section reuses the card\'s .dstats / .drange / .rgrid, sized for 
   for (const c of ['.dstats-wrap', '.dstats', '.dstat', '.dstat__k', '.dstat__v', '.drange', '.rgrid', '.rgrid-all']) {
     assert.ok(new RegExp(`(^|\\n)${c.replace('.', '\\.')}[ ,{]`).test(panels), `${c} is defined in game-panels.css`);
   }
-  assert.match(read('public/index.html'), /<link rel="stylesheet" href="\/css\/screens\/game-panels\.css" \/>/);
+  // ★ 2026-11-24：静态资源的 ?v= 是缓存破坏标记，必须允许存在（服务端对 CSS 发 immutable 一年缓存）。
+  assert.match(read('public/index.html'), /<link rel="stylesheet" href="\/css\/screens\/game-panels\.css(?:\?v=[^"]+)?" \/>/);
 });
 
 test('特性 follows the chosen module also when the skill or the module differs from the default (cloned record)', async () => {

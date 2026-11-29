@@ -249,7 +249,7 @@ export function TitleScreen() {
         <h1 data-testid="title-wordmark" class=${'login-rebuild__title' + (alphabetic ? ' is-latin' : '')}>${t('卫戍协议')}</h1>
         <div class="login-rebuild__season"><strong>${t('盟约')}</strong><span>ALLIANCE</span><i></i></div>
         <p class="login-rebuild__description">${t('调配资金与干员，与同伴协同布防，抵御多波次进攻，直至击败敌方领袖。')}</p>
-        <span class="login-rebuild__edition">${t('非官方同人作品')} <i>/</i> ${APP_VERSION}</span>
+        <span class="login-rebuild__edition">${t('非官方同人作品')} <i>/</i> v${APP_VERSION}</span>
       </section>
       <section class="login-rebuild__form" data-testid="login-form" aria-label=${t('开始模拟')}>
         <div class="login-rebuild__form-art" aria-hidden="true"></div>

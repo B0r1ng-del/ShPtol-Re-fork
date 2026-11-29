@@ -172,10 +172,9 @@ test('8: 对局选项 opens the 房间配置 dialog, above the switch rows', () 
   const src = read('public/js/screens/room.js');
   const body = src.slice(src.indexOf('function RoomConfigBody('), src.indexOf('/** The ready bar'));
   assert.ok(body.includes('MatchOptionSection'), 'the section is still rendered by its own component');
-  // 开关在前、滑块在后（需求方 2026-10-17：「四个滑块放最后，因为它们是另一种控件」）。
-  // 旧断言拿 `hostcfg__rows` 当锚点 —— 那一块已经不存在了（`ui/host-config.test.js` 钉的是「已删」），
-  // 于是 `indexOf` 两边都是 -1、比较恒假。改成拿真正的后继 `EnemyBuffSection` 当锚点。
-  assert.ok(body.indexOf('MatchOptionSection') < body.indexOf('EnemyBuffSection'), 'and now comes FIRST');
+  // 开关是这一段唯一的内容：2026-10-27 (owner) 删掉了尾部那四个敌人强化滑块，所以 `EnemyBuffSection` 及其
+  // 「开关在前、滑块在后」的顺序断言一起消失 —— 再拿它当锚点会两边都是 -1、比较恒假（旧写法正是这么坏过一次）。
+  assert.ok(!body.includes('EnemyBuffSection'), 'the removed sliders are not rendered by this body');
   // the block's top separator would draw a stray rule under the dialog title
   assert.match(read('public/css/screens/room.css'), /\.hostcfg > \.ebuff:first-child \{ padding-top: 0; border-top: 0; \}/);
 });
@@ -188,9 +187,11 @@ test('9: 上下并列 — the corner 交流 wheel clears the folded chat window'
   assert.match(chat, /\.gm__corner\.is-chat-folded \{ bottom: calc\(\.2rem \+ max\(\.34rem, 34px\) \+ \.06rem\); \}/);
 });
 
-test('10: 盟约居中 — the toggle hangs outside the centred box', () => {
-  // the strip's own centre is what `justify-content: center` centres, so the 44 px arrow must not be a flex sibling
-  assert.match(GAME, /<div class=\$\{`gm__bond-box\$\{bondsCollapsed \? ' is-collapsed' : ''\}`\}>/);
+test('10: 盟约居中 — the box is the only flex item, so what gets centred IS the strip', () => {
+  // The strip's own centre is what `justify-content: center` centres, so the 44 px arrow must not be a flex sibling: it
+  // lives INSIDE .gm__bond-box (position: relative) and is taken out of the flow with position: absolute.
+  assert.match(GAME, /<div class=\$\{`gm__bond-box\$\{bondsCollapsed \? ' is-collapsed' : ''\}`\}>/,
+    'the box wraps the toggle as well as the strip');
   const box = GAME.slice(GAME.indexOf('gm__bond-box'), GAME.indexOf('id="match-bond-strip"'));
   assert.ok(box.includes('class="bonds-toggle"'), 'the arrow lives inside the box (which is position: relative)');
   const css = read('public/css/screens/game.css');

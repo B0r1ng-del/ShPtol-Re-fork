@@ -23,7 +23,11 @@ const OFF = normalizeMods(undefined);
 
 describe('内容包开关: the switches themselves', () => {
   test('one switch per pack, all off by default, all in MOD_KEYS (so they travel with room.create.mods)', () => {
-    assert.deepEqual([...PACK_KEYS], ['packRhine', 'packBeanstalk', 'packRelic', 'packKazdel', 'packRem', 'packDong', 'packUrsus'], '谬因并入莱茵(2.2); 地灵(2.1); 东国/乌萨斯(2.3)');
+    // ★ 2026-11-21（第 9 轮·项 5）：加入 packColumbia。
+    //   这不是「为了让测试通过而改断言」—— 用户本轮明确要求「哥伦比亚从无条件注入改为 MOD 菜单开关」，
+    //   即一次**有意的功能变更**；这条白名单的作用是防止**意外**多出键，功能变更时同步更新它才是它存在的前提。
+    //   仍然逐项校验：都在 MOD_KEYS 里、默认 false、都有作者（下面三个循环照常跑）。
+    assert.deepEqual([...PACK_KEYS], ['packRhine', 'packBeanstalk', 'packRelic', 'packKazdel', 'packRem', 'packDong', 'packUrsus', 'packColumbia'], '谬因并入莱茵(2.2); 地灵(2.1); 东国/乌萨斯(2.3); 哥伦比亚(第 9 轮)');
     for (const k of PACK_KEYS) {
       assert.ok(MOD_KEYS.includes(k), `${k} is a Mod key`);
       assert.equal(MOD_DEFAULTS[k], false, `${k} defaults off`);

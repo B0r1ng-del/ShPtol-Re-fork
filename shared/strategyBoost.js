@@ -3,6 +3,9 @@ import {contractPoints,crisisActive} from './contracts.js';
 export const STRATEGY_BOOST_SCORE = 20;
 export const strategyBoostEnabled = (ids,difficulty,players=20) => crisisActive(ids,difficulty) && contractPoints(ids,difficulty,players)>=STRATEGY_BOOST_SCORE;
 const cache=new WeakMap();
+// structuredClone is a browser and Node (>=17) global, but jsconfig.json sets lib: ["ES2022"], which has no
+// declaration for it, so a bare call is TS2304. Going through globalThis keeps the runtime call unchanged.
+const clone = (value) => /** @type {any} */ (globalThis).structuredClone(value);
 const HP={band_bldsk:30,band_amiya:28,band_sarkazb:50,band_orchid:32,band_justin:25,band_pepe:24,band_mberry:30,band_yu:30,band_doberm:35,band_cathy:28,band_chen:26,band_damaztic:30,band_ducklord:25,band_lisa:24,band_vodfox:26,band_mlyss:23};
 const DESCS={
  band_bldsk:'【重点监护】开始作战时，使场上每个不同等阶的1个随机我方干员的所属盟约层数+3。',
@@ -64,7 +67,7 @@ export function boostedStrategy(record,enabled){
  if (regulationStrategyReplacementScope(record?.bandId, record)?.canonicalBandId === 'band_narant') return record;
  if(!record||!enabled||(!DESCS[record.bandId]&&!HP[record.bandId]))return record;
  if(cache.has(record))return cache.get(record);
- const b=structuredClone(record),id=b.bandId;b.contractBoosted=true;
+ const b=clone(record),id=b.bandId;b.contractBoosted=true;
  if (id === 'band_justin' && b.regulationSource?.nativeBandId === 'band_fund'
    && b.regulationSource?.nativeEffectId === 'aceffect_band_80' && b.regulationLegacyContract) {
   Object.assign(b, b.regulationLegacyContract, {regulationCatalog20261110:false, regulationActive20261110:false});

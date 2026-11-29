@@ -118,10 +118,28 @@ describe('the stylesheet side', () => {
     // 作弊球面板按内容定宽，150px 是它「标签不断行」的最小宽度，同样是测试逐字钉的值。
     'public\\css\\screens\\game-panels.css:min-width:150px',
   ]);
+  /**
+   * The stylesheets the PAGE actually loads: every `<link rel="stylesheet" href="/css/…">` of public/index.html
+   * (query string stripped). The guards below are about what a player sees, so they must scan the loaded set —
+   * public/css also carries unlinked work in progress (codex.css, mobile.css, screens/contracts.css …) that no
+   * index.html link and no @import reaches; a rule there cannot scale anything on screen. The last test asserts the
+   * loaded set is complete, so a sheet that starts being served is still scanned from then on.
+   */
+  const LOADED = (() => {
+    const html = readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    const out = new Set();
+    for (const m of html.matchAll(/<link[^>]*rel="stylesheet"[^>]*href="\/css\/([^"?]+)/g)) out.add(`public/css/${m[1]}`);
+    for (const m of html.matchAll(/<link[^>]*href="\/css\/([^"?]+)[^>]*rel="stylesheet"/g)) out.add(`public/css/${m[1]}`);
+    return out;
+  })();
   function* cssFiles(dir) {
     for (const f of readdirSync(dir)) {
       const p = path.join(dir, f);
-      if (statSync(p).isDirectory()) yield* cssFiles(p); else if (f.endsWith('.css')) yield p;
+      if (statSync(p).isDirectory()) yield* cssFiles(p);
+      else if (f.endsWith('.css')) {
+        const rel = path.relative(ROOT, p).split(path.sep).join('/');
+        if (LOADED.has(rel)) yield p;
+      }
     }
   }
   const closeOf = (s, i) => { let d = 0; for (let j = i; j < s.length; j++) { if (s[j] === '(') d++; else if (s[j] === ')' && --d === 0) return j + 1; } return -1; };

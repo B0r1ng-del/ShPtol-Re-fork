@@ -53,10 +53,28 @@ export const DEFAULTS = Object.freeze({
   dp: { init: 10, perSec: 1, max: 99 },
   unite: { maxHelpers: 2, templates: { 1: 'act1autochess_escaped_single', 2: 'act1autochess_escaped_multi' } },
   timers: { infoCheck: 25, bandDraft: 50, bandTurn: 30, battleCheck: 3, spFirst: 30, spTurn: 16 },
-  bans: { FUNNY: { core: 0, addon: 1 }, NORMAL: { core: 3, addon: 4 }, HARD: { core: 3, addon: 4 }, ABYSS: { core: 3, addon: 4 } },
+  // 官方四难度的禁用数一致 (10443 data/config.json; v024 的 0/1 · 3/4 是错的机制). 只在
+  // config.bans 缺失时作为兑底。
+  // ★ 主盟约保留数 coreKeep：不是「禁几个」，是「保留几个」。官方 10 个核心禁 5 = 保留 5；
+  // 本项目默认 8 个核心禁 3 = 保留 5；每开一个核心 mod 包多禁 1 个，保留数不变。
+  // ★ 第 114 轮（用户选定方案 A，对齐 ban 模拟器 by哲三）：extraChess 5 → 0。模拟器的 randomBan 只有
+  // 「禁 N 主盟约 + N 附加」两步，没有「再禁 N 名低等阶」的第三步。这里与 tools/build-data.mjs 的
+  // bans 表必须同步 —— 本表是 config.bans 缺失时的兜底，不同步会让「坏表回退」路径退回旧值。
+  bans: {
+    FUNNY: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
+    NORMAL: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
+    HARD: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
+    ABYSS: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
+  },
   bandDraft: { skipsPerPlayer: 1, timeoutBandId: 'band_bldsk' },
   leftoverFundsKeptByBands: ['band_cannot'],
 });
+
+/** Every ban count left out of a table: nothing banned. `bans()` spreads it for the four official numbers. */
+const EMPTY_BANS = Object.freeze({ core: 0, coreKeep: 0, addon: 0, extraChess: 0, coreUnder12: 0 });
+
+/** A ban count from a table entry, or `fallback` when the entry is not a non-negative integer. */
+function count(v, fallback) { return Number.isInteger(v) && v >= 0 ? v : fallback; }
 
 /** Game seconds per real second of a battle (forced 2×): combat limits in data are real seconds (combatTimeLimit). */
 export const COMBAT_TIME_SCALE = 2;
@@ -1428,12 +1446,20 @@ export class GameData {
     return typeof id === 'string' && this.bond(id) ? id : null;
   }
   bans(difficulty) {
-    if (this.mods.noBondBan) return { core: 0, addon: 0 };
+    // 特训/TRANNING keeps the official 「practice keeps fixed exclusions」 path: no 盟约 is drawn out of play, so the
+    // table's zeroes must stay zeroes. `noBondBan` is the fork's own switch and means the same thing for every mode.
+    if (this.mods.noBondBan) return { core: 0, coreKeep: 0, addon: 0, extraChess: 0, coreUnder12: 0 };
     const own = this.mode && typeof this.mode.bans === 'object' && this.mode.bans !== null && !Array.isArray(this.mode.bans) ? this.mode.bans : null;
     const b = own || (this.config.bans && this.config.bans[difficulty]);
-    const d = own ? { core: 0, addon: 0 } : (DEFAULTS.bans[difficulty] || { core: 0, addon: 0 });
+    const d = own ? EMPTY_BANS : (DEFAULTS.bans[difficulty] || EMPTY_BANS);
     if (!b || typeof b !== 'object') return { ...d };
-    return { core: Number.isInteger(b.core) && b.core >= 0 ? b.core : d.core, addon: Number.isInteger(b.addon) && b.addon >= 0 ? b.addon : d.addon };
+    // ★ `extraChess` / `coreUnder12` travel with `core`/`addon`: they are the official table's other two numbers (10443
+    // data/config.json, 2026-11-25 owner reference) and only pool.js drawDisabledBonds consumes them. A table that leaves
+    // them out means 0 — never the difficulty default, same rule as core/addon above.
+    return {
+      core: count(b.core, d.core), coreKeep: count(b.coreKeep, d.coreKeep), addon: count(b.addon, d.addon),
+      extraChess: count(b.extraChess, d.extraChess), coreUnder12: count(b.coreUnder12, d.coreUnder12),
+    };
   }
   get bandDraft() {
     const b = this.config.bandDraft && typeof this.config.bandDraft === 'object' ? this.config.bandDraft : {};

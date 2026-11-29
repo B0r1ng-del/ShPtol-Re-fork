@@ -370,7 +370,10 @@ describe('operator battle voice', () => {
       // the settings store hands the choice over (installAudio and ui/settings.js)
       const settings = readFileSync(path.join(ROOT, 'public/js/ui/settings.js'), 'utf8');
       assert.match(settings, /audio\.setVoiceLang\(s\.voiceLang, s\.voiceOverrides\)/);
-      assert.match(settings, /t\('语音语言'\)/);
+      // The label was renamed to 配音语言 (commit 82538cb75, docs/settings-merge-matrix.md:75 — the two builds" wording
+      // had drifted apart and 配音语言 is the one that won). The string the settings modal actually renders is the
+      // contract; 语音语言 survives only as the name of the concept in comments and docs.
+      assert.match(settings, /t\('配音语言'\)/);
       assert.match(settings, /audio\.setVoiceNative\(s\.voiceNative\)/);
     } finally {
       globalThis.fetch = origFetch;

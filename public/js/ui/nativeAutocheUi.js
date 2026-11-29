@@ -422,23 +422,57 @@ export function NativeShopCardBackground({item=false}){
  return h('span',{ref:host,class:'scard__native-background','aria-hidden':true},source?h('span',{style:{position:'absolute',left:0,top:0,width:'158px',height:'175px',transform:`scale(${scale})`,transformOrigin:'0 0'}},h(NativeNode,{node:source,m,bind,root:true})):null);
 }
 
+// The authored bg/LEVEL share a frame across shop states; CSS exposes the small LEVEL only while folded.
+// Two local layers keep LEVEL ahead of the same rig without binding shop actions or rebuilding the shop.
+export function NativeShopFoldedFrame({level=1}){
+ const m=useNativeUi(),host=useRef(null),[scale,setScale]=useState(1);
+ useLayoutEffect(()=>{
+  const funds=host.current?.closest('.funds');if(!funds)return undefined;
+  const update=()=>{const next=funds.clientHeight/185;if(next>0)setScale(next);};
+  const observer=new ResizeObserver(update);observer.observe(funds);update();return()=>observer.disconnect();
+ },[]);
+ const source=m&&nativeFind(m.layouts.autochess_shop,'/state_able/btn_open');
+ // The sprite mint pixels span y7..191 (185px); its last green row is 3px above the source scene bottom.
+ const scene={position:'absolute',right:0,bottom:`${-3*scale}px`,width:'168px',height:'184px',transform:`scale(${scale})`,transformOrigin:'100% 100%'};
+ const background=n=>({show:n.path===source.path||n.name==='shadow'||n.name==='bg'});
+ const foreground=n=>n.path===source.path||n.path.includes('/root_level')
+  ?{show:true,...(n.name==='level_num'?{text:String(level)}:{})}:{show:false};
+ return h('span',{ref:host,class:'funds__fold-native','aria-hidden':true,'data-native-fold-ready':source?'true':'false'},source?[
+  h('span',{key:'background',class:'funds__native-background'},h('span',{style:{...scene,zIndex:0}},h(NativeNode,{node:source,m,bind:background,root:true}))),
+  h('span',{key:'level',class:'funds__native-level',style:{...scene,zIndex:6}},h(NativeNode,{node:source,m,bind:foreground,root:true})),
+ ]:null);
+}
+
+export function NativeShopFoldIcon({fallback=null}) {
+ const m=useNativeUi(),source=m&&nativeFind(m.layouts.autochess_shop,'/fold_mask_spine/root_bubble/icon');
+ return h('span',{class:'funds__fold-bubble','aria-hidden':true},source?h(NativeNode,{node:source,m,root:true,bind:()=>({show:true})}):fallback);
+}
+
 /** Full unfolded 111x175 card. Keep the complete normal hierarchy visible even when funds are insufficient. */
 export function NativeShopUpgrade({level,max=false,armed=false}){
  const m=useNativeUi(),host=useRef(null),[scale,setScale]=useState(1);
  useLayoutEffect(()=>{const el=host.current;if(!el)return;const update=()=>setScale(el.clientHeight/175);const observer=new ResizeObserver(update);observer.observe(el);update();return()=>observer.disconnect();},[]);
  const source=m&&nativeFind(m.layouts.autochess_shop,'/group_upgrade/group_normal');
  const label=max?t('已满级'):armed?t('确认升级'):t('升级');
+ const roman=['I','II','III','IV','V','VI'];
+ const numeral=roman[level-1]??String(level);
+ const next=roman[level]??String(level+1);
+ const preview=armed&&!max;
+ const digits=h('span',{class:`lvcard__digits${preview?' is-preview':''}`},
+  h('span',{class:'lvcard__digit-current'},numeral),
+  !max&&h('span',{class:'lvcard__digit-next'},next));
  const bind=n=>{
   if(['root_fx','hotspot_normal','text_num_after','icon'].includes(n.name))return{show:false};
   if(n.name==='root_double_check')return{show:armed&&!max};
-  if(n.name==='text_num_before')return{text:String(level)};
+  if(n.name==='inner_bg'||n.name==='mask_loop_line')return{class:'lvcard__inner-plate'};
+  if(n.name==='text_num_before')return{content:digits};
   if(n.name==='text_tip')return{show:!armed||max,text:label};
   if(n.name==='text_double_check')return{show:armed&&!max,text:label};
   return null;
  };
  return h('span',{ref:host,class:'lvcard__native','aria-hidden':true},source?
   h('span',{style:{position:'absolute',inset:0,width:'111px',height:'175px',transform:`scale(${scale})`,transformOrigin:'0 0'}},h(NativeNode,{node:source,m,bind,root:true})):
-  h('span',{class:'lvcard__fallback'},h('small',null,'LEVEL'),h('b',null,level),h('span',null,label)));
+  h('span',{class:'lvcard__fallback'},h('small',null,'LEVEL'),h('b',null,digits),h('span',null,label)));
 }
 
 /** Centre the numeral ink inside the original money capsule, independently of CSS font leading. */
@@ -640,7 +674,16 @@ export function NativeStrategyLayout({detailOpen,picked=false,selected=null,chil
  const bind=n=>{
   if(n.name==='panel_bkg_container'||n.name==='panel_choose_topbar'||n.name==='btn_emoji')return {show:false};
   if(n.name==='panel_team_list'){
-   const r=n.rect,progress=Math.max(0,Math.min(1,(288-r.m_AnchoredPosition.x)/264)),extra=48*(1-progress),width=canvasWidth+r.m_SizeDelta.x+extra,tile=Math.min(192,Math.max(90,Math.floor((width-54)/5)));
+   // ★ 2026-11-21（第 14 轮·策略选择被裁）：原来这里写死 `(width-54)/5` —— 列数被钉成 5，
+   //   45 名干员于是排 9 行；而原生画布是按 1280x720 设计的，下方两排直接超出被裁。
+   //   现在先按 104px 的基准卡片算出「这一宽能放几列」，再用实际列数反推卡片尺寸，
+   //   列数跟着宽度走（宽屏更多列 ⇒ 更少行），行数超过画布高度时由 decision-fit.css 的
+   //   overflow-y:auto 在网格内滚动，不再裁切。
+   const r=n.rect,progress=Math.max(0,Math.min(1,(288-r.m_AnchoredPosition.x)/264)),extra=48*(1-progress),width=canvasWidth+r.m_SizeDelta.x+extra;
+   // 列数交给 CSS 的 auto-fill 决定，这里只给一个不会撑爆的最小卡片口径（104px 基准，
+   // 窄画布时降到 90）。若这里也跟着算列数，会出现 JS 与 CSS 各算一套、互相放大的情况
+   // （实测：算出 124px ⇒ auto-fill 只排 2 列 ⇒ 反而更多行）。
+   const tile=Math.min(192,Math.max(90,Math.floor((width-54)/11)));
    return {show:!picked,style:{left:r.m_AnchoredPosition.x-r.m_Pivot.x*r.m_SizeDelta.x-extra+'px',width:width+'px','--decision-tile':tile+'px','--decision-scale':tile/128}};
   }
   if(n.name==='panel_team_selected')return {show:picked,class:'native-confirmed-pane'};
@@ -657,7 +700,15 @@ export function NativeStrategyLayout({detailOpen,picked=false,selected=null,chil
   if(n.name==='panel_team_info_selecting')return {show:!picked&&detailOpen,content:h('div',{class:'native-strategy-detail-slot'},h(NativeNode,{node:n.children.find(c=>c.name==='back'),m}),detail?h(detail.type,{...detail.props,hidden:false}):null)};
   return null;
  };
- return h('main',{class:'native-strategy-layout'},h('div',{class:'native-strategy-canvas',style:{'--strategy-scale':scale,position:'absolute',left:'50%',top:'50%',width:canvasWidth+'px',height:'720px',transform:`translate(-50%,-50%) scale(${scale})`}},h(NativeNode,{node:root,m,bind,root:true,animations})));
+ // ★ 2026-11-21（第 14 轮·策略选择响应式）：原来 height 写死 '720px'，只有 width 按 scale 反算。
+ //   后果：scale 由 min(w/1280, h/720) 决定，一旦视口不是 16:9（如 1256x774 ⇒ scale=.98125），
+ //   canvas 高 720 而内容实际要 869px ⇒ 下方两排卡片超出 canvas 被裁掉，且 canvas 以 top:50%
+ //   居中、父级 main 又没有高度（子元素 absolute ⇒ 不占流），整个界面被顶偏。
+ //   实测（1256x774）：layout 高度 0、canvas scrollHeight 869 > clientHeight 720、
+ //   第 45 张卡片 bottom=1239 远超视口 774。
+ //   现在 height 与 width 用同一套反算，canvas 正好等于视口在缩放后的坐标尺寸，内容不再被裁。
+ const canvasHeight=viewport.height/scale;
+ return h('main',{class:'native-strategy-layout'},h('div',{class:'native-strategy-canvas',style:{'--strategy-scale':scale,position:'absolute',left:'50%',top:'50%',width:canvasWidth+'px',height:canvasHeight+'px',transform:`translate(-50%,-50%) scale(${scale})`}},h(NativeNode,{node:root,m,bind,root:true,animations})));
 }
 
 export function NativeCountdown({seconds,total,label='COUNTDOWN',gauge=true,warn=false}){
@@ -677,8 +728,21 @@ export function NativeCountdown({seconds,total,label='COUNTDOWN',gauge=true,warn
  return h('div',{class:'native-countdown',style:{width:179.89*scale+'px',height:80*scale+'px','--native-clock-color':color}},h('div',{style:{width:'179.89px',height:'100px',transform:`translateY(${-20*scale}px) scale(${scale})`,transformOrigin:'0 0'}},h(NativeNode,{node:source,m,bind,root:true})));
 }
 
-export function NativeBondDisc({name='',icon,layers,maxTier=3,active=false,disabled=false,onClick,title,selected=false,members=0,required=1}){
+const BOND_TIER_ROMAN=['','I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+/** 阶段罗马数字：仅「已激活 + 未禁用 + 有效正整数阶段」返回文本，其余 null 表示不显示。
+ *  阶段来自服务端 bondsMeta.tierFor 按 thresholds 累加，前端不按人数重算。
+ *  超出表长退回阿拉伯数字，避免极端阈值静默丢阶段。
+ *  只有一档的盟约（maxTier === 1，如「独行」）没有「阶段」可言，用户明确要求不显示罗马数字
+ *  ⇒ 直接返回 null，徽标节点根本不渲染；maxTier >= 2 的盟约行为不变。 */
+function bondTierMark(tier,active,disabled,maxTier){
+ const n=tier|0;
+ if(!active||disabled||n<1)return null;
+ if((maxTier|0)<2)return null;
+ return BOND_TIER_ROMAN[n]||String(n);
+}
+export function NativeBondDisc({name='',icon,layers,tier=0,maxTier=3,active=false,disabled=false,onClick,title,selected=false,members=0,required=1}){
  const m=useNativeUi(),nativeScale=useNativeScale(),scale=nativeScale*.85;if(!m)return null;
+ const mark=bondTierMark(tier,active,disabled,maxTier);
  const source=m.layouts.autochess_hud_bond_item,n=Math.max(1,Math.min(4,maxTier)),need=Math.max(1,Math.min(4,required)),partial=Math.max(0,Math.min(need-1,members)),board=active?`${n}_${n}`:partial?`${need}_${partial}`:'1_0';
  const bind=node=>{
   if(node.name==='group_fx'||node.name==='root_mask'||node.name==='fx_glow1')return {show:false};
@@ -692,7 +756,13 @@ export function NativeBondDisc({name='',icon,layers,maxTier=3,active=false,disab
   if(node.name==='text_name')return {text:name,style:{color:active?'#f4f4f4':'#f4f4f4b2'}};
   return null;
  };
- return h('button',{type:'button',class:'native-bond-disc',onClick,title:title||name,'aria-label':name,style:{width:83*scale+'px',height:104*scale+'px'}},h('div',{style:{position:'absolute',left:0,top:7*scale+'px',width:'83px',height:'84px',transform:`scale(${scale})`,transformOrigin:'0 0'}},h(NativeNode,{node:source,m,bind,root:true})));
+ // 阶段徽标：放在原生预制体外、同一个圆盘按钮内，不新增点击目标。
+ // 用 class 交给 bond-status.css 定位 —— 徽标高度要参与每格高度计算，才不会被滚动容器裁掉。
+ // aria-label 直接拼罗马数字，不引入新 i18n 键；语义词由 data-tier 承载。
+ const badge=mark?h('span',{class:'native-bond-disc__tier','aria-hidden':'true'},mark):null;
+ const label=mark?name+' '+mark:name;
+  const nativeLayer=h('div',{class:'native-bond-disc__native-layer','aria-hidden':'true',style:{position:'absolute',left:0,top:7*scale+'px',width:'83px',height:'84px',transform:`scale(${scale})`,transformOrigin:'0 0'}},h(NativeNode,{node:source,m,bind,root:true}));
+  return h('button',{type:'button',class:'native-bond-disc',onClick,title:title||name,'aria-label':label,'data-tier':mark||undefined,'data-bond-active':active?'1':'0',style:{width:83*scale+'px',height:104*scale+'px','--bond-native-scale':scale}},nativeLayer,badge);
 }
 
 export function NativeRoundStartPlate({round,gain,left,watching=false,outAt=1.666}){

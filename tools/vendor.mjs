@@ -7,6 +7,10 @@
 // Preact's hooks build imports the bare specifier "preact"; it is rewritten to the sibling './preact.module.js' (the
 // same URL the import map resolves "preact" to, so one Preact instance) — module graphs then load without import-map
 // support (Safari < 16.4).
+// The compat build (ui/regulationDispatch20261110.js and screens/loadout.js import memo from it) imports BOTH "preact"
+// and "preact/hooks" bare, so it needs the same rewrite against two siblings. public/vendor is gitignored, so this list
+// is the only place that makes the file exist in a clean clone: an install that skips it leaves those two modules
+// unresolvable and the whole client fails to load.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +19,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'public', 'vendor');
 
 /** Bare specifiers inside vendored ES modules → their sibling vendored file. */
-export const VENDOR_REWRITES = Object.freeze({ 'hooks.module.js': { preact: './preact.module.js' } });
+export const VENDOR_REWRITES = Object.freeze({
+  'hooks.module.js': { preact: './preact.module.js' },
+  'preact-compat.module.js': { preact: './preact.module.js', 'preact/hooks': './hooks.module.js' },
+});
 
 /**
  * Rewrite `from"x"` / `from 'x'` / `import("x")` of the mapped bare specifiers in a vendored module source.
@@ -39,6 +46,7 @@ export const VENDOR_FILES = Object.freeze([
   ['node_modules/pixi-spine/dist/pixi-spine.js', 'pixi-spine.js'],
   ['node_modules/preact/dist/preact.module.js', 'preact.module.js'],
   ['node_modules/preact/hooks/dist/hooks.module.js', 'hooks.module.js'],
+  ['node_modules/preact/compat/dist/compat.module.js', 'preact-compat.module.js'],
   ['node_modules/htm/dist/htm.module.js', 'htm.module.js'],
   ['node_modules/three/build/three.core.js', 'three.core.js', true],
   ['node_modules/three/build/three.module.js', 'three.module.js', true],

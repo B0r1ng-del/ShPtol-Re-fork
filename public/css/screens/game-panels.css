@@ -431,6 +431,41 @@ button.bpop__harmony:hover { border-style: solid; color: #fff; }
 .idiybanned .diybanned__tag { display: inline-block; margin-right: .05rem; padding: 0 .05rem; font-size: calc(.11 * var(--t)); font-weight: 700;
   background: var(--mint-500); color: var(--text-on-mint); }
 
+/* ★ 橙镜（顶栏右侧）下方的敌方情报浮层（第 r110 轮，用户要求：弹出在橙色放大镜下方）。
+   外壳只负责「摆在哪 + 多大」，内部一律复用上面 .edrawer__sum / .elist / .erow / .etag / .eboss / .fchips 既有样式。
+   top/left/宽度/高度上限由 screens/game.js 每次进入 pen 时实测橙镜 rect 后内联写入（相机切换会让橙镜横移）。
+
+   ★ 背景**亚克力** —— 沿用本仓既有配方（official-pages.css:320 .edrawer 那一套：
+     rgba(12,16,14,.46) + blur(.2rem) saturate(1.4) + 细亮内描边），与「本局信息」等面板同一材质；
+     不支持 backdrop-filter 时退回不透明深底（.97），保证任何浏览器都不糊成一片。
+   ★ 高度**跟着本回合敌人种类自适应** —— 原来写死 max-height: calc(100vh - 8rem)：
+     1256×774 下 8rem = 523px ⇒ 可用高度只剩 250.67px，而面板并不需要那 8rem 的空位，
+     1920×1080 下实测 .ebody scrollHeight 305 > clientHeight 278，敌方领袖被裁在面板外，要滚轮才看得到 boss。
+     现在上限由 JS 实测「橙镜底边 → 视口底部」写入 --einfo-max：内容少时面板自然收短（高度由内容撑开），
+     内容多时一直长到视口底边为止，不越过屏幕、也不需要预留任何猜出来的空白。 */
+.einfo {
+  position: fixed; z-index: 9;
+  width: var(--einfo-w, 26rem); max-width: calc(100vw - 1rem);
+  max-height: var(--einfo-max, calc(100vh - 2rem));
+  display: flex; flex-direction: column;
+  background: rgba(12, 16, 14, .46);
+  -webkit-backdrop-filter: blur(.2rem) saturate(1.4); backdrop-filter: blur(.2rem) saturate(1.4);
+  border: 1px solid var(--line-2); border-color: rgba(232, 236, 234, .16);
+  box-shadow: 0 .14rem .4rem rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .04);
+  animation: einfo-in var(--t-slow) var(--ease-out);
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .einfo { background: rgba(11, 15, 13, .95); }
+}
+@keyframes einfo-in { from { opacity: 0; transform: translateY(-.16rem); } }
+/* min-height:0 让 .ebody 能在 flex 列里真正收缩并自己滚动（否则内容会把父级撑破、滚轮失效） */
+.einfo .ebody { min-height: 0; overflow: auto; padding: .14rem .18rem .18rem; display: flex; flex-direction: column; gap: .12rem; }
+/* 敌方领袖块不做收缩，避免被 flex 压扁；空间不够时由 .ebody 滚动而不是裁切内容 */
+.einfo .eboss { flex: none; }
+.einfo .edrawer__sum { flex: none; }
+/* 窄屏时敌人列表改单列，避免两列被挤成一字一行 */
+@media (max-width: 900px) { .einfo .elist { grid-template-columns: 1fr; } }
+
 /* ---- 机变 overlay ---- */
 .spov { position: absolute; inset: 0 0 0 2.8rem; z-index: 20; }
 /* the corner's buttons stay left of the veil (§35.51: in one row at 1280–1920 px 「玩法说明」 sat half and 「全屏」 wholly under it
@@ -1064,3 +1099,26 @@ button.bpop__harmony:hover { border-style: solid; color: #fff; }
 /* #746: optional selected-unit bond timers; labels wrap at narrow widths and large text sizes. */
 .dbond-times__row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .08rem .2rem; margin: .1rem 0; font-size: calc(.24 * var(--t)); }
 .dbond-times__row > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* ── 长按 2 秒可拖动（用户要求）────────────────────────────────────────────────
+   点开干员 / 盟约 / 建筑后左侧详情面板，按住 2 秒解锁拖动，松手停在放下处。
+
+   ⚠ 只在 .is-hold / .is-dragging 两个类挂上时才改视觉与指针行为：
+     没长按前必须完全不拦指针，否则 .dpanel__scroll 的滚动、面板里的按钮点击会先被吃掉。
+   · is-hold      —— 长按计时已满，给一圈高亮提示「可以拖了」
+   · is-dragging  —— 真正拖起来：禁掉面板内的文本选择与过渡，避免跟手发飘 */
+.dpanel.is-hold{
+  outline:1px solid rgba(120, 220, 200, .75);
+  outline-offset:-1px;
+  cursor:grab;
+}
+.dpanel.is-dragging{
+  cursor:grabbing;
+  user-select:none;
+  -webkit-user-select:none;
+  /* 拖动中不要 transition，否则会追着手指慢半拍 */
+  transition:none;
+  animation:none;
+  z-index:12;
+}
+.dpanel.is-dragging *{ cursor:grabbing !important; }

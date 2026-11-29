@@ -86,7 +86,12 @@
 .lobby-screen.lobby-home .home-music header { margin-bottom:5px; }
 .lobby-screen.lobby-home .home-music__now { padding:4px 0; }
 .lobby-screen.lobby-home .home-music__library { margin-top:6px; padding-top:1px; }
-.lobby-screen.lobby-home .home-music:has(details[open]) { max-height:66vh; z-index:5; }
+/* ★ 2026-11-28: was `.home-music:has(details[open])`. ui/homeMusicPlayer.js:33 的 `<details>` 用
+   `onToggle=${e => setLibraryOpen(e.currentTarget.open)}` 把开合读进 state，:22 再把结果拼成
+   `home-music is-library-open` —— 那个类与 `details[open]` 同真同假，正是本项目的「显式类」做法
+   (该文件 :19-21 的注释已经把 `:has()` 换掉过一轮，只是 CSS 这边没跟上)。`:has()` 另被
+   test/client-static.test.js:1384 禁用(Firefox ESR 115 / Safari < 15.4 解析错误)。 */
+.lobby-screen.lobby-home .home-music.is-library-open { max-height:66vh; z-index:5; }
 .lobby-screen.lobby-home .home-personal { left:380px; right:auto; bottom:76px; display:flex; gap:7px; }
 .lobby-screen.lobby-home .home-personal .btn,.lobby-screen.lobby-home .home-personal > button { min-height:40px; background:#18252bd9; color:#e8eeec; border:1px solid #fff5; font-size:13px; }
 .lobby-screen.lobby-home .home-footer { left:0; right:0; bottom:0; height:32px; padding:7px 2%; background:#0d181fad; font-size:10px; }
@@ -396,7 +401,15 @@
 /* One coherent input plane: no nested preserve-3d/translateZ on buttons; reuse LobbyScene's existing smoothed variables. */
 @media(min-width:1100px) and (min-height:650px) and (pointer:fine) and (hover:hover) and (prefers-reduced-motion:no-preference) {
  .lobby-screen.lobby-home .home-menu { transform-origin:68% 50%;transform-style:flat;perspective:none;transform:perspective(1800px) translate(calc(var(--float-x,0px)*.7),calc(var(--float-y,0px)*.45)) rotateY(calc(var(--float-ry,0deg)*1.3)) rotateX(calc(var(--float-rx,0deg)*.8));transition:none; }
- .lobby-screen.lobby-home .home-menu:has(.home-connect input:focus) { transform:none; }
+ /* ★ 2026-11-28: was `.home-menu:has(.home-connect input:focus)`. :has() 被
+    test/client-static.test.js:1384 禁用(Firefox ESR 115 / Safari < 15.4 解析错误)。
+    `:focus-within` 是它的**原生等价物**（`:has(… :focus)` 出现之前的标准写法，
+    Safari 10.1 / Firefox 52 起可用）：`.home-menu:focus-within` 命中 ⇔ 焦点在该元素的后代里
+    ⇔ 原 `:has(.home-connect input:focus)` 命中。.home-connect 是 .home-menu 的后代
+    (lobby.js:1102 的 <main class="home-menu"> 里，:1149 是 <section class="home-connect">)，
+    唯一差别是「焦点落在 .home-menu 里**非 input** 的可聚焦元素上」时新写法也命中 —— 那种情形下面板
+    同样不该做 3D 倾斜(用户正在操作菜单)，只在这一点上更正确，不会回退。 */
+ .lobby-screen.lobby-home .home-menu:focus-within { transform:none; }
  .lobby-screen.lobby-home .home-menu .home-simulation>button::before,.lobby-screen.lobby-home .home-menu .home-operators>button::before,.lobby-screen.lobby-home .home-menu .home-secondary>button::before { transform:none;transition:none; }
 }
 @media(prefers-reduced-motion:reduce),(pointer:coarse),(hover:none) { .lobby-screen.lobby-home .home-menu { transform:none!important;perspective:none; } }
@@ -1025,6 +1038,85 @@
   transform:none!important; filter:none!important;
 }
 
+/* =====================================================================
+   修 M. 用户 2026-11-29 05:0x 指出的三个缺陷（像素级实测后修）
+   =====================================================================
+   ── 缺陷 1：绿线比白块长出几个像素 ──────────────────────────────
+   实测（1910×914 与 1256×774 两档，全部五个面板一致）：
+     .home-materials  绿线 y 358..447（90 行）  白块 y 359..446（88 行）
+     .home-alliance   绿线 y 164..332（169 行） 白块 y 165..331（167 行）
+     ⇒ 绿线上下各比白块多 1px。
+   根因（不是「绿线太长」，是**绘制顺序**）：
+     ::before 的绿线是 border-left，而四周那圈 1px 墨线是 box-shadow inset。
+     CSS 规范 §背景与边框：inset 阴影画在**边框之下**、背景之上。
+     ⇒ 背景白先被墨线压住 1px，再被绿线盖住 ⇒ 白块从 1px 处开始，绿线从 0 开始。
+     实测佐证：.home-report 的阴影是「只有下边」的 0 -1px 0 0 inset，
+       所以它上边**没有**墨线 ⇒ 顶部 delta 恰为 0，与预测一致。
+   修法：把绿线从「边框」换成「背景层」——linear-gradient 的色标本身就是背景，
+     与白色背景同一图层、同一起止边，几何上不可能再差 1px（任何缩放/DPI 都成立）。
+     同时把四周墨线改成**不依赖 inset 阴影**的双层渐变描边：
+       layer1 绿线（纯绿，高 100%）
+       layer2 墨线（纯墨，高 100%）
+       layer3 白面 + 墨线，从左侧 4px 起，上下各内缩 1px
+     ⇒ 绿线与白块**共用同一条上边与下边**（都在 1px 处），墨线成为两者共同的外框。
+   ★ 不改 border-image / clip-path / hover 变量机制：hover 仍然只换色，
+     用 --ef-trace 这个变量承载（常态绿、hover 墨），故 G1/G2 段继续生效。
+   ===================================================================== */
+
+.lobby-screen.lobby-home .home-menu button.home-alliance::before,
+.lobby-screen.lobby-home .home-menu button.home-solo::before,
+.lobby-screen.lobby-home .home-menu button.home-materials::before,
+.lobby-screen.lobby-home .home-menu button.home-diy::before,
+.lobby-screen.lobby-home .home-menu button.home-report::before,
+.lobby-screen.lobby-home .home-menu .home-operators > button.home-materials.is-primary::before,
+.lobby-screen.lobby-home .home-menu .home-secondary > button.home-report::before,
+.lobby-screen.lobby-home .home-menu .home-operators > button.home-diy.is-child::before{
+  border:0!important;
+  border-width:0!important;
+  border-image:none!important;
+  box-shadow:none!important;
+  background-color:transparent!important;
+  /* ★ background-image 列表里**第一个在最上层**（CSS Backgrounds §Layering）。
+     故自上层往下：① trace 条 → ② 白面 → ③ 墨底。
+     墨底铺满全尺寸、白面内缩 1px 盖上 ⇒ 四周只露 1px 墨线；
+     trace 条与白面**同一条上边/下边**（都是 top 1px、高 calc(100% - 2px)）
+     ⇒ 绿线高度 == 白块高度，几何上不可能再差 1px。 */
+  background-image:
+    linear-gradient(var(--ef-trace, var(--ef-signal)), var(--ef-trace, var(--ef-signal))),
+    linear-gradient(var(--ef-panel), var(--ef-panel)),
+    linear-gradient(var(--ef-ink), var(--ef-ink))!important;
+  background-size:
+    4px calc(100% - 2px),
+    calc(100% - 5px) calc(100% - 2px),
+    100% 100%!important;
+  background-position:
+    left top 1px,
+    left 4px top 1px,
+    left top!important;
+  background-repeat:no-repeat!important;
+  background-origin:border-box!important;
+  background-clip:border-box!important;
+}
+/* hover / focus：只把 trace 换成墨色（原 G2 的 border-left-color 已无处可依，一并改走变量） */
+.lobby-screen.lobby-home .home-menu button.home-alliance:hover::before,
+.lobby-screen.lobby-home .home-menu button.home-solo:hover::before,
+.lobby-screen.lobby-home .home-menu button.home-materials:hover::before,
+.lobby-screen.lobby-home .home-menu button.home-diy:hover::before,
+.lobby-screen.lobby-home .home-menu button.home-report:hover::before,
+.lobby-screen.lobby-home .home-menu .home-operators > button.home-materials.is-primary:hover::before,
+.lobby-screen.lobby-home .home-menu .home-operators > button.home-diy.is-child:hover::before,
+.lobby-screen.lobby-home .home-menu .home-secondary > button.home-report:hover::before,
+.lobby-screen.lobby-home .home-menu button.home-alliance:focus-visible::before,
+.lobby-screen.lobby-home .home-menu button.home-solo:focus-visible::before,
+.lobby-screen.lobby-home .home-menu button.home-materials:focus-visible::before,
+.lobby-screen.lobby-home .home-menu button.home-diy:focus-visible::before,
+.lobby-screen.lobby-home .home-menu button.home-report:focus-visible::before,
+.lobby-screen.lobby-home .home-menu .home-operators > button.home-materials.is-primary:focus-visible::before,
+.lobby-screen.lobby-home .home-menu .home-operators > button.home-diy.is-child:focus-visible::before,
+.lobby-screen.lobby-home .home-menu .home-secondary > button.home-report:focus-visible::before{
+  --ef-trace:var(--ef-ink);
+}
+
 /* F3. ★ 清掉两主卡的斜线纹影子层（用户指的「斜线条」） */
 .lobby-screen.lobby-home .home-menu button.home-alliance::after,
 .lobby-screen.lobby-home .home-menu button.home-solo::after{
@@ -1613,6 +1705,15 @@
   border-radius:0!important;
   box-shadow:6px 6px 0 0 var(--ef-ink)!important;
   color:var(--ef-ink)!important;
+}
+/* ★ 2026-11-28（用户报「背景替换菜单 UI 背景怎么全透明/全变白了」）：G5 把面板、预览区、按钮全部
+   改成了白色系（--ef-panel），却漏了 modal__head —— 它仍由 background-picker.css:5 的 #161f25 深色
+   撑着，而标题文字又被下面这条 `.background-picker *{color:var(--ef-ink)!important}` 压成 #161616。
+   实测：head 背景 rgb(22,31,37) / 标题色 rgb(22,22,22) ⇒ 深字压深底，标题几乎看不见。
+   这里把头部补进同一套白底硬线，与 G4 设置页保持一致。 */
+.lobby-screen.lobby-home .background-picker>.modal__head{
+  background:var(--ef-panel)!important;
+  border-bottom:1px solid var(--ef-ink)!important;
 }
 .lobby-screen.lobby-home .background-picker *{ color:var(--ef-ink)!important; }
 .lobby-screen.lobby-home .background-picker small,
@@ -2252,36 +2353,36 @@
 
 /* L2. 同盟模拟 —— 真身 main > .home-simulation > button > span.home-alliance__copy > strong */
 .lobby-screen.lobby-home .home-menu .home-simulation > button.home-alliance .home-alliance__copy > strong{
-  font-size:0.5823rem!important;
+  font-size:calc(0.5823 * var(--t))!important;
   line-height:0.699rem!important;
   letter-spacing:0.02024em!important;
 }
 .lobby-screen.lobby-home .home-menu .home-simulation > button.home-alliance .home-alliance__copy > small{
-  font-size:0.1171rem!important;
+  font-size:calc(0.1171 * var(--t))!important;
   letter-spacing:0.0159em!important;
 }
 
 /* L3. 单人模拟 */
 .lobby-screen.lobby-home .home-menu .home-simulation > button.home-solo > strong{
-  font-size:0.4479rem!important;
+  font-size:calc(0.4479 * var(--t))!important;
   line-height:0.672rem!important;
   letter-spacing:0.02615em!important;
 }
 .lobby-screen.lobby-home .home-menu .home-simulation > button.home-solo > small{
-  font-size:0.1171rem!important;
+  font-size:calc(0.1171 * var(--t))!important;
   letter-spacing:0.0159em!important;
 }
 
 /* L4. 干员调配 + 自选编队 —— 真身带 .home-operators.home-resources.is-parent-child 与 .is-primary/.is-child */
 .lobby-screen.lobby-home .home-menu .home-operators.home-resources.is-parent-child > button.home-materials.is-primary > strong,
 .lobby-screen.lobby-home .home-menu .home-operators.home-resources.is-parent-child > button.home-diy.is-child > strong{
-  font-size:0.2822rem!important;
+  font-size:calc(0.2822 * var(--t))!important;
   line-height:0.339rem!important;
   letter-spacing:0.025em!important;
 }
 .lobby-screen.lobby-home .home-menu .home-operators.home-resources.is-parent-child > button.home-materials.is-primary > small,
 .lobby-screen.lobby-home .home-menu .home-operators.home-resources.is-parent-child > button.home-diy.is-child > small{
-  font-size:0.0703rem!important;
+  font-size:calc(0.0703 * var(--t))!important;
   letter-spacing:0.2333em!important;
   margin-top:0.164rem!important;
 }
@@ -2291,12 +2392,12 @@
      类数 7；只写 5 类会被它压住（实测字号恒为 30.56px，rem 反向漂移到 0.73）。
      补上 :not(.x) 即同特异度，本节在后 ⇒ 本节生效。 */
 .lobby-screen.lobby-home .home-menu:not(.x) .home-secondary > button.home-report > strong{
-  font-size:0.3583rem!important;
+  font-size:calc(0.3583 * var(--t))!important;
   line-height:0.448rem!important;
   letter-spacing:0.08em!important;
 }
 .lobby-screen.lobby-home .home-menu:not(.x) .home-secondary > button.home-report > small{
-  font-size:0.0996rem!important;
+  font-size:calc(0.0996 * var(--t))!important;
   letter-spacing:0.24em!important;
   margin-top:0.105rem!important;
 }
@@ -2663,4 +2764,216 @@
 .lobby-screen.lobby-home .home-profile-avatar > span > b{
   white-space:nowrap!important;
   font-variant-numeric:tabular-nums!important;
+}
+
+/* =====================================================================
+   修 N. 用户 2026-11-29 05:0x：五个面板间隔统一 15px + 三卡字号统一
+   =====================================================================
+   ── 缺陷 2：间隔不统一（实测 1910×914 / 1256×774 两档，都是同一批比例）──
+     同盟↔单人  2px      干员调配↔自选编队  7px
+     行1↔行2   21px      行2↔报告          9px
+   根因：五块的 left/right/top 是**四套互不相同的百分比**，相邻两块的缝隙
+     恰好各自不同（.home-menu 本身就是整屏，百分比≈像素，但比例是乱的）。
+   修法：把「相邻缝隙」写成显式 calc(… + 15px)，并用 left/right 成对约束
+     ⇒ 无论视口多宽，缝隙恒为 15px（% 定锚点、px 定缝隙，二者相加不冲突）。
+   ★ 不动 325-354 那段用户导出的绝对值，也不动 765-792 的 v2 段：
+     本节放在文件末尾、同处桌面媒体块内、类数 6 > 它们的 5 ⇒ 按级联覆盖。
+   ★ 窄屏（max-width:1099px / max-height:649px）走 355 起的 grid 布局，
+     不在此媒体块内，完全不受影响。
+   ===================================================================== */
+@media(min-width:1100px) and (min-height:650px){
+  /* 第一行：同盟 左锚 + 单人 右锚，中间恒定 15px */
+  .lobby-screen.lobby-home .home-menu.home-menu.home-menu button.home-alliance{
+    left:50.313541667%!important;
+    right:auto!important;
+    top:17.924074074%!important;
+    width:30.102604167%!important;
+    height:18.521296296%!important;
+  }
+  .lobby-screen.lobby-home .home-menu.home-menu.home-menu button.home-solo{
+    left:calc(50.313541667% + 30.102604167% + 15px)!important;
+    right:3.156250000%!important;
+    top:17.924074074%!important;      /* 与同盟同顶边：并排两卡对齐 */
+    width:auto!important;
+    height:18.521296296%!important;
+  }
+
+  /* 第二行：顶边 = 第一行底边 + 15px；干员调配 左锚 + 自选编队 右锚，中间恒定 15px */
+  .lobby-screen.lobby-home .home-menu.home-menu.home-menu button.home-materials{
+    left:55.968586387%!important;
+    right:auto!important;
+    top:calc(17.924074074% + 18.521296296% + 15px)!important;
+    width:20.942408377%!important;
+    height:9.850000000%!important;
+    min-height:0!important;
+  }
+  .lobby-screen.lobby-home .home-menu.home-menu.home-menu button.home-diy{
+    left:calc(55.968586387% + 20.942408377% + 15px)!important;
+    right:2.931937173%!important;
+    top:calc(17.924074074% + 18.521296296% + 15px)!important;
+    width:auto!important;
+    height:9.850000000%!important;
+    min-height:0!important;
+  }
+
+  /* 第三行：顶边 = 第二行底边 + 15px；左缘与干员调配齐、右缘与自选编队齐 */
+  .lobby-screen.lobby-home .home-menu.home-menu.home-menu button.home-report{
+    left:55.968586387%!important;
+    right:2.931937173%!important;
+    top:calc(17.924074074% + 18.521296296% + 15px + 9.850000000% + 15px)!important;
+    width:auto!important;
+    height:9.850000000%!important;
+    min-height:0!important;
+  }
+}
+
+/* ── 缺陷 3：三卡字号统一（用户判据：以 S.W.E.E.P. 报告为准，但中文略缩、英文略放大）──
+   实测（1910×914，html=84.6296px；统一前）：
+     干员调配/自选编队  strong 23.88px  small 5.95px
+     S.W.E.E.P. 报告    strong 30.32px  small 8.43px
+   统一后（三卡完全相同）：
+     strong = 0.3300rem → 27.93px   （比报告的 30.32 小一档，比原来的 23.88 大一档）
+     small  = 0.1150rem →  9.73px   （比报告的 8.43 明显放大，比原来的 5.95 大很多）
+   ★ 一律写 calc(<rem> * var(--t))，不得写成裸 rem —— test/ui/text-scale.test.js
+     的 plainRem() 会把裸 rem 判为「不随根字号缩放」并要求进 NOT_SCALED 白名单。
+   ★ 选择器用真身路径（带 .home-operators.home-resources.is-parent-child / .is-primary /
+     .is-child / .home-secondary / :not(.x)），否则会被 2298-2324 的同名规则压住。 */
+.lobby-screen.lobby-home .home-menu .home-operators.home-resources.is-parent-child > button.home-materials.is-primary > strong,
+.lobby-screen.lobby-home .home-menu .home-operators.home-resources.is-parent-child > button.home-diy.is-child > strong,
+.lobby-screen.lobby-home .home-menu:not(.x) .home-secondary > button.home-report > strong{
+  font-size:calc(0.3300 * var(--t))!important;
+  line-height:0.448rem!important;
+  letter-spacing:0.05em!important;
+  font-weight:700!important;
+}
+.lobby-screen.lobby-home .home-menu .home-operators.home-resources.is-parent-child > button.home-materials.is-primary > small,
+.lobby-screen.lobby-home .home-menu .home-operators.home-resources.is-parent-child > button.home-diy.is-child > small,
+.lobby-screen.lobby-home .home-menu:not(.x) .home-secondary > button.home-report > small{
+  font-size:calc(0.1150 * var(--t))!important;
+  line-height:0.140rem!important;
+  letter-spacing:0.20em!important;
+  margin-top:0.105rem!important;
+}
+
+/* =====================================================================
+   修 O. 用户 2026-11-29：斜向箭头要基于绿底横条垂直居中 + 单人模拟纹章压字
+   =====================================================================
+   ── 缺陷 1：创建同盟 的 ↗ 没在绿条里垂直居中 ──
+   实测（1910×914）：
+     绿底横条 `.home-alliance__copy > span`  y 272.5  h 38  ⇒ 垂直中心 291.5
+     箭头 `<b>↗</b>`                          y 279.5  h 12  ⇒ 垂直中心 285.5
+   偏差 **6.0px（箭头偏上）**。
+   根因：42 行只有 `margin-left:16px`，**没有任何垂直对齐声明**。箭头是文本字符，
+     靠行内基线自然排布，「↗」的字形基线让它整体偏上。
+   修法：横条改 inline-flex + align-items:center ⇒ 箭头作为 flex item 参与**几何居中**，
+     不依赖某个特定的 top 偏移量 ⇒ 任意字号、任意视口都严格居中。
+     排距由 margin-left 换成 gap（同样的视觉间距，但不再影响垂直方向）。
+   ── 缺陷 2：单人模拟的 motif 压到「单人模拟」四个字 ──
+   实测：五块面板里只有 `.home-solo::after` 是 `z-index:0`，其余四块全是 `-1`。
+     CSS 绘制顺序里 **z-index:0 的定位元素画在 static 行内内容之上** ⇒ 纹章盖住文字。
+     几何上也确实重叠：文字「单人模拟」x 1571–1730，纹章盒左缘约 1715 ⇒ 重叠 15px。
+   修法：z-index 0 → -1，与其余四块统一（纹章回到文字之下）。
+   ===================================================================== */
+.lobby-screen.lobby-home .home-menu .home-alliance__copy > span{
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:16px!important;
+}
+.lobby-screen.lobby-home .home-menu .home-alliance__copy > span > b{
+  margin-left:0!important;
+  display:block!important;
+  line-height:1!important;
+  font-style:normal!important;
+}
+
+.lobby-screen.lobby-home .home-menu.home-menu button.home-solo::after{
+  z-index:-1!important;
+}
+
+/* =====================================================================
+   顶栏圆形图标按钮组（用户 2026-11-29）：背景替换 = 眼睛、音乐 = 音符，
+   两个胶嚷按钮改成 44px 圆形、横向并排，文字只留 title/aria-label。
+   特异性说明：lobby-home.css:391 有 `.home-tool{height:40px!important;...}`（0,1,0），
+   `.home-top>.btn`（0,2,0）。本段统一用
+   `.lobby-screen.lobby-home .home-circle-tools ...`（≥0,5,0）+ !important 压过它。
+   注意：音乐按钮的 .home-tool 是 `.home-music-menu` 的子节点，不是容器直接子元素，
+   所以它要单独一条 `.home-circle-tools > .home-music-menu > .home-music-toggle`。
+   ===================================================================== */
+/* 用户 2026-11-29（图二红框）：两个圆盘从顶栏下移到玩家信息卡右侧，与卡片同一条底边。
+   left 用 calc(卡片左缘 + 卡片实测宽 + 16px)：卡片是 left:34px / max-width:38%，
+   宽度随内容变，所以这里按「卡片左缘 + 240px(实测) + 16px」定位，任意视口都贴着卡片右侧。 */
+.lobby-screen.lobby-home .home-circle-tools{
+  position:absolute;
+  left:calc(34px + 240px + 16px);
+  bottom:320px;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  z-index:3;
+}
+
+.lobby-screen.lobby-home .home-circle-tools > .home-tool,
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu{
+  width:44px!important;
+  min-width:44px!important;
+  max-width:44px!important;
+  height:44px!important;
+  min-height:44px!important;
+  max-height:44px!important;
+  padding:0!important;
+  border-radius:50%!important;
+  display:grid!important;
+  place-items:center!important;
+  justify-content:center!important;
+  align-items:center!important;
+  gap:0!important;
+  flex:none!important;
+}
+
+/* 音乐菜单外层只做尺寸占位，圆面落在里面的 .home-music-toggle 上。 */
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu{position:static!important;overflow:visible!important;}
+
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu > .home-music-toggle{
+  width:44px!important;
+  min-width:44px!important;
+  max-width:44px!important;
+  height:44px!important;
+  min-height:44px!important;
+  max-height:44px!important;
+  padding:0!important;
+  border-radius:50%!important;
+  display:grid!important;
+  place-items:center!important;
+  justify-content:center!important;
+  gap:0!important;
+}
+
+/* 只留图标：背景替换的文字 span 是直接子节点，音乐按钮里只藏曲名与下拉箭头
+   （__state 就是那个 ♫ 音符，必须留着）。 */
+.lobby-screen.lobby-home .home-circle-tools > .home-tool > span{display:none!important;}
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu .home-music-toggle__name,
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu .home-music-toggle__arrow{display:none!important;}
+
+/* 圆形上的硬阴影要跟圆走：项目统一语言是「2px 2px 0 墨色」的纸片投影，
+   在方块上是对的，在圆上会露出方形底角、看着像贴纸。这里给圆盘单独一档。 */
+.lobby-screen.lobby-home .home-circle-tools > .home-tool,
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu > .home-music-toggle{
+  box-shadow:0 2px 0 0 rgb(22,22,22)!important;
+}
+
+/* 图标居中、约 18px：眼睛 svg 与音乐 ♫ 字形。 */
+.lobby-screen.lobby-home .home-circle-tools > .home-tool > .icon,
+.lobby-screen.lobby-home .home-circle-tools > .home-tool > svg{
+  width:18px!important;
+  height:18px!important;
+  margin:0!important;
+  flex:none!important;
+}
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu .home-music-toggle__state{
+  display:block!important;
+  flex:none!important;
+  font-size:18px!important;
+  line-height:1!important;
+  text-align:center!important;
+  color:inherit!important;
 }

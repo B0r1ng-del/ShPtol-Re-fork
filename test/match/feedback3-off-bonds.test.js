@@ -1,13 +1,29 @@
 // Mode-off bonds stay out of the battle (computeBonds) and show in the views when the player has members
-// (offBondCounts → bondList `off: true`, the strip's grey 本局禁用 discs). 标准模拟's inactiveBondIdList
-// (activity_table mode_single_funny): 投资人 and 奇迹 count the hand (BOARD_AND_DECK); 突袭 counts the board.
+// (offBondCounts → bondList `off: true`, the strip's grey 本局禁用 discs).
+//
+// Fixture, not the shipped mode record: the owner's ruling of 2026-11-25 set the 标准模拟 records'
+// `inactiveBondIds` to [] (data/config.json — 投资人 突袭 奥术 … are NOT disabled there any more; the ban list
+// now lives in the in-match 「确认本局信息」 screen only). The mechanism this file covers must still be able to
+// fire, so the 10 official ids are declared HERE on a copy of the data — the same shape a mode record has — and
+// the assertions below keep their original strength. Asserting the real record were non-empty would contradict
+// the ruling; asserting it is empty is covered by the last test, which pins the shipped value.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GameData } from '../../server/match/gamedata.js';
 import { computeBonds, bondList, bondSnapshot, offBondCounts } from '../../server/match/bondsMeta.js';
 import { DATA } from './harness.js';
 
-const funny = new GameData(DATA, 'mode_single_funny');
+/** The 10 bonds 标准模拟 used to switch off (activity_table mode_single_funny, v024). */
+const OFFICIAL_OFF = ['lateranoShip', 'egirShip', 'kazimierzShip', 'skillfulShip', 'arcaneShip', 'miraShip', 'investShip', 'raidShip', 'soloShip', 'suntShip'];
+
+/** DATA with `inactiveBondIds` written onto one mode record — the record shape GameData reads (gamedata.js
+ *  `modeInactiveBonds`), so the off-bond path is exercised without touching the shipped data/config.json. */
+const withOff = (modeId, ids) => ({
+  ...DATA,
+  config: { ...DATA.config, modes: { ...DATA.config.modes, [modeId]: { ...DATA.config.modes[modeId], inactiveBondIds: ids } } },
+});
+
+const funny = new GameData(withOff('mode_single_funny', OFFICIAL_OFF), 'mode_single_funny');
 const open = new GameData(DATA, 'mode_multi_normal');
 let uid = 1;
 const piece = (id) => ({ uid: uid++, kind: 'chess', id, items: [] });
@@ -88,4 +104,17 @@ test('a mode with an empty inactive set returns null, and those bonds stay in co
   assert.equal(bonds.investShip.count, 1);
   assert.equal(bonds.raidShip.count, 1);
   assert.equal(bondList(open, bonds).some((x) => x.off), false);
+});
+
+// Pins the shipped value, not the mechanism: the owner's 2026-11-25 ruling set the 标准模拟 records'
+// inactiveBondIds to [] (the 本局禁用 list moved into the in-match 「确认本局信息」 screen), so a future edit that
+// puts the v024 ten back into data/config.json is a regression this test must catch. The tests above cover the
+// mechanism itself through an explicit fixture that does not depend on this value.
+test('标准模拟 ships inactiveBondIds: [] (the 2026-11-25 ruling) — the ban list is not read from the mode record', () => {
+  for (const modeId of ['mode_single_funny', 'mode_multi_funny']) {
+    assert.deepEqual(DATA.config.modes[modeId].inactiveBondIds, [], modeId);
+    const gd = new GameData(DATA, modeId);
+    assert.equal(gd.modeInactiveBonds.size, 0, `${modeId}: nothing is switched off`);
+    assert.equal(offBondCounts(gd, state({ board: [piece(RAIDER[0])], hand: [piece(INVESTOR[0])] })), null);
+  }
 });

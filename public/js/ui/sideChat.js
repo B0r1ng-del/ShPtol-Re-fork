@@ -34,6 +34,18 @@ function writeOpen(on) {
   try { localStorage.setItem(OPEN_KEY, on ? '1' : '0'); } catch { /* 隐私模式忽略 */ }
 }
 
+/**
+ * 抽屉展开时给 `<html>` 打标记,让 CSS 让位(briefing-fit.css / draft.css)。
+ *
+ * ⚠ 这里必须**同步**改 class,不能放进 `useEffect`:那样 cleanup 会在每次依赖变化时先跑一遍,
+ * `open` 一变类就先删后加,量出来是「类设了、布局没动」。这也是当初改用 CSS `:has()` 的原因, —
+ * 但 `:has()` 在 Firefox ESR 115 / Safari < 15.4 是**解析错误**(test/client-static.test.js 明令禁止),
+ * 所以改回同步设类:调用点都在事件处理里,没有 effect 时序问题。
+ */
+function setRootOpen(on) {
+  try { document.documentElement.classList.toggle('sp-sidechat-open', !!on); } catch { /* SSR / 测试环境 */ }
+}
+
 /** `HH:MM` —— 与房间聊天 / 对局内历史用同一种读法。 */
 function clockOf(ms) {
   try {
@@ -76,12 +88,19 @@ export function SideChat({ players = null, myId = null, openSignal = 0 }) {
   const wantFocus = useRef(false);
   /* 收起那一刻"光标在不在输入框里" —— 条件渲染会把输入框卸载,所以必须提前记下来 */
   const wasTyping = useRef(false);
+  // 卸载(离开对局)时把 `<html>` 的标记清掉,否则下一屏会带着一个不存在的抽屉去让位。
+  // 挂载时补一次:初始 `open` 来自 localStorage,那一路没经过 `toggle()`。
+  useEffect(() => {
+    setRootOpen(open);
+    return () => setRootOpen(false);
+  }, []);
   useEffect(() => {
     if (openSignal === firstSignal.current) return;
     firstSignal.current = openSignal;
     wantFocus.current = !readOnly;
     setOpen(true);
     writeOpen(true);
+    setRootOpen(true);
   }, [openSignal, readOnly]);
 
   // 折叠着来新消息 → 未读 +1;展开时全部标记已读
@@ -147,6 +166,7 @@ export function SideChat({ players = null, myId = null, openSignal = 0 }) {
     }
     setOpen(on);
     writeOpen(on);
+    setRootOpen(on);
   };
 
   const send = () => {

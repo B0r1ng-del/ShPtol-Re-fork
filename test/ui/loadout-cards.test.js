@@ -19,7 +19,7 @@ globalThis.fetch = async (url) => {
 };
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
-const { DeckCard, TierMark, DeckBar, DeckHelp, loadoutViewPref } = await import('../../public/js/screens/loadout.js');
+const { DeckCard, TierMark, DeckHelp, loadoutViewPref } = await import('../../public/js/screens/loadout.js');
 const { data } = await import('../../public/js/data.js');
 const { OperatorImage, Img, PromotionIcon } = await import('../../public/js/ui/gameComponents.js');
 const { OpCard } = await import('../../public/js/screens/settle.js');
@@ -78,10 +78,9 @@ test('a card: tier, both levels, the equipped skill and module, 潜能 pips, nam
   byClass(c, 'lo-op__card')[0].props.onClick({ target: { closest: () => null } });
   byClass(c, 'lo-op__card')[0].props.onClick({ target: { closest: () => ({}) } }); // a press on a control inside: not a pick
   assert.deepEqual(picks, [INSIDE, INSIDE]);
-  // the kit row: the default S2 and the default module of the elite
-  const kit = byClass(c, 'lo-op__kit')[0];
-  assert.equal(find(kit, (v) => v.type?.name === 'SkillIcon')[0].props.index, 1);
-  assert.equal(find(kit, (v) => v.type?.name === 'ModuleGlyph')[0].props.id, 'uniequip_002_inside');
+  // #103: the two square icons at the portrait's lower corners are gone (the owner asked for it).
+  // The same information still lives in the card's skill column (.lo-card__skills) and the detail panel.
+  assert.equal(byClass(c, 'lo-op__kit').length, 0, 'no equipped-skill / module corner icons on the portrait');
 });
 
 test('a card\'s picture is an OperatorImage portrait (the owner\'s picture-only outfit, B6), its avatar the fallback', () => {
@@ -138,9 +137,9 @@ test('promotion icons: E0, E1 and E2 use the official images or a phase-specific
 test('a card follows the loadout: the chosen skill and module, a lower 潜能, the 已调整 mark, the 替补 ribbon', () => {
   const c = card({ entries: { [INSIDE]: { skill: 0, module: 'none' } }, ops: { [CHAR(INSIDE)]: { potential: 2, cultivate: 3 } }, selected: true, notOwned: true });
   assert.ok(hasClass(c, 'is-sel') && hasClass(c, 'is-changed') && hasClass(c, 'is-standin'));
-  const kit = byClass(c, 'lo-op__kit')[0];
-  assert.equal(find(kit, (v) => v.type?.name === 'SkillIcon')[0].props.index, 0);
-  assert.equal(find(kit, (v) => v.type?.name === 'ModuleGlyph')[0].props.id, 'none');
+  // #103: the portrait corner icons are gone; the chosen skill / module still shows in the skill column
+  assert.equal(byClass(c, 'lo-op__kit').length, 0, 'no equipped-skill / module corner icons on the portrait');
+  assert.equal(find(byClass(c, 'lo-card__skills')[0], (v) => v.type?.name === 'QuickSkill')[0].props.on, true);
   const pips = byClass(c, 'lo-op__pot')[0];
   assert.equal(find(pips, (v) => v.type === 'i' && v.props.class === 'is-on').length, 2);
   assert.equal(byClass(c, 'lo-op__mark').length, 1);
@@ -172,24 +171,15 @@ test('快速配置: the skills, the elite\'s modules (不装备 first) or the �
   assert.equal(textOf(byClass(noElite, 'lo-op__none')[0]), '无精锐');
 });
 
-test('the bottom bar: a tier with nothing is disabled, a jump names its tier, open 自选 slots badge 5 / 6, 确认配置 only in 快速配置', () => {
-  const jumps = [];
-  const counts = { 1: 20, 2: 20, 3: 20, 4: 0, 5: 20, 6: 16 };
-  const bar = DeckBar({ counts, active: 2, onJump: (t) => jumps.push(t), diyOpen: { 5: 2, 6: 0 }, quick: null, onConfirm() {} });
-  const tiers = byClass(bar, 'lo-bbar__tier');
-  assert.deepEqual(tiers.map((b) => b.props['data-tier']), [1, 2, 3, 4, 5, 6]);
-  assert.deepEqual(tiers.map((b) => !!b.props.disabled), [false, false, false, true, false, false]);
-  assert.ok(hasClass(tiers[1], 'is-on'));
-  tiers[4].props.onClick();
-  assert.deepEqual(jumps, [5]);
-  const diy = byClass(bar, 'lo-bbar__diy');
-  assert.equal(diy.length, 1, 'only tier 5 has open slots');
-  assert.equal(textOf(diy[0]).trim(), '2');
-  assert.equal(byClass(bar, 'lo-confirm').length, 0);
-  const done = [];
-  const quickBar = DeckBar({ counts, active: 1, onJump() {}, diyOpen: {}, quick: 'skill', onConfirm: () => done.push(1) });
-  byClass(quickBar, 'lo-confirm')[0].props.onClick();
-  assert.deepEqual(done, [1]);
+// ★ 2026-11-21 第 9 轮：DeckBar（底部阶位栏）按用户要求整块删除 —— 离线演示版对 .lo-bbar / .lo-tmark 零命中，
+// 用户原话「底部多出来了一条专门用于干员道具切换的底栏，请将这条多余底栏彻底删除」。组件不在了，所以这里改为
+// 钉住它那三项**业务约定**现在挂在哪个载体上：本局已锁定 chip → .lo-top__lock，快速配置的确认 → .lo-confirm。
+test('the bottom bar is gone: its 确认配置 lives in .lo-top__actions, only while 快速配置 is on', () => {
+  const src = readFileSync(path.join(ROOT, 'public/js/screens/loadout.js'), 'utf8');
+  assert.doesNotMatch(src, /function DeckBar\(/, 'the tier bar stays deleted (owner request, 2026-11-21)');
+  assert.doesNotMatch(src, /lo-bbar__tier|lo-bbar__diy/, 'no tier-jump buttons, no 自选 badge');
+  // 确认配置 only in 快速配置 (quick), exactly as the deleted bar's onConfirm was
+  assert.match(src, /\$\{deck && quick \? html`<button type="button" class="lo-confirm" data-testid="loadout-quick-done" onClick=\$\{confirmQuick\}>/, '确认配置 only in 快速配置');
 });
 
 test('the tier marker: the official shopLevelSprite tag of that tier, the CSS marker (NO. and the numeral) without it', () => {
@@ -216,27 +206,28 @@ test('the ⓘ sheet has its own name, not the official tutorial chapter\'s 调�
   assert.ok(!/调度手册|DISPATCH/.test(JSON.stringify(sheet.props.title) + sheet.props.micro));
 });
 
-test('the bottom bar says a locked loadout (its full text the title), with or without 快速配置', () => {
-  const counts = { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1 };
-  const base = { counts, active: 1, onJump() {}, diyOpen: {}, onConfirm() {} };
-  assert.equal(byClass(DeckBar({ ...base, quick: null }), 'lo-bbar__lock').length, 0, 'not locked: no chip');
-  for (const quick of [null, 'cult']) {
-    const chip = byClass(DeckBar({ ...base, quick, locked: '本局的调配已锁定' }), 'lo-bbar__lock');
-    assert.equal(chip.length, 1);
-    assert.equal(chip[0].props.title, '本局的调配已锁定');
-    assert.equal(chip[0].props.role, 'status');
-    assert.equal(textOf(chip[0]), '本局已锁定 · 下一局生效');
-  }
+test('the locked loadout chip lives in .lo-top__actions (its full text the title), independent of 快速配置', () => {
+  const src = readFileSync(path.join(ROOT, 'public/js/screens/loadout.js'), 'utf8');
+  // the chip is rendered only while a deck exists AND the loadout is locked; its text is the fixed string, its title the
+  // full lockedText — the same two properties the deleted bottom bar's chip carried.
+  assert.match(src, /\$\{deck && locked \? html`<span class="lo-top__lock" role="status" data-testid="loadout-deck-locked" title=\$\{lockedText\}>/, 'not locked: no chip; locked: the chip');
+  assert.match(src, /<span>\$\{t\('本局已锁定 · 下一局生效'\)\}<\/span>/, 'the chip text');
+  // it is NOT conditioned on 快速配置: locked alone decides, so it shows with or without quick
+  const chip = src.slice(src.indexOf('lo-top__lock'), src.indexOf('lo-top__lock') + 400);
+  assert.doesNotMatch(chip, /quick/, 'independent of 快速配置');
 });
 
-test('the card view says a locked loadout once — the bottom bar\'s chip —, not in the top note, the sync chip or the drawer (§35.18)', () => {
+test('the card view says a locked loadout once — the .lo-top__lock chip —, not in a top note, the sync chip or the drawer (§35.18)', () => {
   const src = readFileSync(path.join(ROOT, 'public/js/screens/loadout.js'), 'utf8');
-  assert.match(src, /: quick \? t\('快速编辑：展示干员精锐形态的技能与模组，改动即时保存'\) : locked \? null : fromText;/, 'no lock text in the top note');
-  assert.match(src, /\$\{deckNote \? html`<p class="lo-top__note" title=\$\{deckNote\}>\$\{deckNote\}<\/p>` : null\}/);
+  // ★ 2026-11-21 第 9 轮：.lo-top__note（顶部「开始模拟前…」提示）按用户要求**删掉了渲染点**，
+  // 理由是离线版对 lo-top__note 零命中。它曾承载的锁定文案现在只由 .lo-top__lock 说一次。
+  assert.doesNotMatch(src, /class="lo-top__note"/, 'the top note stays deleted (owner request, 2026-11-21)');
+  assert.doesNotMatch(src, /\$\{deckNote \? html`<p class="lo-top__note"/, 'no rendered top note');
   assert.match(src, /onReset=\$\{resetOne\} locked=\$\{locked && !deck\}/, 'the drawer\'s detail adds no notice in the card view');
   assert.match(src, /: html`\$\{syncText && st\.sync !== 'locked' \? html`<span class=\$\{cx\('lo-sync', syncCls\)\} role="status">/, 'nor the card view\'s sync chip');
-  assert.match(src, /locked=\$\{locked \? lockedText : null\} \/>`/, 'the bottom bar keeps it, its full text the title');
-  // the list view keeps its own note and the detail's
+  // the lock is announced exactly once, by the chip in the top actions
+  assert.match(src, /class="lo-top__lock" role="status"[^>]*title=\$\{lockedText\}/, 'the chip keeps it, its full text the title');
+  // the list view keeps its own note
   assert.match(src, /: html`<p class=\$\{cx\('lo-note', locked && 'is-locked'\)\}><\$\{Icon\} name="info" \/>\$\{locked \? lockedText : fromText\}<\/p>`\}/);
   assert.doesNotMatch(readFileSync(path.join(ROOT, 'public/css/screens/loadout.css'), 'utf8'), /lo-top__note\.is-locked/);
 });

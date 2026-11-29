@@ -9,7 +9,7 @@
 import { useEffect, useState } from '../../vendor/hooks.module.js';
 import { html } from './components.js';
 import { store } from '../store.js';
-import { audio } from '../audio.js';
+import { audio, setCrisisScreen } from '../audio.js';
 import { data, useData } from '../data.js';
 import { t, N_ } from '../../../shared/i18n.js';
 import { loadPref, savePref } from '../store.js';
@@ -384,9 +384,13 @@ export function CrisisEventPage({ initial = 'arclight', onClose, onSelect, noWip
     return () => clearTimeout(id);
   }, [noWipe]);
   // 弧光作战的 BGM：进门装上，离开卸下（回到大厅的 lobby 曲）。重燃那三个文件官方没有，不接。
+  // ★ 第 13 轮 E：setCrisisScreen 是**场景优先级**的那一半 —— 它让 bgmKeyFor 返回 'crisis:settle'，
+  //   压过玩家的曲库选曲（'home:<id>'）与清单默认曲；离开时恢复并用 currentKeyFn 立刻算回该放的那首。
+  //   两个 setter 都复用同一个播放器（audio.playBgm / refreshBgm），不新建 <audio>。
   useEffect(() => {
     audio.setArcBgm(arcAudio());
-    return () => audio.setArcBgm(null);
+    setCrisisScreen(true);
+    return () => { setCrisisScreen(false); audio.setArcBgm(null); };
   }, []);
   /* ★ 退场动画：官方 crisisEvent.js 的 phase 是三态 `wipe | page | leaving`，
      对应 CSS `.cc-root.is-leaving .cc-pages{animation:cc-pages-out 560ms}`（crisis-event.css:62）。

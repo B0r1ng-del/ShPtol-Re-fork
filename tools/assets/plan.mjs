@@ -808,6 +808,18 @@ export function buildPlan({ assets07, ops03, enemies05, maps05, audio, modelsDat
     arcLobby: localBgm('battleplan.mp3', 8964524),
     arcCombat: localBgm('leviation.mp3', 7241324),
   };
+  // 危机合约 BGM（第 13 轮 E）：官方音频索引（.cache/gamedata/excel/audio_data.json，577 个 bgmBanks）里
+  // **没有** crisis / settle 任何一条（实测 musics、bgmBanks 均为 0 命中），和弧光同属「随项目走的素材」。
+  // 两首已落在 public/assets/audio/bgm/，所以这里同样手建 leaf，不走 bgmLeaf。
+  //   crisis        = 局内那首（m_sys_crisis_loop.ogg）
+  //   crisis.settle = 合约界面/结算那首（m_sys_crisis_settle_loop.ogg）—— owner 明确要的是**结算**那首，
+  //                   不是局内那首（离线版 audio.js:263-265 记了这次纠正，别凭听感改）。
+  // ★ 清单缺这两条时 resolveBgm 会静默返回 null，_startBgm 的 `if (!loop) return` 就悄悄不放 —— 正是
+  //   第 13 轮查到的「合约界面没有专属音乐」的一半原因（另一半是 bgmKeyFor 拿不到 crisis 键）。
+  const crisisBgm = {
+    crisis: leaf(alt('audio/bgm/m_sys_crisis_loop.ogg', '/assets/audio/bgm/m_sys_crisis_loop.ogg', 2030013)),
+    settle: leaf(alt('audio/bgm/m_sys_crisis_settle_loop.ogg', '/assets/audio/bgm/m_sys_crisis_settle_loop.ogg', 2129814)),
+  };
   const bgm = {
     lobby: flatBgm(bgmLeaf('sys.ON_ACTIVITY_LOADED.act2autochess')),
     prep: flatBgm(bgmLeaf('battle.ON_GAME_READY.act1autochess_shop')),
@@ -816,6 +828,9 @@ export function buildPlan({ assets07, ops03, enemies05, maps05, audio, modelsDat
     ...(combatAlts.length ? { combatAlts } : {}),
     ...(unite ? { unite } : {}),
     ...Object.fromEntries(Object.entries(arcBgm).filter(([, v]) => v)),
+    ...(crisisBgm.settle || crisisBgm.crisis
+      ? { crisisBgm: Object.fromEntries(Object.entries(crisisBgm).filter(([, v]) => v)) }
+      : {}),
   };
   const bossBgm = {};
   for (const lv of Object.values(maps05?.roundLevels || {})) {

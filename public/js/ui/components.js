@@ -11,7 +11,7 @@
 // (orange ≤10 s), chevron phase banners. Motion 150–250 ms. All sizes are rem (1rem = 100 design
 // px at 1920×1080, see css/theme.css).
 
-import { h, Fragment } from '../../vendor/preact.module.js';
+import { h, Fragment, options as preactOptions } from '../../vendor/preact.module.js';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from '../../vendor/hooks.module.js';
 import htm from '../../vendor/htm.module.js';
 import { DIFFICULTY_NAMES, DIFFICULTY_COLORS } from '../../../shared/constants.js';
@@ -89,6 +89,34 @@ export const ICONS = {
   image: { d: 'M3 4h18v16H3zM5 6v9.6l4-4.6 3.5 4 2.5-3 4 4.4V6zM16 7.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z', eo: true },
   music: { d: 'M18 3h2v13h-2zM8 5.4h2V18H8zM8 5.4 20 3v3L8 8.4zM14 16a3 3 0 1 1 6 0 3 3 0 1 1-6 0zM4 18a3 3 0 1 1 6 0 3 3 0 1 1-6 0z' },
   gamepad: { d: 'M7.6 5h8.8a5.2 5.2 0 0 1 5.15 4.47l1.02 6.1A2.9 2.9 0 0 1 19.7 18.9l-1.86-2.06a2.4 2.4 0 0 0-1.78-.79H7.94a2.4 2.4 0 0 0-1.78.79L4.3 18.9A2.9 2.9 0 0 1 1.43 15.57l1.02-6.1A5.2 5.2 0 0 1 7.6 5zm1.15 4.1H7.05v1.6h-1.6v1.7h1.6v1.6h1.7v-1.6h1.6v-1.7h-1.6zm5.55.4a1.35 1.35 0 1 0 0 2.7 1.35 1.35 0 0 0 0-2.7zm3 2.4a1.35 1.35 0 1 0 0 2.7 1.35 1.35 0 0 0 0-2.7z', eo: true },
+  // 齿轮：标题栏与「游戏」tab 用（demo components.js:107 原路径，even-odd 挖出中心圆环）。
+  gear: { d: 'M10.4 1.5h3.2l.45 2.5 1.6.66 2.1-1.4 2.26 2.26-1.4 2.1.66 1.6 2.5.45v3.2l-2.5.45-.66 1.6 1.4 2.1-2.26 2.26-2.1-1.4-1.6.66-.45 2.5h-3.2l-.45-2.5-1.6-.66-2.1 1.4-2.26-2.26 1.4-2.1-.66-1.6-2.5-.45v-3.2l2.5-.45.66-1.6-1.4-2.1 2.26-2.26 2.1 1.4 1.6-.66zm1.6 2.1-.2 1.9-3 .6-1.5-1-1 1 1 1.5-.6 3-1.9.2v1.4l1.9.2.6 3-1 1.5 1 1 1.5-1 3 .6.2 1.9h1.4l.2-1.9 3-.6 1.5 1 1-1-1-1.5.6-3 1.9-.2v-1.4l-1.9-.2-.6-3 1-1.5-1-1-1.5 1-3-.6-.2-1.9zM12 8.6a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 0 1 0-6.8zm0 2.2a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z', eo: true },
+  // 顶部菜单用（需求方 2026-11-16）：滑杆=Mod 菜单、铃铛=公告。
+  // ModMenuButton 原本引用 'sliders' 但注册表没有该键 ⇒ 图标渲染为空，一并补齐。
+  sliders: { d: 'M3 7h11v2H3zm14 0h4v2h-4zm-4-3h2v8h-2zM3 15h6v2H3zm9 0h9v2h-9zm-4-3h2v8H8z', eo: true },
+  bell: { d: 'M12 2a6 6 0 0 1 6 6v5l2 3H4l2-3V8a6 6 0 0 1 6-6zm0 2a4 4 0 0 0-4 4v5.5L6.5 16h11L16 13.5V8a4 4 0 0 0-4-4zm-1.5 15h3a1.5 1.5 0 0 1-3 0z', eo: true },
+  // ---- 设置界面图标（需求方 2026-11-16：每个条目要有对应的单色线性图标）---------------------------------
+  // 全部沿用本文件既有的 24×24、viewBox 0 0 24 24、纯 path 规格；fill 由 currentColor 决定，
+  // 因此天然单色，只会随 is-on / :hover 变成界面绿，不会出现多色或渐变。
+  volume: { d: 'M4 9h4l5-4v14l-5-4H4zM17 8.5a5 5 0 0 1 0 7M19.5 6a8.5 8.5 0 0 1 0 12', eo: true },
+  volumeOff: { d: 'M4 9h4l5-4v14l-5-4H4zM17 9.5l5 5m0-5-5 5' },
+  monitor: { d: 'M2 4h20v13H2zm2 2v9h16V6zM8 19h8v2H8zm3-2h2v2h-2z', eo: true },
+  sun: { d: 'M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0-6v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M19.8 4.2l-2.1 2.1M6.3 17.7l-2.1 2.1' },
+  type: { d: 'M3 4h18v4h-2V6h-6v14h2v2H9v-2h2V6H5v2H3z', eo: true },
+  gauge: { d: 'M12 3a9 9 0 0 1 9 9 9 9 0 0 1-1.6 5.1l-1.7-1.2A6.9 6.9 0 0 0 19 12a7 7 0 1 0-14 0c0 1.5.5 2.9 1.3 4L4.6 17.1A9 9 0 0 1 3 12a9 9 0 0 1 9-9zm1 3v6.2l3.6 2.1-1 1.7-4.4-2.6V6z', eo: true },
+  keyboard: { d: 'M2 6h20v12H2zm2 2v8h16V8zM4.5 10h2v2h-2zm3.5 0h2v2H8zm3.5 0h2v2h-2zm3.5 0h2v2h-2zm3.5 0h1.5v2h-1.5zM7 13.5h10V15H7z', eo: true },
+  mouse: { d: 'M12 2a6 6 0 0 1 6 6v8a6 6 0 0 1-12 0V8a6 6 0 0 1 6-6zm0 2a4 4 0 0 0-4 4v8a4 4 0 0 0 8 0V8a4 4 0 0 0-4-4zm-1 3h2v4h-2z', eo: true },
+  hardDrive: { d: 'M3 5h18v6H3zm0 8h18v6H3zm2-6h16V7H5zm0 8h16v-4H5zm2 1.5h3v1.5H7zm5 0h2v1.5h-2z', eo: true },
+  folder: { d: 'M2 5h7l2 2h11v12H2zm2 2v10h16V9h-9.8l-2-2z', eo: true },
+  puzzle: { d: 'M10 2h4v2.2a1.8 1.8 0 1 0 3.6 0V2H22v6h-2.2a1.8 1.8 0 1 0 0 3.6H22V22h-6v-2.2a1.8 1.8 0 1 0-3.6 0V22H2v-6h2.2a1.8 1.8 0 1 0 0-3.6H2V2h8z', eo: true },
+  palette: { d: 'M12 2a10 10 0 0 1 0 20 3 3 0 0 1-3-3 3 3 0 0 1 1-2.2H8a6 6 0 0 1 0-12A9.9 9.9 0 0 1 12 2zm-2 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm-3.5 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7.5 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z', eo: true },
+  terminal: { d: 'M2 4h20v16H2zm2 2v12h16V6zM5.5 8.6 7 7.2l3.4 3.4L7 14l-1.5-1.4L7.4 10.6zM11 13.4h6v2h-6z', eo: true },
+  lock: { d: 'M12 2a5 5 0 0 1 5 5v3h2v12H5V10h2V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v3h6V7a3 3 0 0 0-3-3zm-1 8v4h2v-4z', eo: true },
+  globe: { d: 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 2c-1.9 0-3.6 2.6-4.2 6h8.4C15.6 6.6 13.9 4 12 4zM5.1 10a7.9 7.9 0 0 0 0 4h2.5c-.2-1.3-.3-2.6-.3-4zm3.7 0c0 1.4.1 2.7.3 4h5.8c.2-1.3.3-2.6.3-4zm8.6 0c0 1.4-.1 2.7-.3 4h2.5a7.9 7.9 0 0 0 0-4zM12 14c-2 0-3.8 2.6-4.4 6a8 8 0 0 0 8.8 0c-.6-3.4-2.4-6-4.4-6z', eo: true },
+  scan: { d: 'M3 3h6v2H5v4H3zm12 0h6v6h-2V5h-4zM3 15h2v4h4v2H3zm16 0h2v6h-6v-2h4zM7 11h10v2H7z' },
+  hash: { d: 'M9 2h2l-1 6h3l1-6h2l-1 6h4v2h-4.4l-.7 4H18v2h-4.4l-1 6h-2l1-6H8.6l-1 6h-2l1-6H3v-2h3.9l.7-4H4V8h3.9zm-1 8-.7 4h3l.7-4z', eo: true },
+  layers: { d: 'M12 2 2 7l10 5 10-5zM2 12l10 5 10-5-2.5-1.3L12 14.5l-7.5-3.8zm0 5 10 5 10-5-2.5-1.3L12 19.5l-7.5-3.8z' },
+  package: { d: 'M12 2 3 7v10l9 5 9-5V7zM5 8.7l7 3.9 7-3.9V16l-7 3.9L5 16zm6-.2L4.6 5.3 12 4l7.4 1.3z', eo: true },
 };
 
 /**
@@ -196,7 +224,8 @@ export const roman = (n) => ROMAN[n | 0] || '';
  * @param {number} t 1..6
  */
 export function tierChipUrl(t) {
-  return uiUrl(data.get('assets'), `shopCard/img_chess_level_${t}`) || localAsset('ui/battle', `img_chess_level_${t}`);
+  const n = Math.max(0, Math.min(6, Number(t) | 0));
+  return `/assets/ui/shopCard/cardLevel/cardLevel_${n}.png`;
 }
 
 /**
@@ -431,7 +460,69 @@ export function useLeaving(open, ms = 180) {
   return { show: phase !== 'gone', leaving: phase === 'out' };
 }
 
-export function Modal({ open, title, micro, tone = 'mint', onClose, actions, width, closeOnBackdrop = true, class: cls, veilClass, children }) {
+/**
+ * 把子树渲染到 `<body>` 下的一个容器里(等价于 React 的 `createPortal`)。
+ *
+ * ## 为什么需要它(真实故障，两版都踩过)
+ *
+ * `position: fixed` 的包含块**不只是视口** —— 任何祖先只要带了
+ * `transform` / `filter` / `backdrop-filter` / `perspective` / `will-change: transform` / `contain: paint`
+ * 等等，它就成为包含块(CSS 规范行为，不是浏览器怪癖)。
+ *
+ * 主界面顶栏 `.home-top` 有 `scale: var(--home-ui-scale)`（主界面 UI 缩放的消费点），
+ * 而弹窗原本渲染在**触发它的那个按钮旁边** —— `SettingsButton` 把 `<SettingsModal/>` 放在自己内部，
+ * 于是 `.modal{inset:0}` 参照的是顶栏那 44px 高的盒子而不是整个视口，
+ * 遮罩只铺满顶栏一条，助理与右侧 UI 全露在遮罩外(需求方 2026-11-16 实拍指出)。
+ *
+ * 挂到 `<body>` 下就绕开了任何祖先的包含块 —— 这是唯一干净的修法
+ * (CSS 侧无法覆盖 `scale`/`backdrop-filter` 的包含块语义)。
+ *
+ * ⚠ 用 `useLayoutEffect`:必须在浏览器绘制前把容器挂上，否则弹窗会闪一下再出现。
+ */
+export function Portal({ children }) {
+  const [host] = useState(() => (typeof document === 'undefined' ? null : document.createElement('div')));
+  useLayoutEffect(() => {
+    if (!host) return undefined;
+    host.className = 'portal-host';
+    document.body.appendChild(host);
+    return () => { try { host.remove(); } catch { /* 已经不在树上了 */ } };
+  }, [host]);
+  if (!host) return null;
+  return html`<${PortalMount} host=${host}>${children}<//>`;
+}
+
+/**
+ * 真正的「搬节点」那一步：子树先渲染在游离的承载节点里，diff 结束后整体搬进 host。
+ *
+ * ★ 为什么不用 vendor/preact-compat.module.js 的 createPortal：
+ *   它为了模拟 React，在模块加载时装了一个**全局** options.vnode 钩子，把 onInput 改写成小写 oninput
+ *   （连同 onchange→input、onfocus→onfocusin 等一组 React 归一化）。钩子是进程级的 —— 这个模块一旦被
+ *   import 就全站生效，所有用 htm 写出来的 <input onInput=…> 都跟着改名，按 props.onInput 取回调的代码
+ *   （含 test/studio/presentation.test.js 的契约）当场拿不到函数。而 compat 的 createPortal 依赖它自己的
+ *   私有 diff 分支（h(Portal,{__v,h}) + #__k 标记），照抄内部机制不划算，所以改成搬 DOM：
+ *   子树照常由 preact 渲染到承载节点，再在 options.diffed 之后把承载节点的子节点整体移进 host。
+ *   父子关系因此跨了两棵 DOM 树，但 vnode 树是完整的，ref / context / 事件依旧走 preact。
+ */
+function PortalMount({ host, children }) {
+  const [slot] = useState(() => ({ carrier: null, el: null }));
+  if (!slot.carrier && typeof document !== 'undefined') slot.carrier = document.createElement('div');
+  useLayoutEffect(() => {
+    const { carrier } = slot;
+    if (!carrier || !host) return undefined;
+    host.className = 'portal-host';
+    const carry = () => { while (carrier.firstChild) host.appendChild(carrier.firstChild); };
+    carry();
+    const prev = preactOptions.diffed;
+    preactOptions.diffed = (vnode) => {
+      if (prev) prev(vnode);
+      if (carrier.firstChild) carry();
+    };
+    return () => { preactOptions.diffed = prev; try { carrier.remove(); } catch { /* 已经不在树上了 */ } };
+  }, [slot, host]);
+  if (!slot.carrier) return null;
+  return html`<div ref=${(el) => { slot.el = el; if (el && slot.carrier.parentNode !== el) el.appendChild(slot.carrier); }}>${children}</div>`;
+}
+export function Modal({ open, title, micro, tone = 'mint', onClose, actions, width, closeOnBackdrop = true, class: cls, veilClass, leaving = false, children }) {
   const boxRef = useRef(null);
   const veilRef = useRef(null);
   // 绝大多数调用方写的是 `open ? <Modal open /> : null`（settings.js 等）——关掉时整个 Modal 被卸载，
@@ -445,6 +536,14 @@ export function Modal({ open, title, micro, tone = 'mint', onClose, actions, wid
     return () => {
       if (!veil || !veil.isConnected || !screenAtMount || !screenAtMount.isConnected) return;
       if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      // ★ 2026-11-17（第 7 轮·S.W.E.E.P. 返回闪动）：**已经淡到看不见的浮层不能再克隆。**
+      //   调用方若走的是 useLeaving（先播 180ms 退场、200ms 后才卸载），清理函数运行时
+      //   veil 的 opacity 早已是 0；此时让 ghost 以 1 满屏重现，就等于把刚消失的面板
+      //   硬拽回来再淡一遍。实测：S.W.E.E.P. 返回时 box opacity 在 t=64 采样点由 0.00 跳回 1.00
+      //   （对应的正是录屏 6.45s 那张「主界面 + S.W.E.E.P. 面板同时可见 + 整体压暗」）。
+      //   判据取计算值而非 leaving 参数 —— 任何调用方只要自己已经淡完，就不该再补一刀。
+      const seen = Number.parseFloat(globalThis.getComputedStyle?.(veil)?.opacity ?? '1');
+      if (Number.isFinite(seen) && seen < 0.02) return;
       const ghost = veil.cloneNode(true);
       ghost.classList.remove('modal');
       ghost.classList.add('modal-ghost');
@@ -453,23 +552,48 @@ export function Modal({ open, title, micro, tone = 'mint', onClose, actions, wid
       // 退场动画，起点就和关闭那一刻对不上 —— 手机上（文字要重新折行）表现成尺寸抖 4 帧的卡闪
       // （需求方 2026-10-27「点开无论左右哪个成就统计，过渡动画都很奇怪，会卡闪」）。
       // 做法：把两个节点各自**当前计算出的**可见状态钉成内联值，再只做一层淡出。可见区域与关闭那一刻一致。
-      const frozen = (el) => {
-        if (!el) return;
-        const cs = getComputedStyle(el);
-        el.style.animation = 'none';
-        el.style.opacity = cs.opacity;
-        el.style.transform = cs.transform === 'none' ? '' : cs.transform;
-        el.style.visibility = cs.visibility;
-      };
+      // ★ 2026-11-17（第 5 轮·全局排查）：这里原来有三重毛病，合起来让 ghost 变成「白闪一下」。
+      //   ① el.style.animation='none' 把 .modal-ghost 自己的 modal-fade-out（components.css:503）关掉了，
+      //      而那条才是真正的淡出本体；
+      //   ② .modal-ghost .modal__box 还挂着 modal-out ... forwards（:505），第 0 帧就跑到末态；
+      //   ③ el.style.opacity = cs.opacity 在值本来就等于 1 时浏览器**不会写入内联样式**，
+      //      于是「起点」根本没被钉住，后面的 opacity='0' 也就没得可过渡。
+      //   实测证据：ghost 存活 16~17 帧（约 250ms），中间 opacity 全程 1.00、中间帧 0 ——
+      //   不是淡出，是不透明地盖住再突然消失。
+      //   修法：box 只钉几何（transform），不要 animation；淡出统一交给 ghost 自己的 CSS 动画。
+      // ★★ 2026-11-17（第 5 轮·全局排查，这是 ghost 退场的第 3 版实现）。
+      //   前两版都失败的实测证据，记在这里免得后人再走一遍：
+      //   ① 原版：把 transition 与 opacity=0 写进同一个 rAF ⇒ 合成一次样式计算、没有起点，
+      //      克隆体以 opacity:1 盖满 250ms 再消失（ghostFrames 17、中间帧 0）。
+      //   ② 靠 .modal-ghost 自己的 CSS 动画 modal-fade-out 淡出 ⇒ 克隆体上同时跑着
+      //      modal-fade-out 与子元素 .modal__box 的 modal-fade，opacity 独立栈互相覆盖；
+      //      更糟的是实测出现 currentTime 恒为 0 的 pending 动画，克隆体第一帧 opacity 就是 0，
+      //      等于什么都没看见。
+      //   同时测出：裸 div.modal-ghost 隔离实验能正常淡出（0.73→0.32→0.17→…→0），
+      //   说明 CSS 本身没错，错在「靠动画默认启动时机」这件事不可控。
+      //   ⇒ 结论：退场效果不能交给「CSS 动画会不会自己跑起来」，必须显式驱动。
+      //      改用 Web Animations API：起点、终点、时长、缓动全部由我们指定，
+      //      并且 fill:'both' 保证首帧就是 1、末帧保持在 0，不受 base 样式影响。
       const gbox = ghost.querySelector('.modal__box');
-      frozen(ghost);
-      frozen(gbox);
+      // box 只钉几何：它自己那条入场动画（modal-fade / 各屏 box 入场）必须停掉，
+      // 否则 opacity 独立栈会把父级的淡出盖住。
+      if (gbox) {
+        const bcs = getComputedStyle(gbox);
+        gbox.style.transform = bcs.transform === 'none' ? '' : bcs.transform;
+        gbox.style.animation = 'none';
+        gbox.style.opacity = '1';
+      }
+      ghost.style.transform = 'none';
+      ghost.style.animation = 'none'; // 停掉 .modal-ghost 自带的 modal-fade-out，改由 WAAPI 驱动
+      ghost.style.opacity = '1';
       document.body.appendChild(ghost);
-      requestAnimationFrame(() => {
-        ghost.style.transition = 'opacity 200ms cubic-bezier(.2, .8, .2, 1)';
-        ghost.style.opacity = '0';
-      });
-      setTimeout(() => ghost.remove(), 240);
+      const anim = ghost.animate(
+        [{ opacity: 1 }, { opacity: 0 }],
+        { duration: 200, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'both' }
+      );
+      anim.onfinish = () => ghost.remove();
+      // 兜底：动画被浏览器挂起（标签页不可见等）时也要清掉，否则会留下一层全屏拦截层。
+      setTimeout(() => ghost.remove(), 400);
     };
   }, []);
   const closeRef = useRef(onClose);
@@ -526,14 +650,73 @@ export function Modal({ open, title, micro, tone = 'mint', onClose, actions, wid
       window.removeEventListener('focusin', onFocus);
       const i = modalStack.indexOf(token);
       if (i >= 0) modalStack.splice(i, 1);
-      prevFocus?.focus?.();
+      /* ★ 2026-11-22（第 18 轮·绿框残留）：把焦点还给触发按钮是 ARIA 作者实践指南要求的正确行为
+         （关掉对话框后焦点不能丢到 <body>），这一步保留不动。
+         但它有一个副作用：浏览器把这个「程序化归还」判定成 :focus-visible，
+         于是全站统一的焦点描边（home-overhaul:1296 的 `outline:2px solid var(--ef-signal)!important`，
+         --ef-signal 是 #4ED8AF 青绿）就在主页按钮上留下一圈粗绿框 —— 正是用户截图里那个。
+         用户看到的是「返回主页后单人模拟区域残留一个明显的绿色焦点框」，且它永远不消失
+         （因为焦点一直留在那儿）。这与真键盘用户按 Tab 得到反馈是两件事，不该共用一套视觉。
+         做法：归还焦点时打一个一次性标记 data-focus-restored，
+         由 CSS（lobby-home.css 末节）对「带这个标记的 :focus-visible」收起描边；
+         用户一旦真的按 Tab / 方向键，标记立刻清掉，键盘可见性原样恢复。
+         注意：没有全局禁用 :focus-visible，键盘无障碍不受影响。 */
+      if (prevFocus && typeof prevFocus.focus === 'function') {
+        try {
+          prevFocus.setAttribute('data-focus-restored', '');
+          const clear = () => {
+            prevFocus.removeAttribute('data-focus-restored');
+            prevFocus.removeEventListener('keydown', clear, true);
+            prevFocus.removeEventListener('blur', clear, true);
+          };
+          prevFocus.addEventListener('keydown', clear, true);
+          prevFocus.addEventListener('blur', clear, true);
+        } catch { /* 元素可能已卸载，忽略 */ }
+        prevFocus.focus();
+      }
     };
   }, [open]);
   if (!open) return null;
-  return html`<div ref=${veilRef} class=${cx('modal', veilClass)} role="presentation"
+  /*
+   * ★ 2026-11-28（用户报「Mod 菜单和设置菜单被破坏，位置错位」→ 修完又报「背景怎么全透明了」）：
+   *   弹窗必须离开触发它的位置，但**不能挂到 <body>，要挂到最近的 .screen**。
+   *
+   *   ① 为什么必须离开原位置（错位的根因）：
+   *     `public/css/settings-notices.css:50` 有 `.home-top{scale:var(--home-ui-scale,1);…}`。注释写着
+   *     「artwork and modal portals are not scaled」，但 `scale` 哪怕等于 1 也不是 `none` ——
+   *     按 CSS Transforms 2，非 none 的 transform/scale 会让元素成为**所有 position:fixed 后代的包含块**。
+   *     `SettingsButton`（ui/settings.js:702）把 `<SettingsModal>` 与触发按钮并列返回 ⇒ 弹窗成为
+   *     `<header class="home-top">`（lobby.js:1082）的子节点 ⇒ `.modal{position:fixed;inset:0}` 只铺到
+   *     顶栏的 padding box ⇒ `.settings-veil` 高 **40px**（= 顶栏高），子面板 914px 溢出到 y=-411。
+   *     决定性对照：`.home-top` 的 `scale` 设 `none` ⇒ 40 → **914**。
+   *
+   *   ② 为什么不能挂 <body>（我第一版这么写，造出了第二个 bug）：
+   *     `.lobby-screen.lobby-home`（home-overhaul-20261102.css:985）是主题变量 `--ef-panel/--ef-ink/--ef-rule…`
+   *     的**唯一真源**。挂到 body 就跳出这个作用域 ⇒ 变量变空 ⇒ 同文件 :1795 的
+   *     `.modal__box.settings-modal{background:var(--ef-panel)!important}` 解析成无效值 ⇒ **整个面板透明**；
+   *     `--ef-ink` 一起丢，文字与阴影也没了。实测：body 下 `--ef-panel` = 空串、backgroundColor = rgba(0,0,0,0)；
+   *     挂回 `.screen` 后 `--ef-panel` = **#FFFFFF**、backgroundColor = **rgb(255,255,255)**。
+   *
+   *   ③ 为什么 `.screen` 是正确落点：它 `position:absolute` 但 transform/filter/contain/will-change 全干净
+   *     （实测无一是非初始值）⇒ **不会**成为 fixed 的包含块，`inset:0` 仍按视口铺满；同时它在
+   *     `.lobby-screen.lobby-home` 之内（或就是它本身）⇒ 主题变量照常继承。错位与透明同时解决。
+   *
+   *   ④ 对照：Mod 菜单（mods.js）不带 veilClass、不依赖 --ef-*，所以挂 body 反而看不出问题 ——
+   *     这正是它「正常」而设置/背景替换「透明」的原因，不是它被修好了。
+   *
+   *   搬移用 ref 回调而非 <${Portal}>：后者依赖 `preactOptions.diffed` 全局钩子，钩子在 useLayoutEffect
+   *   里才装、子树此时已渲染完，实测 `.portal-host` 的 children 恒为 **0**，弹窗搬不走。
+   */
+  const mountVeil = (el) => {
+    veilRef.current = el;
+    if (!el) return;
+    const host = el.closest('.screen') || document.body;
+    if (el.parentNode !== host) host.appendChild(el);
+  };
+  return html`<div ref=${mountVeil} class=${cx('modal', veilClass, leaving && 'is-leaving')} role="presentation"
       onMouseDown=${(e) => { if (closeOnBackdrop && e.target === e.currentTarget && onClose) onClose(); }}>
-    <div ref=${boxRef} class=${cx('modal__box', 'brackets', `modal__box--${tone}`, cls)} role="dialog" aria-modal="true" tabindex="-1"
-         style=${width ? `width:${width}` : undefined}>
+    <div ref=${boxRef} class=${cx('modal__box', 'brackets', `modal__box--${tone}`, cls, leaving && 'is-leaving')} role="dialog" aria-modal="true" tabindex="-1"
+         style=${width ? `width:min(${width}, 94vw)` : undefined}>
       <div class="modal__stripe" aria-hidden="true"></div>
       ${title || micro ? html`<header class="modal__head">
         ${micro ? html`<${MicroLabel}>${micro}<//>` : null}
@@ -1049,6 +1232,9 @@ export function doctorNo(id) {
 export function PingPill({ ms, online = true, class: cls }) {
   const ok = online && Number.isFinite(ms);
   const tier = !ok ? 'off' : ms < 60 ? 'low' : ms < 200 ? 'medium' : 'high';
+  // 需求方 2026-11-16：延迟要和其他顶部按钮同一套视觉语言，不再是独立胶囊。
+  // 结构刻意与 .home-tool / .btn 对齐（同一高度、同一 1px 边、同一圆角与字号），
+  // 只有图标+数字保留功能语义。层级颜色仍然只在图标上体现，不改变整体中性配色。
   return html`<span class=${cx('ping', `ping--${tier}`, cls)} title=${ok ? t('当前延迟 {ms}ms', { ms }) : t('未连接')}>
     <${Icon} name=${ok ? 'signal' : 'wifiOff'} class="ping__icon" />
     <span class="ping__value">${ok ? Math.min(9999, Math.round(ms)) : '--'}</span><span class="ping__unit">ms</span>
@@ -1168,4 +1354,69 @@ export function TextField({ label, micro, value, onInput, onEnter, placeholder, 
 /** Global overlay hosts for imperative dialogs and tooltips. Mount once near the root. */
 export function UiHosts() {
   return html`<${Fragment}><${DialogHost} /><${TooltipLayer} /><//>`;
+}
+
+// ---- number stepper ------------------------------------------------------------------------------
+
+/**
+ * − [值] + —— 设置里每一个滑块旁边的数值控制。
+ *
+ * 需求方 2026-11-16：凡是滑块都要有减号、可编辑数值框和加号，且三者与滑块双向同步。这里做成一个**原语**，
+ * 而不是在每行各写一遍 —— 一行写错就会出现「有的有加减、有的没有」。
+ *
+ * ★ 「加减 1」的含义是**该设置项自己的有效步进**（step），不是字面量 1：音量是 5 %，助理大小是 0.05，
+ *   界面大小是 5。调用方把自己的 min/max/step 传进来，原语只负责夹取(clam)和精度对齐 —— 这样支持小数的设置
+ *   不会被压成整数。
+ *
+ * 精度用**定点十进制**处理（乘 10^decimals 再取整），不走二进制浮点：0.1 累加 10 次必须正好是 1，
+ * 否则 3 次点击之后数值框会显示 0.30000000000000004。
+ *
+ * 输入框：Enter 或失焦时应用；非法输入（空、非数字）恢复显示值、不改状态；超范围夹到 min/max。
+ * 未提交时显示当前值，提交后显示存储值 —— 输入过程中不回写，避免打字被格式化打断。
+ *
+ * @param {{
+ *   value: number, min: number, max: number, step: number,
+ *   onCommit: (v: number) => void,
+ *   decimals?: number, unit?: string, disabled?: boolean,
+ *   label?: string, testId?: string, class?: string,
+ * }} props
+ */
+export function NumberStepper({ value, min, max, step, onCommit, decimals = 0, unit = '', disabled = false, label = '', testId, class: cls }) {
+  const [draft, setDraft] = useState(null);
+  const inputRef = useRef(null);
+  const scale = 10 ** decimals;
+  const round = (n) => Math.round(n * scale) / scale;
+  const clamp = (n) => Math.min(max, Math.max(min, round(n)));
+  const show = draft !== null ? draft : round(value).toFixed(decimals);
+  // 兜底把输入框的 DOM 值同步回显示值。
+  // 为什么不能只靠 setDraft(null)：输入 abc 时 draft 由 'abc' 变 null 会重渲染，但受控 input 的 value
+  // 与上次渲染值相同时浏览器不重写 DOM，字符就留在框里。直接写 DOM 绕过批处理时序。
+  const syncDom = (text) => { if (inputRef.current) inputRef.current.value = text; };
+  const commit = (raw) => {
+    setDraft(null);  // 无论合法与否都先清掉草稿：非法输入必须退回显示存储值
+    const n = Number(String(raw).trim());
+    if (!Number.isFinite(n)) { syncDom(round(value).toFixed(decimals)); return; }  // 非法字符：配置不动
+    const next = clamp(n);
+    if (next !== round(value)) onCommit(next);
+    else syncDom(round(value).toFixed(decimals));  // 被夹回原值时也让框里显示规范值
+  };
+  const nudge = (dir) => {
+    const next = clamp(value + dir * step);
+    if (next !== round(value)) onCommit(next);
+  };
+  const atMin = round(value) <= round(min);
+  const atMax = round(value) >= round(max);
+  return html`<span class=${cx('set-stepper', cls)}>
+    <button type="button" class="set-stepper__btn" aria-label=${label ? `${label} ${t('减少')}` : t('减少')}
+      disabled=${disabled || atMin} onClick=${() => nudge(-1)}>−</button>
+    <input ref=${inputRef} class="set-stepper__input num" type="text" inputmode="decimal" autocomplete="off"
+      value=${show} disabled=${disabled} aria-label=${label || undefined} data-testid=${testId}
+      onInput=${(e) => setDraft(e.currentTarget.value)}
+      onKeyDown=${(e) => { if (e.key === 'Enter') { commit(e.currentTarget.value); e.currentTarget.blur(); } else if (e.key === 'Escape') { setDraft(null); e.currentTarget.blur(); } }}
+      onFocus=${(e) => e.currentTarget.select()}
+      onBlur=${(e) => commit(e.currentTarget.value)} />
+    ${unit ? html`<span class="set-stepper__unit">${unit}</span>` : null}
+    <button type="button" class="set-stepper__btn" aria-label=${label ? `${label} ${t('增加')}` : t('增加')}
+      disabled=${disabled || atMax} onClick=${() => nudge(1)}>+</button>
+  </span>`;
 }

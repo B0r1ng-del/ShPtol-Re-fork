@@ -288,7 +288,10 @@ export function BandDraftScreen({ held = null } = {}) {
   const [infoOpen, setInfoOpen] = useState(false);
 
   const mode = gd.config?.modes?.[pub?.modeId];
-  const offBonds = modeOffBonds(mode); // the bonds this mode never activates (标准: 10 of 23)
+  // Mod 开关 关闭盟约禁用 (pub.mods.noBondBan) empties the set: the match runs every 盟约, so nothing is 本局禁用.
+  // The server empties its own static list the same way (server/match/gamedata.js modeInactiveBonds), so without
+  // `mods` here this page would grey ten bonds the match actually plays with.
+  const offBonds = modeOffBonds(mode, pub?.mods); // the bonds this mode never activates (标准: 10 of 23)
   const solo = roomSolo || mode?.type === 'SINGLE' || String(pub?.modeId || '').includes('single');
   const bands = useMemo(() => allowedBands(gd.list('bands'), mode?.type || (solo ? 'SINGLE' : 'MULTI')), [gd.ready, mode?.type, solo, data.locale(), data.contentId()]);
   const players = sortedPlayers(pub);

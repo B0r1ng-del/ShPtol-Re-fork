@@ -214,7 +214,9 @@ test('room.css: the seat cards and the picker follow 文字大小, no !important
     'the space before the code outside its nowrap span, so the title can still break there');
   // the ping pill grows in the room only (§35.18 review: a global min-height outgrew title.css's own height)
   assert.match(plain, /\.rs-clock__ping \.ping \{ height: auto; min-height: \.32rem;/);
-  assert.match(readFileSync(path.join(ROOT, 'public/css/components.css'), 'utf8'), /\.ping \{[^}]*\n  height: \.32rem;/);
+  // the shared pill's own height (components.css .ping): the room's rule above only lifts its auto-height. It is a bare
+  // px value, deliberately NOT a --t step — the pill is chrome beside the clock, not readable body text.
+  assert.match(readFileSync(path.join(ROOT, 'public/css/components.css'), 'utf8'), /\.ping \{[^}]*\n  height: 34px;/);
   // the plugin mode's chip beside the mode name (review of PR #813: its only rule had been deleted)
   assert.match(block, /\.rs-clock \.room-mode \{[^}]*border: 1px solid[^}]*text-overflow: ellipsis/);
 });

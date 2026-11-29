@@ -10,11 +10,11 @@
 //     本 kit（战斗侧）不含它。
 
 import { num, up, traitBb, skillRec, batMod } from '../shared/tier1.js';
-import { hasHp } from '../../../attack/helpers.js';
+import { hasHp } from '../../../attack.js';
 import { absoluteRangeKeys } from '../../../targeting.js';
 import { bodyKeys, bodyInKeys } from '../../../body.js';
 import { toLocal } from '../../../dir.js';
-// A unit that still has HP: the shared `hasHp` (`server/sim/attack/helpers.js`), not a local copy (DESIGN §20).
+// A unit that still has HP: the shared `hasHp` (`server/sim/attack.js`, re-exported from the private `attack/`), not a local copy (DESIGN §20).
 import { COLS } from '../../../constants.js';
 import { startCountdown } from '../../tokens.js';
 

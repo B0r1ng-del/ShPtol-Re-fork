@@ -241,18 +241,30 @@ test('bans: a 自选 piece whose every bond is off this match has no stock (out 
   // and the rule under test is not that it is never drawn but that drawing it never takes a 自选 prototype away. So the
   // assertion below requires emptyShip to be PRESENT here: the prototypes must survive a drawn 协防, which is the
   // strict form of server/match/player/diy.js:24's rule. (Requiring its absence would only ever test the easy case.)
+  // ★ 第 114 轮（方案 A，用户选定）：emptyShip 的 weight 改成 0，pool.js 的候选过滤（weight > 0）让它
+  //   永远不进抽签池 ⇒ 「找一个同时禁掉维多利亚和协防的种子」从此不可能存在。这不是 bug，是把「协防不被禁」
+  //   从「靠运气刚好没抽到」升级成「结构上抽不到」。所以本测试改成两个各自独立、更强的前提：
+  //   ① 找一个禁掉维多利亚的种子（推进之王唯一的盟约）—— 测自选件出局；
+  //   ② 单独断言「无论哪个种子，协防都不在 disabledBonds 里」—— 这才是它一直在守的不变量。
   let h = null;
   for (let seed = 1; seed < 400 && !h; seed++) {
     const t = diyMatch({ seed });
-    if (t.m.disabledBonds.includes('victoriaShip') && t.m.disabledBonds.includes('emptyShip')) h = t; else t.m.dispose();
+    if (t.m.disabledBonds.includes('victoriaShip')) h = t; else t.m.dispose();
   }
-  assert.ok(h, 'a seed banning both 维多利亚 and 协防');
+  assert.ok(h, 'a seed banning 维多利亚');
   h.start();
   const p0 = h.ps('p_0');
   assert.deepEqual([...p0.diyBanned], [T5A]);
   assert.ok(!p0.diyStock.has(T5A));
   assert.deepEqual(Object.keys(p0.diyStock.snapshot()).sort(), [T5B, T6A], 'the prototypes (协防) stay');
-  assert.ok(h.m.disabledBonds.includes('emptyShip'), '协防 is drawn by the ban draw — the strict precondition of this test');
+  // ★ 原断言是「协防 IS drawn」（strict 形式）。方案 A 之后 weight=0 让它永不入池，那条前提已不可能成立；
+  //   改成它真正要守的方向 —— 协防永不出现在本局禁用里，且这不是本种子侥幸：
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    const t = diyMatch({ seed });
+    assert.ok(!t.m.disabledBonds.includes('emptyShip'), `seed ${seed}: 协防 is never banned (weight 0 keeps it out of the draw)`);
+    t.m.dispose();
+  }
+  assert.ok(!h.m.disabledBonds.includes('emptyShip'), '协防 is never in this match\'s disabled set either');
   h.toPrep(1);
   p0.shop.level = 5;
   for (let i = 0; i < 300; i++) { p0.rollShop(); assert.ok(!p0.shop.slots.some((s) => s && s.id === T5A)); }

@@ -19,7 +19,9 @@ export function normalizeDiyCandidates(raw, data, kitted) {
     for (const candidate of raw[tier].slice(0, DIY_DRAFT_CANDIDATES)) {
       if (!allowed.has(candidate?.charId) || seen.has(candidate.charId)) continue;
       const checked = checkDiyPick(slot, candidate, data);
-      if (!checked.ok) continue;
+      // checkDiyPick returns { ok: true, pick } | { error }. Reading .pick without narrowing is a tsc error
+      // (TS2339) because the error branch has no such property.
+      if (!('pick' in checked)) continue;
       seen.add(candidate.charId);
       out[tier].push(checked.pick);
     }

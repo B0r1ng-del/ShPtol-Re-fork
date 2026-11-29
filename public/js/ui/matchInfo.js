@@ -3,7 +3,8 @@
 //   * the INFO_CHECK briefing's right column (screens/briefing.js);
 //   * the strategy draft's 本局信息 dialog (screens/bandDraft.js; GitHub issue #8 item 1 "选策略时没法返回查看禁用的干员和盟约":
 //     players choose a strategy partly by the bonds and operators the match leaves them);
-//   * the data of the in-game 本局信息 tab (ui/enemyDrawer.js InfoTab, its own compact chips and avatars).
+//   * the in-match 确认本局信息 screen the green magnifier opens (ui/enemyDrawer.js MatchInfoScreen, which renders
+//     these same MatchBondRow / MatchLegend / BannedOperators blocks inside the briefing's two-column shell).
 // matchInfoModel (pure) derives everything from m.public and the static data: the two kinds of greyed bonds
 // (gameLogic disabledBondSets over config.modes[modeId].inactiveBondIds — the drawn set D "部分盟约所含干员阵容不完整",
 // still activatable through other bonds' operators or items, and the mode's static inactive bonds "本局禁用", e.g.
@@ -17,6 +18,8 @@
 // (关闭, a tap outside or Esc close it) with a status line (the draft's turn and countdown stays in view).
 // Styles: css/screens/briefing.css (.brief-*), css/screens/draft.css (.minfo-dlg).
 
+import { createContext } from '../../vendor/preact.module.js';
+import { useContext } from '../../vendor/hooks.module.js';
 import { html, Button, Icon, MicroLabel, BondDisc, Tooltip, Modal } from './components.js';
 import { UnitThumb } from './gameComponents.js';
 import { bannedPerBond, disabledBondSets, briefingBondTip, diyBannedPieces } from './gameLogic.js';
@@ -25,6 +28,9 @@ import { data } from '../data.js';
 import { t, dn } from '../../../shared/i18n.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
+
+/** Scoped UI layout options for BriefingScreen without changing shared MatchBondRow/BannedOperators signatures. */
+export const MatchInfoUiContext = createContext({ split: false });
 
 /**
  * @typedef {{ sets: { drawn: Set<string>, off: Set<string> }, stateOf: (bondId: string) => 'off'|'drawn'|null,
@@ -103,16 +109,19 @@ function BondBannedAside(bond, model, banned) {
 export function MatchBondRow({ title, micro, bonds, model }) {
   const m = data.get('assets');
   const banned = new Set(model.banned);
+  // The official briefing keeps every enabled disc where it is and pushes the greyed ones to the end of the row —
+  // 核心盟约 included (2026-11-25 reference). Sorting is stable, so each run keeps the briefing order.
+  const ordered = bonds.slice().sort((a, b) => (model.stateOf(a.bondId) ? 1 : 0) - (model.stateOf(b.bondId) ? 1 : 0));
   return html`<div class="brief-bonds">
-    <h3 class="brief-h"><span>${title}</span><${MicroLabel}>${micro}</${MicroLabel}></h3>
+    <h3 class="brief-h"><span>${title}</span><${MicroLabel}>${micro}</${MicroLabel}><span class="brief-h__legend"><i aria-hidden="true"></i>${t('部分盟约所含干员阵容不完整')}</span></h3>
     <div class="brief-bonds__row">
-      ${bonds.map((b) => {
+      ${ordered.map((b) => {
         const state = model.stateOf(b.bondId);
         const off = !!state;
         const bannedN = model.perBond.get(b.bondId) || 0;
         return html`<${Tooltip} key=${b.bondId} text=${briefingBondTip(b.name, state, bannedN)}
           aside=${bannedN > 0 ? BondBannedAside(b, model, banned) : null}>
-          <div class=${cx('brief-bond', off && 'is-off', state === 'drawn' && 'is-incomplete', !off && bannedN > 0 && 'is-partial')} data-bond=${b.bondId}>
+          <div class=${cx('brief-bond', off && 'is-off', state === 'drawn' && 'is-incomplete', !off && bannedN > 0 && 'is-partial')} data-bond=${b.bondId} data-disabled=${state || undefined}>
             <${BondDisc} name=${b.name} icon=${bondIconUrl(m, b.bondId)} active=${!off} disabled=${off} tier=${off ? 0 : (b.thresholds?.length || 1)}
               maxTier=${Math.max(1, b.thresholds?.length || 1)} size="md" />
             ${bannedN > 0 ? html`<span class="brief-bond__ban num"><${Icon} name="user" />${bannedN}</span>` : null}
@@ -132,16 +141,87 @@ export function MatchLegend({ model }) {
 }
 
 /**
- * 本局禁用干员: the count and the greyed avatars by tier.
+ * The banned operators grouped in two passes — first by 大盟约 (isCore), then once more by 小盟约 (!isCore) — so a
+ * banned operator that sits under both appears twice in the list, which the official briefing does too (2026-11-25
+ * reference).
+ *
+ * Inside a pass each operator is filed under EVERY bond of that tier it belongs to, so a piece carrying 奥术 + 精准
+ * shows up once under 奥术 and once under 精准 — never as one combined 「奥术 + 精准」 row. The owner settled this on the
+ * reference screenshot: two separate entries, not a compound one. Rows follow the briefing bond order.
+ * @param {MatchInfoModel} model
+ * @returns {Array<{ key: string, tier: 'core'|'addon'|'other', bonds: any[], ids: string[], order: number, m: any }>}
+ */
+export function groupBannedByBond(model) {
+  const m = data.get('assets');
+  const bondIdx = new Map(model.bonds.map((b, i) => [b.bondId, i]));
+  const bondById = new Map(model.bonds.map((b) => [b.bondId, b]));
+  const tierOf = (id) => data.lookup('chess', id)?.tier ?? 0;
+  const out = [];
+  // 大盟约 first (isCore), then 小盟约; operators without a bond of the pass's tier are skipped so they surface in the
+  // pass that does own them, and any left over land in a single trailing 'other' row.
+  const passes = [['core', true], ['addon', false]];
+  for (const [tier, isCore] of passes) {
+    const pool = model.bonds.filter((b) => !!b.isCore === isCore);
+    const groups = new Map();
+    for (const id of model.banned) {
+      // ONE row per bond of this tier the operator belongs to — not one row per bond SET, and NOT only the bonds that were
+      // actually drawn. 深靛 (奥术 + 精准) is filed under both; the owner ruled out a combined 「奥术 + 精准」 row
+      // (2026-11-25). Narrowing to the drawn subset was the bug: an operator whose 奥术 was drawn but whose 精准 survived
+      // vanished from 精准, so the list disagreed with the alliance it is listed under. Every bond of the operator's tier
+      // gets the piece, drawn or not — 240 of the 348 operators carry two or three bonds, so this is the common case.
+      const hits = pool.filter((b) => Array.isArray(b.visibleMembers) && b.visibleMembers.includes(id));
+      if (!hits.length) continue;
+      for (const bond of hits) {
+        const key = tier + ':' + bond.bondId;
+        if (!groups.has(key)) groups.set(key, { key, tier, bonds: [bondById.get(bond.bondId)].filter(Boolean), ids: [], order: bondIdx.get(bond.bondId) ?? 999 });
+        groups.get(key).ids.push(id);
+      }
+    }
+    out.push(...[...groups.values()].sort((a, b) => a.order - b.order));
+  }
+  const covered = new Set(out.flatMap((g) => g.ids));
+  const rest = model.banned.filter((id) => !covered.has(id));
+  if (rest.length) out.push({ key: 'other:__other__', tier: 'other', bonds: [], ids: rest, order: 9999 });
+  return out.map((g) => ({ ...g, m, ids: g.ids.slice().sort((a, b) => tierOf(b) - tierOf(a)) }));
+}
+
+/**
+ * 本局禁用干员: the count and the greyed avatars by tier (grouped by disabled bond in split briefing view).
  * @param {{ model: MatchInfoModel }} props
  */
 export function BannedOperators({ model }) {
   const { banned } = model;
+  let split = false;
+  try {
+    split = !!useContext(MatchInfoUiContext)?.split;
+  } catch {
+    split = false;
+  }
+  const groups = split && banned.length ? groupBannedByBond(model) : null;
   return html`<div class="brief-banned">
     <h3 class="brief-h"><span>${t('本局禁用干员')}</span><${MicroLabel}>BANNED OPERATORS</${MicroLabel}><b class="num brief-banned__n">${banned.length}</b></h3>
-    ${banned.length ? html`<div class="brief-banned__grid">
-      ${banned.map((id) => html`<${UnitThumb} key=${id} kind="chess" ownerId=${null} id=${id} size="sm" dim=${true} />`)}
-    </div>` : html`<p class="t-dim">${t('本局没有禁用干员')}</p>`}
+    ${!banned.length ? html`<p class="t-dim">${t('本局没有禁用干员')}</p>`
+      : groups ? html`<div class="brief-banned__groups">
+          ${groups.map((g) => html`<div key=${g.key} class="brief-ban-group" data-tier=${g.tier}>
+            ${g.bonds.length ? html`<div class="brief-ban-group__bonds">
+              ${g.bonds.map((b) => {
+                const state = model.stateOf(b.bondId);
+                const off = !!state;
+                const bannedN = model.perBond.get(b.bondId) || 0;
+                return html`<div key=${b.bondId} class=${cx('brief-bond', off && 'is-off', state === 'drawn' && 'is-incomplete')} data-bond=${b.bondId} data-disabled=${state || undefined}>
+                  <${BondDisc} name=${b.name} icon=${bondIconUrl(g.m, b.bondId)} active=${!off} disabled=${off} tier=${0} maxTier=${Math.max(1, b.thresholds?.length || 1)} size="md" />
+                  ${bannedN > 0 ? html`<span class="brief-bond__ban num"><${Icon} name="user" />${bannedN}</span>` : null}
+                </div>`;
+              })}
+            </div>` : null}
+            <div class="brief-banned__grid">
+              ${g.ids.map((id) => html`<${UnitThumb} key=${id} kind="chess" ownerId=${null} id=${id} size="sm" dim=${true} />`)}
+            </div>
+          </div>`)}
+        </div>`
+      : html`<div class="brief-banned__grid">
+          ${banned.map((id) => html`<${UnitThumb} key=${id} kind="chess" ownerId=${null} id=${id} size="sm" dim=${true} />`)}
+        </div>`}
     <${DiyBannedLine} model=${model} />
   </div>`;
 }

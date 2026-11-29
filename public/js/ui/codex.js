@@ -310,10 +310,12 @@ export function CodexHost() {
   const [bondDetail, setBondDetail] = useState(null);
   const bodyRef = useRef(null);
 
+  // data.locale(): buildCodex now composes the 激活需求 line through t() and reads localized records — a language
+  // switch must rebuild the tree, as every other data-record memo does (docs/I18N.md §1 "Re-rendering").
   const tree = useMemo(() => buildCodex({
     bonds: data.get('bonds'), items: data.get('items'),
     enemies: data.get('enemies'), bosses: data.get('bosses'), waves: data.get('waves'),
-  }), [ready]);
+  }), [ready, data.locale(), data.contentId()]);
 
   // 换标签页 / 换页 → 回第一页、清搜索与展开(否则会停在上一个标签页的分组上,显示空列表)
   useEffect(() => { setPage(0); setQ(''); setOpenCost(null); }, [st.tab]);

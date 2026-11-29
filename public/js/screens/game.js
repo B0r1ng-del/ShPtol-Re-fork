@@ -100,7 +100,13 @@ import { FinalAssaultPlate, HiddenCorePlate, EndPlate, preloadBossPlateArt, boss
 import { DownedPlate, downedDue, preloadDownedArt, downedArtReady } from '../ui/downedPlate.js';
 import { OfferOverlay, offerBlocksPrep } from '../ui/offerOverlay.js';
 import { ChoiceOverlay, spMarks } from '../ui/choiceOverlay.js';
-import { EnemyDrawer } from '../ui/enemyDrawer.js';
+// ★ 2026-11-27 需求（05:00）：绿镜不再弹小块 dialog，而是进入整屏「确认本局信息」界面（MatchInfoScreen，
+//   布局复刻开局 briefing，右上角白框 X 返回）；原来那一小块里的「敌方情报」tab 已整段摘出为
+//   ui/enemyInfoPanel.js 的 EnemyInfoPanel，改由橙镜（btn_check_enemy，进敌方场地时）弹出在橙镜下方。
+//   旧名 EnemyDrawer 在该文件里已不存在 —— 继续 import 它会让 ESM 在**链接阶段**就抛 SyntaxError，
+//   整个前端白屏（实测：does not provide an export named 'EnemyDrawer'）。
+import { MatchInfoScreen } from '../ui/enemyDrawer.js';
+import { EnemyInfoPanel } from '../ui/enemyInfoPanel.js';
 import { Ticker } from '../ui/ticker.js';
 import { EmoteWheel, EmoteBarrage, emotePrefsStore } from '../ui/emotes.js';
 import { ChatWindow, ChatBarrage } from '../ui/chat.js';
@@ -287,7 +293,13 @@ function MatchScreen() {
 
   const [watching, setWatching] = useState(null);        // fieldId the player chose to watch (null = home)
   const [watchWho, setWatchWho] = useState(null);        // { fieldId, playerId }: the teammate picked with 前往查看
-  const [drawer, setDrawer] = useState(null);            // 'enemies' | 'info' | null
+  // ★ 2026-11-27：drawer 不再有 'enemies' 这个值 —— 敌方情报已从那个 dialog 里摘成独立面板（下方 enemyPanel）。
+  //   现在只表示「整屏确认本局信息」开着没有（'info' | null），保留字符串形态是因为 hud.js 的
+  //   checkButtons({ infoOpen: !!drawer }) 与顶栏按钮的 is-on 态都按真值判断，改布尔要动顶栏契约。
+  const [drawer, setDrawer] = useState(null);            // 'info' | null（整屏确认本局信息）
+  // 橙镜弹出的敌方情报锚点 = 橙镜按钮的视口矩形；null 表示不显示。进敌方场地（pen）时显示，
+  // 返回玩家战场时由 togglePen(false) 清空（需求原话：「返回玩家战场时自动隐藏敌方信息面板」）。
+  const [enemyAnchor, setEnemyAnchor] = useState(null);
   const [bondOpen, setBondOpen] = useState(null);        // { id, ownerId, from }: the bond popup and whose bond it shows
   const [bondsCollapsed, setBondsCollapsed] = useState(false);
   const [detail, setDetail] = useState(null);            // detail target
@@ -525,6 +537,7 @@ function MatchScreen() {
     } else {
       P.on = false;
       setPen(false);
+      setEnemyAnchor(null);   // 返回玩家战场 ⇒ 敌方情报面板自动隐藏（需求原话）
       setCollapsed(P.collapsed);
       const c = camRef.current;
       view.setCamera(c.kind, c.opts);
@@ -1992,7 +2005,7 @@ function MatchScreen() {
       <${TopBar} pub=${pub} priv=${priv} conn=${conn} hud=${hud} total=${total} drawer=${drawer}
         onExit=${() => setExitOpen(true)} onDrawer=${(t) => setDrawer((d) => (d ? null : t))} onReady=${toggleReady}
         readyBusy=${readyBusy} readyCount=${readyCount} playerCount=${solo ? 1 : aliveCount}
-        pen=${pen} penAvail=${penAvail} onPen=${togglePen} config=${gd.config} frozenAt=${frozenAt}
+        pen=${pen} penAvail=${penAvail} onPen=${togglePen} onEnemyAnchor=${setEnemyAnchor} config=${gd.config} frozenAt=${frozenAt}
         pause=${canPause || paused ? { show: canPause, paused, busy: pauseBusy, onToggle: () => togglePause(!paused) } : null}
         live=${liveLpNow} spectator=${spectator}
         spectators=${specFacts.list} myId=${myId} isHost=${specFacts.isHost} onRemoveSpectator=${removeSpectator} room=${modRoom}
@@ -2133,9 +2146,15 @@ function MatchScreen() {
            off there are no `m.chat` lines to show anyway, and the settings row is not offered either. */
         chatOn ? html`<${ChatBarrage} lines=${chatLines} room=${chatRoom} myId=${myId} on=${chatBarrage} />` : null}
 
-      ${drawer ? html`<${EnemyDrawer} tab=${drawer} onTab=${setDrawer} pub=${pub} priv=${priv} onClose=${() => setDrawer(null)}
-        bandId=${scoutBandId} bandOwner=${scoutBandOwner}
-        onEnemy=${(k, n) => setDetail({ kind: 'enemy', id: k, count: n })} onChess=${(id) => setDetail({ kind: 'chess', id, foreign: true })} />` : null}
+      ${/* 绿镜 → 整屏「确认本局信息」（2026-11-27 需求：布局同开局 briefing，右上角白框 X 返回战场）。
+           它不再收 tab/onTab/onEnemy/onChess —— 敌方情报已不在这个界面里，见下方 EnemyInfoPanel。 */ ''}
+      ${drawer ? html`<${MatchInfoScreen} pub=${pub} priv=${priv} onClose=${() => setDrawer(null)}
+        bandId=${scoutBandId} bandOwner=${scoutBandOwner} />` : null}
+      ${/* 橙镜 → 敌方情报面板，贴在橙镜正下方（2026-11-27 需求：「移到点击顶栏右侧橙色放大镜后弹出在橙色放大镜下方，
+           点击橙色放大镜后会来到敌方场地，返回玩家战场时自动隐藏敌方信息面板，这个信息面板可以反复触发」）。
+           anchor 由 hud.js 在点击时实测按钮矩形得到；null 时不渲染（EnemyInfoPanel 自己 return null）。 */ ''}
+      ${html`<${EnemyInfoPanel} pub=${pub} priv=${priv} anchor=${enemyAnchor}
+        onEnemy=${(k, n) => setDetail({ kind: 'enemy', id: k, count: n })} />`}
 
       ${bondPop ? html`<${BondPopup} bondId=${bondPop.bondId} entry=${bondPop.entry} priv=${bondPop.priv} banned=${pub?.bannedChess || []} owner=${bondPop.name} ownerId=${bondPop.ownerId}
         off=${offBonds.has(bondPop.bondId)} morphMode=${morphMode}

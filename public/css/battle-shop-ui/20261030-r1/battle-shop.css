@@ -732,7 +732,7 @@
 .gm .shopbar .scard__name{font-size:max(8px,calc(16 * var(--shop-unit)));}
 .gm .shopbar .scard__bond{font-size:max(7px,calc(13 * var(--shop-unit)));}
 }
-.gm .shopbar .scard__portrait-window:has(.shop-operator-portrait){left:calc(72.84 * var(--shop-unit));top:calc(2 * var(--shop-unit));width:calc(82.66 * var(--shop-unit));height:calc(148 * var(--shop-unit));overflow:hidden;opacity:.85;-webkit-mask-image:linear-gradient(to bottom,#000 0 70%,transparent 100%);mask-image:linear-gradient(to bottom,#000 0 70%,transparent 100%);-webkit-mask-composite:source-over;mask-composite:add;}
+.gm .shopbar .scard__portrait-window{left:calc(72.84 * var(--shop-unit));top:calc(2 * var(--shop-unit));width:calc(82.66 * var(--shop-unit));height:calc(148 * var(--shop-unit));overflow:hidden;opacity:.85;-webkit-mask-image:linear-gradient(to bottom,#000 0 70%,transparent 100%);mask-image:linear-gradient(to bottom,#000 0 70%,transparent 100%);-webkit-mask-composite:source-over;mask-composite:add;}
 .gm .shopbar .scard__art.shop-operator-portrait{position:absolute;top:calc(-8 * var(--shop-unit));left:auto;right:calc(-7 * var(--shop-unit));width:calc(90 * var(--shop-unit));height:auto;aspect-ratio:auto 1/2;max-width:none;max-height:none;object-fit:contain;object-position:center;-webkit-mask-image:linear-gradient(to right,transparent,#000 25%);mask-image:linear-gradient(to right,transparent,#000 25%);pointer-events:none;}
 .gm .shopbar .scard__art.shop-operator-portrait[data-shop-portrait-mode="contain"]{top:0;left:0;right:auto;width:100%;height:auto;aspect-ratio:auto 1/1;max-height:100%;object-fit:contain;object-position:50% 0;-webkit-mask-image:linear-gradient(to bottom,#000 0 70%,transparent 100%);mask-image:linear-gradient(to bottom,#000 0 70%,transparent 100%);}
 @media (max-width:1100px) {
@@ -1069,7 +1069,7 @@
  * 用户对照官方指两件事：① 周围没有高斯模糊渐隐；② 立绘裁切明显（人物被矩形切一刀）。
  *
  * 本轮实测的真凶（不是 mask 写错，是这里的窗口在硬裁）：
- *   本文件上方 `.scard__portrait-window:has(.shop-operator-portrait)` 写死了
+ *   本文件上方 `.scard__portrait-window` 写死了
  *     width 82.66u / height 148u / overflow:hidden / opacity:.85
  *   而立绘是 height:auto + aspect-ratio:1/2 ⇒ 实测渲染 96×191，窗口只有 88×157，
  *   **被裁掉 26px**（下缘）且右侧溢出 40px 被切；opacity .85 还整体压暗。
@@ -1083,7 +1083,7 @@
  * ★ 必须写在本文件末尾：CSS 同优先级下**后加载者胜**，index.html 里
  *   battle-shop.css（第 61 行）在 game-shop.css（第 58 行）之后，
  *   所以只改 game-shop.css 会被这里的旧规则整条盖回去（本轮已实测踩到）。 */
-.gm .shopbar .scard__portrait-window:has(.shop-operator-portrait){
+.gm .shopbar .scard__portrait-window{
   overflow: visible;
   opacity: 1;
   -webkit-mask-image: none;

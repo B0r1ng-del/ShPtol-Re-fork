@@ -85,6 +85,10 @@ export { VOICE_TREES } from './voicePrefs.js';
 import { PHASE } from '../../shared/constants.js';
 import { mediaUrl } from './media.js';
 import { unhashedUrl } from '../../shared/assetPaths.js';
+// 主界面曲库（第 12 轮 E）：菜单选择必须驱动实际播放。离线版 musicLibrary/musicPolicy/homeMusic
+// 与本仓逐字节相同，缺的是 audio 侧这条消费链接线 —— 见 bgmKeyFor 的 homeTrack 与 resolveBgm 的 home: 分支。
+import { musicById } from './musicPolicy.js';
+import { homeMusic } from './homeMusic.js';
 
 const MAX_VOICES = 8;
 // [ASSUMED] Remake anti-spam intervals, retained at high game speeds; not official audio pool parameters (#680).
@@ -156,8 +160,19 @@ const SKILL_MODE_FILE = /_(d|h|s)\d*\.mp3$/i;
  *   plain 'combat', i.e. the manifest's default combat track)
  * @returns {string|null} 'lobby' | 'prep' | 'combat' | 'combat:<i>' | 'unite' | 'boss' | 'boss:<bossId>' | null
  */
-export function bgmKeyFor(route, pub, combatTrack = null) {
-  if (route !== 'game') return route === 'title' || route === 'lobby' || route === 'room' ? 'lobby' : null;
+export function bgmKeyFor(route, pub, combatTrack = null, homeTrack = undefined) {
+  // homeTrack（第 12 轮 E）：主界面曲库当前选中的 id。离线版把这一位作为第 10 个参数并返回 'home:<id>'，
+  // 本仓此前没有这一位 ⇒ 曲库状态机（homeMusic）与播放器（audio）之间没有接线，主界面永远播清单默认曲。
+  //   undefined = 调用方不关心曲库（战斗/结算路径），false = 用户暂停，字符串 = 该曲目。
+  // ★ 危机合约界面（第 13 轮 E）：必须在 home: 之前 —— 合约界面的专属曲要盖过玩家的曲库选曲，
+  //   否则 bgmKeyFor 返回 'home:<id>'、_bgmTrack 只按 key 查 arcBgm，合约曲永远不命中（第 12 轮回归）。
+  //   与离线版 audio.js:267 同一位置、同一个键 'crisis:settle'。
+  if (crisisScreen) return 'crisis:settle';
+  if (route !== 'game') {
+    if (route !== 'title' && route !== 'lobby' && route !== 'room') return null;
+    if (homeTrack === false) return null;
+    return homeTrack ? `home:${homeTrack}` : 'lobby';
+  }
   const phase = pub?.phase;
   if (!phase) return 'lobby';
   switch (phase) {
@@ -189,8 +204,28 @@ export function bgmKeyFor(route, pub, combatTrack = null) {
  * @returns {{ intro: string|null, loop: string }|null}
  */
 export function resolveBgm(manifest, key) {
+  // home: 曲库曲目（第 12 轮 E）：音源直接取曲库条目的 url，与清单无关 —— 与离线版 audio.js 的同一分支一致。
+  if (key && key.startsWith('home:')) {
+    const track = musicById(key.slice('home:'.length));
+    return track ? { intro: null, loop: track.url } : null;
+  }
   const a = manifest?.audio;
   if (!a || !key) return null;
+  // 危机合约 substitutions（第 13 轮 E，与离线版 audio.js:441-455 同构）：`crisis:<sub>` → `bgm.crisisBgm.<sub>`，
+  // 裸 `crisis` → `bgm.crisis`。缺条目时返回 null ⇒ _startBgm 的 `if (!loop) return` 静默跳过（不请求 404）。
+  // ⚠ 用 hasOwn 而不是 c?.[sub]：后者会命中原型链上的继承属性，一旦命中 t.loop 就不是字符串，**静默回落到通用曲**
+  //   —— 离线版第一版正是这么让两个开战键都播成通用曲的。
+  if (key === 'crisis' || key.startsWith('crisis:')) {
+    const sub = key === 'crisis' ? null : key.slice('crisis:'.length);
+    const c = a.bgm?.crisisBgm;
+    let ct = null;
+    if (sub == null) ct = a.bgm?.crisis;
+    else if (c != null && Object.prototype.hasOwnProperty.call(c, sub)) ct = c[sub];
+    // 清单里的 leaf 可能是 {loop,intro} 或扫描后的 URL 字符串，两种都认
+    if (typeof ct === 'string') return { intro: null, loop: ct };
+    if (ct && typeof ct.loop === 'string') return { intro: typeof ct.intro === 'string' ? ct.intro : null, loop: ct.loop };
+    return null;
+  }
   let t;
   if (key.startsWith('boss:')) t = a.bossBgm?.[key.slice(5)] || a.bgm?.boss;
   else if (key.startsWith('combat:')) t = a.bgm?.combatAlts?.[Number(key.slice('combat:'.length))] || a.bgm?.combat;
@@ -1019,11 +1054,17 @@ export class AudioManager {
 
   /** The track of a BGM key: the player's own lobby music (setLobbyTrack), else the manifest's (resolveBgm). */
   _bgmTrack(key) {
+    // ★ 场景音乐优先级（第 13 轮 E）：危机合约独占音乐 > 玩家自选大厅音乐 > 清单曲目。
+    //   弧光作战的两首（ui/crisisEventPage.js setArcBgm）：官方 crisisMusic.js 的 ARC_MENU / ARC_MATCH，都是整曲循环。
+    //   它们不在 assets 清单里（是清单条目），所以这里先于清单和 lobbyTrack 回答。
+    //   ★ 必须按「场景」而不是按 key 字面查表：危机合约页是覆盖在大厅上的浮层，路由仍是 lobby，
+    //     而 bgmKeyFor 现在返回 'home:<id>'（第 12 轮曲库协议）—— 只按 key 查 arcBgm['home:…'] 永远不命中，
+    //     于是危机音乐被玩家的曲库选曲永久盖掉（第 12 轮引入的回归）。
+    if (this.arcBgm) {
+      const arc = this.arcBgm[/^(combat|boss)/.test(key) ? 'combat' : 'lobby'];
+      if (arc) return { intro: null, loop: arc };
+    }
     if (key === 'lobby' && this.lobbyTrack) return { intro: null, loop: LOCAL_BGM + this.lobbyTrack.id };
-    // 弧光作战的两首（ui/crisisEventPage.js setArcBgm）：官方 crisisMusic.js 的 ARC_MENU / ARC_MATCH，都是整曲循环。
-    // 它们不在 assets 清单里（是本地文件），所以这里先于清单回答；文件缺失时 _startBgm 拿不到 buffer 就静默返回。
-    const arc = this.arcBgm && this.arcBgm[key];
-    if (arc) return { intro: null, loop: arc };
     return resolveBgm(this.getManifest(), key);
   }
 
@@ -1776,6 +1817,44 @@ let manifestGetter = () => null;
 export const audio = new AudioManager({ getManifest: () => manifestGetter() });
 
 /**
+ * 危机合约**界面**是否开着（ui/crisisEventPage.js 与 ui/crisisSelect.js 翻转它）。
+ *
+ * 第 13 轮 E：与离线版 audio.js:2438 同一设计 —— 模块级布尔，不进 store。理由是它纯粹是音频路由的输入，
+ * 塞进 store 会让每次开关面板触发一次全局重渲染。
+ *
+ * ★ 为什么必须有这一位：危机合约页是**覆盖在大厅上的浮层**，路由仍是 lobby，而曲库协议让 bgmKeyFor 返回
+ *   'home:<id>'。只靠 route/phase 无法表达「现在这个浮层要盖掉玩家的选曲」。
+ */
+let crisisScreen = false;
+const crisisScreenOpen = () => crisisScreen;
+
+/**
+ * `installAudio` 注入的「此刻该放哪首」求解器。
+ *
+ * ★ 为什么要有它：`setCrisisScreen(false)` 必须**立刻**把音乐切回去，而它拿不到 route 与 pub
+ *   —— 那两个只有 store 订阅者知道。把这个求解器存下来，音频模块就不必再抄一份路由逻辑
+ *   （抄一份必然漂移，第 12 轮 home: 协议那次回归就是抄漏的后果）。
+ */
+let currentKeyFn = null;
+
+/**
+ * 开关危机合约界面时调用。开 → 合约曲；关 → 用 currentKeyFn 立刻算回该放的那首。
+ *
+ * ⚠ 关闭时**不能只清标志等下一次 store sync**：那个订阅只在 phase / room / session / bossId 变化时才跑，
+ *   而开关面板不改其中任何一个 ⇒ 合约曲会一直响下去。这是离线版实测修掉的 bug，不是「可接受的延迟」。
+ * 复用同一个播放器：走 playBgm（对同一 loopUrl 幂等），**不新建 <audio>**。
+ * @param {boolean} on
+ */
+export function setCrisisScreen(on) {
+  const next = !!on;
+  if (next === crisisScreen) return;
+  crisisScreen = next;
+  try {
+    audio.playBgm(currentKeyFn ? currentKeyFn() : next ? 'crisis:settle' : 'lobby');
+  } catch { /* 音频未解锁：下一次 store sync 会纠正 */ }
+}
+
+/**
  * Wire the singleton to the app (called once by main.js): manifest source, settings and store-driven BGM.
  * @param {{ getManifest: () => any, subscribe: (fn: (s:any, prev:any) => void) => () => void, getState: () => any,
  *   selectRoute: (s:any) => string, settings?: { bgm:number, sfx:number, voice:number, muted:boolean, voiceLang?:string, voiceOverrides?:Record<string,string>, voiceNative?:boolean },
@@ -1799,14 +1878,24 @@ export function installAudio(deps) {
           // 开战 BGM: the round's own track out of bgm.combatAlts (骑士之日 / 无畏者 are fixed per round, not drawn),
           // so every client of a room hears the same one, a mid-fight re-render (or a teammate view) never switches,
           // and the next round moves on by the table. 联防 shares its round ⇒ same key ⇒ the loop keeps playing.
-          audio.playBgm(bgmKeyFor(deps.selectRoute(s), pub, combatTrackFor(pub?.round)));
+          // 主界面曲库：paused ⇒ false（静音，不回落默认曲）；否则当前曲 id ⇒ 'home:<id>'。
+          const hm = homeMusic.get();
+          const key = bgmKeyFor(deps.selectRoute(s), pub, combatTrackFor(pub?.round), hm.paused ? false : hm.id);
+          // 第 13 轮 E：把求解器存下来，setCrisisScreen(false) 才能立刻算回该放的那首
+          // （开关合约浮层不改 phase/room/session/bossId ⇒ 那个订阅不会跑）。
+          currentKeyFn = () => key;
+          audio.playBgm(key);
         } catch { /* ignore */ }
       };
       sync(deps.getState());
-      return deps.subscribe((s, prev) => {
+      // 曲库换曲（第 12 轮 E）：homeMusic 状态一变就重算 BGM key。playBgm 对同一 loopUrl 幂等，
+      // 所以换曲 / 暂停 / 恢复都走这一条现成的路，不需要另开播放器，也不碰战斗与结算的曲目。
+      const offHomeMusic = homeMusic.subscribe(() => { try { sync(deps.getState()); } catch { /* ignore */ } });
+      const offRoute = deps.subscribe((s, prev) => {
         if (s.match?.public?.phase !== prev?.match?.public?.phase || s.room !== prev?.room || s.session !== prev?.session
           || s.match?.public?.bossId !== prev?.match?.public?.bossId) sync(s);
       });
+      return () => { try { offRoute?.(); } catch { /* ignore */ } try { offHomeMusic?.(); } catch { /* ignore */ } };
     }
   } catch (err) { console.warn('[audio] install failed', err); }
   return () => {};

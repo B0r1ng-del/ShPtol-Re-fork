@@ -6,6 +6,12 @@
 ![license](https://img.shields.io/badge/code%20license-GPL--3.0--or--later-blue)
 ![node](https://img.shields.io/badge/node-22%20%7C%2024-339933)
 
+## 本仓库与上游
+
+本仓库是 [`B0r1ng-del/ShPtol-Re-fork`](https://github.com/B0r1ng-del/ShPtol-Re-fork)，代码来自
+[`sganggs/Stronghold-Protocol`](https://github.com/sganggs/Stronghold-Protocol)（上游），并在其上继续开发。
+Issue 请提到本 fork；上游的 Issue 区只处理上游自己的问题。
+
 ## 声明
 
 > [!IMPORTANT]
@@ -83,8 +89,8 @@ English summary: [below](#english).
 ### 方式二：从源码运行
 
 ```bash
-git clone https://github.com/sganggs/Stronghold-Protocol.git
-cd Stronghold-Protocol
+git clone https://github.com/B0r1ng-del/ShPtol-Re-fork.git
+cd ShPtol-Re-fork
 npm install        # 安装依赖（postinstall 会把 pixi / preact / three 复制到 public/vendor）
 npm run setup      # 检查环境，并从公开镜像下载约 720 MB 美术 / 音频（可中断，再次运行会续传）
 npm start          # 启动服务器：http://localhost:3000

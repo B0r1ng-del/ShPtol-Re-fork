@@ -31,10 +31,19 @@
   <!-- Self-hosted Bender / Novecento (provided by the assets pipeline). -->
   <link rel="stylesheet" href="/fonts/fonts.css" />
 
-  <link rel="stylesheet" href="/css/theme.css" />
-  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/theme.css?v=20261117anim1" />
+  <link rel="stylesheet" href="/css/components.css?v=20261121r15a" />
   <link rel="stylesheet" href="/css/screens/title.css" />
+  <link rel="stylesheet" href="/css/screens/title-dark.css?v=20261116f" />
+  <link rel="stylesheet" href="/css/screens/title-loading-20261102.css?v=20261116f" />
+  <link rel="stylesheet" href="/css/screens/login-rebuild-20261102.css?v=20261116f" />
+  <link rel="stylesheet" href="/css/screens/startup-preparation-20261102.css?v=20261116f" />
   <link rel="stylesheet" href="/css/screens/lobby.css" />
+  <link rel="stylesheet" href="/css/screens/lobby-home.css?v=20261129r134d" />
+  <link rel="stylesheet" href="/css/screens/home-overhaul-20261102.css?v=20261129r135a" />
+  <link rel="stylesheet" href="/css/home-music.css?v=20261116m" />
+  <link rel="stylesheet" href="/css/screens/home-game-extras.css?v=20261129r134a" />
+  <link rel="stylesheet" href="/css/background-picker.css?v=20261116e" />
   <link rel="stylesheet" href="/css/screens/room.css" />
   <!-- 危机合约 · 选择页 (public/js/ui/crisisSelect.js) -->
   <link rel="stylesheet" href="/css/screens/crisis.css" />
@@ -42,27 +51,71 @@
   <link rel="stylesheet" href="/css/official/crisis-rn1.css" />
   <link rel="stylesheet" href="/css/official/crisis-s1.css" />
   <link rel="stylesheet" href="/css/screens/crisis-result.css" />
-  <link rel="stylesheet" href="/css/screens/game.css" />
+  <link rel="stylesheet" href="/css/screens/game.css?v=20261128dpbox2" />
   <link rel="stylesheet" href="/css/screens/match-popups.css" />
   <link rel="stylesheet" href="/css/screens/protocol-boot.css" />
   <link rel="stylesheet" href="/css/screens/boss-plates.css" />
-  <link rel="stylesheet" href="/css/screens/game-shop.css" />
-  <link rel="stylesheet" href="/css/screens/game-panels.css" />
+  <link rel="stylesheet" href="/css/screens/game-shop.css?v=20261125r73shop3" />
+  <!-- 局内商店 UI 移植层：线上 battle-shop-ui/20261030-r1 的原版样式，全部规则限定在 .gm / .shopbar / .sp- 内，
+       不触达非局内页面。素材与原生布局清单在同目录 resources/ 下。 -->
+  <link rel="stylesheet" href="/css/battle-shop-ui/20261030-r1/battle-shop.css?v=20261125r73shop12" />
+  <link rel="stylesheet" href="/css/screens/game-panels.css?v=20261127r111acrylic" />
   <link rel="stylesheet" href="/css/screens/rhine.css" />
   <link rel="stylesheet" href="/css/screens/kazdel.css" />
-  <link rel="stylesheet" href="/css/screens/briefing.css" />
-  <link rel="stylesheet" href="/css/screens/draft.css" />
+  <link rel="stylesheet" href="/css/screens/briefing.css?v=20261125brief3" />
+  <link rel="stylesheet" href="/css/screens/draft.css?v=20261124test1" />
+  <link rel="stylesheet" href="/css/decision-fit.css?v=20261121r15a" />
+  <link rel="stylesheet" href="/css/accepted-ui-density.css?v=20261121r15a" />
+  <link rel="stylesheet" href="/css/briefing-fit.css?v=20261116k" />
   <link rel="stylesheet" href="/css/screens/result.css" />
   <link rel="stylesheet" href="/css/screens/settle.css" />
   <link rel="stylesheet" href="/css/screens/guide.css" />
-  <link rel="stylesheet" href="/css/screens/loadout.css" />
+  <link rel="stylesheet" href="/css/screens/loadout.css?v=20261121r12a" />
+  <link rel="stylesheet" href="/css/reference-ui.css?v=20261116ref" />
+  <link rel="stylesheet" href="/css/material-layout-fixes.css?v=20261121r14b" />
+  <link rel="stylesheet" href="/css/home-panels.css?v=20261116m" />
+  <link rel="stylesheet" href="/css/settings-notices.css?v=20261116stepper" />
+  <link rel="stylesheet" href="/css/regulation-dispatch20261110.css?v=20261116p" />
   <link rel="stylesheet" href="/css/screens/stats.css" />
   <link rel="stylesheet" href="/css/screens/rhine.css" />
   <link rel="stylesheet" href="/css/screens/rem.css" />
-  <link rel="stylesheet" href="/css/screens/sweep.css" />
   <link rel="stylesheet" href="/css/emotes.css" />
   <link rel="stylesheet" href="/css/chat.css" />
-  <link rel="stylesheet" href="/css/screens/official-pages.css" />
+  <link rel="stylesheet" href="/css/screens/official-pages.css?v=20261127tiernarrow" />
+  <!-- ★ 第 17 轮：策略选择界面的排版层。全部 76 条规则都限定在 .screen.draft / .native-strategy-*，
+       实测命中局内根类（.gm/.gtop/.shop/.capfx/...）的规则数 = 0，因此不影响局内。
+       其中 .native-strategy-detail-slot{position:absolute;inset:0} 是详情栏占满高度的唯一来源，
+       缺它详情栏只有 520px 高（屏幕 774），即图3 标号②③ 的位置错误。 -->
+  <link rel="stylesheet" href="/css/topbar-reference.css?v=20261128dpbox2" />
+  <!-- ★ 2026-11-24（r66·盟约圆盘移植）：盟约圆盘改用原生预制体（nativeAutocheUi 的 NativeBondDisc）后，
+       必须有 bond-status.css 才能定位/缩放圆盘、给出「层数叠加已禁用」态与规则战主题皮。
+       这份表离线演示版 index.html 一直在加载；本机此前**文件存在但从未引入**（0 处 link），
+       所以即使组件接上了也只会是一堆没有尺寸的裸 div —— 这正是「图标/背景/文字拼凑感」的一个来源。
+       表内全部规则都带 .gm / .gm .bstrip 前缀，或只命中 .native-bond-disc__theme-art，
+       后者只在局内 HUD 渲染，故不影响大厅/准备/其他页面。 -->
+  <link rel="stylesheet" href="/css/bond-status.css?v=20261127r112tier11final" />
+  <link rel="stylesheet" href="/css/screens/sweep.css?v=20261121r15a" />
+  <!-- ★ 2026-11-21（第 17 轮·纠正第 15 轮的误删）：report-reference.css 不是「手写补丁层」，
+       它是**离线演示版原装的 S.W.E.E.P. 美术层** —— 离线版 index.html:100 一直在加载它，
+       与 sweep.css:46、regulation-reports20261110.css:117 是同一套三件套。
+       它提供的是 sweep.css 里没有的美术：.sw__bg 的 img_bkg.png 实景底图、.sw-top 104px 高、
+  <link rel="stylesheet" href="/css/namecards.css?v=20261121r17a" />
+       .sw-back 的 btn_back_dec.png 装饰条、4 个 tab 图标（bond/band/enemy/item）、方角报告框。
+       第 15 轮误判为补丁删除 ⇒ 图1 变成渐变底、只剩 1 个 tab 图标。现已恢复，cmp IDENTICAL。 -->
+  <link rel="stylesheet" href="/css/report-reference.css?v=20261121r17a" />
+  <!-- ★ 第 15 轮 1:1 移植：S.W.E.E.P. 报告的规则主体，离线演示版 index.html:117 也在用。
+       与 sweep.css(:46) + report-reference.css(:100) 组成离线版的三件套，三者缺一不可：
+       regulation-reports 给规则主体，report-reference 给美术层，sweep.css 给盒模型。
+       本文件与离线版逐字节一致（cmp IDENTICAL），素材两版都是 29/29。 -->
+  <link rel="stylesheet" href="/css/regulation-reports20261110.css?v=20261121r15a" />
+  <!-- 第 12 轮 B：离线版原生 S.W.E.E.P. 报告视觉层（29 个 native-reports 素材 + 266 条 .sw 规则）。
+       离线版 index.html:100 有这一行，工作区此前完全没有 ⇒ 图标只能靠 CSS 手绘白圆盘近似。
+       作用域由根容器的 .sw 类限定（sweep.js 根节点已同时带 sweep + sw），不影响其他页面。 -->
+  <!-- ★ 2026-11-21（第 9 轮·项 3）：手部指针跟随 + 点按按压特效的样式，从离线演示版原样移植。
+       与之配套的是 js/ui/protocolCursor.js / protocolCursorSheet.js / interactionFeedback.js，
+       由 main.js 的 boot() 在 installDeviceSupport() 之后调用 —— 位置与离线版 main.js:598 一致。 -->
+  <link rel="stylesheet" href="/css/protocol-cursor.css?v=20261121r9" />
+  <link rel="stylesheet" href="/css/screens/briefing-v024.css?v=20261127v24persp" />
 <link rel="stylesheet" href="/css/devices.css" />
 
   <script type="importmap">

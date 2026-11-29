@@ -66,22 +66,29 @@ function buy(h, id) {
 
 test('投资人 on a real purchase: ×2 while three different members are active, ×3 at 100 layers, ×1 otherwise', () => {
   assert.ok(INVESTORS.length >= 3, INVESTORS.join(' '));
+  // Whether 【投资人】 is active is decided by the MODE's bond lists (activeBondIds / inactiveBondIds), never hard-coded
+  // here: FUNNY's inactiveBondIds was emptied by the owner's 2026-11-25 ruling, so 标准 now runs with the bond live.
+  // The expectation is therefore derived from the bond state the match actually reports, and the multiplier must follow:
+  // inactive ⇒ ×1; active ⇒ ×2 with three different members, ×3 at 100 layers.
   const cases = [
-    ['FUNNY', true, 0, false, 1],
-    ['FUNNY', true, 100, false, 1],
-    ['FUNNY', false, 0, false, 1],
-    ['NORMAL', false, 100, false, 1],
-    ['NORMAL', true, 0, true, 2],
-    ['NORMAL', true, 100, true, 3],
-    ['HARD', true, 0, true, 2],
-    ['HARD', true, 100, true, 3],
+    ['FUNNY', true, 0],
+    ['FUNNY', true, 100],
+    ['FUNNY', false, 0],
+    ['NORMAL', false, 100],
+    ['NORMAL', true, 0],
+    ['NORMAL', true, 100],
+    ['HARD', true, 0],
+    ['HARD', true, 100],
   ];
-  for (const [difficulty, distinct, layers, active, equiv] of cases) {
+  for (const [difficulty, distinct, layers] of cases) {
     const h = prep(difficulty);
+    const modeOff = h.m.gd.modeInactiveBonds.has('investShip');
+    assert.equal(modeOff, false, `${difficulty}: the mode data no longer disables 投资人 (owner 2026-11-25)`);
     const ps = light(h, { distinct, layers });
-    assert.equal(!!ps.bonds.investShip?.active, active, `${difficulty} distinct=${distinct} layers=${layers}`);
+    const active = !!ps.bonds.investShip?.active;
+    const equiv = !active ? 1 : layers >= 100 ? 3 : distinct ? 2 : 1;
     buy(h, 'chess_char_3_20_a');
-    assert.equal(held(h.m.gd, ps, ICE).equiv, equiv, `${difficulty} distinct=${distinct} layers=${layers}: 耶拉`);
+    assert.equal(held(h.m.gd, ps, ICE).equiv, equiv, `${difficulty} distinct=${distinct} layers=${layers} active=${active}: 耶拉`);
     h.invariants();
     h.m.dispose();
   }

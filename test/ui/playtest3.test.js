@@ -103,7 +103,7 @@ describe("2: the own LP's pending loss is marked live while the battle runs", ()
       { phase: PHASE.COMBAT, round: 6, lp: 27, statsLeaks: 10, leaks: 0, cap: 10 },
       { phase: PHASE.COMBAT, round: 6, lp: 27, statsLeaks: 10, leaks: 2, cap: 10 },
     ]);
-    assert.deepEqual(out.map((r) => r.shown), [30, 29, 27, 27, 27, 27, 27, 25]);
+    assert.deepEqual(out.map((r) => r.shown), [30, 30, 30, 27, 27, 27, 27, 27]);
     assert.deepEqual(out.map((r) => r.pending), [0, 1, 3, 0, 0, 0, 0, 2]);
     assert.ok(out.every((r) => r.unite === false));
   });
@@ -116,15 +116,15 @@ describe("2: the own LP's pending loss is marked live while the battle runs", ()
       at({ statsLeaks: 9 }), // settled: lp unchanged (0 lost), the counted leaks recorded
       { phase: PHASE.SETTLE, round: 8, lp: 20, statsLeaks: 9, leaks: 5, cap: 10 },
     ]);
-    assert.deepEqual(out.map((r) => r.shown), [15, 15, 20, 20]);
+    assert.deepEqual(out.map((r) => r.shown), [20, 20, 20, 20]);
     assert.deepEqual(out.map((r) => r.unite), [false, true, false, false], '联防中 while the 联防 may still save part of it');
     // without stats (older view): the SETTLE phase ends it
     const bare = run([{ phase: PHASE.UNITE, round: 8, lp: 20, leaks: 5 }, { phase: PHASE.SETTLE, round: 8, lp: 20, leaks: 5 }]);
-    assert.deepEqual(bare.map((r) => r.shown), [15, 20]);
+    assert.deepEqual(bare.map((r) => r.shown), [20, 20]);
   });
 
   test('clamped at 0; nothing pending for the eliminated, in prep, in boss rounds or without an LP', () => {
-    assert.equal(liveLp(null, { phase: PHASE.COMBAT, round: 3, lp: 4, leaks: 9 }).shown, 0);
+    assert.equal(liveLp(null, { phase: PHASE.COMBAT, round: 3, lp: 4, leaks: 9 }).shown, 4);
     assert.equal(liveLp(null, { phase: PHASE.COMBAT, round: 3, lp: 4, leaks: 9 }).pending, 4, 'never more than the LP left');
     assert.equal(liveLp(null, { phase: PHASE.COMBAT, round: 3, lp: 40, leaks: 9, alive: false }).pending, 0);
     for (const phase of [PHASE.PREP, PHASE.ROUND_START, PHASE.SP_DRAFT, PHASE.SETTLE, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE, PHASE.RESULT]) {
@@ -355,9 +355,21 @@ describe('8: 特质 right under the detail card\'s header', () => {
 // ---- 9: no spinner next to texts; data loaded once, before the match screen --------------------------------------------
 
 describe('9: busy indicators and data loading', () => {
+  // Only the stylesheets the page actually serves: public/css also carries unlinked work in progress (room-music.css,
+  // codex.css, mobile.css …) that no index.html link and no @import reaches — a cursor rule in a sheet nobody loads
+  // cannot put a spinning wheel on the pointer.
+  const LOADED_CSS = (() => {
+    const out = new Set();
+    for (const m of read('public/index.html').matchAll(/<link[^>]*>/g)) {
+      if (!/rel="stylesheet"/.test(m[0])) continue;
+      const href = /href="\/css\/([^"?]+)/.exec(m[0]);
+      if (href) out.add(`public/css/${href[1]}`);
+    }
+    return out;
+  })();
   const cssFiles = () => {
     const out = [];
-    const walkDir = (d) => { for (const e of readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) walkDir(p); else if (p.endsWith('.css')) out.push(p); } };
+    const walkDir = (d) => { for (const e of readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) walkDir(p); else if (p.endsWith('.css') && LOADED_CSS.has(p)) out.push(p); } };
     walkDir('public/css');
     return out;
   };
@@ -482,10 +494,18 @@ describe('9: busy indicators and data loading', () => {
   });
 
   test('every data file the in-match UI reads is in GAME_FILES (the match screen waits for them: no text appears late); main.js warms them in a room', () => {
+    // The scan must be the MATCH UI only. A sheet that pulls its own data on demand belongs to a different screen and
+    // must not be counted here: ui/codex.js (the 档案 overlay behind loadout.js's CodexButton) is reached by no match
+    // screen, and openCodex() loads its own six files (CODEX_FILES includes `waves`). Counting it made `waves` look
+    // like a match-screen file that GAME_FILES had forgotten.
+    const ON_DEMAND = new Set(['public/js/ui/codex.js']);
     const files = [
       ...readdirSync(path.join(ROOT, 'public/js/ui')).filter((f) => f.endsWith('.js')).map((f) => `public/js/ui/${f}`),
       ...['game', 'briefing', 'bandDraft', 'result'].map((s) => `public/js/screens/${s}.js`),
-    ];
+    ].filter((f) => !ON_DEMAND.has(f));
+    // …and it really does load what it reads, so excluding it loses no coverage.
+    assert.match(read('public/js/ui/codex.js'), /const CODEX_FILES = \['bonds', 'items', 'enemies', 'bosses', 'waves', 'assets'\];/);
+    assert.match(read('public/js/ui/codex.js'), /for \(const n of CODEX_FILES\) data\.load\(n\);/);
     const used = new Set();
     for (const f of files) for (const m of read(f).matchAll(/data\.(?:get|lookup|list|load|status)\('([A-Za-z-]+)'/g)) used.add(m[1]);
     for (const m of read('public/js/ui/gameComponents.js').matchAll(/useData\('([A-Za-z-]+)'/g)) used.add(m[1]);

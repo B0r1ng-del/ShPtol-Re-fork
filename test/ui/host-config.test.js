@@ -64,88 +64,48 @@ test('a single-seat room (独立模拟) shows the rows that share nothing betwee
   for (const mode of ['coop', 'ultimate']) assert.equal(hostConfigPanel(room({ mode }), 'h').length, HOST_CONFIG_KEYS.length, mode);
 });
 
-test('the 对局选项 sliders: the four HOST_ENEMY_KEYS in order, at 0 by default, host-editable in EVERY mode', async () => {
-  const { enemyBuffPanel, enemyBuffTotal, HOST_ENEMY_ROWS } = await mod();
-  assert.deepEqual(HOST_ENEMY_ROWS.map((r) => r.key), [...HOST_ENEMY_KEYS], 'the panel order is the normative key order');
-  // a room that never touched them: all four at 0, and no total to warn about
-  const rows = enemyBuffPanel(room(), 'h');
-  assert.deepEqual(rows.map((r) => r.key), [...HOST_ENEMY_KEYS]);
-  assert.deepEqual(rows.map((r) => r.steps), [0, 0, 0, 0]);
-  assert.equal(enemyBuffTotal(rows), 0, 'no warning line at 0');
-  assert.ok(rows.every((r) => r.editable), 'the host moves them');
-  assert.ok(rows.every((r) => r.label && r.icon && r.tip), 'each row has a label, an icon and an explanation');
-  // the values come from room.state.enemyBuff, and the total is their sum in percent
-  const set = enemyBuffPanel(room({ enemyBuff: { enemyHp: 5, enemyAtk: 3, enemyDef: 0, enemyRes: 1 } }), 'h');
-  assert.deepEqual(set.map((r) => r.steps), [5, 3, 0, 1]);
-  assert.equal(enemyBuffTotal(set), 90, '5 + 3 + 0 + 1 steps = 90 %');
-  // a guest reads the same values and may not move them
-  const guest = enemyBuffPanel(room({ enemyBuff: { enemyHp: 5 } }), 'g');
-  assert.deepEqual(guest.map((r) => r.steps), [5, 0, 0, 0], 'the guest sees what the host set');
-  assert.ok(guest.every((r) => !r.editable), 'but only reads it');
-  // no host yet (the room is closing): nobody edits
-  assert.ok(enemyBuffPanel(room({ hostId: null }), 'h').every((r) => !r.editable));
-  // EVERY mode shows all four — a buff on one's own enemies shares nothing with teammates (需求方: 所有模式通用)
-  for (const mode of ['solo', 'coop', 'ultimate']) {
-    const m = enemyBuffPanel(room({ mode }), 'h');
-    assert.deepEqual(m.map((r) => r.key), [...HOST_ENEMY_KEYS], mode);
-    assert.ok(m.every((r) => r.editable), `${mode}: the host edits them`);
+test('the 对局选项 enemy-buff sliders are GONE from the client, while their data contract stays on the wire', async () => {
+  const m = await mod();
+  // The four sliders (敌方血量 / 敌方攻击 / 敌方防御 / 敌方法抗) were removed from the 房间配置 dialog on the owner's
+  // request. Nothing of them may survive in the screen module: no row table, no panel builder, no total, no component,
+  // and no write path. (`room.setEnemyBuff`, shared/constants.js HOST_ENEMY_KEYS and the server handling are a WIRE
+  // CONTRACT and stay — see test/lobby-enemy-buff.test.js and test/match/enemy-buff.test.js.)
+  for (const gone of ['HOST_ENEMY_ROWS', 'enemyBuffPanel', 'enemyBuffTotal', 'EnemyBuffSection', 'setEnemyBuff', 'enemyRows']) {
+    assert.equal(m[gone], undefined, `${gone} is no longer exported`);
+    assert.ok(!SRC.includes(gone), `${gone} does not appear in room.js`);
   }
-  // a legacy server sending nothing at all still yields the four rows at 0
-  assert.deepEqual(enemyBuffPanel(room({ enemyBuff: undefined }), 'h').map((r) => r.steps), [0, 0, 0, 0]);
-  assert.equal(enemyBuffPanel(null, 'h'), null, 'no room, no panel');
+  assert.ok(!/ebuff__rows|ebuff__row\b|ebuff__hint|ebuff__warn/.test(SRC), 'no dead slider markup');
+  assert.ok(!SRC.includes(`ebuff-`), 'no slider testids');
+  assert.ok(!/room\.setEnemyBuff/.test(SRC), 'the client never sends the message again');
+  assert.ok(!SRC.includes('每格 +10%'), 'the hint line is gone');
+  // the data contract itself is untouched
+  assert.deepEqual([...HOST_ENEMY_KEYS], ['enemyHp', 'enemyAtk', 'enemyDef', 'enemyRes']);
 });
 
-test('the 对局选项 markup: one slider per row, wired to room.setEnemyBuff, with the total in a warning line', async () => {
-  const { HOST_ENEMY_ROWS } = await mod();
+test('the 对局选项 markup: the Mod-开关 / host-option switches, and nothing of the removed sliders', async () => {
   const { splitByLength } = await import(pathToFileURL(path.join(ROOT, 'public/js/ui/mods.js')).href);
-  // the four sliders reuse 设置's own control (.set-row / .set-range) so they look and drag the same
-  assert.match(SRC, /class="set-row ebuff__row" key=\$\{r\.key\}/, 'the settings slider row');
-  assert.match(SRC, /class="set-range" type="range" min="0" max=\$\{HOST_ENEMY_MAX_STEPS\} step="1"/);
-  assert.match(SRC, /data-testid=\$\{`ebuff-\$\{r\.key\}`\}/, 'every slider has a testid the e2e suite can select');
-  assert.match(SRC, /onInput=\$\{\(e\) => r\.editable && onEnemy\(r\.key, Number\(e\.currentTarget\.value\)\)\}/, 'only the host writes');
-  // a slider is a CONTINUOUS control: it is NOT disabled while a round trip is in flight (that would freeze all four
-  // for every step of a drag), so the SLIDER's own disabled attribute is `!r.editable` and never `busy`
-  const section = SRC.slice(SRC.indexOf('function MatchOptionSection('), SRC.indexOf("/** The panel's Mod-开关 rows"));
-  assert.match(section, /disabled=\$\{!r\.editable\}/, 'a non-host gets a disabled slider');
-  assert.match(section, /class="set-range"/, 'the sliders are in this section');
-  assert.ok(!/set-range[\s\S]{0,200}busy/.test(section), 'and a drag is never blocked by an in-flight request');
-  // it goes through its own one-shot request, not run() (whose inFlight guard would drop every step after the first)
-  assert.match(SRC, /net\.request\('room\.setEnemyBuff', \{ key, steps \}\)\.catch\(toastError\)/);
-  // the header, the rule above the sliders and the total's warning line (the owner's screenshot)
-  assert.match(SRC, /class="ebuff__title"><\$\{Icon\} name="sliders" \/>\$\{t\('对局选项'\)\}/);
-  assert.match(SRC, /t\('每格 \+10%，最高 \+100% · 加强本局全部敌人（含首领与联防）'\)/);
-  assert.match(SRC, /t\('本局敌人已获得强化（合计 \{n\}%），请谨慎调整', \{ n: total \}\)/);
-  // the warning only renders once something is actually buffed
-  assert.match(SRC, /\$\{total > 0 \? html`<p class="ebuff__warn">/);
-  // 需求方 2026-10-24 (图五→图七): 房间配置搬进底栏小齿轮后，那个「N 项已调整」徽章按钮（HostConfigButton）
-  // 已经没有调用者、且它的 data-testid 与齿轮重复，已删。原先这里断言徽章计数也数 buffed 滑块 —— 改为钉住
-  // 「四个滑块仍接 room.setEnemyBuff、且预警只在有强化时出现」，那才是这段 markup 的真正契约。
-  assert.match(SRC, /r\.editable && onEnemy\(r\.key, Number\(e\.currentTarget\.value\)\)/, '每个滑块仍连到 onEnemy');
-  // the dialog's order (需求方 2026-10-17: 「把四个滑块功能放到最底下，有单独开关的往上放」):
-  // 对局选项 switches → the four sliders last (the switches are ONE list now — 图一, see the bottom of this test)
   const dialog = SRC.slice(SRC.indexOf('function HostConfigDialog('), SRC.indexOf('/** The ready bar'));
+  // 2026-10-27 (owner): the four enemy-buff sliders were removed from this dialog. What is left is the switch list.
   assert.ok(dialog.includes('MatchOptionSection'), 'rendered by its own component');
-  const at = (s) => dialog.indexOf(s);
-  assert.ok(at('MatchOptionSection') < at('EnemyBuffSection'), 'the sliders are the dialog tail');
-  // the two halves are separate components, each with its own message
-  assert.ok(!/function MatchOptionSection\(\{[^}]*enemyRows/.test(SRC), 'the switches no longer take enemyRows');
+  assert.ok(!dialog.includes('EnemyBuffSection'), 'the removed sliders are not rendered any more');
+  assert.ok(!/enemyRows|onEnemy/.test(dialog), 'and the dialog no longer passes their props');
+  assert.match(SRC, /class="ebuff__title"><\$\{Icon\} name="sliders" \/>\$\{t\('对局选项'\)\}/, 'the section header survives');
+  // the two halves are separate concerns, each with its own message
+  assert.ok(!/function MatchOptionSection\(\{[^}]*enemyRows/.test(SRC), 'the switches never took enemyRows');
   // 2026-10-16 (owner): the five game-rule Mod 开关 join the sliders under 「对局选项」, so one component draws both.
   // SwitchRow renders the attribute itself, so the prop here is `testid` (not `data-testid`).
   assert.match(SRC, /testid: `hostcfg-mod-\$\{r\.key\}`/, 'the rule switches keep their testid');
   assert.match(SRC, /splitByLength\(switchRows\)\.map\(/, 'and are dealt into two columns by label length');
   // every label and explanation is a msgid with a real English translation
-  // 2026-10-26 (owner): 「把所有怪物字眼改为敌方」, and 怪物魔抗 → 敌方法抗.
-  for (const zh of ['对局选项', '敌方血量', '敌方攻击', '敌方防御', '敌方法抗', '每格 +10%，最高 +100% · 加强本局全部敌人（含首领与联防）', '本局敌人已获得强化（合计 {n}%），请谨慎调整']) {
-    // the warning's msgid carries a {n} param, so match the literal alone
-    assert.ok(SRC.includes(`'${zh}'`), zh);
-    assert.equal(typeof EN[zh], 'string', `en.json: ${zh}`);
-    assert.ok(EN[zh].length > 0 && !/[一-鿿]/.test(EN[zh]), `English for ${zh}`);
-  }
-  for (const r of HOST_ENEMY_ROWS) assert.equal(typeof EN[r.tip], 'string', `en.json: ${r.tip}`);
-  // and the block's own styles exist
+  assert.ok(SRC.includes("'对局选项'"), '对局选项');
+  assert.equal(typeof EN['对局选项'], 'string', 'en.json: 对局选项');
+  assert.ok(EN['对局选项'].length > 0 && !/[一-鿿]/.test(EN['对局选项']), 'English for 对局选项');
+  // the section header's own styles exist; the removed sliders' rules do not
   assert.match(CSS, /\.ebuff \{/);
-  assert.match(CSS, /\.ebuff__rows \{/);
-  assert.match(CSS, /\.ebuff__warn \{/);
+  assert.match(CSS, /\.ebuff__title \{/);
+  assert.ok(!/\.ebuff__rows \{/.test(CSS), 'no dead slider-list rule');
+  assert.ok(!/\.ebuff__hint \{/.test(CSS), 'no dead hint rule');
+  assert.ok(!/\.ebuff__warn \{/.test(CSS), 'no dead warning rule');
   // 图一 (2026-10-17, 需求方 「将可开关的功能分成两列；如果可以，再按字数长短排列整齐」): the dialog now hands ONE list —
   // the Mod rules AND the host options — to `MatchOptionSection`, which deals it into two columns long-label-first. So
   // `.mods--hostcfg` keeps the submenu's two-column grid (no one-column override any more) and `.hostcfg__rows` is gone.
@@ -182,7 +142,7 @@ test('「AI 队友最后选择」 reads its own pre-existing room.state field, e
 test('room.js sends room.setHostConfig { key, on } and opens the dialog from the ready bar', () => {
   assert.match(SRC, /net\.request\('room\.setHostConfig', \{ key, on \}\)/);
   // the panel is a dialog opened by a button in the ready bar (the 干员调配 pattern), not a band under the seats
-  assert.match(SRC, /<[$]\{HostConfigDialog\} rows=[$]\{cfgRows\} enemyRows=[$]\{enemyRows\} modRows=[$]\{modRows\} open=[$]\{cfgOpen\}/, 'the dialog is rendered');
+  assert.match(SRC, /<[$]\{HostConfigDialog\} rows=[$]\{cfgRows\} modRows=[$]\{modRows\} open=[$]\{cfgOpen\}/, 'the dialog is rendered');
   // 2026-10-16: the dialog carries the Mod 开关 block too (the lobby's submenu moved in), so its rows are passed along.
   // LATER THE SAME DAY (owner): only the 对局选项 half (col 'rule') stays here — the 内容包 switches left for the lobby's
   // own 「Mod 菜单」 dialog (screens/mods.js), so this panel filters them out and its badge counts only what it shows.

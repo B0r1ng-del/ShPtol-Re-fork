@@ -195,8 +195,13 @@ const BOND_WEIGHT_OVERRIDES = {
   // 自制【东】【乌萨斯】不在官方 bondInfoDict（weight 默认 1）→ 注入模板内改 10（build-data）。
   visiShip: 2.5, miraShip: 2.5,   // 远见/奇迹：0.25×（用户口径「调低概率」）
   swiftShip: 45, preciShip: 45, skillfulShip: 45, // 迅捷/精准/灵巧：4.5×（重三件套，压可用数）
-  emptyShip: 10,                                   // 协防：官方 weight 0（永禁）→ 10（用户口径「协防仍可抽中」；自选池 fallback 干员的载体）
-  // 其余盟约全部保持官方默认权重 10（协防 emptyShip 照旧可抽中；投资人 investShip weight 0 = 永不入池）。
+  // ★ 第 114 轮：对齐 ban 模拟器（by哲三）的 NEVER 语义 —— 独行 / 协防干员 也设为 0（永不入禁用池）。
+  //   模拟器 NEVER = {调和, 协防干员, 独行, 绝技, 投资人}；本项目 调和/绝技/投资人 官方已是 0。
+  //   协防原被 2026-10-17 口径临时改成 10（「协防仍可抽中」），本轮按用户选定的方案 A 回退到官方的 0。
+  //   ⚠️ 协防同时是 economy.fallbackBondId（无阵营干员的回落载体），但 server/match/player/diy.js
+  //   buildDiyStock 早就把 fallbackBondId 从禁用判定里排除，所以归 0 不会让自选干员库存被清空。
+  emptyShip: 0, soloShip: 0,
+  // 其余盟约全部保持官方默认权重 10。
 };
 
 /**

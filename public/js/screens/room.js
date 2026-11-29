@@ -48,7 +48,7 @@
 // Texts go through t() (docs/I18N.md).
 
 import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
-import { DIFFICULTY_NAMES, DIFFICULTY_COLORS, MAX_SEATS, MAX_SPECTATORS, HOST_CONFIG_DEFAULTS, HOST_ENEMY_MAX_STEPS, HOST_ENEMY_STEP_PCT, MOD_DEFAULTS, normalizeEnemyBuff, roomSeatCap } from '../../../shared/constants.js';
+import { DIFFICULTY_NAMES, DIFFICULTY_COLORS, MAX_SEATS, MAX_SPECTATORS, HOST_CONFIG_DEFAULTS, MOD_DEFAULTS, roomSeatCap } from '../../../shared/constants.js';
 // ★ fork 的工坊 / 房主配置 / 终极模拟导入：`-X theirs` 用了上游那份 import 表，函数体里的 fork 分支却还在
 // （`N_` 20 处、`roomMods`、`MOD_RULE_ROWS`、`isAlignBlocked`、`roomSeatCap` …）。两边合并，不是二选一。
 import { MOD_ROWS, MOD_RULE_ROWS, rememberMods, splitByLength } from '../ui/mods.js';
@@ -56,7 +56,7 @@ import { isAlignBlocked } from '../mods/align.js';
 import * as roomMods from '../roomMods.js';
 import {
   html, Button, Icon, MicroLabel, PingPill, AvatarFrame, DifficultyIcon, Tooltip, Spinner, confirmDialog, alertDialog, doctorNo, Modal,
-  TextField, SwitchRow, NumberStepper,
+  TextField, SwitchRow,
 } from '../ui/components.js';
 import { toast, toastError } from '../ui/toasts.js';
 import { TestMark } from '../ui/testConsole.js';
@@ -558,50 +558,20 @@ function SoloUnlimitedToggle({ option, busy, onToggle }) {
 }
 
 /**
- * 房主配置「对局选项」— the four enemy buffs of a room (room.setEnemyBuff, HOST_ENEMY_KEYS), in the order the panel shows
- * them. Each row is one slider: `key` the message's key, `label` its text, `icon` the glyph before it and `tip` the
- * explanation behind the ⓘ. Every mode shows all four — a buff on one's own enemies shares nothing with teammates, so
- * there is no solo restriction (需求方 2026-10-15: 「确保该功能在所有模式中均通用」).
- *
- * A slider's value is an integer count of 10 % steps (HOST_ENEMY_MAX_STEPS = 10, i.e. +100 %); 0 is the official numbers.
- */
-export const HOST_ENEMY_ROWS = Object.freeze([
-  { key: 'enemyHp', label: N_('敌方血量'), icon: 'shield', tip: N_('每格 +10%，最高 +100%：本局全部敌人（含首领与联防）的最大生命值按此提高') },
-  { key: 'enemyAtk', label: N_('敌方攻击'), icon: 'sword', tip: N_('每格 +10%，最高 +100%：本局全部敌人（含首领与联防）的攻击力按此提高') },
-  { key: 'enemyDef', label: N_('敌方防御'), icon: 'shield', tip: N_('每格 +10%，最高 +100%：本局全部敌人（含首领与联防）的防御力按此提高') },
-  { key: 'enemyRes', label: N_('敌方法抗'), icon: 'shield', tip: N_('每格 +10%，最高 +100%：本局全部敌人（含首领与联防）的法术抗性按此提高') },
-]);
-
-/**
- * The 对局选项 rows of a room: `{ key, label, icon, tip, steps, editable }`, or null when there is no room. Everybody
- * sees the same values (they describe the enemies the whole room fights); only the host may move a slider.
- * @param {any} room room.state payload
- * @param {any} myId
- * @returns {Array<{ key: string, label: string, icon: string, tip: string, steps: number, editable: boolean }> | null}
- */
-export function enemyBuffPanel(room, myId) {
-  if (!room) return null;
-  const cfg = normalizeEnemyBuff(room.enemyBuff);
-  const editable = room.hostId != null && room.hostId === myId;
-  return HOST_ENEMY_ROWS.map((r) => ({ ...r, steps: cfg[r.key], editable }));
-}
-
-/** The total the room has reached, as a percentage of buff across all four sliders (the warning line's number). */
-export const enemyBuffTotal = (rows) => (rows || []).reduce((n, r) => n + r.steps, 0) * HOST_ENEMY_STEP_PCT;
-
-/**
  * 房主配置 — the host's room options in a dialog (the 干员调配 button's pattern: a button in the ready bar opens it).
  * One <SwitchRow/> per option (图二, 2026-10-13): the name on the left, the pill switch on the right, and the option's
  * own explanation behind the ⓘ after the name (hover on a desktop, long press on a phone). The host toggles them;
  * everybody else sees the same state read-only (the switches render disabled), with a dim 「由创建者设置」 in the header
  * saying who owns them. Nothing is rendered in a single-seat room (null rows).
  *
- * 「对局选项」 sits under the switches: the four enemy-buff sliders (需求方 2026-10-15) and — since 2026-10-16 (owner) —
- * the five game-rule Mod switches (关闭盟约禁用 … 解除叠层上限), which moved here out of the 模式界面's Mod submenu. Same
- * editability rule — the host moves them, everybody else reads them. The 内容包 switches did NOT come along: they have
- * their own 「Mod 菜单」 dialog on the lobby screen (screens/mods.js), so this dialog has two sections, not three.
+ * 「对局选项」 sits under the switches: the five game-rule Mod switches (关闭盟约禁用 … 解除叠层上限), which moved here
+ * out of the 模式界面's Mod submenu on 2026-10-16 (owner). Same editability rule — the host moves them, everybody else
+ * reads them. The 内容包 switches did NOT come along: they have their own 「Mod 菜单」 dialog on the lobby screen
+ * (screens/mods.js).
+ *
+ * (The four enemy-buff sliders this dialog used to end with were removed on the owner's request.)
  */
-function HostConfigDialog({ rows, enemyRows, modRows, open, busy, onClose, onToggle, onEnemy, onMod,
+function HostConfigDialog({ rows, modRows, open, busy, onClose, onToggle, onMod,
   takeoverOption = null, takeoverBusy = null, onAiTakeover = null, soloOption = null, onSoloUnlimited = null }) {
   if (!rows || !rows.length) return null;
   // 图一 (2026-10-17): ONE list of switches for the whole dialog — the Mod rules first, then the host options — so
@@ -622,17 +592,17 @@ function HostConfigDialog({ rows, enemyRows, modRows, open, busy, onClose, onTog
   return html`<${Modal} open=${open} onClose=${onClose} tone="mint" width="min(9rem, 96vw)"
       title=${t('房间配置')} micro="HOST CONFIG"
       actions=${html`<${Button} variant="secondary" onClick=${onClose}>${t('完成')}<//>`}>
-    <${RoomConfigBody} rows=${rows} enemyRows=${enemyRows} modRows=${modRows} busy=${busy} onToggle=${onToggle} onEnemy=${onEnemy} onMod=${onMod}
+    <${RoomConfigBody} rows=${rows} modRows=${modRows} busy=${busy} onToggle=${onToggle} onMod=${onMod}
       takeoverOption=${takeoverOption} takeoverBusy=${takeoverBusy} onAiTakeover=${onAiTakeover} />
     ${soloOption ? html`<div class="hostcfg__extra"><${SoloUnlimitedToggle} option=${soloOption} busy=${busy} onToggle=${onSoloUnlimited} /></div>` : null}
   <//>`;
 }
 
 /**
- * 房间配置的内容本体 — 开关两列 + 四个敌人强化滑块。**一处实现，两处调用**：齿轮弹出层（`.rs-opts`，图五/图七 需求方
+ * 房间配置的内容本体 — 开关两列。**一处实现，两处调用**：齿轮弹出层（`.rs-opts`，图五/图七 需求方
  * 2026-10-24 把房间配置搬进右侧小齿轮）与 {@link HostConfigDialog} 对话框共用，避免两份逻辑漂移。
  */
-function RoomConfigBody({ rows, enemyRows, modRows, takeoverOption = null, takeoverBusy = null, onAiTakeover = null, busy, onToggle, onEnemy, onMod }) {
+function RoomConfigBody({ rows, modRows, takeoverOption = null, takeoverBusy = null, onAiTakeover = null, busy, onToggle, onMod }) {
   if (!rows || !rows.length) return null;
   // 图一 (2026-10-17): ONE list of switches for the whole dialog — the Mod rules first, then the host options — so
   // {@link MatchOptionSection} can split it into two aligned columns.
@@ -654,11 +624,6 @@ function RoomConfigBody({ rows, enemyRows, modRows, takeoverOption = null, takeo
     ${rows.some((r) => !r.editable) ? html`<p class="hostcfg__note">${t('由创建者设置：只有房主可以修改这些选项。')}</p>` : null}
     ${switchRows.length
       ? html`<${MatchOptionSection} rows=${switchRows} busy=${busy} onMod=${onMod} onToggle=${onToggle} />`
-      : null}
-    ${/* 需求方 2026-10-17: the four sliders go LAST — every option above them is a switch, and a slider is a different
-         kind of control, so it reads as the dialog's tail rather than interrupting the switches. */
-      enemyRows && enemyRows.length
-      ? html`<${EnemyBuffSection} enemyRows=${enemyRows} onEnemy=${onEnemy} />`
       : null}
   </div>`;
 }
@@ -686,28 +651,6 @@ function MatchOptionSection({ rows, busy, onMod, onToggle }) {
         </div>`)}
       </div>
     </div>` : null}
-  </div>`;
-}
-
-/** 四个敌人强化滑块（每格 +10%，最高 +100%）。 */
-function EnemyBuffSection({ enemyRows, onEnemy }) {
-  const total = enemyBuffTotal(enemyRows);
-  return html`<div class="ebuff">
-    <div class="ebuff__rows">
-      ${enemyRows.map((r) => html`<div class="set-row ebuff__row" key=${r.key}>
-        <span class="set-row__label"><${Icon} name=${r.icon} />${t(r.label)}</span>
-        <input class="set-range" type="range" min="0" max=${HOST_ENEMY_MAX_STEPS} step="1"
-          value=${r.steps} style=${`--pct:${(r.steps / HOST_ENEMY_MAX_STEPS) * 100}%`}
-          disabled=${!r.editable}
-          data-testid=${`ebuff-${r.key}`} aria-label=${t(r.label)}
-          onInput=${(e) => r.editable && onEnemy(r.key, Number(e.currentTarget.value))} />
-        <${NumberStepper} value=${r.steps} min=${0} max=${HOST_ENEMY_MAX_STEPS} step=${1}
-          disabled=${!r.editable} label=${t(r.label)} testId=${`ebuff-stepper-${r.key}`}
-          onCommit=${(v) => r.editable && onEnemy(r.key, v)} />
-      </div>`)}
-    </div>
-    <p class="ebuff__hint">${t('每格 +10%，最高 +100% · 加强本局全部敌人（含首领与联防）')}</p>
-    ${total > 0 ? html`<p class="ebuff__warn">${t('本局敌人已获得强化（合计 {n}%），请谨慎调整', { n: total })}</p>` : null}
   </div>`;
 }
 
@@ -946,9 +889,6 @@ export function RoomScreen() {
   const seatCard = facts.mine?.card && typeof facts.mine.card === 'object' ? facts.mine.card : null;
   // 房主配置 (null in a single-seat room: nothing to share with, so neither the button nor the dialog renders)
   const cfgRows = hostConfigPanel(room, me.playerId);
-  // 对局选项 (room.setEnemyBuff): the four enemy-buff sliders, shown in EVERY mode (no solo gate — a buff on one's own
-  // enemies shares nothing with teammates). Same rows for everybody; only the host may move them.
-  const enemyRows = enemyBuffPanel(room, me.playerId);
   // Mod 开关 (room.setMods): the fork's gameplay switches, shown in EVERY mode (they change this room's own match, so
   // 独立模拟 gets them too). Same rows for everybody; only the host may flip them.
   // 2026-10-16 (owner): only the 对局选项 half (MOD_RULE_ROWS) is in this dialog now — the 内容包 switches moved to the
@@ -988,16 +928,6 @@ export function RoomScreen() {
   // 「AI 队友最后选择」 is one of the rows and goes through the same message; room.setAiPicksLast (GitHub #338) stays
   // valid on the server for older clients.
   const setHostConfig = (key, on) => run(`hcfg${key}`, () => net.request('room.setHostConfig', { key, on }));
-  // 对局选项 (room.setEnemyBuff): one slider at a time, `steps` the 10 % step count the slider now sits at.
-  //
-  // NOT through `run()`: a slider is a CONTINUOUS control (a drag emits an input event per step) and `run()` is built for
-  // one-shot buttons — its `inFlight` guard would drop every step after the first and its `busy` state would disable all
-  // four sliders (and every switch row) for the length of each round trip. The message is idempotent and the server keeps
-  // last-write-wins, so firing each step and letting the state broadcast settle the UI is correct; a failure still toasts.
-  const setEnemyBuff = (key, steps) => {
-    if (!online) { toast(t('连接中断，请稍候重试'), 'warn'); return; }
-    net.request('room.setEnemyBuff', { key, steps }).catch(toastError);
-  };
   // Mod 开关 (room.setMods): one switch at a time, the key naming which (shared/constants.js MOD_KEYS). The switches are
   // room options now, so this mirrors setHostConfig; the local preference is written too, so the next room this device
   // creates starts from the switches its host last used.
@@ -1233,8 +1163,8 @@ export function RoomScreen() {
       serverDefault=${serverDefault} roomMode=${room.mode} editable=${versionEditable && !versionWhy} busy=${busy === 'version'}
       note=${versionEditable ? versionWhy || (facts.humans.length > 1 ? t('其他博士同意后才会切换；切换后需要重新准备。') : null) : t('由创建者发起')}
       onPick=${proposeVersion} onClose=${() => setVersionOpen(false)} />` : null}
-    <${HostConfigDialog} rows=${cfgRows} enemyRows=${enemyRows} modRows=${modRows} open=${cfgOpen} busy=${busy}
-      onClose=${() => setCfgOpen(false)} onToggle=${setHostConfig} onEnemy=${setEnemyBuff} onMod=${setMods}
+    <${HostConfigDialog} rows=${cfgRows} modRows=${modRows} open=${cfgOpen} busy=${busy}
+      onClose=${() => setCfgOpen(false)} onToggle=${setHostConfig} onMod=${setMods}
       takeoverOption=${aiTakeoverOption(room, me.playerId)} takeoverBusy=${busy} onAiTakeover=${setAiTakeover}
       soloOption=${soloOpt} onSoloUnlimited=${setSoloUnlimited} />
   </div>`;

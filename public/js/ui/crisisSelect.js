@@ -22,7 +22,7 @@ import { data, useData, getStage } from '../data.js';
 import { loadPref, savePref } from '../store.js';
 import { modeIdFor } from '../../../shared/constants.js';
 import { fallbackTileClass } from './fallbackField.js';
-import { audio } from '../audio.js';
+import { audio, setCrisisScreen } from '../audio.js';
 import { arcAudio } from './crisisEventPage.js';
 import { CrisisGlyph } from './crisisGlyph.js';
 import { seedCode, parseSeedCode, randomSeed } from '../../../shared/crisisSeed.js';
@@ -579,7 +579,8 @@ export function CrisisSelect({ skin = 'rekindle', onClose, onCreate, busy = fals
   useEffect(() => {
     if (skin !== 'arclight') return undefined;
     audio.setArcBgm(arcAudio());
-    return () => audio.setArcBgm(null);
+    setCrisisScreen(true);
+    return () => { setCrisisScreen(false); audio.setArcBgm(null); };
   }, [skin]);
 
   // 赛季: '' = 重燃作战 (the main board), 'arc' = 弧光作战. The season picks the route table, so the whole page follows.

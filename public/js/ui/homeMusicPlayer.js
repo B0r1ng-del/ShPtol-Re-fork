@@ -16,7 +16,10 @@ export function HomeMusicPlayer({ controller = homeMusic, label = t('主界面�
   const matches=id=>!query||musicById(id)?.title.toLocaleLowerCase().includes(query.toLocaleLowerCase());
   const songs=ids=>ids.filter(matches).map(id=>{const track=musicById(id);return html`<button type="button" key=${id} class="home-music__track" aria-pressed=${state.id===id&&!state.paused} onClick=${()=>controller.select(id)}><span>${state.id===id&&!state.paused?'♫':'▷'}</span><span>${track.title}</span></button>`;});
   useEffect(() => controller.subscribe(setState), [controller]);
-  return html`<section class="home-music" aria-label=${label}>
+  // `.home-music:has(details[open])` in CSS became this class: `:has()` is banned by
+  // test/client-static.test.js (Firefox ESR 115 / Safari < 15.4). The library opens from this
+  // element, so its own state is the precise signal — no `:has()`, no extra state.
+  return html`<section class=${`home-music${libraryOpen ? ' is-library-open' : ''}`} aria-label=${label}>
     <header><span aria-hidden="true">♫</span><strong>${label}</strong><small>RHODES RADIO</small></header>
     <div class="home-music__now" aria-live="polite"><small>${t('当前播放')}</small><strong title=${current?.title}>${current?.title||'—'}</strong></div>
     ${progress}

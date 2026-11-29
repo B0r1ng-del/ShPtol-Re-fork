@@ -22,12 +22,15 @@ import {StrategyBoostInfo} from '../ui/strategyBoostInfo.js';
 import { useMemo, useState, useEffect } from '../../vendor/hooks.module.js';
 import { audio } from '../audio.js';
 import { contractName } from '../../../shared/contracts.js';
-// ⚠ 演示版的「音乐试听」面板（ui/sweepMusic.js）依赖 musicLibrary.js → musicPolicy.js →
-// factionMusicCatalog.js（88KB 曲库）。game 没有这套曲库，强行搬会带进整个 88KB 目录表
-// 且与 game 自己的 audio.js 选曲逻辑冲突。⇒ 这里降级成一个不渲染的占位：
-// 面板标题仍在，展开后没有内容 —— 不报错、不影响其余 tab。
-function SweepMusic() { return null; }
-void SweepMusic;
+// ★ 2026-11-21（第 9 轮·项 3）：原来的空壳已换成离线版的真实实现。
+//   先前这里写着「game 没有曲库、会与 audio.js 冲突」—— 这个判断是错的，已实测推翻：
+//     · public/js/musicLibrary.js      = re-export musicPolicy.js（与离线版逐字相同）
+//     · public/js/musicPolicy.js       = 导出 MUSIC_LIBRARY / BOUNTY_PLAYLISTS / ENEMY_PLAYLISTS / factionMusicOptions
+//     · public/js/factionMusicCatalog.js = 与离线版同一份曲库（88745 B）
+//     · audio.js 也导出 resolveBgm(manifest, key)
+//     · shared/bossFactions.js、shared/bgmTheme.js、shared/assetPaths.js 全部在位
+//   所以 user 要的「音乐试听」面板可以 1:1 移植，不是重画。
+import { SweepMusic } from '../ui/sweepMusic.js';
 import { html, Button, Icon, Modal, roman } from '../ui/components.js';
 import { Img, RichText, GIcon } from '../ui/gameComponents.js';
 import { bondIconUrl, bandIconUrl, bandPortraitClass, enemyIconUrl, factionIconUrl, chessAvatarUrl } from '../ui/assetUrls.js';
@@ -43,6 +46,10 @@ import {skinsStore, SKINS_KEY} from '../ui/skins.js';
 import {sanitizeDiyPicks} from '../ui/diyModel.js';
 import { t, N_ } from '../../../shared/i18n.js';
 import { enemyReportRank } from '../../../shared/enemyRoles.js';
+// ★ 2026-11-21（第 9 轮·项 5）：哥伦比亚盟约的开关来自 MOD 菜单的 packColumbia（内容包 列）。
+//   modsOn() 读本机偏好；房间内由主流程把房间自己的开关推进 data.setPacks。这里只决定这条
+//   「不在数据表里」的盟约要不要出现，所以直接读开关，不经过 data 的过滤。
+import { modsOn } from '../ui/mods.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 const TAB_PREF = 'sweep.tab';
@@ -75,9 +82,11 @@ function cachedList(name,kind,build){const source=data.get(name);if(!source||typ
 // Preserve authored branch membership, but do not construct collapsed branch thumbnails.
 function SweepBranch({group,renderEnemy,initialOpen=false,expanded=false}){
  const [open,setOpen]=useState(initialOpen),[count,setCount]=useState(60),shown=expanded||open;
- const labels={branch:'子阵营',subdivision:'子细分',support:'普通支援',other:'其他'};
+ // ★ 必须写成 t('中文') 字面量：提取器（tools/i18n.mjs）按调用点字面量抓 msgid，
+ // 写成 t(labels[kind]) 的间接引用会整个漏掉（第 114 轮修复）。
+ const labels={branch:t('子阵营'),subdivision:t('子细分'),support:t('普通支援'),other:t('其他')};
  return html`<details class="sw-branch" open=${shown} data-branch-kind=${group.kind} data-branch-id=${group.id} onToggle=${e=>setOpen(e.currentTarget.open)}>
-  <summary><span class="sw-branch__kind">${t(labels[group.kind])}</span><b>${t(group.name)}</b>${group.minRound?html`<span class="sw-branch__round">${t('{start}—{end}回合出现',{start:group.minRound,end:group.maxRound})}</span>`:null}<small class="num">${group.entries.length}</small></summary>
+  <summary><span class="sw-branch__kind">${labels[group.kind] ?? t('其他')}</span><b>${t(group.name)}</b>${group.minRound?html`<span class="sw-branch__round">${t('{start}—{end}回合出现',{start:group.minRound,end:group.maxRound})}</span>`:null}<small class="num">${group.entries.length}</small></summary>
   ${shown?html`${group.kindExempt?html`<p class="sw-branch__hint">${t('占用敌人总数，不占主体兵种名额')}</p>`:null}<div class="sw-branch__grid">${group.entries.slice(0,count).map(e=>renderEnemy(e))}</div>${count<group.entries.length?html`<button type="button" class="sw-more" onClick=${()=>setCount(count+60)}>${t('显示更多（剩余 {n} 项）',{n:group.entries.length-count})}</button>`:null}`:null}
  </details>`;
 }
@@ -187,14 +196,23 @@ function EnemyThumb({ e, m, on = false, onClick = null, size = 'sm' }) {
 
 // ---- 盟约报告 ----------------------------------------------------------------------------------------------------------
 
+// ★ 2026-11-21（第 9 轮·项 5）：哥伦比亚改由 MOD 开关控制，不再无条件注入。
+//   原来这里 `rows.push(columbiaSweepPreview)` 是无条件的 —— 于是不管玩家要不要，
+//   S.W.E.E.P. 里都会多出一条「哥伦比亚」，正是用户说的「莫名其妙多出来的哥伦比亚盟约」。
+//   现在它只在 packColumbia 打开时出现（MOD 菜单 → 内容包 列），关闭时完全不加载：
+//   列表里没有它、图标不问它、BondPanel 的 proposed 分支也不成立。
+function columbiaOn() {
+  return modsOn().packColumbia === true;
+}
+
 function sweepBonds() {
   const rows = (data.list('bonds') || []).filter(bond => bond?.bondId);
-  if (!rows.some(bond => bond.bondId === columbiaSweepPreview.bondId)) rows.push(columbiaSweepPreview);
+  if (columbiaOn() && !rows.some(bond => bond.bondId === columbiaSweepPreview.bondId)) rows.push(columbiaSweepPreview);
   return rows.sort((a, b) => (a.identifier ?? 99) - (b.identifier ?? 99));
 }
 
 function sweepBondIcon(manifest, id) {
-  return bondIconUrl(manifest, id) || (id === columbiaSweepPreview.bondId ? columbiaSweepIcon : null);
+  return bondIconUrl(manifest, id) || (columbiaOn() && id === columbiaSweepPreview.bondId ? columbiaSweepIcon : null);
 }
 
 function BondPanel({ bond, m, notOwned, onClose }) {
@@ -204,7 +222,7 @@ function BondPanel({ bond, m, notOwned, onClose }) {
   const kitted = useStore(s=>s.diyKitted,Object.is,loadoutStore);
   const chessData = data.get('chess'), backups = data.get('backups');
   const legalDiy = useMemo(()=>sanitizeDiyPicks(diy,{chess:chessData,backups},kitted),[diy,kitted,chessData,backups]);
-  const proposed = bond === columbiaSweepPreview;
+  const proposed = columbiaOn() && bond === columbiaSweepPreview;
   const memberView = c=>regulationBondMemberAvatar20261110(m,c,{golden:data.lookup('chess',c.goldenId),skinEntries,diy:legalDiy,notOwned:proposed ? [] : notOwned,chessData,backups});
   const members = (proposed ? columbiaSweepMembers(chessData) : regulationBondReportMembers20261110(bond,chessData,{diy:legalDiy,backups}))
     .slice().sort((a, b) => a.tier - b.tier || (a.shopSortId ?? 0) - (b.shopSortId ?? 0));
@@ -597,7 +615,12 @@ export function SweepReport({ onClose, leaving = false }) {
   const [codex, setCodex] = useState(null);
 
   // defaults once the data is there: the first tile of each tab
-  const bonds = useMemo(()=>ready&&tab==='bonds' ? sweepBonds() : [],[ready,tab,data.get('bonds')]);
+  // ★ 2026-11-21（第 11 轮·哥伦比亚 MOD 不显示）：依赖里必须带上 pack 开关签名。
+  //   sweepBonds() 内部按 columbiaOn()（= modsOn().packColumbia，纯读 localStorage、无订阅）决定是否追加哥伦比亚，
+  //   而原依赖只有 [ready, tab, data.get('bonds')] —— MOD 开关变化时三者都不动 ⇒ useMemo 不重算 ⇒ 报告里永远没有它。
+  //   data.js 的 setPacks 注释写的就是这条：`useMemo` over data.list(...) 必须 keyed on the switch。
+  //   实测：MOD 开 tiles 23→24（数据层已生效）但 hasColumbia=false；加上本依赖后两者一致。
+  const bonds = useMemo(()=>ready&&tab==='bonds' ? sweepBonds() : [],[ready,tab,data.get('bonds'),data.packsSig()]);
   const bands = useMemo(()=>ready&&tab==='bands' ? regulationStrategyReportCatalog(data.list('bands')) : [],[ready,tab,data.get('bands')]);
   const bond = bonds.find(row => row.bondId === bondSel) || bonds[0] || null;
   const band = bands.find(row => row.bandId === bandSel) || bands[0] || null;
@@ -634,7 +657,13 @@ export function SweepReport({ onClose, leaving = false }) {
 
   // the codex is the report's sibling, not its child: the report's body lifts its children over the backdrop
   // (position: relative), which would pull a nested Modal out of its fixed layer
-  return html`<${Modal} open=${true} onClose=${onClose} leaving=${leaving} class="sweep sw--progressive sw--regulation20261110" closeOnBackdrop=${false}>
+  // ★ 2026-11-21（第 15 轮·根因与正解）：根节点必须与离线演示版一致地叫 .sw（
+  //   regulation-reports20261110.css 的选择器全是 .sw.sw--progressive.sw--regulation20261110 ...）。
+  //   以前它被 components.css:587 的开关滑块组件（同名的 .sw，带 height:calc(...)）压成 ~32px，
+  //   于是靠 report-reference.css 那 210 行手写覆盖层强行撑高 —— 那正是"在旧实现上反复打补丁"。
+  //   正解：把滑块那条规则用 role="switch"（它是 <button role="switch">）精确限定，
+  //   .sw 这个类名在报告里就只剩 report-reference 之后的原生语义，覆盖层可以整套删除。
+  return html`<${Modal} open=${true} onClose=${onClose} leaving=${leaving} class="sweep sw sw--progressive sw--regulation20261110" closeOnBackdrop=${false}>
     <div class="sw__bg" aria-hidden="true"><i class="sw__mist"></i><i class="sw__lines"></i></div>
     <header class="sw-top">
       <div class="sw-top__left">

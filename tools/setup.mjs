@@ -87,7 +87,7 @@ export const DATA_FILES = ['config', 'chess', 'bonds', 'garrisons', 'items', 'ba
 /** Runtime packages that must be installed (package.json dependencies). */
 export const RUNTIME_PACKAGES = ['ws', 'pixi.js', 'pixi-spine', 'preact', 'htm'];
 /** Vendor files the client cannot run without (tools/vendor.mjs; three.js is optional there). */
-export const VENDOR_REQUIRED = ['pixi.min.js', 'pixi-spine.js', 'preact.module.js', 'hooks.module.js', 'htm.module.js'];
+export const VENDOR_REQUIRED = ['pixi.min.js', 'pixi-spine.js', 'preact.module.js', 'hooks.module.js', 'preact-compat.module.js', 'htm.module.js'];
 export const VENDOR_OPTIONAL = ['three.core.js', 'three.module.js'];
 
 const STATE_FILE = path.join(ROOT, '.cache', 'setup-state.json');

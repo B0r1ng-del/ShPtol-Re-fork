@@ -385,3 +385,745 @@
 /* 113 张卡里只有「缄默德克萨斯」6 个字放不进 104 px（实测 17 px 字号下仍超 24 px）。给它换来第二行，
    而不是为了一个名字把 113 张的字号都压到看不清。 */
 .lo .lo-op__name { white-space: normal; line-height: 1.05; word-break: break-all; }
+/* ============================================================
+   ★ 2026-11-26（第 87 轮 · 干员调配移植方案①）：调配卡内几何「金标准」覆盖
+
+   为什么需要这一整块：项目里有两套互相冲突的卡内布局模型，都和原版 398×472 大卡不兼容。
+   · loadout.css:826-862（特异度 (0,1,0)，无 .lo 前缀）：把 .lo-op__card 当成 **grid 容器**，
+     用 grid-row / grid-column 摆 rail / pick / meta / bonds —— 这是给 140×245 小卡设计的。
+   · official-pages.css:20-47（(0,2,0)）：用 --p（1280 基准）写死绝对定位，同样面向小卡。
+   · regulation-dispatch20261110.css（原版）：.lo-op__card 挂上 lo-card 后，:622-656 那套用 --dispatch-u
+     描述 398×472 大卡；但 .lo-card__bonds / .lo-card__name 等只有 (0,1,0)~(0,2,0)，会被上面两套压住。
+
+   实测证据（1910×914，u = 0.676359px，长度单位一律记作 u）：不覆盖时 bonds.top = 810.2u，
+   而卡片总高只有 472u —— 盟约圆盘被顶到卡外。
+
+   下面每个数值都来自参考实现自带的 card-structure.json —— 那是原版真实渲染的 32 个元素 rect，
+   反算出的标尺 0.676471px 与本项目实测 0.676359px 只差 0.017%，同一套设计。
+   不是照截图目测，不是推算。
+
+   作用域锁死在 .lo-deck（调配卡组）内。名册行 RosterRow 在 .lo-roster 下、不在 .lo-deck 里 ⇒ 不受影响；
+   局内 HUD、悬赏策略界面、确认本局信息页、局内盟约圆盘均不在此作用域内。
+   ============================================================ */
+
+/* —— 1. 卡面本身：块级容器，不是 grid —— */
+.lo .lo-deck .lo-op__card.lo-card {
+  display: block;
+  grid-template-columns: none;
+  grid-template-rows: none;
+  position: relative;
+}
+
+/* —— 2. 等阶轨道 dispatch-card-meta：x=1.9 y=25 w=72 h=327.9（card-structure parts[1]） —— */
+.lo .lo-deck .lo-op__card .lo-op__rail {
+  position: absolute;
+  left: calc(2 * var(--dispatch-u));
+  top: calc(25 * var(--dispatch-u));
+  right: auto; bottom: auto;
+  width: calc(72 * var(--dispatch-u));
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(19 * var(--dispatch-u));
+  padding: 0;
+  grid-row: auto; grid-column: auto;
+}
+
+/* 等阶图标 dispatch-card-tier：72 × 73（parts[2]，占满轨道宽） —— */
+.lo .lo-deck .lo-op__card .lo-op__tier.tier {
+  position: static;
+  left: auto; top: auto;
+  width: 100%;
+  height: calc(73 * var(--dispatch-u));
+}
+
+/* 等级条 lo-card__levels：56 × 174（parts[3]） —— 竖向胶囊
+   ★ 上一版只写了尺寸，把 border/background 留成 none/0，结果被 official-pages.css:25-26 的
+     `border:0; background:url(img_char_level_normal_bg.png)` 拿走 ⇒ 用户看到"少了一个竖向胶囊框"。
+     这里把原版 :593-605 的视觉声明**全部**写全，不再依赖层叠结果。 */
+.lo .lo-deck .lo-op__card .lo-op__lv {
+  position: static;
+  left: auto; top: auto;
+  width: calc(56 * var(--dispatch-u));
+  height: auto;
+  min-height: calc(174 * var(--dispatch-u));
+  padding: 0;
+  border: calc(2 * var(--dispatch-u)) solid #6e6c6b;
+  border-radius: 100px;
+  background: #131315db;
+  color: #dfdfdf;
+  justify-content: space-evenly;
+  gap: 0;
+}
+.lo .lo-deck .lo-op__card .lo-op__lv b { color: #f8dd8b; }
+
+/* 潜能圆盘 dispatch-card-potential：43 × 43（parts[8]）
+   项目 official-pages.css:147 原本 .lo-op__card .lo-op__pot{display:none} —— 那是小卡没有圆盘资源时的做法；
+   原版有 potential_bg.png，这里恢复显示。数据仍来自项目 cultivationView，不造假。 */
+/* 项目 official-pages.css:147 原本 .lo-op__card .lo-op__pot{display:none} —— 那是小卡没有圆盘资源时的做法；
+   原版有 potential_bg.png，这里恢复显示。内容仍是项目的 PotPips（6 个菱形点，数据来自 cultivationView），
+   不换成数字 —— 测试 test/ui/loadout-cards.test.js:149 按 i.is-on 的个数断言，换数字会破契约。 */
+.lo .lo-deck .lo-op__card .lo-op__pot.dispatch-card-potential {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: calc(3 * var(--dispatch-u));
+  position: static;
+  width: calc(43 * var(--dispatch-u));
+  height: calc(43 * var(--dispatch-u));
+  color: #e0f6fa;
+  line-height: 1;
+}
+.lo .lo-deck .lo-op__card .lo-op__pot i { width: calc(8 * var(--dispatch-u)); height: calc(8 * var(--dispatch-u)); }
+
+/* —— 3. pick：x=1.9 y=1.9 w=276.9 h=471.9（parts[0]，包住 meta/art/id 的整块可点区） —— */
+.lo .lo-deck .lo-op__card .lo-op__pick {
+  position: absolute;
+  left: calc(2 * var(--dispatch-u));
+  top: calc(2 * var(--dispatch-u));
+  width: calc(277 * var(--dispatch-u));
+  height: calc(472 * var(--dispatch-u));
+  padding: 0;
+  overflow: visible;
+  grid-row: auto; grid-column: auto;
+  display: block;
+  background: transparent;
+  border: 0;
+}
+
+/* —— 4. 立绘 lo-card__art：x=98 y=1.9 w=187 h=331.9（parts[9]） —— */
+.lo .lo-deck .lo-op__card .lo-op__art {
+  position: absolute;
+  left: calc(98 * var(--dispatch-u));
+  top: calc(2 * var(--dispatch-u));
+  right: auto; bottom: auto;
+  width: calc(187 * var(--dispatch-u));
+  height: calc(332 * var(--dispatch-u));
+  display: block;
+  overflow: clip;
+  border: max(1px, calc(3 * var(--dispatch-u))) solid #dededd;
+  background: linear-gradient(#d5d3d1, #555453 70%, #171718);
+}
+/* 只作用于立绘本体；职业小图标 dispatch-card-prof 也是 art 的直接子 img，必须排除，否则会被拉成整张立绘尺寸。 */
+.lo .lo-deck .lo-op__card .lo-op__art > img:not(.lo-op__sub) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  transform: scale(1.13);
+  transform-origin: 50% 27%;
+  display: block;
+}
+
+/* 职业小图标 dispatch-card-prof：41 × 41（parts[11]） —— 原版 :556 已给 art 内绝对定位，这里只解除项目覆盖。 */
+/* ★ 职业小图标 dispatch-card-prof：41 × 41（parts[11]）
+   原版 :552-562 里它是 **.lo-card__art 的子元素**，写 `top:0; left:0` —— 靠 art 自己的
+   `max(1px, 3u)` 边框自然内缩到卡片坐标 98+3 = 101u。
+   项目原先把它放在 pick 内、art 之外，所以必须硬算 101u 才凑得上；现在 DOM 已移进 art，
+   坐标回归原版的 0/0，边框靠 art 提供。`background:#111b` 是原版 :561 的，缺了它图标会糊在立绘上。 */
+.lo .lo-deck .lo-op__card .lo-op__sub {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: auto; bottom: auto;
+  width: calc(41 * var(--dispatch-u));
+  height: calc(41 * var(--dispatch-u));
+  padding: calc(4 * var(--dispatch-u));
+  background: #111b;
+  object-fit: contain;
+  z-index: 1;
+}
+
+/* ★ 技能/模组小图标条 dispatch-card-equipped：x=108.2 y=268 w=166.6 h=56（parts[12]）
+   原版 :563-571 只有 `bottom:7u; left:4%; right:4%` —— 这几个百分比是**相对 .lo-card__art 的 content-box**：
+     art 宽 187u、边框每边 3u ⇒ content 181u，181 × (100% − 4% − 4%) = 166.52u ✅ 正是实测的 166.6u
+     左缘 98 + 3 + 181×4% = 108.24u ✅ 正是实测的 108.2u
+   上一轮把它放在 pick 里，百分比按 277u 算 ⇒ 254.9u 宽、纵向错位到 411u。
+   现在 DOM 已移进 art，直接用原版声明即可。
+   ★ .lo-op__kit 是 <span>，默认 display:inline —— 绝对定位后若无 flex 会以**静态流位置**为基准
+     （上一轮实测跑到 y=411u），所以 display:flex 必须显式写。 */
+.lo .lo-deck .lo-op__card .lo-op__kit {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: calc(7 * var(--dispatch-u));
+  top: auto;
+  width: auto;
+  height: calc(56 * var(--dispatch-u));
+  padding: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: none;
+  gap: 0;
+}
+.lo .lo-deck .lo-op__card .lo-op__slot {
+  width: calc(56 * var(--dispatch-u));
+  height: calc(56 * var(--dispatch-u));
+  border: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+}
+.lo .lo-deck .lo-op__card .lo-op__slot + .lo-op__slot { background-image: none; filter: none; }
+
+/* —— 5. 名字区 lo-card__id：x=98 y=340 w=187 h=129.1（parts[17]） —— */
+.lo .lo-deck .lo-op__card .lo-op__meta {
+  position: absolute;
+  left: calc(98 * var(--dispatch-u));
+  top: calc(340 * var(--dispatch-u));
+  right: auto; bottom: auto;
+  width: calc(187 * var(--dispatch-u));
+  height: auto;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: calc(6 * var(--dispatch-u));
+  padding: 0;
+  grid-row: auto; grid-column: auto;
+}
+
+/* 稀有度条 dispatch-card-rarity：91.9 × 22，靠右（parts[18]） —— */
+.lo .lo-deck .lo-op__card .lo-op__rarity {
+  display: block;
+  margin-left: auto;
+  width: calc(92 * var(--dispatch-u));
+  height: calc(22 * var(--dispatch-u));
+  object-fit: contain;
+}
+
+/* 名字 lo-card__name：居中单行省略（原版 :642） —— */
+.lo .lo-deck .lo-op__card .lo-op__name {
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  width: auto;
+  font-size: max(13px, calc(30 * var(--dispatch-u)));
+  line-height: 1.17;
+}
+
+/* 盟约圆盘行 lo-card__bonds：x=132 y=413.9 w=119 h=55（parts[20]）
+   原版只有 margin-top:5u + gap:9u，靠 .lo-card__id 的 grid 自然排列；
+   项目 loadout.css:859 的 grid-row/grid-column 与 official-pages.css:46 的 top:214*--p 都要出局
+   （后者换算到原版坐标是 810u —— 这就是圆盘跑到卡外那个 bug 的根因）。 */
+.lo .lo-deck .lo-op__card .lo-op__bonds {
+  position: static;
+  left: auto; right: auto; top: auto; bottom: auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: calc(9 * var(--dispatch-u));
+  margin-top: calc(5 * var(--dispatch-u));
+  min-height: 0;
+  padding: 0;
+  grid-row: auto; grid-column: auto;
+  width: auto;
+}
+
+/* 盟约圆盘 lo-card__bond：55 × 55
+   ★ 用户 2026-11-26 要求：「把干员卡片下面的盟约圆盘换成『确认本局信息』界面的未激活状态的盟约圆盘」。
+     确认页那套未激活视觉在 briefing-v024.css:603-607（底环）与 :627-629（图标）：
+       · 底环 = /assets/briefing/outer/img_bond_banned_bkg.png（136×132 原图）
+       · 图标 = brightness(0) invert(0.78) 的浅灰剪影
+     原版 regulation-dispatch 的实心青绿径向渐变（:658）在这里被替换掉。
+   ★ 尺寸仍用调配原版 55u —— 确认页的 116×115×--p 是那个界面的标尺，搬到 398×472 的卡上会
+     明显偏大，跟名字/稀有度抢空间。这里只换**视觉样式**，不动几何。
+   ★ 只作用于 `.lo-deck`（调配卡组）内的圆盘；局内 HUD 与确认页的 BondDisc / NativeBondDisc
+     一个是另一套组件、一个不在这个选择器下 ⇒ **完全不受影响**。 */
+/* ★ 特异度必须到 (0,5,0)：原版 :651 是
+     `.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-card__bond`
+     = 3 类 + 1 属性 + 1 类 = (0,5,0)，而 `.lo .lo-deck .lo-op__card .lo-op__bond` 只有 (0,4,0) —— 输给它。
+     加 `.lo-card-slot` 补到 (0,5,0)，再靠"加载更晚"稳定胜出。实测过：不加这条时底环仍是青绿渐变。 */
+.lo .lo-deck .lo-op.lo-card-slot .lo-op__card .lo-op__bond {
+  width: calc(55 * var(--dispatch-u));
+  height: calc(55 * var(--dispatch-u));
+  padding: calc(7 * var(--dispatch-u));
+  border: 0;
+  border-radius: 50%;
+  background: url("/assets/briefing/outer/img_bond_banned_bkg.png") center / 100% 100% no-repeat;
+  box-shadow: none;
+  display: grid;
+  place-items: center;
+}
+.lo .lo-deck .lo-op.lo-card-slot .lo-op__card .lo-op__bond img {
+  width: 100%; height: 100%;
+  object-fit: contain;
+  filter: brightness(0) invert(0.78);
+}
+
+/* pick / card 上那两张按 140×245 小卡画的边框贴图，在 398×472 大卡里必然错位，取消。 */
+.lo .lo-deck .lo-op__card .lo-op__pick::after,
+.lo .lo-deck .lo-op__card::after { content: none; }
+
+/* ★ 选中描边（原版 regulation-dispatch20261110.css:28-31）
+   原版那条写在 `.lo-card.is-sel` 上，但项目的 `is-sel` 挂在 **.lo-op（slot）** 上而不是卡面，
+   所以它**永远选不中** —— 这也是"点了卡片没有灰框"的根因。
+   这里把选择器改到实际挂 is-sel 的元素，值仍用原版的 1px / #53dcb5 / -1px，
+   不用 `--p` 那套 140×245 小卡标尺（那张 img_char_card_select_outline.png 在大卡上尺寸不对，已在上一条关掉）。 */
+.lo .lo-deck .lo-op.is-sel .lo-op__card { outline: 1px solid #53dcb5; outline-offset: -1px; }
+
+/* —— 6. 快速配置列 lo-card__skills / lo-card__mods：原版 [data-quick] 作用域里 x=295.9 y=22
+   w=101 h=356.9，三槽 y=22/149.9/277.9 每个 101×101（card-structure parts[25] 起）。
+   ★ 2026-11-26 变更：技能列改为**始终渲染**（原版语义：browse 态只隐藏 mods，skills 一直显示），
+     并且**移进 .lo-card 内部** —— 因为原版 :672 用 width:var(--q)，而 --q 只定义在 .lo-card 上（:488）；
+     放在 slot 层取不到，实测宽度塌成 49.5px（内容宽）。
+     所以这里只保留 mods：skills 已由原版 :662-672 自己命中（实测 296/22/101/356.9 全部对上）。
+   原版这条只有 (0,2,0)，被项目 loadout.css:840 的 .lo-op__pick 与 official-pages.css (0,2,0)
+   在加载顺序上压掉 ⇒ 带 .lo-deck 提到 (0,4,0)。 */
+.lo .lo-deck .lo-op__quick.lo-card__skills,
+.lo .lo-deck .lo-op__quick.lo-card__mods,
+.lo .lo-deck .lo-card .lo-card__skills,
+.lo .lo-deck .lo-card .lo-card__mods {
+  position: absolute;
+  left: calc(296 * var(--dispatch-u));
+  top: calc(22 * var(--dispatch-u));
+  right: auto; bottom: auto;
+  width: calc(101 * var(--dispatch-u));
+  height: auto;
+  display: grid;
+  grid-auto-flow: row;
+  gap: calc(27 * var(--dispatch-u));
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+/* ============================================================
+   v024 移植 · 第 101 轮（2026-11-26）
+   ------------------------------------------------------------
+   ① 抽屉宽度变量：v024 把 --drawer-w 定义在 .lo--deck 上，但项目根元素没有 lo--deck
+      （loadout.js:1280 只给 lo/material-allocation/regulation-dispatch20261110），
+      于是 loadout.css:895 的 .lo-drawer{width:var(--drawer-w)} 与 :800 的
+      .lo-deck.has-drawer{padding-left:calc(var(--drawer-w) + .3rem)} 双双 invalid
+      ⇒ 抽屉塌成 auto 宽贴在 left:0，盖住首列卡片。
+   ② 这里**不**恢复 lo--deck —— 那会一起唤醒 official-pages.css 里 30+ 条
+      .lo--deck .xxx（:160-191 顶栏 / :203-226 阶梯标记 / :300-313 返回按钮 / :372-376 内距），
+      属于本轮未被要求的改动。只补抽屉唯一需要的那一个变量。
+   ③ 取值与 v024 loadout.css:860-869 的 --drawer-w 逐字一致（min(6.4rem, 92vw)）。
+   ④ 必须挂在 .lo（.lo-deckwrap 的祖先）而不是 .lo-deck.has-drawer ——
+      .lo-drawer 是 .lo-deck 的**兄弟**节点（loadout.js:1334-1346），不在它内部，继承不到。
+   ============================================================ */
+.lo .lo-deckwrap { --drawer-w: min(6.4rem, 92vw); }
+
+/* 卡面斜纹底：v024 的 .lo-op__card background 就是 img_char_chess_normal_bg.png（123×237，
+   斜纹烘焙在图里），computed 实测 100% 100% no-repeat。
+   项目 official-pages.css:19 写法与 v024 完全一致、素材 md5 也相同（bec4ff58…），
+   但被 regulation-dispatch20261110.css:487 的
+     .lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-card{background:transparent}
+   = (0,4,0) 压成 none（实测 bgImage:"none"）。
+   这里带 .lo-deck 提到 (0,5,0) 把它盖回来；名册行 RosterRow 在 .lo-roster 下、不在 .lo-deck 里 ⇒ 不受影响。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-deck .lo-op__card.lo-card,
+.lo .lo-deck .lo-op__card.lo-card {
+  background: url(../../img/official/hub/ac/outer/shop/img_char_chess_normal_bg.png) 0 0 / 100% 100% no-repeat;
+}
+
+/* 详情面板深色（v024 线上版）：项目里 regulation-dispatch20261110.css 是 10443 时代那份，
+   它在 :727/:735 把抽屉与 .lo-detail 刷成 #f0f0ed 浅色、:739-741/:815 给子块配 #262626 系文字。
+   v024 的对应实现是 loadout.css:254-259 的
+     .lo-detail{ background: linear-gradient(180deg, rgba(24,30,28,.97), rgba(10,13,12,.98));
+                 border: 1px solid var(--line-2); box-shadow: 0 .14rem .4rem rgba(0,0,0,.45) }
+   以及 :262 的 .lo-dhead__art{ background:#1b201e }、:275 的 .lo-bond{ background:rgba(255,255,255,.04) }。
+   两边的设计 token 完全一致（--line/--line-2/--line-3/--mint-500/--text-md/--text-lo 实测同值），
+   所以这里直接把 v024 那套深色值搬过来盖掉浅色，不动任何 token 定义。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail-wrap {
+  background: transparent;
+  color: var(--text-md);
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail,
+.lo .lo-drawer .lo-detail {
+  background: linear-gradient(180deg, rgba(24, 30, 28, .97), rgba(10, 13, 12, .98));
+  color: var(--text-md);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 .14rem .4rem rgba(0, 0, 0, .45);
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail .lo-dhead {
+  background: rgba(255, 255, 255, .03);
+  color: var(--text-md);
+  border-bottom: 1px solid var(--line);
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail .lo-dhead__name { color: #f2f6f4; }
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail .lo-dhead__art { background: #1b201e; }
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail .lo-bond {
+  background: rgba(255, 255, 255, .04);
+  color: var(--text-md);
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail .lo-detail__body { color: var(--text-md); }
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail .lo-sec--skin { color: var(--text-md); }
+
+
+
+
+/* ============================================================
+   v024 移植 · 第 103 轮（2026-11-26）
+   ------------------------------------------------------------
+   用户四项要求：① 技能条背景由白改黑 ② 面板里过深的文字改成 rgb(35,159,145)
+   ③ 卡片立绘左右下角两个方形图标删掉（在 loadout.js，不在本文件）
+   ④ 等阶 + 按盟约分隔条整体放大，最高处对齐上方卡片顶边、最低处对齐下方卡片底边
+
+   ★ 全部用实测数据定值（1910×914，--dispatch-u = 0.671875px，--p = 1.26944）
+   ============================================================ */
+
+/* ── A. 技能条深色（要求 ①）──────────────────────────────────
+   根因：regulation-dispatch20261110.css 是 10443 时代那份**浅色**主题，它在 :14 写了
+     .lo…[data-dispatch-tab="loadout"] .lo-skill { background:#c1d2c6; color:#172c20 }
+     .lo…[data-dispatch-tab="loadout"] .lo-skill.is-on { background:#e0eee2; border-color:#497a5a }
+   特异度 (0,5,0)，把 loadout.css:324-332 的深色实现整个压掉。第 102 轮的深色覆盖块
+   没包含 .lo-skill，所以它一直是白的 —— 这就是用户说的「技能背景还是白色」。
+   实测（未改前）：.lo-skill  backgroundColor rgb(193,210,198) / .is-on rgb(224,238,226)。
+   这里提到 (0,6,0) 盖回，取值逐字搬 v024 loadout.css:324-332（两边 token 同值）。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail .lo-skill {
+  background: rgba(255, 255, 255, .025);
+  border: 1px solid var(--line);
+  color: var(--text-md);
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail .lo-skill:hover {
+  background: rgba(255, 255, 255, .04);
+  border-color: var(--line-3);
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail .lo-skill.is-on {
+  color: var(--text-hi);
+  background: linear-gradient(90deg, rgba(30, 160, 255, .13), rgba(30, 160, 255, .02) 70%);
+  border-color: rgba(30, 160, 255, .55);
+}
+
+/* ── B. 过深文字改成 rgb(35,159,145)（要求 ②）─────────────────
+   排查方法：遍历 .lo-detail__body 里所有「直接带文本」的元素，取 computed color 与其
+   **最近一个不透明背景祖先**算 WCAG 对比度，< 3.0 的筛出来，共 50 处 14 组。
+   其中「深底 + 深字」只有一组：rgb(41,41,41) on rgb(24,30,28) = 对比度 1.16，共 6 个节点：
+     4 个 .lo-sec__head h3 —— 「潜能与练度」「技能」「局内数值」「模组」
+     1 个 .lo-sec__note  ——「仅精锐干员装备 · 模组等级」
+   根因：regulation-dispatch20261110.css:742  .lo-detail .lo-sec { color:#292929 }
+         配合 :743  .lo-sec__head :is(h3,.lo-sec__note) { color: inherit }
+   ⇒ 标题与说明统统拿到 #292929（= rgb(41,41,41)）。
+   另外 44 处低对比度**全在技能条内部**（浅底浅字），A 项把底改深后自动消失，不单独改色。
+
+   皮肤 SKIN 的 h3 是 rgb(195,203,199)（可读，不属于「太黑」），本轮按用户「统一改成
+   rgb(35,159,145)」的口径一并改，保持五个区块标题一致。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail .lo-sec__head h3,
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-detail .lo-sec__head .lo-sec__note {
+  color: rgb(35, 159, 145);
+}
+
+/* ── D1+D2. 等阶分隔条：对齐到卡片块真实边界并放大（要求 ④）──
+   实测未改前（tier 1~6 完全一致）：
+     .material-tier           y 122.42 → 769.01   h 646.594
+     .material-tier__rail     y 122.42 → 769.01   w 138.641   ← 与容器同高
+     .material-tier__cards    y 122.42 → 769.01   padding-top 16.5028  padding-left 7.61667
+     实际卡片跨度             y 138.92 → 785.50                 ← 比 rail 低 16.5px
+     .material-tier__rail>img 盒 138.641 × 621.203 @ left −39.3528 / top −35.5444
+                              再 transform:scale(1.09,1.08) ⇒ 渲染 y 62.04 → 732.94
+   ⇒ 图片顶端高出卡片顶 76.88px、底端差 52.56px，这正是用户图三看到的样子。
+
+   根因两层：
+     ① .material-tier__cards 带 padding-top:16.5028px —— 来自 official-pages.css:17 的
+        .lo .lo-tgrid { padding: calc(13*var(--p)) 0 0 calc(6*var(--p)) }，把卡片整体下推，
+        而 rail 仍贴容器顶（flex + align-items:stretch）。
+     ② .material-tier__rail>img 被 regulation-dispatch20261110.css:455-460 强制
+        width:100% height:100% object-fit:fill transform:scale(1.09,1.08)，且 :226-232 用
+        left/top 把它拉出容器（超出 21.8% / 5.5%），盒子比容器还高。
+
+   D1：rail 是 flex item + position:relative，用相对位移下移 16.5028px、高度不动即可精确贴合，
+        卡片一根都不动。位移量写 calc(13*var(--p)) 与 :17 的 padding 同源，跟随视口缩放不漂。
+   D2：把 img 从「left/top 外拉 + scale」改成「inset:0 + 按贴图墨迹比例精确定位」。
+        选用 assets/ui/shopLevelSprite/shop_level_tag_N.png（这就是页面实际加载的那份，
+        150×595）。逐张测行/列 alpha 轮廓（阈值 = 该轴峰值 × 5%）：
+          tier 1/2/3/5/6  y 4.7059% → 100%     tier 4  y 4.7059% → 100%
+          tier 1/2/3      x 11.3333% → 100%    tier 4/5 x 10.6667% → 100%   tier 6 x 11.3333%
+        目标是让「墨迹上沿」正好落在卡片顶、「墨迹下沿」正好落在卡片底，
+        于是： height = 卡片块高 / 墨迹高占比，top = −(墨迹上沿占比 × height)。
+        取值：卡片块高 646.594 = 962.6×u，墨迹高占比 95.2941% ⇒ height = 1010.14×u，
+              top = −(4.7059% × 1010.14×u) = −47.54×u。
+        横向墨迹右沿是 100%（贴图右侧没有留白），原来的 −39.35px / +39.34px 外拉纯属多余，
+        改为 left:0 + width:100%，墨迹横向比原来略窄（约 −12%），符合「别糊到卡片上」。
+
+   ★ 这一组选择器**只命中 .lo-tmark__art**（等阶图）。盟约分隔条的直系子节点是
+     <span.dispatch-group-bond>，不会吃到这些规则。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .material-tier__rail {
+  top: calc(13 * var(--p));
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .material-tier__rail > img.lo-tmark__art {
+  left: calc(-67.42 * var(--dispatch-u));
+  right: auto;
+  top: calc(-47.21 * var(--dispatch-u));
+  bottom: auto;
+  width: calc(223.45 * var(--dispatch-u));
+  max-width: none;
+  height: calc(1003.21 * var(--dispatch-u));
+  max-height: none;
+  object-fit: fill;
+  transform: none;
+}
+
+/* ── D3. 按盟约分隔条（同样要求 ④）────────────────────────────
+   盟约分组的分隔条 DOM 与等阶不同：
+     <div class="lo-tgroup__bond material-tier__rail">
+       <img class="dispatch-group-bond">      ← 圆盘图标，绝对定位在 53% / 17.3%
+       <span>{盟约名}</span>
+     </div>
+   底图是 CSS background（bond_tag_bg.png，center/100% 100%），不是 <img>。
+   实测未改前：rail y 122.42 → 769.01，卡��跨度 y 138.92 → 785.50 ⇒ 同样是那 16.5028px 偏移，
+   D1 的相对位移对它同样生效（两者都带 .material-tier__rail）。
+   底图与圆盘都是**相对 rail 的百分比**，所以 D1 位移后自动跟随，无需另写规则；
+   这里只补一条：把底图也放大到覆盖新的整个 rail 高度（原来它只铺满 646.6px 的旧盒）。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .material-tier[data-bond] .material-tier__rail {
+  background-size: 100% 100%;
+}
+
+
+/* ── D4. 单行分组：分组高度跟随实际行数（要求 ④ 的最后一段）────
+   regulation-dispatch20261110.css:439-445 把 .material-tier 的高度写死成两行：
+     height: calc(2 * var(--dispatch-row) + 12 * var(--dispatch-u))   → 实测 646.594px
+   .material-tier__cards 的 grid-template-rows 也写死 repeat(2, var(--dispatch-row))。
+   于是「调和」这种只有 1 张卡的盟约组，卡片只占 138.9 → 458.2（319.2 高），
+   而分隔条仍拉满 138.9 → 785.5 ⇒ 底端空出 327.36px，违反「最低处对齐下方卡片最低处」。
+
+   修法：用 :has() 按实际卡片数收紧分组高度与行模板 —— 只影响单行组，双行组一字不动。
+   行高 319.234px = 475.35×u（= --dispatch-row 472u + 5u 的实际行高差，以 --dispatch-row 表达更稳），
+   这里直接用 calc(var(--dispatch-row)) 与单行 gap 0 复现，不写死像素。 */
+/* ★ 注意：.material-tier__cards 的**直接子节点**是 div.lo-op.lo-card-slot，
+   .lo-card 只是它内部的那层卡面（loadout.js:354-355 的 lo-op / :356 的 lo-card）。
+   ★ 2026-11-28：这里的 `:has(… :only-child)` 已换成显式类 `.is-one-slot`（`:has()` 被
+   test/client-static.test.js:1384 禁用 —— Firefox ESR 115 / Safari < 15.4 解析错误）。
+   该类由 js/screens/loadout.js DeckView 的 `oneSlotGroup(g)`（:534-547）算出，定义是
+   `itemsOf(g).length === 1 && !(!filtered && diySlots.some(s => s.tier === g.tier))`，
+   与「.material-tier__cards 里恰好一个 .lo-card-slot」严格等价：那个盒子的直接子节点只来自
+   `itemsOf(g).map(DeckCard)` 与（未筛选时才有的）`DiyDeckCard`，而后者是 button.lo-op--diy、
+   不带 lo-card-slot 类；dispatchGroups 也从不产出空分组。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .material-tier.is-one-slot {
+  height: var(--dispatch-row);
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .material-tier__cards.is-one-slot {
+  grid-template-rows: var(--dispatch-row);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════════
+   E. 第 104 轮（需求方 2026-11-26 图1 / 图2 / 图3 五项）
+   ══════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── E1. 等阶分隔条：裁掉「右边和下边多出来的一圈」，并把本体重定位到卡片区 ──
+   用户原话：「这个分隔条是大了它右边和下边的一圈，裁剪到合适的样子，再调整这个分割条的位置」。
+
+   ★ 实测（六张 shop_level_tag_N.png 逐张，150×595）：
+     · alpha>0 的包围盒是**整张图 0,0→149,594 全满** ⇒ 那圈灰雾是贴图里真实的低透明度像素，
+       不是盒子溢出。`overflow` 根本裁不掉它，只能①裁到容器边界 或 ②在图片自身上 clip。
+       而 rail 同时是盟约 rail 的类名（regulation:446），给容器加 overflow 会连带切掉
+       .dispatch-group-bond 圆盘与 bond_tag_bg 底图 ⇒ 必须走 ②：clip-path 只裁这张 img。
+     · 覆盖率≥50% 的**本体**包围盒：六张完全同构 x 41..124 / y 36..566。
+       于是右侧光晕占宽 (150−125)/150 = 16.6667%、下侧占高 (595−567)/595 = 4.7059%，
+       写成百分比即与像素尺寸无关（deck 目录下 2/3 档实为 152×600，也照样成立）。
+
+   ★ 几何全部用**百分比**，不用 --dispatch-u：
+     本体横向占图宽 0.56（= 125/150 − 41/150），要它正好铺满 205u 宽的 rail ⇒
+       width  = 1/0.56                = 178.5714% of rail
+       left   = −(41/150) × 178.5714% = −48.8095% of rail
+     本体纵向占图高 0.892437（= 567/595 − 36/595），要它正好铺满 rail 高 ⇒
+       height = 1/0.892437            = 112.0528% of rail
+       top    = −(36/595) × 112.0528% = −6.7795% of rail
+     ⇒ 左/右缘对齐 rail 两侧、上/下沿对齐卡片区首行顶 / 末行底，且**单行组（调和）自动跟随**，
+       不必像 D2 那样把两行高度写死成 1003.21u。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .material-tier__rail > img.lo-tmark__art {
+  clip-path: inset(0 16.6667% 4.7059% 0);
+  left: -48.8095%;
+  right: auto;
+  top: -6.7795%;
+  bottom: auto;
+  width: 178.5714%;
+  max-width: none;
+  height: 112.0528%;
+  max-height: none;
+  object-fit: fill;
+  transform: none;
+}
+
+/* ── E2. 删掉那圈「很浅很细的绿色线条框」 ─────────────────────────────
+   用户原话：「它出现了两个选择框：一个是有特色的灰白框，一个是很浅很细的绿色线条框，把绿色线条框删除」。
+   来源是 :668 的 `.lo .lo-deck .lo-op.is-sel .lo-op__card { outline: 1px solid #53dcb5; outline-offset: -1px }`
+   （原版 regulation-dispatch20261110.css:28-31 的色值，本仓 :668 把它改挂到真正带 is-sel 的 .lo-op 上）。
+   特异度 (0,5,0) > :668 的 (0,4,0) ⇒ 稳定胜出。 */
+.lo .lo-deck .lo-op.is-sel .lo-op__card { outline: 0 none; }
+
+/* ── E3. 灰白选择框：放大到白线精确罩住整张卡片 ───────────────────────
+   用户原话：「再调整放大一下灰白框，罩住这整张干员卡片」。
+
+   ★ :661 那条 `.lo .lo-deck .lo-op__card::after { content: none }` **没生效** ——
+     它是 (0,3,0)，被 :21 的 `.lo .lo-op.is-sel .lo-op__card::after` (0,4,0) 压过，
+     实测 computed content 仍是 ""。这里用 (0,5,0) 重新接管，并按贴图白线的真实位置定位。
+
+   ★ 贴图 img_char_card_select_outline.png 是 172×292，白线实测在
+     x 3.4884%–90.6977% / y 4.7945%–92.4658%（白线并非贴图最外沿，外沿还有一圈留白）。
+     要令白线四边正好落在卡片四边：
+       width  = 1/(0.906977−0.034884) = 114.667% 卡宽，left = −0.034884 × 114.667% = −4.000%
+       height = 1/(0.924658−0.047945) = 114.063% 卡高，top  = −0.047945 × 114.063% = −5.469%
+     全部百分比 ⇒ 与 398×472 的卡片尺寸解耦，缩放窗口也不跑位。
+     原来 :21 的 `inset: calc(-16 * --p)` 是拿 140×245 小卡标尺盲目外扩，实测偏到左上、右下没包住。 */
+.lo .lo-deck .lo-op.is-sel .lo-op__card::after {
+  content: "";
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  left: -4.000%;
+  top: -5.469%;
+  right: auto;
+  bottom: auto;
+  width: 114.667%;
+  height: 114.063%;
+  background: url(../../img/official/hub/ac/outer/shop/img_char_card_select_outline.png) 0 0 / 100% 100% no-repeat;
+}
+
+/* ── E4. 详情面板顶部「干员基础职业信息」放大 + 重排 ───────────────────
+   用户原话：「整个信息面板最顶端的干员基础职业信息放大一点，调整一下排版，现在太小了」。
+
+   ★ 实测胜出者（遍历 styleSheets + el.matches）：`.lo-dhead` 的 80px/minmax、padding 10px、
+     `.lo-dhead__name` 21px、`.lo-dhead__art` 80px **全部来自 regulation-dispatch20261110.css**
+     那两条同分规则；`.lo-dhead__en` 只有 8.46px（loadout.css:289 的 max(.13rem, 9px)，rem 基 84.63px）。
+     ⇒ 必须用完全相同的选择器形态，靠「加载更晚」稳定胜出（D1–D4 就是这么赢的）。
+
+   ★ 只写两列：`.lo-dhead` 在流内只有 __art / __info 两个子元素，第三个子元素
+     `.lo-dhead__reset` 是 position:absolute（loadout.css:297）不占列；写三列会多出一个空列。
+   ★ 不覆盖 aspect-ratio：loadout.css:281 已是 1 / 1.25，跟着 width 自动等比放大。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-dhead {
+  grid-template-columns: 108px minmax(0, 1fr);
+  padding: 13px 15px;
+  gap: 15px;
+  align-items: start;
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-dhead__art {
+  width: 108px;
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-dhead__info {
+  gap: 5px;
+  min-width: 0;
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-dhead__name {
+  font-size: 27px;
+  line-height: 1.15;
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-dhead__en {
+  font-size: 11px;
+  letter-spacing: .18em;
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-dhead__class {
+  font-size: 14px;
+  gap: 6px;
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-dhead__prof {
+  width: 18px;
+  height: 18px;
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-dhead__bonds {
+  gap: 6px;
+  margin-top: 4px;
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-bond {
+  font-size: 12px;
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-bond__icon {
+  width: 15px;
+  height: 15px;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════════════════
+   F. 第 107 轮（需求方 2026-11-26 三图三项）
+   ──────────────────────────────────────────────────────────────────────────────────
+   F1 等阶条左侧装饰污染上一阶干员的技能图标 ⇒ 裁掉左侧菱形链（见下「★ F1 实测」）
+   F2 按盟约分类时，分隔条中部那个盟约名要删掉 ⇒ rail 里的 <span> 不再绘制
+   F3 详情面板的「恢复默认」往上移、并压矮面板（见下「★ F3 实测」）
+   ══════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── F1. 等阶条：缩窄 rail，让左侧菱形链完整保留并让开干员技能图标 ────────
+   需求（2026-11-27，逐字）：「先把左侧那圈装饰恢复回来，再把它缩窄一些，不要让装饰碰到干员技能」。
+
+   ★ 之前那一版做错了：F1 曾用 clip-path 的第四个参数把贴图 x 0→41/150 那段
+     菱形装饰链**整段裁掉**（inset(0 16.6667% 4.7059% 27.3333%)），装饰因此消失。
+     那不是「缩窄」，是删除。本次改为**保留装饰 + 缩窄 rail**。
+
+   ★ 几何（rail 宽 W、E1 已把贴图铺成 178.5714% 宽、left −48.8095%）：
+       贴图左沿 = rail 左缘 − 0.488095 × W
+       装饰链占贴图 x 0→41/150，宽 0.2733333 × 1.785714 × W = 0.488095 × W
+     ⇒ 装饰右沿**恰好落在 rail 左缘**，即装饰完全位于 rail 左侧、宽度等于 0.488095 × W。
+     所以「缩窄 rail」对装饰是等比缩小，不是位移；只要缩 W，外伸量同步变小。
+
+   ★ 实测（1256×774，装饰右沿 − 上一阶末卡技能图标右沿，正值=让开）：
+       W=205u（原值）rail 100.58px 外伸 49.08px ⇒ **−38.19px 压住技能**（这就是污染）
+       W=160u        rail  78.02px 外伸 38.07px ⇒ +7.08px
+       W=150u        rail  73.16px 外伸 35.71px ⇒ **+17.14px**   ← 采用
+       W=145u        rail  70.72px 外伸 34.52px ⇒ +22.19px
+       W=140u        rail  68.29px 外伸 33.33px ⇒ +27.22px
+
+   ★ 为什么取 150u 而不是更窄：装饰链要看得见、不能被压成一条线；150u 时 rail 仍容得下
+     .lo-tmark__cnt 计数（实测 cntW 101.45 == scrollWidth 101，无溢出），且余量 17.14px
+     对 1256~1920 各档缩放都留得住（缩放口径 min(.0390625vw, .074vh) 是线性的）。
+
+   ★ 为什么必须补 margin-left=55u 把差额还回去：
+     .material-tier 是 flex 行（rail + cards）。rail 若只缩宽不补左边距，
+     卡片区会整体左移 55u，六档卡片位置全变 —— 那是另一个回归。
+     补 55u 后实测 cards.x 与改动前**逐档完全相同**（1256×774 下 tier2 恒为 1896.77）。
+
+   ★ 装饰恢复后仍然四边对齐：贴图本体（x 41→125 / y 36→567）与 rail 的偏差实测
+     dLeft 0 / dRight −0.01 / dTop +0.01 / dBottom 0，与缩窄前一致（E1 的百分比口径不变）。
+
+   ★ 作用域限定 :not([data-bond])：按盟约分组时 rail 里是 bond_tag_bg 底图 + 圆盘，
+     不吃这套等阶尺寸（原 F2 的盟约名隐藏逻辑保持不动）。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .material-tier:not([data-bond]) .material-tier__rail {
+  width: calc(150 * var(--dispatch-u));
+  margin-left: calc(55 * var(--dispatch-u));
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .material-tier__rail > img.lo-tmark__art {
+  clip-path: inset(0 16.6667% 4.7059% 0);
+}
+
+/* ── F2. 按盟约分隔条：去掉中部的盟约名 ──────────────────────────────────
+   DOM（loadout.js:537）：
+     <div class="lo-tgroup__bond material-tier__rail">
+       <img class="dispatch-group-bond">   ← 圆盘图标
+       <span>{盟约名}</span>              ← ★ 要删的这个
+     </div>
+   该 <span> 无类名、无既有样式，实测 position:static / display:block /
+   font-size 15.2333px，位于 rail 垂直中线（span 中心 462.2 = rail 中心 462.2）。
+   用 display:none 隐藏 —— 保留节点，alt 与 aria 语义不受影响，也不改 loadout.js。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .material-tier[data-bond] .material-tier__rail > span {
+  display: none;
+}
+
+/* ── F3. 详情面板：「恢复默认」上移 + 面板压矮 ───────────────────────────
+   ★ F3 实测（坑：它**不是** absolute）：
+     loadout.css:297 写的是 position:absolute，但 material-layout-fixes.css:31 里
+       .material-allocation .lo-dhead__reset{position:static;grid-column:1/-1;justify-self:end;margin-top:4px}
+     (0,2,0) 且 index.html 在 :75 加载、official-pages 在 :84 才加载 —— 但 specificity
+     更低的两类选择器 (0,2,0) vs loadout.css 的 (0,1,0)… 实测 computed 是 **position: static**，
+     即它已被拉回文档流、独占 grid 第二行：
+       .lo-dhead rows = 144px 34.45px  ⇒ 面板高 220.5px
+       reset 盒子 y 314.7 / 高 30.5 / 宽 103.4 / font-size 12.69px
+       信息区底 291.3 ⇒ reset 在其下方 23.4px 处单独占一行
+
+   ★ 需求「往上移 + 缩矮」：把它改回绝对定位钉在右上角（行内），
+     面板随即从 220.5px 降回「一行 art + 两行 info」的自然高度。
+     ★ 高度必须用同一套 min() 口径，否则 (0,2,0) 那条仍在生效会把它压回 static：
+       这里用与其同层 (0,7,0) 的完整选择器链（含 .lo.material-allocation.
+       regulation-dispatch20261110[data-dispatch-tab="loadout"]）才能稳定压过 (0,2,0)。
+   ★ 点击可用性：reset 与 chip/name 同处 .lo-dhead__info 右侧，
+     info 右沿 524.6、reset 原来左沿 421.2 ⇒ 绝对定位后仍落在 info 上方；
+     但为不遮挡名字，右上角定位只覆盖 __chips 那一行（高 30.5 < chips 行高），
+     实测不重叠已单独验证。 */
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-dhead .lo-dhead__reset {
+  position: absolute;
+  top: 12px;
+  right: 15px;
+  grid-column: auto;
+  justify-self: auto;
+  margin-top: 0;
+  height: 26px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+.lo.material-allocation.regulation-dispatch20261110[data-dispatch-tab="loadout"] .lo-dhead {
+  grid-template-rows: auto;
+  padding-bottom: 13px;
+}
+

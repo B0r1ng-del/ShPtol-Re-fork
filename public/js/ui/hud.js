@@ -2,8 +2,10 @@
 // kills n/m / boss HP bar), LP tower, match-info and enemy-preview buttons (centre, bracket frame);
 // 7-segment countdown with gauge and the 准备就绪 toggle (right).
 // The two 🔍 buttons follow the official HUD bindings (research 09 §2.1 / §6.2 item 3):
-//   left  btn_check_player  — mint [🔍] opens the 本局信息 dialog (ui/enemyDrawer.js; its 敌方情报 tab is the secondary
-//                             enemy list); in the pen view it becomes [🔍◀◀] (btn_check_player_back) and returns the camera;
+//   left  btn_check_player  — mint [🔍] opens the FULL-SCREEN 确认本局信息 (ui/enemyDrawer.js MatchInfoScreen: the
+//                             briefing's two columns plus a white-box X at the top right; the old small dialog and its
+//                             敌方情报 tab are gone — the enemy list is the orange magnifier's panel, ui/enemyInfoPanel.js);
+//                             in the pen view it becomes [🔍◀◀] (btn_check_player_back) and returns the camera;
 //   right btn_check_enemy   — amber [🔍▶▶] pans the camera to the enemy preview pen (休整期 only); in the pen view (and
 //                             outside prep) it is the grey [🔍] (btn_check_enemy_unfold) — pressing it in the pen returns too.
 // Official sprites (local ui/battle extraction) when installed, CSS look-alikes otherwise.
@@ -42,7 +44,12 @@ import { hotkeyLabelOf } from './settings.js';
 import { t, tParts, N_ } from '../../../shared/i18n.js';
 import { UnofficialMark, ruleLine } from './pluginTag.js';
 import { modComponent } from './modComponents.js';
+// 第 28 轮 · 顶栏原生 packet 渲染（可开关，默认关闭 → 走原 DOM 实现，作为回退）
+import { NativeTopBar, loadPacket, hudStatus, installTopBarFont } from './adapters/nativeTopBar.js';
+import { buildDataPatches } from './adapters/nativeTopBarBindings.js';
 import { TestMark } from './testConsole.js';
+// 第 105 轮 · 胶囊四态（原版节点树 + 曲线动画；?capsule4=0 退回旧 CSS 过场）
+import { CapsuleFourState, capsule4Enabled, TRI_TEXT, BOSS_TEXT, CAP_W } from './capsule/CapsuleFourState.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -86,11 +93,142 @@ export function SpectatorPill({ spectators, myId, isHost, onRemove }) {
 }
 
 /**
+ * 胶囊的**重播键**（第 109 轮）—— 决定四态引擎什么时候从头播一次。
+ *
+ * ★ 旧键是 `${phase}:${total}:${boss ? 'b' : 'n'}`，进局实测（MutationObserver 记 data-playkey /
+ *   data-play-count）暴露出两个缺陷，正好对上用户报的「重复播」：
+ *
+ *   实测序列（修前，同一局：回合 1 整备 → 作战 → 结算 → 回合 2 回合开始 → 整备）：
+ *     PREP::n         cnt 1     ← 进整备第 1 次
+ *     COMBAT::n       cnt 1     ← 作战开始（total 还没到）
+ *     COMBAT:4:n      cnt 2     ← ★ hud 到达，total 空 → 4，**同一阶段又播一次**
+ *     (同一 key 重挂载) cnt 3   ← ★ 原生顶栏重渲染把槽位重挂了一次
+ *     SETTLE:4:n      cnt 3/4   ← ★ 作战结束又播（结算不是新一屏）
+ *     ROUND_START:4:n cnt 4
+ *     ROUND_START::n  cnt 5     ← ★ total 被清空，**又一次**
+ *     PREP::n         cnt 6/7   ← ★ 整备再播 → 就是用户说的「进整备出现两次水壶」
+ *
+ *   ① **total 不能进键**：它是运行期才到的数，进阶段的第一帧恒为空，hud 一到就变
+ *      ⇒ 每个阶段都必然多播一次。数值变更是「③ 实时值就地更新」那条 effect 的活，不该重播。
+ *   ② **结算（SETTLE）不是新的一屏**：它沿用上一阶段的观感态（battle），画面应停在末帧。
+ *      旧键因 phase 变了而重播 ⇒ 作战结束、联防结束各多播一次。
+ *
+ * ★ 现在的键 = 观感态(tri) + BOSS 位 + 回合号：
+ *   · 同一阶段里 total/漏怪数怎么变都不重播；
+ *   · ROUND_START 与 PREP 都是 rest ⇒ **整备只播一次**；
+ *   · SETTLE 与 COMBAT/UNITE 同为 battle/coop ⇒ 键不变 ⇒ **结束不重播**；
+ *   · 换回合（回合号变）必然重播，符合「每回合一次休整入场」。
+ * @param {{ tri?:string, boss?:boolean }|null} model capsuleModel 的结果
+ * @param {string|undefined} phase
+ */
+export function playKeyFor(model, phase, prevKey = '') {
+  if (!model) return '';
+  // 结算/结束沿用上一态末帧：键**冻结在上一屏**（prevKey），不因 phase/tri 变化重播。
+  //   注意 SETTLE 时 capsuleModel 的 tri 已回落到 'battle' —— 联防(coup)→结算 若按 tri 算键，
+  //   键会从 coop:n 变 battle:n，依赖数组照样触发一次重播。所以这里必须交出 prevKey。
+  if (phase === PHASE.SETTLE && prevKey) return prevKey;
+  return `${model.tri}:${model.boss ? 'b' : 'n'}`;
+}
+
+/**
+ * 胶囊四态的**数据装配**（第 105 轮）。
+ *
+ * 抽出来是因为胶囊现在有**两个宿主**：
+ *   · 旧 DOM 顶栏 —— `PhaseCapsule`（?nativeHud=0 时的回退）
+ *   · 原生顶栏画布 —— `NativeTopBar` 的 group_mid_screen 槽位（默认路线）
+ * 两处必须喂**同一份**数值与文案，否则降级后就对不上了（演练/回归会给出两个结果）。
+ *
+ * ★ 绝不读数据文件里提取时的原值（'BOSS' / '12' / '+2'）—— 一律用实时数据。
+ * @param {{ phase?:string, bossHp?:any }} pub
+ * @param {{ boss?:any, resolved?:number, killed?:number, total?:number }} hud
+ * @param {number|null} miss 联防漏过来的敌人数（非 UNITE 传 null）
+ */
+export function capsuleModel(pub, hud, miss = null) {
+  const phase = pub?.phase;
+  const boss = isBossPhase(phase);
+  const frac = boss ? bossFrac(hud?.boss || pub?.bossHp || null) : null;
+  const cur = hud?.resolved ?? hud?.killed ?? 0;
+  const total = hud?.total;
+  const tag = boss ? t('敌方领袖') : phase === PHASE.UNITE ? t('联防') : t('作战');
+  const tri = boss ? 'battle' : phase === PHASE.UNITE ? 'coop' : isCombatPhase(phase) || phase === PHASE.SETTLE ? 'battle' : 'rest';
+  // ★ 只填数字：tag_miss 的底图 bg_miss_enemy.png（77×24）里**已经画好了跑者图标和 × 字符**，
+  //   再写 "×2" 会渲染成「× ×2」（实测截图确认）。原版 text_num 的 m_Text 也是纯数字。
+  // ★★ 但「漏怪」要不要显示是另一回事（用户报的 bug）：
+  //   trans_battle/tag_miss 的 m_Alpha 末帧是 1（[[2.3333,0],[2.4333,1]]），也就是说动画播完这组一定显现，
+  //   与原版运行时 SetActive 的开关无关 —— 本地提取的 act 恒为 true ⇒ 漏怪 0 也常驻一个空红框。
+  //   所以只有**真的漏了**（n > 0）才让整组显示；0 / null 一律整组压掉（底图自带 ×，只切文字会剩空框）。
+  //   miss 本身仍是「漏怪数」，调用方（原生画布 / DOM 顶栏）据此判断要不要留这个槽。
+  const missCount = Number.isFinite(miss) ? Math.max(0, Math.trunc(miss)) : null;
+  const showMiss = missCount != null && missCount > 0;
+  const mis = showMiss ? String(missCount) : '';
+  // 原版胶囊没有 tooltip / 百分比文字（BOSS 布局只有 text_num），但项目已有的两条语义不能丢：
+  // ① 联防跑者标签的 tooltip（missTip）；② BOSS 血量「活着的领袖绝不显示 0.0 %」（bossPctText）。
+  // 都挂在胶囊根节点上 —— 视觉与原版一致，语义走 title / aria-label。
+  const tip = !boss && phase === PHASE.UNITE && Number.isFinite(miss) ? missTip(miss) : '';
+  const bossPct = boss ? (frac == null ? t('敌方领袖') : bossPctText(frac)) : '';
+  // ★ 语义层（视觉零污染，走 theme.css 的 .sr-only：1×1 + clip）。
+  //   含：① 联防跑者标签 tooltip（MissTag）② BOSS 血量百分比（bossPctText，活着的领袖绝不显示 0.0%）。
+  //   两个宿主（DOM 顶栏 / 原生画布）都渲染这一份 —— 否则原生路线会把这两条既有语义丢掉。
+  const semantics = html`<span class="sr-only" data-testid="capsule-semantics">${
+    boss
+      ? html`<span class="bossbar__txt num">${bossPct}</span>`
+      : !boss && phase === PHASE.UNITE && showMiss ? html`<${MissTag} n=${missCount} />` : null
+  }</span>`;
+  return {
+    boss,
+    tri,
+    frac,
+    cur,
+    total,
+    bossPct,
+    semantics,
+    // 只有联防且真的有漏怪时才有跑者标签（其余情况 null，调用方据此决定要不要画）
+    miss: !boss && phase === PHASE.UNITE && Number.isFinite(miss) ? miss : null,
+    // ★ 漏怪标签整组（tag_miss，含底图）是否显示：只有真的漏了才显示（用户要求）。
+    //   false 表示「别画」—— 原版曲线末帧恒为 1，不显式关掉就常驻一个空红框。
+    showMiss,
+    title: boss ? `${t('敌方领袖')} ${bossPct}` : tip,
+    ariaLabel: boss ? `${t('敌方领袖')} ${bossPct} ${cur}/${total ?? '--'}` : null,
+    // ★ 重播键只由「观感态 + BOSS 位」决定（第 109 轮）—— phase / total 不进键，否则同一阶段会重播两次。
+    //   两个宿主（旧 DOM 顶栏与原生画布槽位）都从这里取，保证 ?nativeHud=0 时行为一致。
+    playKey: playKeyFor({ tri, boss }, phase),
+    hpFrac: boss ? frac : null,
+    text: {
+      [TRI_TEXT.restLabel]: prepCapsuleLabel(phase),
+      [TRI_TEXT.battleTag]: tag,
+      [TRI_TEXT.coopTag]: tag,
+      [TRI_TEXT.battleCur]: String(cur),
+      [TRI_TEXT.battleTotal]: total == null ? '' : String(total),
+      [TRI_TEXT.battleSplit]: '/',
+      [TRI_TEXT.coopCur]: String(cur),
+      [TRI_TEXT.coopTotal]: total == null ? '' : String(total),
+      [TRI_TEXT.coopSplit]: '/',
+      [TRI_TEXT.missBattle]: mis,
+      [TRI_TEXT.missCoop]: mis,
+    },
+    bossText: boss ? {
+      [BOSS_TEXT.tag]: t('敌方领袖'),
+      [BOSS_TEXT.num]: total == null ? '' : String(total),
+    } : null,
+  };
+}
+
+/**
  * Phase capsule: prep label, kills n/m (combat/unite), kills + boss HP bar (boss rounds).
  * @param {{ pub:any, hud:any }} props
  */
-export function PhaseCapsule({ pub, hud, miss = null }) {
+export function PhaseCapsule({ pub, hud, miss = null, width = null }) {
   const phase = pub?.phase;
+  // 第 105 轮：胶囊内动画整体换成原版四态（见 ui/capsule/）。?capsule4=0 可退回下面的旧实现。
+  if (capsule4Enabled()) {
+    const m = capsuleModel(pub, hud, miss);
+    return html`<${CapsuleFourState}
+      boss=${m.boss} tri=${m.tri} width=${width}
+      title=${m.title} ariaLabel=${m.ariaLabel} playKey=${m.playKey}
+      text=${m.text} bossText=${m.bossText} hpFrac=${m.hpFrac}
+      showMiss=${m.showMiss}
+    >${m.semantics}<//>`;
+  }
   if (isBossPhase(phase)) {
     // the battle on screen first: its snapshot carries the live pool (the local simulation's own damage on top of the
     // server's b.pool, or the server's 20 Hz stream); m.public.bossHp refreshes at ~1 Hz and lags the leader's death
@@ -111,7 +249,7 @@ export function PhaseCapsule({ pub, hud, miss = null }) {
         fallback=${html`<${Icon} name="sword" class="capsule__icon" />`} />
       <span class="capsule__kills num"><b>${hud?.resolved ?? hud?.killed ?? 0}</b>/${hud?.total ?? '--'}</span>
       ${phase === PHASE.UNITE ? html`<span class="capsule__tag">${t('联防')}</span>` : null}
-      ${phase === PHASE.UNITE && Number.isFinite(miss) ? html`<${MissTag} n=${miss} />` : null}
+      ${phase === PHASE.UNITE && Number.isFinite(miss) && miss > 0 ? html`<${MissTag} n=${miss} />` : null}
     </div>`;
   }
   return html`<div class="capsule capsule--prep" role="status">
@@ -314,7 +452,16 @@ export function liveLp(base, { phase, round, lp, statsLeaks = null, leaks = 0, c
   // both read 0/false without the switch, so `pending` is the plain min(lp, loss) the HUD always showed.
   const raw = pendingLoss(left != null ? left : leaks, cap);
   const pending = landed ? 0 : reverseLp ? -raw : Math.min(lp, Math.max(0, raw - Math.max(0, Number(shield) || 0)));
-  return { base: b, pending, shown: lp - pending, unite: phase === PHASE.UNITE && (pending > 0 || left != null), left };
+  // ★ 第 109 轮（用户任务 D）：漏怪标签（胶囊下方红框 tag_miss）要显示的数量 —— **与 LP 的 `left` 分开**。
+  //   原先胶囊只读 `left`，而 `left` 仅在 UNITE 且是 leaker 时才非 null ⇒ 作战阶段红框永远拿不到数字，
+  //   于是「漏了才显示」在作战期退化成「永远不显示」（子 agent C 复核时发现，D 只修了一半）。
+  //   作战期数量的正确来源就是本函数已经在用的 `leaks`（ownLeaks：本地 runner 的 state().leaks 与服务端
+  //   players[].pendingLp 取大者），它从敌人进蓝门那一刻就开始增长，正是用户说的「漏了几个」。
+  //   UNITE 仍优先用 `left`（已漏出的敌人还剩几个在场），否则退回 `leaks`。
+  //   结算落地（landed）后归零，避免红框在战后残留。
+  const missed = landed ? 0 : (left != null ? left : Math.max(0, Math.trunc(Number(leaks) || 0)));
+  // 作战期主生命值保持本阶段开始时的结算值；pending 只作为待结算损失展示。真实扣血仍由服务端结算。
+  return { base: b, pending, shown: reverseLp && !landed ? lp + raw : lp, unite: phase === PHASE.UNITE && (pending > 0 || left != null), left, missed };
 }
 
 /**
@@ -400,9 +547,9 @@ export function checkButtons({ pen, penAvail, infoOpen }) {
 }
 
 /** One official 🔍 button: the sprite when installed, a CSS look-alike (icon + chevrons) otherwise. */
-function CheckBtn({ sprite, cls, label, chev, on, disabled, onClick, testid }) {
+function CheckBtn({ sprite, cls, label, chev, on, disabled, onClick, testid, elRef = null }) {
   const url = localAsset('ui/battle', sprite);
-  return html`<button type="button" class=${cx(cls, 'tapx', url && 'has-sprite', chev && 'is-wide', on && 'is-on')}
+  return html`<button type="button" ref=${elRef} class=${cx(cls, 'tapx', url && 'has-sprite', chev && 'is-wide', on && 'is-on')}
       style=${url ? `--chk-sprite:url("${url}")` : ''} aria-label=${label} aria-disabled=${disabled ? 'true' : 'false'}
       data-sprite=${sprite} data-testid=${testid} onClick=${onClick}>
     ${url ? null : html`<${Icon} name="search" />${chev ? html`<span class="enemybtn__chev">${chev}</span>` : null}`}
@@ -486,7 +633,38 @@ export function PauseButton({ paused, busy = false, onToggle }) {
  *     `left` (a leaker in 联防): its enemies still standing — the capsule's ×N tag
  *   held: the HUD waits hidden under 协议启动！ — a phase change's capsule scene waits for it (useCapsuleFx)
  */
+/**
+ * 原生顶栏开关（第 28 轮）。
+ *
+ * 默认**开启**（原生顶栏）—— 这是默认路线。
+ * 回退到原 DOM 顶栏的方式（任一）：
+ *   · URL 加 `?nativeHud=0`
+ *   · localStorage `sp.nativeTopBar = '0'`
+ *   · 控制台 `window.__SP_NATIVE_TOPBAR__ = false`
+ * 强制开启：`?nativeHud=1` / `localStorage sp.nativeTopBar='1'` / `window.__SP_NATIVE_TOPBAR__ = true`
+ *
+ * ★ 之前的实现把默认值写成了「关闭」，结果直接打开普通地址看到的是旧版 —— 默认值反了。
+ *   「保留旧实现作回退」的正确含义是：默认走新实现，**需要时能降级**，不是平时关着。
+ * @returns {boolean}
+ */
+export function nativeTopBarEnabled() {
+  try {
+    if (globalThis.__SP_NATIVE_TOPBAR__ === true) return true;
+    if (globalThis.__SP_NATIVE_TOPBAR__ === false) return false;
+    const q = new URLSearchParams(globalThis.location?.search || '');
+    if (q.get('nativeHud') === '1') return true;
+    if (q.get('nativeHud') === '0') return false;
+    const pref = globalThis.localStorage?.getItem('sp.nativeTopBar');
+    if (pref === '0') return false;
+    return true;  // 默认：原生顶栏
+  } catch { return true; }
+}
+
 function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onReady, readyBusy, readyCount, playerCount, pen = false, penAvail = false, onPen = () => {},
+  // ★ 2026-11-27（橙镜面板）：敌方情报面板要贴在橙镜**正下方**，所以它必须知道按钮在视口里的真实矩形。
+  //   面板在 screens/game.js 里渲染（那层才有 pub/priv 与 setDetail），这里只负责把矩形量出来交上去。
+  //   量的是 offsetTop/Left/Width + getBoundingClientRect().bottom，不读任何样式常量 ⇒ 换分辨率不用改代码。
+  onEnemyAnchor = () => {},
   config = null, frozenAt = null, pause = null, live = null, spectator = false,
   spectators = null, myId = null, isHost = false, tools = null, onRemoveSpectator = null, room = null, held = false,
   crisis = null }) {
@@ -512,7 +690,94 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
   const fx = useCapsuleFx(phase, pub?.round, held);
   useEffect(() => { preloadCapsuleArt(); }, []);
   const onLeft = () => (pen ? onPen(false) : onDrawer('info'));
-  const onRight = () => (pen ? onPen(false) : penAvail ? onPen(true) : null);
+  /**
+   * 量出橙镜按钮的视口矩形，交给 screens/game.js 定位敌方情报面板。
+   * ★ 必须用 getBoundingClientRect（视口坐标），不能用 offsetLeft/offsetTop 累加 —— 顶栏有多层 transform/scale
+   *   （见 nativeScale），累加会算错。maxHeight = 视口底边到按钮下沿，让面板最多长到屏幕底就停（EnemyInfoPanel 自己
+   *   按 --einfo-max 撑高，内容少就收短）。
+   */
+  const measureEnemyBtn = (el) => {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return;
+    const r = el.getBoundingClientRect();
+    const vh = globalThis.innerHeight || 0;
+    onEnemyAnchor({ top: r.bottom, left: r.left, width: r.width, maxHeight: vh > 0 ? Math.max(0, vh - r.bottom - 12) : null });
+  };
+  const btnRightRef = useRef(null);
+  const onRight = () => {
+    if (pen) { onPen(false); return; }   // 敌方场地里再按一次 = 返回玩家战场
+    if (!penAvail) return;
+    measureEnemyBtn(btnRightRef.current);
+    onPen(true);
+  };
+
+  // ── 原生顶栏（第 28 轮，开关见 nativeTopBarEnabled）─────────────────────────
+  // 数据全部来自本组件**已经算出**的变量，不引入新数据源、不改任何游戏状态。
+  const useNative = nativeTopBarEnabled();
+  const [pkt, setPkt] = useState(null);
+  // ★ 视口尺寸要跟着窗口变化重算 —— 只在挂载时算一次的话，
+  //   窗口缩放后 scale 仍是旧值（实测 1440×810 下仍用 1.2694，应在 1.125），顶栏会明显偏大。
+  const [vp, setVp] = useState(() => ({ w: globalThis.innerWidth || 1280, h: globalThis.innerHeight || 720 }));
+  useEffect(() => {
+    if (!useNative) return undefined;
+    const onResize = () => setVp({ w: globalThis.innerWidth || 1280, h: globalThis.innerHeight || 720 });
+    globalThis.addEventListener?.('resize', onResize);
+    return () => globalThis.removeEventListener?.('resize', onResize);  // 卸载时清理，避免重复绑定
+  }, [useNative]);
+  const nativeScale = vp.h / 720;
+  useEffect(() => {
+    if (!useNative) return undefined;
+    installTopBarFont();   // 原生顶栏专用字体，仅在这里注入
+    let alive = true;
+    loadPacket().then((j) => { if (alive) setPkt(j || null); });
+    return () => { alive = false; };  // 卸载后不再 setState，避免重复渲染告警
+  }, [useNative]);
+
+  const nativeData = useNative && pkt
+    ? buildDataPatches(pkt, {
+      pub, priv, hud,
+      // ★ lp 用 liveLp 算出的 **shown**（已落地的生命值），不是原始 priv.lp ——
+      //   原生顶栏中间那个数字按线上语义应是「当前值」。
+      lp: Number.isFinite(live?.shown) ? live.shown : lp,
+      shield: Number(priv?.lpShield) || 0,
+      // ★ loss 之前写死 0 ⇒ `_loseHpGrp` 永远 active:false，红色 −N 从不出现，
+      //   表现为「生命数没有随着敌人进蓝门实时减去」。真实来源是 liveLp 的 pending
+      //   （敌人在战斗中漏进蓝门、尚未结算的扣血量；结算落地后会自动归零，不会重复扣）。
+      loss: Number.isFinite(live?.pending) ? live.pending : 0,
+      // ★ 作战期隐藏左右两个放大镜：
+      //   packet 里 btn_check_player / btn_check_enemy 的 active 恒为 true、7 个 status 都不管它们，
+      //   所以从准备期到作战期一直显示（线上也有同样的问题）。这里按用户要求在**进入作战后**关掉。
+      hideMagnifier: isCombatPhase(phase) || isBossPhase(phase) || phase === PHASE.SETTLE,
+      // ★ 第 109 轮（任务 D）：这里原先取 `live.left`，而 left 只在 UNITE 是 leaker 时非 null
+      //   ⇒ 作战阶段恒为 0，红框永远不出现。改用 liveLp 新增的 `missed`（作战期=已漏数，UNITE=在场剩余数）。
+      miss: !boss && Number.isFinite(live?.missed) ? live.missed : 0,
+    })
+    : null;
+  // ★ 胶囊组切换（休息 ⇄ 敌人计数）在 packet 里只是 `active` 瞬切，没有过渡。
+  //   这里给出「本帧该显示哪一组 + 是否是切换帧」的信息，由 NativeTopBar 加动画类名。
+  const capsuleGroup = hudStatus(phase) === 'hud_rest' || hudStatus(phase) === 'hud_rest_settled'
+    ? 'rest' : 'battle';
+  // 按钮点击：packet 的 buttons 只给节点 id，交互由本地既有 handler 提供（不改协议）
+  const nativeClicks = useNative && pkt?.buttons ? {
+    [pkt.buttons.left]: onLeft,
+    [pkt.buttons.right]: onRight,
+  } : null;
+  // ★ 胶囊内容槽（第 105 轮）：原生画布里 group_mid_screen 是 482×56，正好等于四态引擎的设计空间，
+  //   所以把这一层的**内容**换成原版四态动画，盒子（位置/尺寸/缩放）仍由 packet 的 RectTransform 决定。
+  //   数据装配与旧的 DOM 顶栏共用 capsuleModel —— 两个宿主喂同一份数值，降级后不会对不上。
+  //   ?capsule4=0 / localStorage sp.capsule4='0' → capSlot 为 null，退回 packet 原本画的三组静态胶囊。
+  const capModel = useNative && capsule4Enabled()
+    ? capsuleModel(pub, hud, !boss && Number.isFinite(live?.missed) ? live.missed : null)
+    : null;
+  // ★ 胶囊重播键（第 109 轮）：只在「观感态真的换了一屏」时才变
+  //   （旧键含 phase 与 total，两者都会在同一阶段里变——详见 playKeyFor 的注释）。
+  // ★ prevCapKeyRef 记住**最后一个非结算态**的键：SETTLE 期间键冻结在它上面（见 playKeyFor）。
+  const prevCapKeyRef = useRef('');
+  const nextCapKey = capModel ? playKeyFor(capModel, phase, prevCapKeyRef.current) : '';
+  if (capModel && phase !== PHASE.SETTLE) prevCapKeyRef.current = nextCapKey;
+  const capSlot = capModel ? { ...capModel, playKey: nextCapKey, w: CAP_W } : null;
+  // ★ 必须传设计宽度 482：槽位本身已在 800×156 画布内，整条画布由 NativeTopBar 的
+  //   transform:scale(视口高/720) 放大。若这里传 null，组件会量到**已缩放后**的高度（56×N）
+  //   再算 scale= N，导致二次缩放（胶囊被放大 N 倍并溢出槽位）。
   return html`<header class=${cx('gtop', pen && 'is-pen')}>
     <div class="gtop__left">
       <${Button} variant="danger" size="lg" square=${true} icon="exit" onClick=${onExit} aria-label=${t('离开')} title=${t('离开 / 暂离')} class="gtop__exit tapx" />
@@ -528,7 +793,32 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
       </div>
     </div>
 
-    <div class="gtop__center">
+    ${useNative && pkt && nativeData ? html`<div class="gtop__center gtop__center--native" data-native-topbar="1"
+        style=${{
+          // ★ 父级必须是**满宽**，原生画布才能像线上一样用 `left:50%` + `translateX(-50%)` 居中。
+          //   之前这里写死成 `800*scale ≈ 1015.56px`（想给放大后的画布留占位），
+          //   结果父级只有 1015 宽 ⇒ 画布的 `left:50%` 只按 1015 算（507.78），
+          //   整体比线上右移 59.5px（实测 x=507.77 vs 线上 448.22）。
+          //   线上 `.native-hud-center` 的父级就是整宽 `.gtop`（1912），这里必须一致。
+          width: '100%',
+          // ⚠ 高度不跟着 scale 放大：原生画布是 transform:scale 出来的**视觉**放大，
+          //   布局盒仍按设计高 156。若这里也给 198，.gtop 整条会被撑到 215px 并与右侧元素错位。
+          height: `${pkt.viewport?.height || 156}px`,
+          position: 'relative',
+          pointerEvents: 'none',
+          // ★ 不再给负 marginTop。
+          //   `-.2rem` 在根字号 84.63px 下等于 **−16.9px**，会把整个原生画布连同顶栏抬到视口外
+          //   （实测 y=−16.92，而线上 `.native-hud-center` 是 y=0）—— 这就是「顶栏整体上移」。
+          //   线上把画布直接挂在 `.gtop` 下并用 `top:0`，本地这层容器只需把自身位置交还给 gtop。
+          marginTop: '0',
+          top: '0',
+        }}>
+      <${NativeTopBar} packet=${pkt} pub=${pub} status=${hudStatus(phase)} scale=${nativeScale} phase=${phase}
+        patches=${nativeData} onNodeClick=${nativeClicks} capSlot=${capSlot} />
+      ${/* 原生画布只画中栏；放大镜的展开态、词条预览仍用本地元素（它们不在 packet 定义里） */''}
+      ${crisis && Array.isArray(crisis.tags) && crisis.tags.length
+        ? html`<span class="gtop__tags" data-testid="cc-tags-preview"><${CrisisTagStrip} crisis=${crisis} /></span>` : null}
+    </div>` : html`<div class="gtop__center">
       ${/* 本局词条预览（需求方 2026-11-13）：改成顶栏左侧常驻预览，挂在「本局信息」放大镜的**左边**，
              与放大镜同一套 frame 样式（同高、同一层）。原来的右侧数字按钮随之移除。 */''}
       ${crisis && Array.isArray(crisis.tags) && crisis.tags.length
@@ -551,7 +841,7 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
           </div>
         </div>
         <div class=${cx('gtop__cap', fx.kind && `is-fx-${fx.kind}`)} key=${`cap${fx.seq}`}>
-          <${PhaseCapsule} pub=${pub} hud=${hud} miss=${!boss && Number.isFinite(live?.left) ? live.left : null} />
+          <${PhaseCapsule} pub=${pub} hud=${hud} miss=${!boss && Number.isFinite(live?.missed) ? live.missed : null} />
           ${fx.kind && fx.kind !== 'enter' ? html`<${CapsuleScene} kind=${fx.kind} />` : null}
         </div>
         <div class="gtop__half gtop__half--r">
@@ -563,10 +853,10 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
       <span class="gtop__frame gtop__frame--r">
         <${Tooltip} text=${btn.right.tip} placement="bottom">
           <${CheckBtn} sprite=${btn.right.sprite} cls=${cx('enemybtn', btn.right.grey && 'is-grey')} label=${btn.right.label}
-            chev=${btn.right.grey ? null : '▶▶'} disabled=${btn.right.grey && !pen} onClick=${onRight} testid="check-enemy" />
+            chev=${btn.right.grey ? null : '▶▶'} disabled=${btn.right.grey && !pen} onClick=${onRight} testid="check-enemy" elRef=${btnRightRef} />
         <//>
       </span>
-    </div>
+    </div>`}
 
     <div class="gtop__right">
       ${/* 「本局词条」入口已移到左侧放大镜左边（需求方 2026-11-13），这里不再放。 */''}

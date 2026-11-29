@@ -352,11 +352,23 @@ describe('§20.15 the strip and the popup say whose bonds they show', () => {
     assert.ok(!hasClass(r2, 'is-other') && r2.props['data-owner'] == null);
     assert.ok(![...walk(mine)].some((v) => hasClass(v, 'bstrip__owner')));
   });
-  test('a teammate without bonds: "name 尚未激活盟约" with the tag', () => {
+  test('a teammate without bonds: an empty strip that still says whose it is, and no dashed 部署干员 hint', () => {
+    // 需求方（第72轮）删掉了「BONDS 部署干员以激活盟约」这个虚线提示框：盟约圆盘区域一直显示，空态就是一条真正的
+    // 空条（bondStrip.js 的 !sorted.length 分支）—— 保留 .bstrip / is-other / data-owner / aria-label 的结构，
+    // 这样一旦有成员圆盘就地出现，不需要元素换壳。所以：文字不再有，署名与无障碍标签仍在。
     const v = BondStrip({ bonds: [], owner: 'AI·煌', onOpen() {} });
-    assert.match(textOf(v), /AI·煌 尚未激活盟约/);
-    assert.ok([...walk(v)].some((x) => hasClass(x, 'bstrip__owner')));
-    assert.match(textOf(BondStrip({ bonds: [], onOpen() {} })), /部署干员以激活盟约/);
+    const root = [...walk(v)].find((x) => hasClass(x, 'bstrip'));
+    assert.ok(root, 'still a .bstrip');
+    assert.ok(hasClass(root, 'is-other'), 'still the watched teammate\'s');
+    assert.equal(root.props['data-owner'], 'AI·煌');
+    assert.equal(root.props['data-owner'] && root.props['aria-label'], 'AI·煌 的盟约');
+    assert.equal(root.props['data-empty'], '1', 'the empty strip says so for the stylesheet');
+    assert.doesNotMatch(textOf(v), /尚未激活盟约|部署干员以激活盟约/, 'the removed hint text is gone');
+    const mine = BondStrip({ bonds: [], onOpen() {} });
+    const own = [...walk(mine)].find((x) => hasClass(x, 'bstrip'));
+    assert.ok(own && !hasClass(own, 'is-other'));
+    assert.equal(own.props['aria-label'], '我的盟约');
+    assert.doesNotMatch(textOf(mine), /部署干员以激活盟约/);
   });
   test('the popup of a teammate\'s bond: "👁 name 的盟约", their count / layers, members from their board', () => {
     const id = ids[0];

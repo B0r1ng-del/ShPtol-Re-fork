@@ -25,6 +25,14 @@ import { sortedPlayers } from './gameLogic.js';
 import { data } from '../data.js';
 import { t, tName } from '../../../shared/i18n.js';
 import { sentText } from './lang.js';
+// 第 25 轮 · 悬赏界面试点（线上 0.4.3 皮肤层）。
+// ⚠ 原生外壳（nativeAutocheUi.js:212 NativeChoiceLayout / :229 NativeChoiceCard）**本轮不接**：
+//   它依赖线上 0.4.3 的整套主题链（regulationNativeChoice20261114 → regulationBattleTheme → 音频/媒体/Spine），
+//   完整依赖闭包 79 个文件、本地缺 42 个。实测直接接上去 `.native-choice-card` 高度为 0、卡片塌成空白白块
+//   （证据：_audit/bounty-after-01.png）。按「能适配就不重构、不显示假数据」的要求，退回本地原本就能正确
+//   渲染的 DOM 卡片。要接原生外壳，必须先批准那 42 个文件的依赖闭包。
+import { resolveGroupView } from './adapters/bountyAdapter.js';
+import { installBountySkin } from './adapters/bountySkin.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -148,6 +156,8 @@ export function armedCard(armed, sp, o) {
 export function ChoiceOverlay(props) {
   const { sp, myId, solo, busyIdx = null, onPick } = props;
   const [sel, setSel] = useState(null);
+  // 悬赏皮肤层：挂载时注入一次（幂等，只在悬赏浮层真正出现时才发生，不影响其他页面）。
+  useEffect(() => { installBountySkin(); }, []);
   const armed = armedCard(sel, sp, { myId, solo, busyIdx });
   // a selection whose card cannot be picked any more (taken, the turn moved on, a pick in flight) is dropped
   useEffect(() => { if (sel != null && armed == null) setSel(null); }, [sel, armed]);
@@ -192,6 +202,9 @@ export function spMarks(sp, { solo }) {
  */
 export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = null, total = null, armed = null, onTap = () => {}, onConfirm = () => {}, onDisarm = () => {}, onRandom = null }) {
   if (!sp) return null;
+  // 我据以渲染的那一份：本地无分队语义 ⇒ 恒等 sp（见 adapters/bountyAdapter.js）。
+  // 统一走 resolveGroupView 而不直接读 sp.groups：将来本地若补分队，这里不用改。
+  const view = resolveGroupView(sp);
   const fam = data.get('choices')?.families?.[sp.family] || null;
   const rawFam = data.getRaw('choices')?.families?.[sp.family] || null;
   const players = new Map(sortedPlayers(pub).map((p) => [p.playerId, p]));
@@ -211,6 +224,9 @@ export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = nu
   const timed = personal ? pub?.deadline > 0 : !solo && !sp.untimed;
   const armedCardRec = armed != null ? sp.cards.find((c) => c && c.idx === armed) : null;
   const armedName = armedCardRec ? resolveSpCard(armedCardRec, sp.family).name : null;
+  // ⚠ 决策顺序**不在浮层里画**：本地原设计把它放在队伍面板上（teamPanel.js 的 team__spmark
+  //   is-done / is-turn，由 game.js 传 spMarks=spMarks(sp,{solo})），test/ui/sp-draft-look.test.js:61
+  //   明写「the order lives on the team panel」。曾经试过在浮层里补一条 .spov__order，属重复实现，已撤回。
   // a press anywhere but a card or the confirm button drops the selection
   const onDown = (e) => {
     if (armed == null) return;
@@ -245,15 +261,15 @@ export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = nu
           ${timed ? html`<${Countdown} deadline=${pub?.deadline} total=${total ?? undefined} size="md" />` : null}
         </div>
       </header>
-      <div class=${cx('spov__grid', sp.cards.length <= 3 && 'spov__grid--3')}>
-        ${sp.cards.map((card) => {
+      <div class=${cx('spov__grid', view.cards.length <= 3 && 'spov__grid--3')}>
+        ${view.cards.map((card) => {
           const r = resolveSpCard(card, sp.family);
           const taker = card.takenBy ? players.get(card.takenBy) : null;
           const can = cardPickable(sp, card, { myId, solo, busyIdx });
           const busy = pickBusy(busyIdx, card, mine);
           const isArmed = can && armed === card.idx;
           const takerName = taker ? (card.takenBy === myId ? t('你') : taker.name) : null;
-          return html`<button key=${card.idx} type="button" class=${cx('spcard', `spcard--${r.kind}`, (card.takenBy || card.soldOut) && 'is-taken', card.takenBy === myId && 'is-mine', can && 'is-pickable', isArmed && 'is-armed', busy && 'is-busy')}
+          const legacy = html`<button key=${card.idx} type="button" class=${cx('spcard', `spcard--${r.kind}`, (card.takenBy || card.soldOut) && 'is-taken', card.takenBy === myId && 'is-mine', can && 'is-pickable', isArmed && 'is-armed', busy && 'is-busy')}
               aria-busy=${busy ? 'true' : undefined} aria-pressed=${can ? String(isArmed) : undefined} disabled=${!can} onClick=${() => can && onTap(card.idx)}
               aria-label=${isArmed ? t('{name}，已选中，再次点击确认', { name: r.name }) : takerName ? t('{name}，{takerName}已选择', { name: r.name, takerName }) : r.name} title=${`${r.name}\n${richTextPlain(r.desc)}`}>
             <span class="spcard__glow" aria-hidden="true"></span>
@@ -274,6 +290,12 @@ export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = nu
             ${isArmed ? html`<span class="spcard__confirm" role="status"><span class="spcard__cbox"><${Icon} name="check" /></span><b>${t('确认选择')}</b><small>${t('再次点击')}</small></span>` : null}
             ${busy ? html`<span class="spcard__busy" role="status">${t('选择中')}</span>` : null}
           </button>`;
+          // 原生外壳（NativeChoiceCard）**本轮不接**：本地缺少线上 0.4.3 的整套主题链
+          // （regulationNativeChoice20261114 → regulationBattleTheme → 音频/媒体/Spine，闭包 42 个文件本地都没有），
+          // 实测 `.native-choice-card` 高度为 0、卡片塌成空白白块（见 _audit/bounty-after-01.png）。
+          // 按用户要求「能适配就不重构、不显示假数据」：这里保留本地原本就能正确渲染的 DOM 卡片，
+          // 不用塌掉的原生外壳顶替。外壳要接，必须先批准那 42 个文件的依赖闭包。
+          return legacy;
         })}
       </div>
     </div>

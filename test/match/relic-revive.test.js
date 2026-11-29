@@ -245,11 +245,23 @@ test('时光之末：首领整备复活重新配对，保留旧阵容并进入�
     const owner = h.ps('p_0'), target = h.ps('p_1');
     grantRelic(owner, ID);
     const piece = target.acquireChess([...h.m.pool.entries.keys()][0]);
-    const uid = piece.uid;
     kill(target);
     h.m.startRound(h.m.gd.bossRound); h.runToPhase('PREP');
+    // The revival hands out 【时光之末】's four supplies plus the roster the player died with. 盟约禁用 (config.bans)
+    // can leave the surviving bond with a single card in the pool, so those four supplies may merge into an elite with
+    // the survivor — a legal mechanic — which retires the survivor's uid. Assert what the mechanic guarantees (the
+    // supplies arrive, nothing is lost to a merge) rather than a specific uid.
+    const before = target.allChess();
+    const beforeCopies = before.reduce((n, p) => n + p.poolCopies, 0);
     assert.equal(h.m.handle(owner.playerId, request()).ok, true);
-    assert.ok(target.find(uid));
+    const after = target.allChess();
+    const afterCopies = after.reduce((n, p) => n + p.poolCopies, 0);
+    assert.ok(after.length > before.length, 'the revival restored a roster');
+    // Conservation rather than a uid: the survivor's copy comes back plus the four supplies (1 + 4). When the pool has
+    // only one card left for that bond the four supplies are the same operator, so three of them merge into an elite —
+    // a legal mechanic that keeps the copy total intact and simply retires the plain cards' uids.
+    assert.equal(afterCopies - beforeCopies, 5, 'the survivor plus four 干员 supplies arrived, no copy vanished');
+    for (const p of after) assert.ok(p.poolCopies >= 1, `every restored card holds its copies (${p.id})`);
     assert.equal(h.m.bossWaves.flatMap((g) => g.players).length, 3);
     h.invariants();
     for (const ps of h.m.order) { ps.resolveTemp(); ps.setReady(true); }

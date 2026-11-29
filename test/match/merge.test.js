@@ -285,7 +285,16 @@ test('consume-on-equip built-ins: 盟约之币 funds, 随身身份牌 layers, �
   assert.ok(!ps.find(coin.uid));
   const tag = giveItem(m, ps, 'chess_item_1_04_e_b');
   m.handle('p_0', { t: 'g.equip', itemUid: tag.uid, targetUid: a.uid });
-  for (const b of DATA.chess[id].bonds) assert.equal(ps.layers[b], 6, `${b} +6 layers (无需激活)`);
+  // ★ 只断言「本局存在的盟约」—— 物品走的是 ctx.pieceBonds（bondsMeta.js 的 memberBonds + hasBond 过滤），
+  //   它按 gd.bond(id) 剔掉本局未启用的内容包盟约（例如 packRhine 默认关闭时的 rhineShip）。
+  //   原先照 DATA.chess[id].bonds 全量断言，一旦 chessOfTier(2) 挑到只带 rhineShip 的赫默就误报；
+  //   第 114 轮方案 A 改了卡池顺序后正好挑到它，才暴露出这条断言口径不对（代码行为是对的）。
+  const bondIds = DATA.chess[id].bonds.filter((b) => m.gd.bond(b));
+  assert.ok(bondIds.length > 0, `${id} carries at least one bond this match knows`);
+  for (const b of bondIds) assert.equal(ps.layers[b], 6, `${b} +6 layers (无需激活)`);
+  for (const b of DATA.chess[id].bonds.filter((x) => !m.gd.bond(x))) {
+    assert.equal(ps.layers[b], undefined, `${b}: not a bond of this match, so it never gets layers`);
+  }
   const hr = giveItem(m, ps, 'chess_item_6_08_e_a');
   m.handle('p_0', { t: 'g.equip', itemUid: hr.uid, targetUid: a.uid });
   assert.equal(ps.deployCap, 9);
@@ -335,10 +344,27 @@ test('item merge with a full visible bench: the golden item waits in the overflo
   ps._detach(ps.find(twin.uid));
   ps._detach(ps.find(keep.uid));
   carrier.items.push(keep, twin);
-  const fill = chessOfTier(1).filter((c) => m.pool.has(c));
-  for (let i = 0; ps.hand.some((p) => p == null); i++) give(m, ps, fill[i]);
-  const fill2 = chessOfTier(2).filter((c) => m.pool.has(c));
-  for (let i = 0; ps.temp.some((p) => p == null); i++) give(m, ps, fill2[i], 'temp');
+  // ★ 只靠单一阶次可能填不满 —— 手牌 10 格但某一阶在本局可用干员可能不足 10（本局池剔除了 8 个被禁盟约
+  //   的干员，tier1 剩 8 个）。原先 fill[8] 会取到 undefined，报 'unknown chess undefined'。
+  //   改为按阶次依次取、跨阶补满；仍取不满就说明池子真不够，直接断言出来而不是抛 undefined。
+  const tierPool = (t) => chessOfTier(t).filter((c) => m.pool.has(c));
+  const filler = (from = 1) => {
+    const out = [];
+    for (let t = from; t <= 6; t++) for (const c of tierPool(t)) if (!out.includes(c)) out.push(c);
+    return out;
+  };
+  const fill = filler(1);
+  let fi = 0;
+  while (ps.hand.some((p) => p == null)) {
+    assert.ok(fi < fill.length, 'enough fillers for the hand');
+    give(m, ps, fill[fi++]);
+  }
+  const fill2 = filler(1);
+  let f2 = 0;
+  while (ps.temp.some((p) => p == null)) {
+    assert.ok(f2 < fill2.length, 'enough fillers for the temp slots');
+    give(m, ps, fill2[f2++], 'temp');
+  }
   ps.recompute();
   const got = ps.acquireItem('chess_item_1_02_e_a', { source: 'grant' });
   assert.ok(got && got.id === 'chess_item_1_02_e_b', 'the merge produced the golden item');

@@ -271,7 +271,7 @@ export function keyOf(s) {
 export function themeOfEnemy(key, enemies = null) {
   const e = enemies?.[keyOf(key)];
   // Shared-pool troops retain the faction that actually supplied this round's spawn.
-  const chosen = key && typeof key === 'object' && key.mods?.trainingFaction;
+  const chosen = key && typeof key === 'object' ? /** @type {any} */ (key).mods?.trainingFaction : null;
   if (FACTION_THEMES[chosen] && e?.contractTrainingTags?.includes(chosen)) return FACTION_THEMES[chosen];
   // Generated affiliations take precedence over the old ID-prefix fallback.
   const type = (e?.contractTrainingTags || []).find(t => FACTION_THEMES[t]);
@@ -368,9 +368,13 @@ export function electTheme(spawns, { strict = false, enemies = null, dominant = 
 /**
  * 决定这一场放哪个主题 —— **C 方案的三层优先级**就实现在这里。
  *
- * @param {{ declared?: unknown, spawns?: ReadonlyArray<{ key?: unknown }>|null }} o
+ * @param {{ declared?: unknown, spawns?: ReadonlyArray<{ key?: unknown }>|null,
+ *   strict?: boolean, enemies?: any, dominant?: boolean }} o
  *   `declared`: 关卡自己声明的(`waves.json` 的 `bgm`)。它优先。
  *   `spawns`:   这一场的出场敌人(家族兜底用)。
+ *   `strict`:   只认"确实是主题名"的声明,不做家族兜底(试听/排查用)。
+ *   `enemies`:  敌人表(themeOfEnemy 的第二参)。
+ *   `dominant`: 家族兜底时取"数量最多"的那个家族,而不是第一个命中的。
  * @returns {{ theme: string|null, source: 'declared'|'family'|null }}
  *   `source` 说明是**哪一层**给出的答案 —— 排查"为什么放的是这首"时就看它。
  */

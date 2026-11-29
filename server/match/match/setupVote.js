@@ -91,7 +91,8 @@ export class MatchSetupVote {
       const rng = createRng(deriveSeed(this.seed, `reroll-setup:${this.setupRevision + 1}`));
       const setup = setupMatchWaves(this.gd, rng, null, this.arcSeed);
       const stage = setup.stageId ? this.gd.stage(setup.stageId) : null;
-      const bans = drawDisabledBonds(this.gd, rng);
+      // the rerolled opening must count seats the same way the opening did (coreUnder12 below twelve 座位)
+      const bans = drawDisabledBonds(this.gd, rng, { seats: this.order.length });
       const pool = new SharedPool(this.gd, { banned: bans.banned });
       if (!pool.entries.size) throw new Error('rerolled chess pool is empty');
       const off = new Set([...bans.drawn, ...bans.staticOff]);

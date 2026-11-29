@@ -210,8 +210,12 @@
   .spov__desc, .spov__sub { font-size: max(.12rem, 9px); }
   .spov__turntxt { font-size: max(.16rem, 11px); }
   .spov__turntxt .icon { width: max(.18rem, 12px); height: max(.18rem, 12px); }
-  /* 旧卡片网格使用单列回退；原始画布由自己的横屏三列布局管理。 */
-  .spov:not(:has(.spov__native-canvas)) .spov__grid, .spov__squads { grid-template-columns: minmax(0, 1fr) !important; }
+  /* 旧卡片网格使用单列回退；原始画布由自己的横屏三列布局管理。
+     ★ 2026-11-28: 原为 `.spov:not(:has(.spov__native-canvas)) .spov__grid` —— `.spov__native-canvas` 的唯一
+     渲染点 nativeAutocheUi.js:226(NativeChoiceLayout) 从未被任何模块 import(choiceOverlay.js:29「原生外壳本轮不接」)，
+     永远不会出现在 DOM 里 ⇒ `:not(:has(…))` **恒真**，等价于不带条件，故直接去掉该伪类。
+     `:has()` 另被 test/client-static.test.js:1384 禁用(Firefox ESR 115 / Safari < 15.4 解析错误)。 */
+  .spov__grid, .spov__squads { grid-template-columns: minmax(0, 1fr) !important; }
   .spcard { min-width: 0; }
   .spcard__title { font-size: max(.18rem, 12px); }
   .spcard__desc { font-size: max(.13rem, 9px); }

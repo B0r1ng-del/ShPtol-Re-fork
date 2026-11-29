@@ -81,9 +81,9 @@ export function MatchEnemies({ pub, gd, idScope = 'brief' }) {
           ${bossEnemy ? html`<${Img} src=${enemyIconUrl(m, boss.enemyKey)} class="brief-boss__img" fallback=${html`<span class="brief-boss__q">?</span>`} />`
             : html`<span class="brief-boss__q">?</span>`}
         </div>
-        <span class="brief-boss__tag">${t('敌方领袖')}</span>
       </div>
       <div class="brief-boss__text">
+        <span class="brief-boss__tag">${t('敌方领袖')}</span>
         <h2 class="brief-boss__name">${boss?.name || bossEnemy?.name || t('未知领袖')}</h2>
         <span class="brief-boss__when">${tParts('第 {r} 回合 · 最终攻势', { r: html`<b class="num">${mode?.bossRound ?? pub.lastRound ?? 14}</b>` })}</span>
         ${Array.isArray(boss?.abilities) && boss.abilities.length ? html`<ul class="brief-boss__abil">

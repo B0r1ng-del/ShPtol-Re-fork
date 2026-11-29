@@ -67,11 +67,15 @@ describe('四.2 Forge 工坊跳转按钮', () => {
     assert.match(lobby, /data-testid="forge-link"/, '按钮有可测的标识');
   });
 
-  test('the button lives in the lobby top bar (需求方 2026-10-24: 大厅顶栏)', () => {
+  // 用户 2026-11-29：工坊与玩法说明从顶栏搬到左下角成就统计右侧竖排（120×45，隔 10px）。
+  // 原来这条钉的是「顶栏工具组 .topbar__tools 之后 2000 字符内出现 lobby-forge」，搬迁后改为钉新容器。
+  test('the button sits beside the achievement card, not in the top bar (用户 2026-11-29)', () => {
     const lobby = read('public/js/screens/lobby.js');
-    const at = lobby.indexOf('topbar__tools');
-    assert.ok(at > 0, '顶栏工具组');
-    const tail = lobby.slice(at, at + 2000);
-    assert.match(tail, /lobby-forge/, '按钮在工具组里');
+    // 按真实标签找，不按裸字符串 —— 名字在文件上方注释里也会出现，indexOf 会先命中注释。
+    const at = lobby.indexOf('<div class="home-ach-tools">');
+    assert.ok(at > 0, '成就统计右侧的工具容器（标签本身）');
+    const tail = lobby.slice(at, at + 1200);
+    assert.match(tail, /lobby-forge/, '按钮在成就统计右侧的容器里');
+    assert.doesNotMatch(lobby, /class="topbar__tools"/, '顶栏里不再有工具组（免得留一个空盒子白占 grid 缝）');
   });
 });

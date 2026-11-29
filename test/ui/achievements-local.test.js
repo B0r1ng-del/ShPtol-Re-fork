@@ -121,7 +121,12 @@ test('大厅左栏接上了入口卡，点开是面板', () => {
   // screens/stats.js 的 AchievementDialog —— ui/achievements.js 那一对（AchievementEntry/Panel）已不再被大厅引用。
   const lobby = read('public/js/screens/lobby.js');
   assert.match(lobby, /function AchievementCard\(\{ onOpen \}\)/);
-  assert.match(lobby, /<\$\{AchievementCard\} onOpen=\$\{\(\) => setAchOpen\(true\)\}/);
+  // ★ 2026-11-28（第 117 轮）：原来这条断言锁死字面量 `onOpen=${() => setAchOpen(true)}`，
+  //   但 test/ui/lobby-layer-exclusive.test.js:79 明令禁止这个字面量（「achievement 必须走 openAch」）。
+  //   两条契约互斥，且**基线里这条就是红的**。收敛点的写法与 openSweep / openAcct 一致才是设计意图，
+  //   故这里改为断言「接线走收敛点 openAch」，并在下面单独验证 openAch 确实会 closeLayers + 开面板。
+  assert.match(lobby, /<\$\{AchievementCard\} onOpen=\$\{openAch\}/);
+  assert.match(lobby, /const openAch = \(\) => \{ closeLayers\(\); setAchOpen\(true\); \};/);
   assert.match(lobby, /import \{ AchievementDialog, useStatsOpen \} from '\.\/stats\.js';/);
   assert.match(lobby, /achOpen \? html`<\$\{AchievementDialog\} onClose=\$\{/);
 });

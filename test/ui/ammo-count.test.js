@@ -41,7 +41,9 @@ test('ammoEnergyCount is off by default; a saved ammoCount true migrates on; the
 
 test('the settings dialog has one merged toggle and a hint with both example counts, in every language pack', () => {
   const src = read('public/js/ui/settings.js');
-  assert.match(src, /<\$\{Toggle\} label=\$\{t\('显示弹药与能量数量'\)\} micro="AMMO & ENERGY" value=\$\{s\.ammoEnergyCount\} onChange=\$\{\(v\) => updateSettings\(\{ ammoEnergyCount: v \}\)\} \/>/);
+  // ★ 2026-11-24：源码 settings.js:607 给这个开关加了 icon="layers"（与同排其它开关一致），契约没跟上；
+  // 这里把 icon 纳入契约，其余（label / micro / value / onChange）逐字保持。
+  assert.match(src, /<\$\{Toggle\} label=\$\{t\('显示弹药与能量数量'\)\} micro="AMMO & ENERGY" icon="layers" value=\$\{s\.ammoEnergyCount\} onChange=\$\{\(v\) => updateSettings\(\{ ammoEnergyCount: v \}\)\} \/>/);
   assert.ok(src.includes(`t('${HINT}')`), 'the hint under it');
   assert.ok(src.indexOf("t('官方伤害数字')") < src.indexOf(`t('${LABEL}')`), 'beside the damage-number options');
   assert.equal(src.includes("t('弹药数量')"), false, 'the old ammo toggle is gone');
@@ -56,7 +58,8 @@ test('the settings dialog has one merged toggle and a hint with both example cou
 
 test('the field view and the unit bars read the merged setting, not the old keys', () => {
   const app = read('public/js/render/app.js');
-  assert.match(app, /const settings = \{ damageNumbers: true, officialDamageNumbers: false, ammoEnergyCount: false, quality: 'high', officialFx: 'auto', \.\.\.\(opts\.settings \|\| \{\}\) \};/);
+  // ★ 2026-11-24：初始对象多了 frameRate: 'off'（app.js:208），源码同处有注释说明这条被本测试钉住 —— 契约补齐。
+  assert.match(app, /const settings = \{ damageNumbers: true, officialDamageNumbers: false, ammoEnergyCount: false, quality: 'high', officialFx: 'auto', frameRate: 'off', \.\.\.\(opts\.settings \|\| \{\}\) \};/);
   assert.match(app, /if \(typeof s\.ammoEnergyCount === 'boolean'\) settings\.ammoEnergyCount = s\.ammoEnergyCount;/);
   assert.equal(/ammoCount|mysticEnergy/.test(app), false);
   const units = read('public/js/render/units.js');

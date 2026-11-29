@@ -1,5 +1,5 @@
 /* Settings follow the owner's light terminal reference; all overrides are dialog-scoped. */
-.settings-veil.modal{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);overflow:hidden;padding:0;background:#202724bd;backdrop-filter:blur(12px)}
+.settings-veil.modal{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);overflow:hidden;padding:0;background:#202724bd;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 .settings-modal.modal__box{--text-hi:#282e31;--text-md:#424b50;--text-lo:#576268;--text-dim:#707a7e;--mint-400:#086f97;--mint-500:#087aa7;--line:#9ba3a83d;--line-2:#9ba3a870;width:100%;max-width:none;height:100dvh;max-height:100dvh;min-height:0;overflow:hidden;border:0;border-radius:0;background:linear-gradient(110deg,#e0e3e4ec,#f4f5f3f5);box-shadow:none;color:#303638;color-scheme:light;animation:modal-fade .18s ease-out}
 .settings-modal.brackets::before,.settings-modal.brackets::after,.settings-modal>.modal__stripe,.settings-modal>.modal__head{display:none}
 .settings-modal>.modal__body{display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden;padding:0;color:inherit}
@@ -55,7 +55,7 @@
 .assistant-dialogue{scale:var(--home-ui-scale,1);transform-origin:bottom left;max-height:45%;overflow-y:auto}
 .assistant-interact:disabled{cursor:default;opacity:1}
 /* Update notice: charcoal reading area, subdued Rhodes ship watermark, fixed black acknowledgement bar. */
-.notice-veil.modal{background:#090d10ae;backdrop-filter:blur(7px)}
+.notice-veil.modal{background:#090d10ae;-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
 .notice-modal.modal__box{height:min(720px,90dvh);max-height:90dvh;border:1px solid #b7b9b6;background:#292c2c;color:#f1f1eb;box-shadow:0 20px 90px #0008;--text-hi:#f3f3ee;--text-md:#dedfdc;--text-lo:#d4d6d3;--text-dim:#aab2af}
 .notice-modal.brackets::before,.notice-modal.brackets::after,.notice-modal>.modal__stripe,.notice-modal>.modal__head{display:none}
 .notice-modal>.modal__body{padding:0;flex:1;min-height:0;display:flex;overflow:hidden}

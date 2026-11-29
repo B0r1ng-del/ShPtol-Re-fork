@@ -1057,17 +1057,88 @@ export function statusTexture(key) {
   return k ? fxAtlas().tex['st_' + k] || null : null;
 }
 
+
+
+/**
+ * Redraw every cached item texture in place once the official cardLevel bitmaps finish decoding.
+ *
+ * itemTexture is synchronous and its result is cached by key, so the very first call (before the
+ * images are ready) legitimately draws the object without its tier badge. Without this pass the
+ * badge would only appear on items bought afterwards — the first hand would stay bare forever.
+ * Called from ensureChipImages()'s onload, next to refreshTierChips().
+ */
+export function refreshItemBadges() {
+  for (const [, a] of _itemArgs) {
+    if (!a.canvas) continue;
+    const c = a.canvas.getContext('2d');
+    c.clearRect(0, 0, a.canvas.width, a.canvas.height);
+    const S = a.canvas.width;
+    const col = '#' + (a.color >>> 0).toString(16).padStart(6, '0');
+    if (a.img && a.img.width) {
+      const pad = 10;
+      const sc = Math.min((S - pad * 2) / a.img.width, (S - pad * 2) / a.img.height);
+      const w = a.img.width * sc, h = a.img.height * sc;
+      const x = (S - w) / 2, y = (S - h) / 2;
+      c.save(); c.shadowColor = col; c.shadowBlur = 16; c.globalAlpha = 0.9;
+      try { c.drawImage(a.img, x, y, w, h); } catch { /* ignore */ }
+      c.restore();
+      try { c.drawImage(a.img, x, y, w, h); } catch { /* ignore */ }
+    }
+    // ★ 徽标必须画在 img 条件之外：首次 itemTexture 往往是「只有 URL、没有 img」
+    //   （图片在异步 image() 里才到），若嵌在上面那个 if 里，第一只手牌永远没有徽标。
+    drawTierPip(c, S, a.color, a.tier);
+    // ★ 必须显式标脏：PIXI 不会监视 canvas 内容变化，不标脏就永远显示首帧
+    const t = a.tex;
+    if (t) { try { t.baseTexture.update(); } catch { /* ignore */ } }
+  }
+}
+
 // =============================================================================================================
 // Tier chips (roman numerals), backdrop
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
 let _chips = null;
 
+/* r70④：局内干员头顶等阶改由官方 cardLevel 位图渲染（与商店卡片同一套资源口径）。
+   45x45 正方、四角透明、主体约占 96%，所以按 contain 等比绘进 64x44 的 chip 单元，
+   四周留白与原手绘版一致，不拉伸变形。图片未就绪时保留手绘罗马数字，首帧不会空白。 */
+const CHIP_LEVEL_URL = (n) => `/assets/ui/shopCard/cardLevel/cardLevel_${n}.png`;
+const _chipImgs = new Map();   // n -> HTMLImageElement（仅存已成功 decode 的）
+let _chipImgsAsked = false;
+
+function ensureChipImages() {
+  if (_chipImgsAsked || typeof Image !== 'function') return;
+  _chipImgsAsked = true;
+  for (let n = 0; n <= 6; n++) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      _chipImgs.set(n, img);
+      refreshTierChips();   // 原地重绘 ⇒ 已发出去的 chip 一起换成位图
+      refreshItemBadges();  // 道具顶上的等阶徽标同样要补画（首帧时图还没 decode 好）
+    };
+    img.onerror = () => { /* 保持手绘回退 */ };
+    img.src = CHIP_LEVEL_URL(n);
+  }
+}
+
 function drawChips(c, w, h) {
+  ensureChipImages();
   c.clearRect(0, 0, w * 7, h * 2);
   for (let g = 0; g < 2; g++) for (let t = 1; t <= 6; t++) {
     const x = t * w, y = g * h;
     c.save();
+    const img = _chipImgs.get(t);
+    if (img) {
+      // 官方位图：等比 contain 居中，保持原留白比例
+      const boxW = w - 6, boxH = h - 6;
+      const s = Math.min(boxW / img.width, boxH / img.height);
+      const dw = img.width * s, dh = img.height * s;
+      c.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+      c.restore();
+      continue;
+    }
+    // 回退：手绘罗马数字牌（图片未就绪 / 加载失败）
     roundRect(c, x + 3, y + 3, w - 6, h - 6, 7);
     const grad = c.createLinearGradient(0, y, 0, y + h);
     if (g) { grad.addColorStop(0, '#ffe27a'); grad.addColorStop(1, '#d99a00'); }
@@ -1298,25 +1369,89 @@ export function shadowTexture() {
   return _shadow;
 }
 
-/** Item pedestal composite (icon in a rounded frame coloured by tier), keyed by resolved icon URL, never item id. */
+/**
+ * Item art: **the object itself, standing on the ground** — not a framed icon.
+ *
+ * The old version painted a rounded plate (dark fill + tier-coloured 5px stroke + 12px glow) and
+ * drew the art inside it. The user rejected that twice: 「购买后还是一个图标的样式，而不是本身素材」 /
+ * 「我想要的效果如图2一样」 — in the official mode a hand item on the prep board is the
+ * extracted trap sprite at full bleed, with only its contact shadow beneath it.
+ *
+ * So the frame is gone. What remains is:
+ *   ① a tier-coloured **rim glow** painted BEHIND the art (kept, because the tier must stay readable
+ *      now that the plate no longer carries it — same colour source, same TIER_COLORS table);
+ *   ② the art itself at full bleed, contain-fitted, **no clipping frame**;
+ *   ③ a small tier pip in the top-left corner (the rank badge the user asked for: 「在他们头上也加入等阶图标」).
+ *
+ * The sprite keeps the same 128×128 canvas and the same anchor, so every layout number in
+ * ItemView (scale = p.s * 0.62, anchor 0.5/1, bounds()) stays valid.
+ */
+
+/**
+ * The tier badge over a hand item (用户要求：道具「头上也加入等阶图标」，并指定用
+ * `H:/QQ_bot/_re/ark_icons_cardlevel` 那套官方位图 —— 即项目里已在用的
+ * `/assets/ui/shopCard/cardLevel/cardLevel_<n>.png`，与干员头顶 chip 同一口径)。
+ *
+ * ★ 与 drawChips 共用同一份预热好的图片缓存（_chipImgs / ensureChipImages），
+ *   不重复加载。图片未就绪时**不画**（而不是回退手绘罗马数字：道具牌上没有地方
+ *   放一个失真的替代品，缺图时就只显示物件本体，下一帧图到了自然补上）。
+ *
+ * 位置：128 画布的左上角，与旧边框牌的角位一致，读起来像「道具的铭牌」。
+ */
+function drawTierPip(c, S, color, tier) {
+  ensureChipImages();
+  const n = Math.max(0, Math.min(6, Math.round(Number(tier) || 1)));
+  const img = _chipImgs.get(n);
+  if (!img || !img.width) return;   // 还没 decode 好：先不画，等 onload 后重绘
+  // 顶边居中（用户原话「道具顶上的等阶图标」；官方道具的徽标就压在物件上沿正中）
+  const box = 46;                   // 徽标外框（128 画布上的 px）
+  const pad = 2;
+  const sc = Math.min((box - pad * 2) / img.width, (box - pad * 2) / img.height);
+  const dw = img.width * sc, dh = img.height * sc;
+  const x = pad;                    // 贴左（用户：「道具等阶标，刚才放在左侧挺好的」）
+  const y = pad;                    // 贴顶
+  c.save();
+  // 淡淡的暗底，保证浅色徽标在亮物件上也读得出（不描边，避免又变成「图标牌」）
+  c.shadowColor = 'rgba(0,0,0,0.55)';
+  c.shadowBlur = 6;
+  c.drawImage(img, x, y, dw, dh);
+  c.restore();
+}
+
 const _items = new Map();
-export function itemTexture(url, img, color) {
-  const k = `${url}|${img ? 1 : 0}|${color}`;
+/** item 参数表：k -> { url, img, color, tier }，cardLevel 图片就绪后据此原地重绘 */
+const _itemArgs = new Map();
+export function itemTexture(url, img, color, tier) {
+  const k = `${url}|${img ? 1 : 0}|${color}|${tier || 1}`;
   let tex = _items.get(k);
   if (tex) return tex;
   const P = PIXI();
   const S = 128;
   const canvas = makeCanvas(S, S);
   const c = canvas.getContext('2d');
+  _itemArgs.set(k, { url, img, color, tier, canvas, get tex() { return _items.get(k); } });
   const col = '#' + (color >>> 0).toString(16).padStart(6, '0');
-  c.save(); c.shadowColor = col; c.shadowBlur = 12;
-  roundRect(c, 14, 14, S - 28, S - 28, 16); c.fillStyle = '#101517'; c.fill(); c.restore();
-  roundRect(c, 14, 14, S - 28, S - 28, 16); c.lineWidth = 5; c.strokeStyle = col; c.stroke();
   if (img && img.width) {
-    const sc = Math.min((S - 40) / img.width, (S - 40) / img.height);
-    try { c.drawImage(img, S / 2 - (img.width * sc) / 2, S / 2 - (img.height * sc) / 2, img.width * sc, img.height * sc); } catch { /* ignore */ }
+    // contain-fit with a small inset so the rim glow has room to bloom
+    const pad = 10;
+    const sc = Math.min((S - pad * 2) / img.width, (S - pad * 2) / img.height);
+    const w = img.width * sc, h = img.height * sc;
+    const x = (S - w) / 2, y = (S - h) / 2;
+    // ① rim glow behind the art — same colour as the tier, no plate under it
+    c.save();
+    c.shadowColor = col;
+    c.shadowBlur = 16;
+    c.globalAlpha = 0.9;
+    try { c.drawImage(img, x, y, w, h); } catch { /* ignore */ }
+    c.restore();
+    // ② the art again, sharp on top (the glow pass alone is fuzzy)
+    try { c.drawImage(img, x, y, w, h); } catch { /* ignore */ }
+    // ③ tier pip, top-left — 用户要求「在他们头上也加入等阶图标」
+    drawTierPip(c, S, color, tier);
   } else {
-    c.fillStyle = col; c.font = 'bold 44px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('?', S / 2, S / 2 + 2);
+    // no art yet: a neutral silhouette so the slot is still visible while loading
+    c.save(); c.globalAlpha = 0.5; c.shadowColor = col; c.shadowBlur = 12;
+    roundRect(c, 30, 30, S - 60, S - 60, 14); c.fillStyle = col; c.fill(); c.restore();
   }
   tex = P.Texture.from(canvas);
   _items.set(k, tex);

@@ -914,6 +914,12 @@
 }
 .diy-draft__row {
   --draft-tier: #d8b647;
+  /* ★ 2026-11-28: color-mix() 的等价 alpha 常量 —— test/client-static.test.js:1396-1399 要求同属性
+     在 color-mix() 声明之前有一条不回退的写法(Safari < 16.2 / Firefox ESR 115 无 color-mix())。
+     `color-mix(in srgb, #d8b647 33%, transparent)` ≡ `rgba(216,182,71,.33)` ≡ `#d8b64754`，
+     23% ⇒ .23*255 = 58.65 ⇒ `#d8b6473b`。纯色值换算，逐位等价。 */
+  --draft-tier-33: #d8b64754;
+  --draft-tier-23: #d8b6473b;
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(37px, 5.5vw, 115px);
   align-items: stretch;
@@ -924,6 +930,9 @@
 }
 .diy-draft__row[data-tier="6"] {
   --draft-tier: #f68a3a;
+  /* ★ 2026-11-28: 同上 —— `#f68a3a` 33% ⇒ `#f68a3a54`，23% ⇒ `#f68a3a3b`。 */
+  --draft-tier-33: #f68a3a54;
+  --draft-tier-23: #f68a3a3b;
   background: linear-gradient(90deg, #211e1bbb, #47312355);
 }
 .diy-draft__cards {
@@ -947,6 +956,7 @@
   color: #fff4c6;
   border-color: var(--draft-tier);
   box-shadow: inset 0 0 0 1px var(--draft-tier), inset 0 0 22px #ffce5340;
+  background-image: linear-gradient(var(--draft-tier-33), var(--draft-tier-23)), url('/assets/ui/native-diy-draft/card-back.png');
   background-image: linear-gradient(color-mix(in srgb, var(--draft-tier) 33%, transparent), color-mix(in srgb, var(--draft-tier) 23%, transparent)), url('/assets/ui/native-diy-draft/card-back.png');
 }
 .diy-draft__card .is-draft-unavailable .diy-native-card__select { opacity: .28; }
@@ -1035,8 +1045,8 @@
   gap: min(2.1vh, 22px); padding: 10px 16px 12px; overflow: auto; isolation: isolate;
   z-index: 2; color: #f4f1eb; background: radial-gradient(at center,#07090640,#040504d9 85%);
 }
-.diy-native-presets::before { content: ''; position: absolute; inset: 0; z-index:-1; backdrop-filter: blur(7px); pointer-events: none; }
-.diy-native-presets__close { position:absolute; right: 18px; top:12px; z-index:1; width:max(.54rem,34px); padding:0; border:0; background:none; }
+.diy-native-presets::before { content: ''; position: absolute; inset: 0; z-index:-1; -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); pointer-events: none; }
+.diy-native-presets__close { position:absolute; right: 18px; top:12px; z-index:1; width:max(.54rem,32px,calc(34px * var(--sp-ui, 1))); padding:0; border:0; background:none; }
 .diy-native-presets__close img {width:100%;height:auto;}
 .diy-native-presets__heading { text-align: center; }
 .diy-native-presets__heading h2 { display:flex; justify-content:center; align-items:center; gap:.06rem; margin:0; color:#ffb735; font-size:clamp(21px,2.75vw,40px); }

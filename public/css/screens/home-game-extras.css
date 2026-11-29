@@ -97,12 +97,13 @@
 
 /* ---- 3. 成就统计回到 game 原版尺寸，落地左下角（用户 2026-11-16） ----
    组件是 game 原版 AchievementCard（.hub-ach，lobby.css:266），原本宽高由 .hub-stage 的
-   网格决定；这里给它一个固定槽位，尺寸按 game 原版的 196×97 给（改前实测值）。 */
+   网格决定；这里给它一个固定槽位。
+   ★ 用户 2026-11-29：宽 196 → 210px（高度仍 97px）。 */
 .lobby-screen.lobby-home .home-ach-slot {
   position: absolute;
-  left: 3.2%;
+  left: 34px;
   bottom: 12.5%;
-  width: 196px;
+  width: 210px;
   height: 97px;
   z-index: 2;
 }
@@ -110,6 +111,59 @@
   width: 100%;
   height: 100%;
   margin: 0;
+}
+
+/* ---- 3b. 工坊 + 玩法说明：从顶栏搬到成就统计右侧竖排（用户 2026-11-29） ----
+   用户原话：「"工坊"和"玩法说明"移下来到成就统计的右侧竖向并列与成就统计隔10px，
+   两个ui统一设置x设为120px，y设为45px」——x 是宽、y 是高（用户当轮澄清）。
+   两枚 45px + 10px 缝 = 100px，比成就卡的 97px 高 3px ⇒ 按成就卡垂直中心对齐
+   （上下各溢 1.5px，视觉不可察；比强行压成 97px 更贴近「统一 120×45」的字面要求）。
+   ★ 必须 !important：components.css:1162 的 `.topbar__tools .btn--square` 用 --sq:.46rem
+     把这类方格按钮钉死在 40×40，且那条规则类数不低，这里不 !important 压不住。
+   ★ left 用 calc(3.2% + 210px + 10px) 跟随成就卡的百分比锚点：视口变宽时两者一起走，
+     10px 缝隙在任何宽度下恒成立（与「修 N」段同一手法）。 */
+.lobby-screen.lobby-home .home-ach-tools {
+  position: absolute;
+  left: calc(34px + 210px + 10px);
+  bottom: calc(12.5% + 48.5px - 50px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 2;
+}
+.lobby-screen.lobby-home .home-ach-tools > .lobby-forge,
+.lobby-screen.lobby-home .home-ach-tools > .guide-btn {
+  width: 120px!important;
+  height: 45px!important;
+  min-width: 120px!important;
+  max-width: 120px!important;
+  flex: 0 0 auto!important;
+  margin: 0!important;
+  padding: 0 8px!important;
+  box-sizing: border-box!important;
+  justify-content: center!important;
+  /* ★ 视觉统一：玩法说明原本是 btn--ghost（背景完全透明），浮在左侧人物立绘上几乎读不出来；
+     工坊是 btn--secondary（rgba(20,24,22,.9) 深底）。两者必须同一套底，否则并排像两个层级。
+     底色取成就卡 .hub-ach 的 rgb(12,17,16)，边框取它那条 rgba(220,230,226,.16) 细线。 */
+  background: rgb(12,17,16)!important;
+  background-image: none!important;
+  border: 1px solid rgba(220,230,226,.16)!important;
+  color: rgb(238,243,241)!important;
+  box-shadow: none!important;
+}
+.lobby-screen.lobby-home .home-ach-tools > .lobby-forge .icon,
+.lobby-screen.lobby-home .home-ach-tools > .guide-btn .icon {
+  width: 18px!important;
+  height: 18px!important;
+}
+/* ghost 变体的文字色被 components.css 压到 rgb(138,148,143)（低对比灰），在墨底上仍偏暗；
+   这里与工坊统一到同一档前景色，保证两枚按钮文字亮度一致。 */
+.lobby-screen.lobby-home .home-ach-tools > .guide-btn .btn__label{
+  color: rgb(238,243,241)!important;
+  font-size: calc(0.1550 * var(--t))!important;
+}
+.lobby-screen.lobby-home .home-ach-tools > .lobby-forge .btn__label{
+  font-size: calc(0.1550 * var(--t))!important;
 }
 
 /* ---- 4. 背景替换：入口按钮（演示版 home-tool 的位置，game 用 topbar 里的方形按钮） ---- */

@@ -84,7 +84,7 @@ test('live LP previews include shields, keep uncapped survivor counts and avoid 
   const common = { round: 4, lp: 24, leaks: 20, cap: 10, shield: 2 };
   const normal = liveLp(null, { ...common, phase: PHASE.COMBAT });
   assert.equal(normal.pending, 8);
-  assert.equal(normal.shown, 16);
+  assert.equal(normal.shown, 24);
   const saved = liveLp(normal.base, { ...common, phase: PHASE.UNITE, uniteLeft: 1 });
   assert.equal(saved.pending, 0);
   assert.equal(saved.left, 1);

@@ -770,7 +770,27 @@ function buildBackups(ctx, chess) {
       obtainable: !ch.isNotObtainable, powers, bonds: hit.length ? hit : [fallback],
     };
   }
-  return { units, tokens, diy: { slots, prototypes, locked, ownedPool, excluded, operators } };
+  // ★ 2026-11-28（第 117 轮·用户需求：主界面助理按星级折叠）：**全量** charId → 官方星级。
+  //
+  // 为什么不能靠 `units` / `chess` / `diy.operators` 拼：三张表合起来只覆盖 418 个助理里的 177 个
+  // （chess 119 + units 58 净增；diy.operators 一个也没多出），剩下 241 个是「有立绘、能当助理，但不在任何
+  // 棋池里」的干员 —— 主界面助理分区必须给它们也分星级，否则一半以上落在「未知」桶。
+  //
+  // 为什么用 `character_table`（官方表）而不是 `catalog.json`：catalog.json 只有 id/name/image/dialogues，
+  // 没有 rarity；而 character_table 的 `rarity` 就是官方的 TIER_N，与本文件 `rarityOf` 同一条口径。
+  //
+  // 为什么放在 `backups` 的**第 2 层**且值是数字：`tools/build-i18n.mjs` 只把 `units` 的第 2 层叶与
+  // `diy.operators` 的第 3 层叶当作可翻译的**名称**（build-i18n.mjs 那一行 `top` 判据），数字不会命中
+  // NAME_KEYS ⇒ 不进 i18n overlay、不进 names 投票，四个语言包一个字节都不变。
+  //
+  // 为什么是**全量 1392 条**而不是只存助理需要的 418 条：这张表是「官方干员星级」这一事实的唯一出口，
+  // 只存 418 条会让下一个消费者（名片、图鉴、任何按星级分组的界面）再次踩同一个坑。29 KB 换掉一整类 bug。
+  const charRarity = {};
+  for (const id of Object.keys(charTable).sort(naturalCmp)) {
+    const r = rarityOf(charTable[id]);
+    if (r) charRarity[id] = r;
+  }
+  return { units, tokens, charRarity, diy: { slots, prototypes, locked, ownedPool, excluded, operators } };
 }
 
 /**
@@ -3097,7 +3117,16 @@ function buildConfig(ctx, waves, stages, bands, chess, items) {
       color: `#${String(m.modeColor || '').replace(/^#/, '')}`, iconId: m.modeIconId, backgroundId: m.backgroundId || null,
       desc: m.desc, effectDescList: m.effectDescList || [], unlockText: m.unlockText || null,
       specialPhaseTime: m.specialPhaseTime,
-      activeBondIds: m.activeBondIdList || [], inactiveBondIds: m.inactiveBondIdList || [], inactiveEnemyKeys: m.inactiveEnemyKey || [],
+      activeBondIds: m.activeBondIdList || [],
+      // 本局禁用盟约 (静态) — EMPTY in every mode, which is what the live 10443 build ships: its
+      // mode_single_funny.inactiveBondIds is `[]` while the official table it was generated from still carries ten
+      // (2026-11-25 owner reference: v024's fixed list is the WRONG mechanism, 10443 is the right one). The official rule
+      // settles it in words — 「Ordinary modes draw these totals randomly; practice keeps fixed exclusions」 — and the
+      // practice exclusion is `bans.TRAINING = { 0, 0, 0 }` (nothing banned), not a per-mode bond list.
+      // So the table's `m.inactiveBondIdList` is deliberately NOT copied: it is the value the official game discards at
+      // runtime, and copying it is exactly the fixed-42-operators behaviour the owner rejected.
+      inactiveBondIds: [],
+      inactiveEnemyKeys: m.inactiveEnemyKey || [],
       lastRound, bossRound, hiddenRound,
       rounds, spRounds: roundNums.filter((r) => rounds[r].isSpPrepare),
       combatTimeLimit, enemyScale,
@@ -3194,8 +3223,34 @@ function buildConfig(ctx, waves, stages, bands, chess, items) {
       chatCd: ac.constData?.chatCD ?? 1, chatBubble: ac.constData?.chatTime ?? 3, broadcastDelay: ac.constData?.broadcastBeginDelay ?? 1,
       enterSteps: (Array.isArray(ac.enterStepList) ? ac.enterStepList : Object.values(ac.enterStepList || {})).map((s) => ({ step: s.stepType, time: s.time, hint: s.hintTime, title: s.title })),
     },
-    bans: { FUNNY: { core: 0, addon: 1 }, NORMAL: { core: 3, addon: 4 }, HARD: { core: 3, addon: 4 }, ABYSS: { core: 3, addon: 4 }, TRAINING: { core: 0, addon: 0 },
-      rule: 'banned iff every bond of a visible non-DIY chess is in (drawn set D ∪ mode.inactiveBondIds); core = isCore bonds, addon = other bonds with weight > 0; uniform draw' },
+    // The official numbers of 确认本局信息's 禁用盟约 (2026-11-25 owner reference: the live
+    // https://cn.zuoyeyuanche.online:10443/ build's data/config.json, and its offline copy in
+    // 卫戍协议盟约-离线演示版). Every ordinary difficulty bans the SAME totals; 特训 (TRAINING) bans
+    // no alliance at all. `extraChess` / `coreUnder12` are the two numbers beyond the bond draw that
+    // server/match/pool.js drawDisabledBonds needs.
+    // ★ 主盟约禁用是「保留 coreKeep 个」，不是「禁掉 N 个」。 2026-11-25 owner 的绝对规律：
+    //   原版 10 个主盟约禁 5 个 = 保留 5；本项目默认 8 个禁 3 个 = 保留 5；开一个 mod 变 9 个禁 4 个 = 保留 5。
+    //   恒等式：core + coreKeep = 本局可用核心数。官方表的 core:5 是 10 个核心的推算值；
+    //   把它当常量就把「保留 5」写成了「禁 5」，一开 mod 会从留 5 变成留 8。
+    //   `core` / `coreUnder12` 保留为兜底（可用核心数不足时使用），实际数量由 pool.js 现算。
+    bans: {
+      // ★ 第 114 轮（用户选定方案 A：对齐 ban 模拟器 by哲三）：extraChess 5 → 0。
+      //   模拟器的 randomBan 只有「禁 5 主盟约 + 5 附加」两步，没有「再禁 N 名低等阶」这第三步。
+      //   关掉后本项目与模拟器逐条一致：抽 D → 出局 iff 全部盟约都在 D 里。
+      //   实测（mode_multi_normal, 80 seeds）：出局 42.2 → 37.2 人 / 113 (37.4% → 32.9%)。
+      //   coreKeep=5（保留 5 个主盟约）与模拟器「10 里禁 5」保留数相同，不动。
+      FUNNY: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
+      NORMAL: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
+      HARD: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
+      ABYSS: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
+      // 特训：「practice keeps fixed exclusions」—— 一个主盟约都不禁，coreKeep 因此为 0
+      TRAINING: { core: 0, coreKeep: 0, addon: 0, extraChess: 0 },
+      rule: 'Leave exactly coreKeep core alliances active: ban (available cores - coreKeep) of them, so the official ten cores ban five, '
+        + 'the base eight ban three and every ported core pack bans one more. Then ban addon add-on alliances. Operators with core '
+        + 'affiliations require a surviving core. extraChess is 0 in every difficulty (第 114 轮, plan A): the ban is exactly the two '
+        + 'randomBan steps of the ban simulator (禁 core / 禁 addon), so there is no third step of extra low-tier operator bans. '
+        + '(server/match/pool.js drawDisabledBonds)',
+    },
     bandDraft: { skipsPerPlayer: 1, order: 'random', duplicatesAllowed: true, timeoutBandId: 'band_bldsk' },
     titles: Object.values(act.playerTitleDataDict || {}).map((t) => ({ id: t.id, picId: t.picId, name: t.txt, ...(titleRules[t.id] || {}) })),
     titleRule: 'each player gets at most one title; each title is used at most once per match; assign by the category where the player ranks best relative to teammates [ASSUMED]',

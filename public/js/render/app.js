@@ -172,6 +172,7 @@ import { CAMERA_MS, BOARD3D_STABLE_MS, BOARD3D_RETRY_MS, PEN_CAMERA_MS, RANGE_GR
 import { boardPreference, switchableBox, bandFor, fieldRows, boardArea, viewKind, restView, flightView } from './app/view.js';
 import { renderInfo, FORCED_EXIT, showsDeathFx } from './app/info.js';
 import { resolveAssets, makeData, withTimeout, QUALITY_RES, BOARD_RES, releaseGl } from './app/host.js';
+import { frameRateCap, frameRateChanged } from './frameRate.js';
 import { t } from '../../../shared/i18n.js';
 
 export { ensurePixi } from './app/pixi.js';
@@ -204,7 +205,7 @@ export async function createFieldView(host, options = {}) {
   installPixiNumberMask(P);
   const assets = resolveAssets(opts.assets);
   const data = makeData(opts.data);
-  const settings = { damageNumbers: true, officialDamageNumbers: false, ammoEnergyCount: false, quality: 'high', officialFx: 'auto', ...(opts.settings || {}) };
+  const settings = { damageNumbers: true, officialDamageNumbers: false, ammoEnergyCount: false, quality: 'high', officialFx: 'auto', frameRate: 'off', ...(opts.settings || {}) };
   // 设置「显示其他玩家的皮肤」 (docs/SKINS.md), on unless the caller said off: kept out of the literal above so the shape
   // the other settings the units read every frame are pinned by stays one line (test/ui/ammo-count.test.js)
   settings.otherSkins = settings.otherSkins !== false;
@@ -786,7 +787,7 @@ export async function createFieldView(host, options = {}) {
       const rec = data.item(piece.id);
       const tier = rec?.tier || piece.tier || 1;
       const url = assets.itemIcon ? assets.itemIcon(rec ? { trapId: rec.trapId, iconId: rec.iconId } : piece.id) : null;
-      return { kind: 'item', defId: piece.id, icon: url, color: (piece.golden || rec?.isGolden) ? 0xffc600 : TIER_COLORS[tier] || TIER_COLORS[1] };
+      return { kind: 'item', defId: piece.id, icon: url, tier, color: (piece.golden || rec?.isGolden) ? 0xffc600 : TIER_COLORS[tier] || TIER_COLORS[1] };
     }
     if (kind === 'token') {
       const rec = data.token(piece.id);
@@ -2085,6 +2086,9 @@ export async function createFieldView(host, options = {}) {
     }
   }
   app.ticker.add(frame);
+  // 设置「帧率上限」: PIXI's own ceiling on how often the loop may DRAW (0 = no limit). The simulation keeps its fixed
+  // 30 Hz and runs inside `frame` either way, so this trades GPU / battery against smoothness and never game speed.
+  app.ticker.maxFPS = frameRateCap(settings.frameRate);
   // render-cost probe (PIXI renders at UPDATE_PRIORITY.LOW = -25)
   let renderT0 = 0, renderMs = 0;
   const preRender = () => { renderT0 = performance.now(); };
@@ -2282,6 +2286,16 @@ export async function createFieldView(host, options = {}) {
       }
       if (s.quality === 'high' || s.quality === 'medium' || s.quality === 'low') settings.quality = s.quality;
       if (typeof s.officialFx === 'string' && s.officialFx !== settings.officialFx) { settings.officialFx = s.officialFx; syncOfficialFx(); }
+      // 设置「帧率上限」: only the renderer's draw rate, so it never touches the sim. Guarded because setSettings runs on
+      // every settings broadcast and most of them do not carry this key (frameRateChanged returns false for those).
+      // The comparison is what the TICKER was built with, not the last broadcast: if anything else wrote maxFPS the next
+      // broadcast that carries this key puts it back, so the setting can always be restored from the panel.
+      if (typeof s.frameRate === 'string') {
+        if (frameRateChanged(s.frameRate, settings.frameRate) || app.ticker.maxFPS !== frameRateCap(settings.frameRate)) {
+          settings.frameRate = s.frameRate;
+          app.ticker.maxFPS = frameRateCap(s.frameRate);
+        }
+      }
       if (q !== settings.quality) { board3d?.setQuality?.(settings.quality); resize(); }
     },
     resize,

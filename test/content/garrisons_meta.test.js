@@ -729,9 +729,22 @@ test('歌蕾蒂娅 / 余: granting a chess toasts 「名字：获得X」', () =>
 });
 
 test('余 37: a chess of the bond with the most members (normal: 3 in the row; 精锐: always)', () => {
+  // The grant draws a real card out of the shared pool, and 盟约禁用 (config.bans, five-key table from 2026-11-25) removes
+  // whole alliances per match — a seed that bans 阿戈尔 leaves nothing to grant. Take the first seed that keeps it.
+  const seed = (() => {
+    for (let s = 70; s < 130; s++) {
+      const probe = setup(s);
+      const ok = !probe.m.disabledBonds.includes('egirShip')
+        && Object.values(DATA.chess).some((c) => c.visible && !c.isGolden && c.bonds.includes('egirShip') && probe.m.pool.has(c.chessId));
+      probe.m.dispose();
+      if (ok) return s;
+    }
+    throw new Error('no seed in 70..129 keeps egirShip enabled and stocked');
+  })();
   for (const { gid, g, owners } of idsOf('SERVER_PREP_START', 'SERVER_MOST_BOND')) {
     for (const owner of owners) {
-      const s = setup();
+      const s = setup(seed);
+      assert.ok(!s.m.disabledBonds.includes('egirShip'), `fixture: seed ${seed} must keep 阿戈尔 enabled`);
       give(s.m, s.ps, owner, 'board', [10, 4]);
       s.ps.bondCountBonus.egirShip = 9;
       s.ps.recompute();

@@ -22,6 +22,22 @@ function prepMatch(stageId = 'act2autochess_m01', o = {}) {
   return { h, m: h.m, ps };
 }
 
+/**
+ * The first NORMAL seed whose pool holds >= `need` tier-2 melee operators. 盟约禁用 (config.bans, five-key table from
+ * 2026-11-25) bans whole alliances per match, so a fixed seed can leave too few cards for a scenario that fills the
+ * board with them. The caller asserts the precondition, so a future shift in the ban draw fails loudly.
+ */
+function seedWithMeleePool(need, from = 1, upto = 80) {
+  for (let seed = from; seed <= upto; seed++) {
+    const h = makeMatch({ mode: 'solo', difficulty: 'NORMAL', seed }).start();
+    try {
+      const n = chessOfTier(2, MELEE).filter((id) => h.m.pool.has(id)).length;
+      if (n >= need) return seed;
+    } finally { h.m.dispose(); }
+  }
+  throw new Error(`no seed in ${from}..${upto} offers ${need} tier-2 melee operators`);
+}
+
 test('deploy map from the stage legend equals stages[id].deployTiles.normal for every stage', () => {
   for (const [id, st] of Object.entries(DATA.stages)) {
     const map = buildDeployMap(st);
@@ -81,7 +97,9 @@ test('positionClass: a MELEE chess whose trait reads 「可以放置于远程位
 });
 
 test('g.move: legality per chess position, BAD_TILE outside, deploy cap 8, swaps allowed at cap', () => {
-  const { h, m, ps } = prepMatch();
+  // 盟约禁用 (config.bans) removes whole alliances each match, so a fixed seed can leave the tier-2 melee pool short
+  // of the seven cards this test fills the board with. Pick the first seed whose pool actually holds them, and state it.
+  const { h, m, ps } = prepMatch('act2autochess_m01', { seed: seedWithMeleePool(7) });
   const meleeId = chessOfTier(1, MELEE).find((id) => m.pool.has(id));
   const rangedId = chessOfTier(1, RANGED).find((id) => m.pool.has(id));
   const a = give(m, ps, meleeId);
@@ -100,7 +118,9 @@ test('g.move: legality per chess position, BAD_TILE outside, deploy cap 8, swaps
   // fill to the cap (8)
   const tiles = legalTiles(ps.deployMap(), 'melee').filter(([r, c]) => !ps.board.has(tileKey(r, c)));
   const extra = [];
-  for (const id of chessOfTier(2, MELEE).filter((x) => m.pool.has(x)).slice(0, 7)) extra.push(give(m, ps, id));
+  const meleePool = chessOfTier(2, MELEE).filter((x) => m.pool.has(x));
+  assert.ok(meleePool.length >= 7, `fixture: this seed must offer 7 tier-2 melee, got ${meleePool.length}`);
+  for (const id of meleePool.slice(0, 7)) extra.push(give(m, ps, id));
   for (let i = 0; i < 6; i++) assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: extra[i].uid, to: { area: 'board', row: tiles[i][0], col: tiles[i][1] } }), { ok: true });
   assert.equal(ps.deployCount, 8);
   assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: extra[6].uid, to: { area: 'board', row: tiles[6][0], col: tiles[6][1] } }), { error: ERR.BOARD_FULL });
