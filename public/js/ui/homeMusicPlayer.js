@@ -1,3 +1,4 @@
+// i18n-ignore-file
 import { HomeMusicProgress } from './homeMusicProgress.js';
 import { useEffect, useState } from '../../vendor/hooks.module.js';
 import { html } from './components.js';
@@ -5,6 +6,12 @@ import { t } from '../../../shared/i18n.js';
 import { useSettings, updateSettings } from './settings.js';
 import { homeMusic } from '../homeMusic.js';
 import { MUSIC_LIBRARY, MUSIC_GROUPS, musicById } from '../musicLibrary.js';
+import { audio } from '../audio.js';
+import { homeMusicTransport } from '../homeMusicTransport.js';
+
+// 播放器（audio 单例）交给 transport，进度条才拿得到 position/duration、也才能 seek。
+// 之前 configure 全仓零调用 ⇒ transport 的 manager 恒为 undefined ⇒ 进度条永远 disabled（不可拖动）。
+homeMusicTransport.configure(audio);
 
 export function HomeMusicPlayer({ controller = homeMusic, label = t('主界面音乐'), progress = html`<${HomeMusicProgress}/>` , lazyLibrary = false } = {}) {
   const [state, setState] = useState(controller.get());

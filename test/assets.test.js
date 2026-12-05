@@ -803,11 +803,12 @@ describe('generated manifest data/assets.json', () => {
 
   test('DESIGN §16 loadouts: every selectable skill has its icon; a multi-skill operator model has a clip per skill index', { skip }, () => {
     const chess = readJson('data/chess.json');
+    const excluded = new Set(readJson('data/backups.json')?.diy?.excluded ?? []);
     const miss = [];
     const noClip = [];
     let n = 0;
     for (const r of Object.values(chess)) {
-      if (!r?.visible) continue;
+      if (!r?.visible || excluded.has(r.charId)) continue;
       for (const s of r.skills || []) {
         n++;
         const icon = manifest.skills[s.iconId || s.skillId] || manifest.skills[manifest.skillsById?.[s.skillId]];

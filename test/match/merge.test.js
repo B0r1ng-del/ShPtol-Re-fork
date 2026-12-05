@@ -137,18 +137,12 @@ test('merge from two board copies with a full hand (a gained copy; a purchase is
   m.dispose();
 });
 
-test('a promotion offer left unpicked stays queued into the next round and can be taken there (2026-10-15)', () => {
+test('a promotion offer left unpicked lapses at the prep end (2026-11-22)', () => {
   const { h, m, ps } = prep(25);
   ps.pushRewardOffer('merge');
-  const offer = ps.offers[0];
-  const pick = offer.slots[0].id;
   assert.deepEqual(m.handle('p_0', { t: 'g.ready', ready: true }), { ok: true });
   h.drive(() => m.phase === PHASE.PREP && m.round === 2);
-  assert.equal(ps.offers.length, 1, 'still queued in the next prep');
-  assert.equal(ps.offers[0], offer, 'the same offer, the same cards');
-  assert.deepEqual(m.handle('p_0', { t: 'g.reward', idx: 0 }), { ok: true });
-  assert.equal(ps.offers.length, 0);
-  assert.ok([...ps.hand, ...ps.temp].some((p) => p && p.id === pick), 'the picked operator arrived');
+  assert.equal(ps.offers.length, 0, 'lapsed at the prep end');
   checkInvariants(m);
   m.dispose();
 });
@@ -191,8 +185,8 @@ test('displayed operator rewards survive stock exhaustion, respect a full hand a
   assert.deepEqual(m.handle('p_0', { t: 'g.ready', ready: true }), { ok: true });
   h.sched.runNext();
   h.sched.runNext();
-  // a queued offer lasts until picked (the maintainer's decision of 2026-10-15): the prep end keeps it for the next prep
-  assert.equal(ps.offers.length, 1, 'the offer stays after the prep end');
+  // an unpicked offer lapses at the prep deadline (DESIGN §37.339, 2026-11-22)
+  assert.equal(ps.offers.length, 0, 'the offer lapses at the prep end');
   checkInvariants(m);
   m.dispose();
 });
@@ -436,10 +430,9 @@ test('a merge completed during SETTLE (突变细胞) keeps its reward offer for 
     assert.equal([...ps.hand, ...ps.temp].filter((p) => p && p.id === CELL).length, 1, `${label}: the cell came back`);
     assert.ok(ps.temp.every((p) => !p || p.id === CELL), `${label}: nothing else waits in temp`);
     checkInvariants(m);
-    // it stays queued through the round like any other offer (kept until picked, 2026-10-15)
-    const queued = ps.offers.length;
+    // it survives SETTLE into R2's prep, then lapses at R2's prep end if left unpicked
     h.drive(() => m.phase === PHASE.COMBAT && m.round === 2);
-    assert.equal(ps.offers.length, queued);
+    assert.equal(ps.offers.length, 0);
     m.dispose();
   }
 });

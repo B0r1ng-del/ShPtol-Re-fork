@@ -85,7 +85,7 @@ test('a 自选 pick: 逻各斯 has a kit, the shipped pool no longer offers him 
   assert.ok(KITTED_CHARS.includes(LOGOS));
   // 2026-10-23: an operator who is already a chess piece leaves diy.ownedPool (tools/fork-overrides.mjs ownedPoolOf)
   // — 「同一位干员能被上两次、局内卡池概率异常」. This kit is unaffected; only the pool is.
-  assert.equal(shippedPool.includes(LOGOS), false, 'the shipped pool does not offer him');
+  assert.equal(shippedPool.includes(LOGOS), false, 'fork backups.json omits from ownedPool');
   const data = diyPoolSource(LOGOS, { bonds: ['emptyShip'] });
   for (const t of [5, 6]) assert.ok(diyPool(t, { data, kitted: KITTED_CHARS }).includes(LOGOS), `tier ${t}`);
   assert.deepEqual(validateDiyPicks({ [SLOT[6]]: { charId: LOGOS, skillIndex: 2, uniEquipId: CCRY } }, { data, kitted: KITTED_CHARS }),

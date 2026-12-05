@@ -208,7 +208,8 @@ describe('HTML pages reference existing files', () => {
     assert.match(src, /<script type="module" src="\/js\/main\.js"[^>]*><\/script>/);
     assert.match(src, /class="rotate-hint"/);
     assert.match(src, /fonts\.googleapis\.com\/css2\?family=Noto\+Sans\+SC/);
-    assert.match(src, /href="\/fonts\/fonts\.css"/);
+    // ★ 第 181 轮：Bender 系列字体换新，fonts.css 带 ?v= 才能让浏览器重新取；断言只钉路径。
+    assert.match(src, /href="\/fonts\/fonts\.css(\?v=[^"\s]*)?"/);
   });
 });
 

@@ -502,7 +502,7 @@ describe('workshop: the content reaches the game', () => {
   });
 
   test('a real battle runs with it deployed on the board', () => {
-    const h = makeMatch({ mode: 'solo', difficulty: 'FUNNY', humans: 1, seed: 21, data });
+    const h = makeMatch({ mode: 'solo', difficulty: 'NORMAL', humans: 1, seed: 21, data });
     h.start();
     h.toPrep(1);
     const ps = h.ps('p_0');

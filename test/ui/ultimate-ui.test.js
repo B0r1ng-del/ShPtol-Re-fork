@@ -32,5 +32,8 @@ test('★ 扩展模拟页只列 AC-4，不列其他难度', () => {
   assert.match(src, /if \(protoOpen !== 'ultimate'\) pickDifficulty\(d\)/,
     'ultimate 下点难度不改状态');
   // 传进去的难度本身也被钉成 ULTIMATE_DIFFICULTY
-  assert.match(src, /difficulty=\$\{protoOpen === 'ultimate' \? ULTIMATE_DIFFICULTY : difficulty\}/);
+  // ★ 这条曾在 扩展模拟 分支里写成三目 `protoOpen === 'ultimate' ? ULTIMATE_DIFFICULTY : difficulty` ——
+  //   但 扩展模拟 那一段本来就是 `protoOpen === 'ultimate'` 才渲染，三目是恒真的死分支；
+  //   实现已直接写死 ULTIMATE_DIFFICULTY（lobby.js 的 扩展模拟 <RegulationProtocol difficulty=…>）。
+  assert.match(src, /<\$\{RegulationProtocol\} roomMode="ultimate" difficulty=\$\{ULTIMATE_DIFFICULTY\}/);
 });

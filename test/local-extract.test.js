@@ -52,14 +52,15 @@ describe('extract.py helpers (no UnityPy needed)', { skip: !PY && 'no python3' }
     assert.equal(enemySpines.sub, 'spine/enemy');
     // every listed id is a token of the game data without a web model (data/assets.json tokens[id].spine), sorted, unique
     const ids = tokenSpines.ids;
-    assert.equal(ids.length, 40);
+    assert.equal(ids.length, 42);
     assert.deepEqual([...ids].sort(), ids);
     assert.equal(new Set(ids).size, ids.length);
     const tokens = JSON.parse(readFileSync(path.join(ROOT, 'data/tokens.json'), 'utf8'));
     const backups = JSON.parse(readFileSync(path.join(ROOT, 'data/backups.json'), 'utf8'));
     const web = JSON.parse(readFileSync(path.join(ROOT, 'data/assets.json'), 'utf8')).tokens;
+    const localTokens = JSON.parse(readFileSync(path.join(ROOT, 'tools/assets/local-token-spines.json'), 'utf8'));
     for (const id of ids) {
-      assert.ok(tokens[id] || backups.tokens[id], `${id}: a token of the game data`);
+      assert.ok(tokens[id] || backups.tokens[id] || localTokens[id] || localTokens.models?.[id], `${id}: a token of the game data`);
       if (id === 'token_10031_swire2_gdtrap') assert.ok(web[id]?.spine, 'champagne has a web skin fallback');
       else if (id === 'token_10025_doroth_recttp') assert.ok(web[id]?.spine?.skel, 'the ported resonator keeps its web skin as an optional fallback');
       else assert.equal(web[id]?.spine, undefined, `${id}: no web model`);

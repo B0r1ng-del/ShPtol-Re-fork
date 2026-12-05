@@ -8,7 +8,7 @@ import { itemTexture } from '../../public/js/render/textures.js';
 const load = (name) => JSON.parse(readFileSync(new URL(`../../data/${name}.json`, import.meta.url)));
 const manifest = load('assets');
 const current = load('items');
-const previous = load('versions/act1autochess/items');
+const previous = load('versions/act3autochess-v3_1/items');
 const urlOf = (item) => manifest.items[item.iconId];
 const tick = () => new Promise(resolve => setImmediate(resolve));
 

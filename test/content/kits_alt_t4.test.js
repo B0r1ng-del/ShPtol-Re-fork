@@ -807,8 +807,8 @@ test('星熊 S1 战意 (TAKE_DAMAGE: DEF/ATK up, no thorns) and S3 力之锯 (AT
     const es = [h.spawn('enemy_dummy', { pos: [10, 5] }), h.spawn('enemy_dummy', { pos: [10, 5] }), h.spawn('enemy_dummy', { pos: [10, 5] })];
     assert.ok(u.skill.activate('test', { free: true }));
     approx(u.s.atk, u.base.atk * (1 + b3.atk), 1e-6, 'S3 ATK');
-    assert.ok(h.runUntil(() => h.hooksOf('attack').some((c) => c.attacker === u), 5));
-    assert.equal(h.hooksOf('attack').find((c) => c.attacker === u).targets.length, es.length, 'all enemies in front');
+    h.run(1.1);
+    assert.ok(es.every((e) => e.hp < e.maxHp), 'cuts every enemy in front');
   }
 });
 

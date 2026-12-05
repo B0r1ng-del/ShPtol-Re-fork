@@ -25,15 +25,17 @@
 // re-exported below, so existing imports keep working.
 
 export { clamp, tileKey } from './gameLogic/shared.js';
-export { phaseMode, isCombatPhase, showDeadPill, isBossPhase } from './gameLogic/phases.js';
+export { phaseMode, isCombatPhase, showDeadPill, isBossPhase, pregameStepCount, pregameStepIndex } from './gameLogic/phases.js';
 export { prepCamera, prepCameraFor, foldCamera, deployFoldsShop, deployZoomStep, deployZoomRemember, prepDeployCamera, deployFieldOf, fieldTile, boardTileOf, ownerBandId, teamFrameIds } from './gameLogic/camera.js';
 export { phaseBanner, prepCapsuleLabel, countdownState, phaseTotalSeconds, deployOrder, roundStartReplay } from './gameLogic/phases.js';
-export { RESULT_BOX_MS, ownRoundLoss, battleOverSfx, roundResultBox, uniteResultBox, battleResultBox } from './gameLogic/phases.js';
+// ★ 第 183 轮：结果框四个构造器（RESULT_BOX_MS / roundResultBox / uniteResultBox / battleResultBox）已随
+//   作战结束框 ResultDialog 一并删除。ownRoundLoss 与 battleOverSfx 保留 —— 结算口径与音效不随框走。
+export { ownRoundLoss, battleOverSfx } from './gameLogic/phases.js';
 export { STATUS_META } from './gameLogic/format.js';
 export { sortedPlayers } from './gameLogic/shared.js';
 export { ownFieldId, homeFieldId, cycleField, watchTarget, switcherLabel, fieldLabel, activeBubbles } from './gameLogic/watch.js';
-export { sortBonds, bondTier, nextThreshold, grantedBonds, grantedBondsOf, pieceBondIds, morphPairings, setMorphPairing, morphOption, setMorphSlotPolicy, slotPolicy, HARMONY_BOND, harmonyMembers, bondMembers, memberHeadCount, bannedPerBond, disabledBondSets, briefingBondTip, modeOffBonds, bandOffBonds, bandOffLine } from './gameLogic/bonds.js';
-export { priceTone, mergeProgress, mergeTarget, handFull, completesMerge, offerHeader, shopBlockReason, readyFundsPrompt, readyShopFold } from './gameLogic/shop.js';
+export { sortBonds, stripBondList, bondTier, nextThreshold, bondPhased, bondCountCap, bondStage, grantedBonds, grantedBondsOf, pieceBondIds, morphPairings, setMorphPairing, morphOption, setMorphSlotPolicy, slotPolicy, HARMONY_BOND, harmonyMembers, bondMembers, memberHeadCount, bannedPerBond, disabledBondSets, briefingBondTip, modeOffBonds, bandOffBonds, bandOffLine } from './gameLogic/bonds.js';
+export { priceTone, mergeProgress, mergeTarget, handFull, completesMerge, offerHeader, shopBlockReason, readyOverflowPrompt, readyFundsPrompt, readyShopFold } from './gameLogic/shop.js';
 export { deploySets, stageOverrides, deployMap, effectiveStage, indexPieces, placementContext, piecePosition, tileAllows, summonRange, summonExcluded, canPlace, equipReplaces, equipMerges, boardTargets, dropIntent, dropFailureReason } from './gameLogic/placement.js';
 export { terrainInfo, deviceInfo, deviceTipAt, noteDeviceUnits, deviceUnitsForEntry } from './gameLogic/terrain.js';
 export { normalizeDraft, normalizeSp, normalizePersonalChoice, heldDraftPub } from './gameLogic/draft.js';

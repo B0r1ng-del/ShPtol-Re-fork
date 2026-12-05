@@ -1,0 +1,643 @@
+/* ==== 原生底图（选择策略页同款 NativeOuterBackground）宿主规则 ====
+   2026-11-30 第 153 轮：把选择策略页最底层那套原生背景接到房间页与确认本局信息页。
+   两条前提，缺一条就「覆盖不成功」（用户实测反馈）：
+     ① 宿主根节点必须透明 —— .room-screen 在 interaction-polish.css:18 有不透明渐变底，
+        .screen 基类也带 background-color；它们都在 NativeOuterBackground 之上，会整块盖掉；
+     ② 原有 .rs__bg / .brief__bg 必须让位 —— 它们是 absolute+inset:0 且无 z-index，
+        会在 DOM 顺序上盖住更早出现的原生底图。
+   ⇒ 这里只做「让位」，不改任何前景排版。 */
+
+/* 房间页 */
+.screen.room-screen { background: transparent !important; }
+.screen.room-screen > .native-outer-background { position: absolute; inset: 0; z-index: 0; }
+.screen.room-screen > .rs__bg { display: none; }
+.screen.room-screen > .topbar,
+.screen.room-screen > .rs-seats,
+.screen.room-screen > .rs-foot,
+.screen.room-screen > .rs-brief { position: relative; z-index: 1; }
+
+/* 确认本局信息页 */
+.screen.brief > .native-outer-background { position: absolute; inset: 0; z-index: 0; }
+.screen.brief > .brief__bg { display: none; }
+.screen.brief > .brief__main,
+.screen.brief > .stephead { position: relative; z-index: 1; }
+
+/* ★ 简报页根节点的不透明底不能只在 .infocheck 时清掉。实测 .screen.brief.brief--split
+   的 background-color 是 rgb(13,16,15)（无 infocheck 类时同样存在），它是根节点、
+   在 .brief__bg 之下也在战场 canvas 之上 —— 不清它，原生底图永远看不见。 */
+.screen.brief,
+.screen.brief.brief--split,
+.screen.brief.brief--split.infocheck { background-color: transparent !important; }
+
+/* ==== 页眉 .stephead__center 的 display 胜负关系 ====
+   用户实测：「小人位置被挪到右侧还套娃重复」+「选择策略四个字 UI 框异常宽大」。
+
+   ★ 真正原因只有一个：加载顺序。
+     · briefing-fit.css:22 写的是 display:flex!important —— **离线版同款**，正确；
+     · topbar-reference.css:127 写的是 display:block!important —— 后加载，同权重后到者胜。
+   ⇒ flex 被打回 block，小人（.stephead__terminal）与标题从「一行并排」变成「两个块上下堆」，
+     看起来就是「小人被挪到右侧 + 套娃重复」。
+
+   ⇒ 修法：只把 display 改回 flex（放在末尾加载，压过 block）。
+     **其余定位全部交还原有规则** —— briefing-fit.css:21-33 已与离线版逐字一致，
+     再覆盖 margin/padding/gap 只会把正确的东西改坏（我上一版就是这么错的）。 */
+
+.screen.brief .stephead__center,
+.screen.draft .stephead__center { display: flex !important; }
+
+/* 标题框宽大：briefing-fit.css:28 的 padding .24em .52em 与
+   topbar-reference.css:144 的 font-size 叠加，把圆角框横向撑开。
+   离线版的框本来就是随文字收缩的（flex 项 + white-space:nowrap），
+   所以只需让宽度由内容决定，不动字号与内边距。 */
+.screen.brief .stephead__title,
+.screen.draft .stephead__title { width: fit-content !important; }
+/* 标题在 flex row 里会被 align-items 的默认 stretch 拉成和小人一样高（实测 143px），
+   看起来是个又高又空的框。离线版的标题是贴着字高的 ⇒ 显式居中，不拉伸。 */
+.screen.brief .stephead__center,
+.screen.draft .stephead__center { align-items: center !important; }
+.screen.brief .stephead__title,
+.screen.draft .stephead__title { align-self: center !important; height: auto !important; }
+
+
+/* ══════════════════════════════════════════════════════════════════════════
+   2026-12-03（第 162 轮·用户批注 ②：「右侧延伸出奇怪的阴影」，标注 (181,271)→(490,317)）
+
+   ★ 实测底数（真浏览器，选择策略界面）：
+     · .dorder（自己的卡）105,225 · 536×127；
+     · .dorder__text 189,276 · **350×24** —— 但名字「测试员 #0500」实际只占 ~110px；
+     · 它的 background 是 topbar-reference.css:172 的
+       linear-gradient(90deg,#151717c0,transparent)，配 flex:1 撑满剩余宽度。
+   ⇒ 那 240px 的空白也被渐变底板铺上，右端渐隐成一截尖角 —— 就是用户看到的「奇怪阴影」。
+   ★ 修法：底板宽度随内容收缩（flex:none + width:fit-content），渐变长度自然跟着文字走。
+   ══════════════════════════════════════════════════════════════════════════ */
+.screen.draft .dorder > .dorder__text {
+  flex: 0 0 auto !important;
+  width: fit-content !important;
+  max-width: 100% !important;
+}
+/* 名字本体本来就会随文字伸缩；这里只是把它的上限放开，避免被上一条 max-width 卡住换行。 */
+.screen.draft .dorder > .dorder__text .dorder__name {
+  white-space: nowrap !important;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   2026-12-03（第 162 轮·用户批注 ③：「大小，位置都有问题」，标注 (536,243)→(641,336)）
+
+   ★ 实测底数（真浏览器，选择策略界面，自己的那张卡）：
+     · .dorder 卡片 105,225 · 536×127（内高约 117，扣掉 5px 上下 padding）
+     · .dorder__box **62×52** @ x=552..631 —— 比卡片矮 65px，且贴着右缘像一块浮起的补丁
+     · 里面 .native-decision-clock 还是 is-compact 的 **26×36** —— 沙漏缩得几乎看不见
+   ★ 根因（不是猜）：decision-fit.css:20 本来就写了 height:100%（要与卡片同高），
+     但 accepted-ui-density.css:18 在后面又写了「.dorder__box{width:52px;height:52px}」，
+     两者选择器权重相同、后者加载更晚 ⇒ 52px 赢，于是高度被压掉、位置浮在半空。
+   ★ 修法：把原版规格显式压回来 —— 高度撑满卡片、宽度 62px、时钟填满 box。
+   ══════════════════════════════════════════════════════════════════════════ */
+.screen.draft .native-strategy-canvas .dorder__box {
+  height: 100% !important;
+  min-height: 0 !important;
+  width: 62px !important;
+  min-width: 62px !important;
+  align-self: stretch !important;
+  box-sizing: border-box !important;
+  /* 文字底板改成 fit-content 后不再撑满，box 会被拉到中间；用 margin-left:auto 顶回右缘。 */
+  margin-left: auto !important;
+}
+/* 时钟占满 box（原版 decision-fit.css:25 是 52px 的方形；这里跟随 box 的实际内框）。 */
+.screen.draft .native-strategy-canvas .dorder__box .native-decision-clock {
+  width: 100% !important;
+  height: 100% !important;
+}
+/* is-compact 的 26×36 是给窄屏/紧凑场景的，卡片正常高度下要放大回来，
+   否则沙漏只有半个 box 大 —— 这正是「大小有问题」的直观来源。 */
+.screen.draft .native-strategy-canvas .dorder__box .native-decision-clock.is-compact {
+  width: 100% !important;
+  height: 100% !important;
+}
+.screen.draft .native-strategy-canvas .dorder__box .native-decision-clock > .native-decision-clock__source {
+  width: 100% !important;
+  height: 100% !important;
+  left: 0 !important;
+  top: 0 !important;
+  transform: none !important;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   2026-12-03（第 162 轮·用户：「小人和"确认本局信息"不要连接在一起，让小人单独右移100px」）
+
+   ★ 实测底数（真浏览器，简报页）：.stephead__center x=173，其中
+     · .stephead__terminal 173..341（宽 168）
+     · .stephead__title    455..750（宽 295）
+   ★ 关键：**只动小人，不动标题**。所以不能用 .stephead__center 的 left（那会把整组一起推），
+     也不能用 margin-left（flex 项的外边距会把后面的标题一起挤走）。
+     用 position:relative + left —— 只做视觉偏移，不参与 flex 布局，兄弟元素位置不变。
+   ★ 长度换算：这一组被 transform matrix(1.26944) 放大，left 会被乘 ⇒
+     要视觉 100px 必须写 100 / 1.26944 = 78.775。
+     （反向验证：上一个改动写 136.23 得到 x=173，正好 136.23×1.26944。）
+   ══════════════════════════════════════════════════════════════════════════ */
+
+
+/* ══════════════════════════════════════════════════════════════════════════
+   2026-12-03（第 163 轮·用户两张标注图）
+
+   【图二批注①「UI被截断」，标注 (35,0)→(147,12)】
+   ★ 实测：.funds__hex（那枚六边形资源徽章）在 y=693，而 .shopbar__row 从 y=703 开始。
+     徽章向上溢出 10px。
+   ★ 根因：screens/game-shop.css:64 写了 `overflow: clip; overflow-clip-margin: 8px`
+     —— 那是给商店刷新动画留的裁切面，注释里写明「卡片底边距 10px、横向溢 3px、纵向溢 2px，都小于 8px」，
+     但**没有算到收起态的资金卡把徽章顶出去 10px** ⇒ 8px 余量不够，顶部被切。
+   ★ 修法：把余量放到 12px（>10px），静止时仍不裁任何东西，只在卡片组下沉时露出。
+   ══════════════════════════════════════════════════════════════════════════ */
+/* ★★★ 第 171 轮：26px 必须收回 12px —— 它就是「上面多出一条黑线」的制造者
+   ★ 用户当轮原话：「为什么收齐后会比原来的大一些，上面还多出一条黑色的线，要1：1还原未收起的状态」
+
+   ★ 26px 的来历（第 170 轮）：当时我把收起态六边形硬写成 136u + aspect-ratio，盒子变高到 48.5px，
+     顶端高出 .shopbar__row 20.03px，12px 不够 ⇒ 临时放到 26px。
+     第 171 轮已把六边形改回原版 110:37（39.25px 高、顶端只溢出 10.1px）⇒ **26px 不再需要，而且有害**。
+
+   ★★ 危害实测：收起态还有一个 `.funds__fold-remain`（「剩余可放置角色：N」浮条，
+      top: calc(-62*unit) ⇒ y 645.6..678.0，背景 #07130dc7）。
+      它本该被 `overflow: clip` 整个裁掉（展开态就是 display:none，完全看不到），
+      但 clip 边界 = 702.9 - 26 = **676.9**，正好切在这条浮条下方 1.1px 处
+      ⇒ **只漏出底部 1 像素的深色** —— 那就是用户截图里「上面多出来的一条黑线」。
+
+   ★ 判定证据：差分消融隐藏 `.funds__fold-remain` ⇒ 差异框恰好 **1710..1890, y=677** 单像素行（181 px），
+     其余候选层（.funds__label / .funds__fold-native / .funds__native-background）都在这条 y 上零差异。
+
+   ★ 收回到 12px：> 六边形实际溢出 10.1px，且 < 浮条底边到 row 顶边的 24.9px ⇒ 浮条被完整裁掉、徽章不被切。 */
+.gm .shopbar .shopbar__row { overflow-clip-margin: 12px !important; }
+
+/* ★ 第 171 轮：收起态与展开态 1:1 —— 这条浮条在展开态本来就 display:none。
+   它的底边距 row 顶边只有 24.9px，只要 clip 余量一放大就会漏出 1px 黑线（上面那条真凶），
+   属于「一碰就复发」的隐患。这里显式闭嘴：收起态也不渲染它。
+   ★ 需要恢复「剩余可放置角色」提示时，删掉这一条即可（不要再去放大 clip 余量）。 */
+.gm .shopbar.is-collapsed .funds--reference .funds__fold-remain { display: none !important; }
+
+/* 【图二批注②「这里一直有一条浅浅的凸出来的背景」，标注 (0,11)→(6,209)】
+   ★ 实测：收起态资金卡里那张原生贴图 `bg_open 1_*.png` 渲染成 1708..1891（宽 183），
+     而容器 .funds--reference 是 1713..1891（宽 178）⇒ **左侧多出 5px**，就是那条浅色竖带。
+   ★ 同组还有 bg_open_shadow（1709..1877，左溢 4px）。两张都比容器宽，且容器 overflow:visible。
+   ★★★ 第 168 轮修正：原先把 clip-path 加在**容器** .funds--reference 上 —— 那是错的。
+     用户反馈「左侧墨绿色还在，反而把等级显示的边框误删了」：容器一裁，**背景层和 LEVEL 层一起被裁**，
+     而 LEVEL 那张原生贴图恰好也在容器外（实测 1699..1892），边框就被切掉了。
+     ⇒ 两个东西本来就是两个元素，必须拆开处理：
+        · 要删的：背景层 .funds__native-background（含 bg / shadow，实测 1708..1891，左溢 5px）
+        · 要留的：LEVEL 层 .funds__native-level（z-index:6，NativeShopFoldedFrame 的第二个图层）
+     所以裁切面只挂在背景层上；容器本身恢复不裁，LEVEL 边框完整。
+     用 clip-path 而非 overflow:hidden：hidden 会给容器建滚动/裁切盒，连带影响上方徽章的溢出。 */
+/* ★★★ 第 168 轮最终定位（逐层隐藏实测，不是猜）：
+   把容器外那一片逐层隐藏后比对像素，结论是：
+     · 隐藏背景层 .funds__native-background ⇒ 容器外(x<1713) 零差异 —— 它本来就不在容器外画东西，
+       第 163 轮把它当元凶是看错对象；
+     · 隐藏 LEVEL 层 ⇒ 容器外 x=1705..1712 全部消失 —— 那条墨绿亮条由 level_*.png 自己画的。
+   放大 3 倍采样确认：1705/1706/1707 三列 rgb≈(24,138,114)、(24,138,114)、(20,117,105)，
+   而 1699..1704 与 1713 起都是暗底 ⇒ 亮条在这张图的左边缘内 6-8px 处。
+   所以裁切面挂在 LEVEL 那张图上，而不是容器、也不是背景层：
+     · 容器裁 ⇒ LEVEL 边框一起没（用户说等级边框被误删）；
+     · 背景层裁 ⇒ 那条亮条还在（用户说墨绿色还是存在）；
+     · LEVEL 图裁 ⇒ 只切掉左边那道亮边，框体与数字保留。 */
+/* ══════════════════════════════════════════════════════════════════════
+   第 168 轮最终方案：把「多余的一条」与「应有的边框」拆成两种处理
+
+   ★ 逐层隐藏 + 按 y 分段实测（不是猜）得出的事实链：
+     1. 隐藏 .funds__native-background ⇒ 容器外 1713 左侧零差异（第 163 轮认错了对象）；
+     2. 隐藏 .funds__native-level    ⇒ 1704..1712 整段绿色消失；
+     3. 按 y 分段：绿带只出现在 y=800..873，正好是 LEVEL 框的高度
+        （y<795 与 y>875 处 x=1704..1707 的绿通道只有 35..45，是战场底色）。
+     4. 直接扫 level_*.png 原始像素：第 0..4 列是 alpha 4..47 的淡入边，第 5..7 列 alpha 149..198、
+       绿通道 220/211/135 —— 那就是框的左边框本体。
+   ⇒ 结论：容器外那一条与 LEVEL 框的左边框是**同一张图的连续像素**。
+     所以「裁切」这个思路永远会二选一：裁多了删掉边框（第 166 轮用户已投诉），
+     裁少了那条还在（第 163 轮用户已投诉）。
+
+   ★ 第 169 轮修正（用户第二次投诉后）：第 168 轮的 translateX(14px) 是错的方向。
+     它把整层推进卡内，框与卡左边缘重合，「等级往外突出」的观感没了 —— 用户要求恢复外突。
+
+   ★★★ 正确解法来自 PNG 的像素结构本身（这是唯一不会二选一的切法）：
+     直接扫 level_*.png 的列 alpha：
+        列 0..4  → alpha 4 / 12 / 23 / 36 / 47      = 淡光晕（几乎不可见的软边）
+        列 5..13 → alpha 149 / 156 / 198 / 186 ...   = 边框本体（清晰的那道线）
+     ⇒ 「要删的那一小条」= 前面 5 列淡光晕；「要保留并往外突的」= 第 5 列起的边框。
+     两者是同一张图里**结构上可分辨**的两段，不是同一段像素 —— 之前几轮之所以二选一，
+     是因为我按像素位置猜裁量，没有按 alpha 阶跃去找那条边界。
+
+   ★★ 最终实测（1368×1126 视口，canvas 隐藏，逐列扫绿色线段）：
+       1705..1707  绿线  y 794..854   ← LEVEL 框左边框，**凸在卡外 8px**（要删的那条）
+       1718..1720  绿线  近全高      ← 卡片自身的边框（bg 层画的，与 LEVEL 无关）
+     隐藏 LEVEL 层后 1705..1707 完全消失、1718..1720 纹丝不动 ⇒ 确认前者就是 LEVEL 图的左边框本体。
+
+   ★ 用户两条要求（删凸边 + 等级恢复外突）在「浮空」这个状态下才互斥：
+     现在凸出去的是「几乎看不见的 4px 淡光晕 + 悬空的亮边框」，光晕太淡 ⇒ 只剩一条绿线飘在卡外。
+
+   ★ 实施方案：
+     ① clip-path inset(0 0 0 5px) —— 切掉 alpha 4..65 的淡光晕（外面那层「虚的」）
+     ② translate: 6px       —— 把剩下的边框推到贴着卡片边缘
+     结果：图 1699→1705，可见起点 1710，边框落在 1710..1712，只凸出 **3px 清晰绿边**，
+     而且在 1713 处直接接上卡片边缘 —— 不再是一条飘在卡外的虚影。
+
+   ★ 为什么用 translate 而不是 transform：scale 是行内 style 按 clientHeight/185 算的，
+     translate 是独立属性、不与行内 scale 打架，无需 !important，resize 时也不会脱钩。 */
+/* 第 170 轮：对照原版游戏收起卡（图一）与本项目（图三）：
+   1. 恢复 LEVEL 框原位外突（撤掉 translate: 6px 0 与 clip-path 裁切），保留外圈青色柔光。
+   2. 修正 level_num 字号与纵向位置，避免大字号「1」压在 LEVEL 字样上。
+   3. 裁掉 bg_open 左侧 5px 阴影留白，使青色边框贴齐卡片左缘、不出现外侧暗带。
+   4. 校准顶部金币六边形与「« 展开」提示样式。 */
+.gm .shopbar .funds--reference .funds__native-level {
+  translate: 0 0;
+}
+.gm .shopbar .funds--reference .funds__native-level .native-ui-image {
+  clip-path: none !important;
+}
+.gm .shopbar .funds--reference .funds__native-level [data-native-path$="/root_level/level_num"] {
+  top: 28px !important;
+  height: 38px !important;
+  font-size: 28px !important;
+  line-height: 1 !important;
+  color: #5ef3d6 !important;
+  text-shadow: 0 0 6px rgba(94, 243, 214, .35);
+}
+.gm .shopbar.shopbar--live-port .funds--reference .funds__native-background {
+  clip-path: inset(0 0 0 5px);
+}
+/* ★ 第 171 轮：收起态资金六边形「比展开态大」—— 撤掉我第 170 轮多写的那条覆盖
+   ★ 用户当轮原话：「为什么收齐后会比原来的大一些，上面还多出一条黑色的线，要1：1还原未收起的状态」
+
+   ★★ 第 170 轮的错：我给收起态单独写了 width:136u + height:auto + aspect-ratio:110/37，
+      结果 144.3 × 48.5。而**展开态根本不需要特殊规则** —— 它继承的是原版
+      battle-shop-ui/20261030-r1/battle-shop.css:666 那条：
+        width: calc(110 * var(--shop-unit)); height: calc(37 * var(--shop-unit));
+      实测展开态 116.7 × 39.3，比例 2.974 = bg_money.png 原始 110:37 —— **本来就是对的**。
+
+   ★ 所以正确做法是「收起态不要写尺寸，直接继承」，而不是「算出另一个尺寸再写一遍」：
+      继承后收起态 hex = 展开态 hex = 116.7 × 39.3，1:1 还原「未收起状态」。
+      原版按钮收起时只是隐藏卡片内容、把 LEVEL / 展开提示重新排布，**资金徽章尺寸不变**。
+
+   ★ 连带：第 163 轮把 overflow-clip-margin 提到 12px、第 170 轮又提到 26px，
+      都是为了让「变大的 hex」不被裁。hex 恢复 110:37 后顶端溢出只有 ~10px，
+      26px 保留不回收（余量大不影响画面，反而给后续留空间）。 */
+.gm .shopbar.is-collapsed .funds--reference .funds__hex {
+  width: calc(110 * var(--shop-unit));
+  height: calc(37 * var(--shop-unit));
+  aspect-ratio: auto;
+  top: calc(1 * var(--shop-unit));
+}
+.gm .shopbar.is-collapsed .funds--reference .funds__num {
+  font-size: calc(24 * var(--shop-unit));
+}
+.gm .shopbar.is-collapsed .funds--reference .funds__toggle-prompt {
+  gap: calc(3 * var(--shop-unit));
+  color: #56f2d4;
+  text-shadow: 0 0 6px rgba(55, 229, 202, .45);
+}
+.gm .shopbar.is-collapsed .funds--reference .funds__fold-chevrons {
+  font-size: 1.15em;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -.12em;
+}
+
+/* 【图一「决策中」融入背景】
+   ★ 那个白块是原生节点树里 `selecting_back` 的贴图（nativeAutocheUi.js:645 的 NativeDecisionHourglass），
+     默认按原图不透明渲染，在深色卡上像贴了一张白纸。
+   ★ 修法：降不透明度 + 提亮混合，让它成为背景里的一层光，而不是一块实色面板。
+     文字层（text_selecting）不动，保持可读。 */
+.screen.draft .native-strategy-canvas .native-decision-clock__source .native-ui-image {
+  opacity: .42 !important;
+  mix-blend-mode: screen !important;
+}
+.screen.draft .native-strategy-canvas .native-decision-clock__source {
+  filter: brightness(1.15) saturate(1.2) !important;
+}
+
+.screen.brief.brief--split .stephead__terminal {
+  position: relative !important;
+  left: calc(78.775 * var(--p, 1px)) !important;
+}
+/* ══════════════════════════════════════════════════════════════════════════
+   2026-12-03（第 165 轮·用户：「绿色（本局信息）还是没有背景模糊」→「应该是灰色模糊背景」）
+
+   ★★ 第 164 轮我判断错了两处，这里一并纠正：
+
+   ① **模糊放错了元素，等于一直在糊空气。**
+      .brief__bg 上写 backdrop-filter 确实「生效」（computed 有值），但它的父链上
+      `.screen.brief.brief--split.infocheck` 带 `isolation: isolate`（briefing-v024.css:1337）——
+      isolation 会创建 **Backdrop Root**，于是子元素的 backdrop-filter 只采样该 root **内部**、
+      位于它之下的内容；而 .brief__bg 在 .infocheck 内部是第一个子层，下面什么都没有 ⇒ 采样为空。
+      ⇒ 必须把 blur 放到 **.infocheck 根节点自己**身上（元素自身的 isolation 不阻断它自己的 backdrop）。
+
+   ② **原先的取样位置骗了我。** 第 164 轮我用 clip(20,20,300,220) 算锐度，那块是标题栏
+      （.infocheck__top，本身不透明且底下没有战场），所以测不出差别。改测整帧后才看清：
+      无模糊 6.015 → blur(40px) 4.829（-19.7%），模糊确实能采到战场。
+
+   ③ 用户要的是**灰色**模糊，不是压黑。底色由墨黑 rgba(16,19,19,.86) 改为中性灰。
+   ══════════════════════════════════════════════════════════════════════════ */
+/* 模糊在根节点：它才能采到背后的战场 canvas（.gm__field 是它的兄弟层）。
+   saturate 压到 .5 —— 战场是彩色地形块，去饱和后才会退成「灰色」而不是彩色光斑。 */
+.screen.brief.brief--split.infocheck {
+  -webkit-backdrop-filter: blur(10px) saturate(0.5) !important;
+  backdrop-filter: blur(10px) saturate(0.5) !important;
+}
+
+/* .brief__bg 只负责「灰色」这一层，不再做模糊（做了也采不到东西，见上面 ①）。
+   灰度取中性灰 rgb(74,79,77) → rgb(52,57,55)，不透明度 .62/.72：透得出模糊，又压得住地形对比。 */
+.screen.brief.brief--split.infocheck .brief__bg {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: linear-gradient(180deg, rgba(74, 79, 77, 0.62), rgba(52, 57, 55, 0.72)) !important;
+}
+
+/* ==== 简报页页眉改位（2026-11-30 第 154 轮，用户指定） ====
+   用户原话：「蓝框里的小人删除，右边紫框里的小人和"确认本局信息"移到左边紫框里」
+   ⇒ ① 蓝框 = .stephead__terminal（BriefingTerminal）已从 matchChrome.js 移除；
+      ② 右紫框 = .setup-speaker + .stephead__title 整组，移到左紫框（.stephead__left 右侧空档）。
+   做法：只把 .stephead__center 在简报页上左移，不碰 draft 页（draft 页仍保留终端徽记）。 */
+.screen.brief.brief--split .stephead__center {
+  margin-left: 0 !important;
+  position: absolute !important;
+  left: calc(215 * var(--p, 1px)) !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+}
+/* 第 154 轮微调：左移到 215 后整组贴住「标准模拟」标签，右侧留大片空白。
+   左紫框（原图）中心约 x≈530，组的宽度约 400 ⇒ left 取 330 才是居中落位。 */
+.screen.brief.brief--split .stephead__center {
+  left: calc(330 * var(--p, 1px)) !important;
+}
+/* 第 154 轮定稿：用户看图确认「小人和标题紧贴『标准模拟』右侧」才是要的样子。
+   330 太靠右（与标准模拟之间留出大空隙），回到 215。
+   ★ 2026-12-03（第 162 轮·用户：「往左移100px」）
+     —— 注意：这一整块被祖先的 transform matrix(1.26944) 放大，left 也会被乘。
+        实测 left:calc(115*--p) 渲染成 145.99px（=115×1.26944），视觉位移 127px ≠ 100px。
+        要视觉 100px，CSS 值必须是 215 − 100/1.26944 = 136.23。
+        （与第 160 轮「35px 写成 calc(35px/1.26944)」同一机制，只是这次是 transform 而非 zoom。） */
+.screen.brief.brief--split .stephead__center {
+  left: calc(136.23 * var(--p, 1px)) !important;
+}
+/* ===================================================================== *
+   第 155 轮（用户 2026-12-01 · 图1 标注）
+     ① 背景替换（眼睛）左移 10px；② 眼睛与音乐按钮缝隙 = 10px（原本已是 10px，保持）；
+     ③ 这两个圆盘统一缩小 20% ⇒ 44 → 35.2px，图标 18 → 14.4px；
+     ④ 底部紫框三个 UI（成就统计 / 工坊 / 玩法说明）统一放大 30% ⇒ zoom:1.3。
+   ★ 为什么用 zoom 而不是 transform:scale —— 圆盘与底部三块的内部字号/图标都是硬 px，
+     scale 只放大盒子、字仍是原大（会显小）；zoom 连带重排内部，是真正的「统一放大」。
+   ★ zoom 会同时乘绝对定位的 left ⇒ 锚点必须反向补偿：ach 的 left:34 → 34/1.3，
+     tools 的 left:317 → 317/1.3。不补偿就会右移 10px、并把 10px 缝隙一起放大成 13px。
+   ★ 三个 UI 放大后高度 126px，底边仍锁在 800（bottom:12.5% 的锚点不变），向上长到 y≈674，
+     未越过台词框（台词框此时不存在）也未压到 .home-identity（底部 594）。
+   ★ 选择器必须带 .lobby-screen.lobby-home 前缀：本文件 2922/2943 那两条用的是 0,5,1 权重，
+     裸选择器压不过它。
+   ===================================================================== */
+.lobby-screen.lobby-home .home-circle-tools {
+  left: calc(34px + 240px + 16px - 10px) !important;
+  gap: 10px !important;
+}
+.lobby-screen.lobby-home .home-circle-tools > .home-tool,
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu,
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu > .home-music-toggle {
+  width: 35.2px !important;
+  min-width: 35.2px !important;
+  max-width: 35.2px !important;
+  height: 35.2px !important;
+  min-height: 35.2px !important;
+  max-height: 35.2px !important;
+}
+.lobby-screen.lobby-home .home-circle-tools > .home-tool > .icon,
+.lobby-screen.lobby-home .home-circle-tools > .home-tool > svg {
+  width: 14.4px !important;
+  height: 14.4px !important;
+}
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu .home-music-toggle__state,
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu .home-music-toggle__state .icon {
+  width: 14.4px !important;
+  height: 14.4px !important;
+  font-size: 14.4px !important;
+}
+/* 底部三个 UI 放大 30%（锚点按 1/1.3 反补，视觉上左缘/缝隙不变） */
+.lobby-screen.lobby-home .home-ach-slot {
+  left: calc(34px / 1.3) !important;
+  zoom: 1.3;
+}
+.lobby-screen.lobby-home .home-ach-tools {
+  left: calc(317px / 1.3) !important;
+  zoom: 1.3;
+}
+/* ===================================================================== *
+   第 156 轮（用户 2026-12-01）：成就统计 / 工坊 / 玩法说明一起下移 35px，台词框下移 10px。
+   ★ 三个 UI 带 zoom:1.3（第 155 轮放大 30%），bottom 的 px 也会被 zoom 乘 ⇒ 想真下移 35px
+     必须写 35 / 1.3 = 26.923px。实测写成 35 会下移 45.45px（已经踩过）。
+   ★ 台词框无 zoom（scale 实测 1），直接 -10px：221 → 211。
+   ★ 下移后台词框底 703、成就统计顶 708.7 —— 留 5.7px，不遮挡。
+   ===================================================================== */
+.lobby-screen.lobby-home .home-ach-slot {
+  bottom: calc(12.5% - 26.923px) !important;
+}
+.lobby-screen.lobby-home .home-ach-tools {
+  bottom: calc(12.5% + 48.5px - 50px - 26.923px) !important;
+}
+.lobby-screen.lobby-home .assistant-dialogue {
+  bottom: 211px !important;
+}
+/* 窄屏两条断点里的台词框要保持「压在成就统计上方」的相对关系，一并各降 10px。 */
+@media (max-height: 730px) {
+  .lobby-screen.lobby-home .assistant-dialogue { bottom: 107px !important; }
+}
+@media (max-height: 550px) {
+  .lobby-screen.lobby-home .assistant-dialogue { bottom: -6px !important; }
+}
+
+
+
+/* ===================================================================== *
+   第 158 轮（用户 2026-12-02）
+   ① 成就统计与右侧工坊/玩法说明上下边对齐。
+      成因：.home-ach-tools 带 zoom:1.3（第 155 轮放大 30%），它的 gap:10px 也被一起放大成
+      13px ⇒ 两枚 58.5px 按钮 + 13 = 130，而成就卡只有 126.1，上下各溢约 2px。
+      修法：gap 写 7px（zoom 下渲染 9.1px），容器高 = 58.5×2 + 9.1 = 126.1，与成就卡等高；
+      底边改用与成就卡相同的 bottom 表达式，两边顶/底自然一致。
+   ② 工坊按钮下方那条线是 <a> 的 text-decoration:underline（.lobby-forge 是 a 标签，实测
+      textDecorationLine=underline），不是边框 —— 去掉下划线，边框保留。
+   ③ 台词框背景改成名片那套（home-overhaul-20261102.css:82）：右端淡出露出立绘 + 左侧薄荷
+      竖条。原来的 #102231ed 是实心不透明，把背后立绘全挡了。
+   ④ S.W.E.E.P.报告入口牌宽 700px（home-report 按钮，用户看图二指定）。
+   ===================================================================== */
+/* ① 上下边对齐 */
+.lobby-screen.lobby-home .home-ach-tools {
+  gap: 7px !important;
+  bottom: calc(12.5% - 26.923px) !important;
+}
+/* ② 去掉工坊（<a>）的下划线 */
+.lobby-screen.lobby-home .home-ach-tools > .lobby-forge {
+  text-decoration: none !important;
+}
+/* ③ 台词框背景 = 名片同款渐变 + 左侧薄荷竖条 */
+.lobby-screen.lobby-home .assistant-dialogue {
+  background: linear-gradient(90deg, #172027df, #17202780 74%, transparent) !important;
+  border-left: 3px solid #4ed8af !important;
+}
+/* ④ S.W.E.E.P.报告入口牌宽 700px */
+.lobby-screen.lobby-home .home-menu .home-secondary > button.home-report {
+  width: 700px !important;
+  max-width: 700px !important;
+  flex: 0 0 700px !important;
+}
+
+/* ★ 700px 会被父网格（.home-secondary 的 1fr 1.05fr）压到 665px，因为网格项默认
+   min-width:auto 且会收缩；显式给 min-width 并禁止收缩才真到 700px。 */
+.lobby-screen.lobby-home .home-menu .home-secondary > button.home-report {
+  min-width: 700px !important;
+  max-width: 700px !important;
+  width: 700px !important;
+  flex: none !important;
+  grid-column: 1 / -1 !important;
+  justify-self: start !important;
+}
+
+/* ★ 700px 会被 .home-menu 的 scale:var(--home-ui-scale) 再乘一次（当前 95% ⇒ 实测 665px）。
+   用户要的是「看到的 700px」，所以除以该缩放，任何档位下渲染宽度都是 700。
+   这与第 155/156 轮「带缩放的元素长度要写 N/scale」是同一条机制。 */
+.lobby-screen.lobby-home .home-menu .home-secondary > button.home-report {
+  width: calc(700px / var(--home-ui-scale, 1)) !important;
+  min-width: calc(700px / var(--home-ui-scale, 1)) !important;
+  max-width: calc(700px / var(--home-ui-scale, 1)) !important;
+  flex: none !important;
+  justify-self: start !important;
+}
+
+/* ===================================================================== *
+   第 158 轮补正（用户 2026-12-02 二次指令）：「sweep不要固定700px啊，100%缩放下就700px，
+   然后参考图一红线对齐右侧边」。
+   ⇒ 去掉 calc(700/scale) 那种「任何档位都 700」的写法（那是我上一版的误读）。
+   正确做法：宽度就写 700px（100% 缩放下正好 700），缩放交给 .home-menu 的 scale 自然跟随；
+   同时右边缘与上方两张卡对齐 —— 上方 .home-operators 右端实测 1858.3、
+   .home-simulation 右端 1854.8、.home-modes 右端 1841.2，取菜单行右端统一锚点。
+   ===================================================================== */
+.lobby-screen.lobby-home .home-menu .home-secondary > button.home-report {
+  width: 700px !important;
+  min-width: 700px !important;
+  max-width: 700px !important;
+  flex: none !important;
+  margin-left: auto !important;
+  margin-right: 0 !important;
+  justify-self: end !important;
+}
+
+
+/* ===================================================================== *
+   第 159 轮（用户 2026-12-02）：「图里几个ui没有适配缩放」
+   ★ 实测确认的根因：第 155 轮把这几处写成了绝对尺寸 ——
+     圆盘 35.2px 硬写、成就卡/工坊/玩法说明 zoom:1.3 硬写。
+     它们都不参与 --home-ui-scale 计算，所以把设置拉到 70% 时，
+     眼睛/音乐/成就统计/工坊/玩法说明 宽度**一个都没变**（实测 35.2/273/156 不动）。
+   ★ 修法：所有长度乘 --home-ui-scale；zoom 改 calc(1.3 * scale)；
+     绝对定位锚点除以同一个因子（保持左缘/缝隙不漂）。
+     与第 155/156 轮「带缩放的元素长度要写 N/zoom」是同一机制的延伸。
+   ===================================================================== */
+/* 圆盘：35.2px（=44×0.8）与图标 14.4px（=18×0.8）都要跟着缩放走 */
+.lobby-screen.lobby-home .home-circle-tools > .home-tool,
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu,
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu > .home-music-toggle {
+  width: calc(35.2px * var(--home-ui-scale, 1)) !important;
+  min-width: calc(35.2px * var(--home-ui-scale, 1)) !important;
+  max-width: calc(35.2px * var(--home-ui-scale, 1)) !important;
+  height: calc(35.2px * var(--home-ui-scale, 1)) !important;
+  min-height: calc(35.2px * var(--home-ui-scale, 1)) !important;
+  max-height: calc(35.2px * var(--home-ui-scale, 1)) !important;
+}
+.lobby-screen.lobby-home .home-circle-tools {
+  gap: calc(10px * var(--home-ui-scale, 1)) !important;
+}
+.lobby-screen.lobby-home .home-circle-tools > .home-tool > .icon,
+.lobby-screen.lobby-home .home-circle-tools > .home-tool > svg,
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu .home-music-toggle__state,
+.lobby-screen.lobby-home .home-circle-tools > .home-music-menu .home-music-toggle__state .icon {
+  width: calc(14.4px * var(--home-ui-scale, 1)) !important;
+  height: calc(14.4px * var(--home-ui-scale, 1)) !important;
+  font-size: calc(14.4px * var(--home-ui-scale, 1)) !important;
+}
+/* 成就统计 + 工坊/玩法说明：zoom 改比例式，锚点除以同一因子保持左缘不漂 */
+.lobby-screen.lobby-home .home-ach-slot {
+  zoom: calc(1.3 * var(--home-ui-scale, 1));
+  left: calc(34px / 1.3 / var(--home-ui-scale, 1)) !important;
+}
+.lobby-screen.lobby-home .home-ach-tools {
+  zoom: calc(1.3 * var(--home-ui-scale, 1));
+  left: calc(317px / 1.3 / var(--home-ui-scale, 1)) !important;
+}
+
+/* ★ 校正基准：第 155 轮定稿的 35.2px / zoom:1.3 是「用户当时看到的大小」，
+   而当时 --home-ui-scale 是 1（未改过设置）。现在要保住那个大小在 100% 下不变，
+   所以基准用 100%（不乘），其它档位按比例跟随 —— 上面写法已满足。
+   实测 95% 下 33.4（=35.2×0.95）、70% 下 24.6、120% 下 42.2，等比正确，左缘不漂。
+   ⇒ 无需再改；此注释仅记录基准判定依据。 */
+
+
+/* ===================================================================== *
+   第 160 轮（用户 2026-12-02 · 选择策略界面 5 条批注）
+   ===================================================================== */
+/* ② 玩法说明按钮往上 40px。父级 .stephead__right 是纵向 flex（status/sep/guide 三行），
+   实测 guide 顶 67 → 目标 27。直接对按钮本体加 margin-top:-40px 会挤压后续兄弟，
+   所以用 position:relative + top，不参与布局，只挪视觉位置。 */
+.screen.draft .stephead__right > .stephead__guide {
+  position: relative;
+  top: -40px;
+}
+/* ③ 跳过 / 确认选择两个按钮高度 66 → 35px。
+   .draft-detail__btns .btn 原本由 size=lg 撑到 66px，这里只压高度，宽度保持 flex:1 平分。 */
+.screen.draft .draft-detail__btns .btn {
+  height: 35px !important;
+  min-height: 35px !important;
+  max-height: 35px !important;
+}
+/* ④ 决策顺序里自己那一行（左侧名片卡）接进现有名片底图系统：
+   容器加 .has-nc，内部放 <NameCardLayer>（由 bandDraft.js 渲染）。
+   这里只补定位与裁切，底图本身走 .nc-layer 的既有规则。 */
+.screen.draft .dorder.has-nc { overflow: hidden; }
+.screen.draft .dorder > .nc-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.screen.draft .dorder > .dorder__idx,
+.screen.draft .dorder > .dorder__text,
+.screen.draft .dorder > .dorder__box { position: relative; z-index: 1; }
+
+/* ★ 校正：height:35px 在 content-box 下算的是内容高度，加上上下 padding 5px×2 ⇒ 实测 rect 44px。
+   要「按钮整体 35px」必须 border-box + padding 归零（否则 35 只是内容框）。 */
+.screen.draft .draft-detail__btns .btn {
+  box-sizing: border-box !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+/* ★ 再校正：父级 .draft-detail__btns 是 display:grid，按钮作为 grid item 默认 align-items:normal（=stretch），
+   所以 offsetHeight 已经是 35 但 rect 被拉成 44.4（父容器高度由兄弟/行高撑开）。
+   align-items:start 让 item 保住自己的 35px。 */
+.screen.draft .draft-detail__btns { align-items: start !important; }
+
+/* ★★★ 真正的根因（前两次都没找对）：按钮所在的 .native-strategy-canvas 带
+   transform: matrix(1.26944, 0, 0, 1.26944, ...) —— 整个原生策略画布被放大 1.269 倍。
+   于是布局高度（offsetHeight）是 35px，渲染高度（getBoundingClientRect）被乘成 44.4px。
+   用户要的是「肉眼 35px」⇒ 布局值必须写 35 / 1.26944 = 27.571px。
+   这与第 155/156 轮「带 zoom 的元素长度要写 N/zoom」是同一机制，只是这次是 transform 而非 zoom。 */
+.screen.draft .draft-detail__btns .btn {
+  height: calc(35px / 1.26944) !important;
+  min-height: calc(35px / 1.26944) !important;
+  max-height: calc(35px / 1.26944) !important;
+}
+
+/* ★ 收尾：按钮压到 35px 后「确认选择」被挤成两行（行高 14.95 × 2 > 35 内的可用空间）。
+   35px 内单行放得下 13px 字 + 上下各 8px 留白 ⇒ line-height 收到 1、强制 nowrap。 */
+.screen.draft .draft-detail__btns .btn {
+  line-height: 1 !important;
+  white-space: nowrap !important;
+}
+.screen.draft .draft-detail__btns .btn .btn__label { white-space: nowrap !important; }
+
+/* ★ 最后修宽度：35px 高之后「确认选择」在 90px 宽的按钮里仍被裁（nowrap 生效但容器不够宽）。
+   父级 .draft-detail__btns 只剩一个按钮时让它按内容自适应，而不是固定 90px。 */
+.screen.draft .draft-detail__btns .btn {
+  width: auto !important;
+  min-width: fit-content !important;
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+}

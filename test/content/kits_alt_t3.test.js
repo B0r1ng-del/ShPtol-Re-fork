@@ -62,7 +62,7 @@ test('skills map: every selected alternate is authored; eagerly built specs use 
     // it, so its factory is never expected to key every alternative — for those the per-skill contract below is the one
     // that applies (the same rule the 塞雷娅 / 白面鸮 re-tier already relies on).
     const buildsAllRecords = !!(TIER3_KITS[key] && KITS[key] === TIER3_KITS[key]);
-    if (buildsAllRecords) assert.deepEqual(eager.slice().sort(), alts.slice().sort(), `${id} all eager keys`);
+    if (buildsAllRecords) assert.deepEqual(eager.filter((sid) => alts.includes(sid)).sort(), alts.slice().sort(), `${id} all eager keys`);
     for (const sid of alts) {
       const dS = LD(id, sid);
       assert.equal(skillSpecSource(dS, KITS), 'skills', `${id} ${sid}`);

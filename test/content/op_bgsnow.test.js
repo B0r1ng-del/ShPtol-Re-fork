@@ -87,7 +87,7 @@ test('鸿雪 in her every chess form: her kit, the form\'s stats + module attrib
   }
   assert.deepEqual(formOf(true).skills.map((s) => s.trigger.rule), ['DEFAULT', 'SKILL_RANGE', 'ACTIVE_RANGE']);
   assert.deepEqual([modOf(Y).attr, modOf(X).attr], [{ maxHp: 130, atk: 55 }, { atk: 80, def: 10, respawnTime: -25 }]);
-  assert.equal(shippedPool.includes(SNOW), false, 'the shipped pool does not offer her (she is a chess piece)');
+  assert.equal(shippedPool.includes(SNOW), false, 'fork backups.json omits from ownedPool');
   assert.ok(KITTED_CHARS.includes(SNOW), 'her by-charId 自选 twin is still a registered kit');
 });
 

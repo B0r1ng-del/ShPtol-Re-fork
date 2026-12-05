@@ -139,4 +139,25 @@ for field in ('state', 'parts', 'nan'):
 print(json.dumps(results))`);
     for (const r of out) assert.deepEqual(r, { kept: [1, 2], logs: [] });
   });
+
+  test('resolve_bundle_path matches exact and hashed PC client bundle names', () => {
+    const out = py(`import tempfile, pathlib
+with tempfile.TemporaryDirectory() as td:
+    root = pathlib.Path(td)
+    (root / 'arts/maps/a').mkdir(parents=True)
+    (root / 'arts/maps/b').mkdir(parents=True)
+    (root / 'arts/maps/c').mkdir(parents=True)
+    (root / 'arts/maps/a/res.ab').write_bytes(b'exact')
+    (root / 'arts/maps/b/res.0fee5c.ab').write_bytes(b'hashed')
+    (root / 'arts/maps/c/res.backup.ab').write_bytes(b'ignore')
+    a = s.resolve_bundle_path(root, 'arts/maps/a/res.ab')
+    b = s.resolve_bundle_path(root, 'arts/maps/b/res.ab')
+    c = s.resolve_bundle_path(root, 'arts/maps/c/res.ab')
+    print(json.dumps({
+        'a': a.name if a else None,
+        'b': b.name if b else None,
+        'c': c.name if c else None,
+    }))`);
+    assert.deepEqual(out, { a: 'res.ab', b: 'res.0fee5c.ab', c: null });
+  });
 });

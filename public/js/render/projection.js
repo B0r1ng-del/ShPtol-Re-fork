@@ -123,7 +123,7 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
  */
 export class Camera {
   /**
-   * @param {{ tx?: number, ty?: number, tz?: number, tilt?: number, dist?: number, scale?: number, cx?: number, cy?: number }} [o]
+   * @param {{ tx?: number, ty?: number, tz?: number, tilt?: number, sideAngle?: number, dist?: number, scale?: number, cx?: number, cy?: number }} [o]
    */
   constructor(options) {
     const o = options && typeof options === 'object' ? options : {};
@@ -131,6 +131,7 @@ export class Camera {
     this.ty = finite(o.ty, 10);
     this.tz = finite(o.tz, 0);
     this.tilt = clamp(finite(o.tilt, DEFAULT_OPTICS.tilt), 0, 80);
+    this.sideAngle = finite(o.sideAngle, 0);
     this.dist = Math.max(1, finite(o.dist, DEFAULT_OPTICS.dist));
     this.scale = Math.max(EPS, finite(o.scale, 64));
     this.cx = finite(o.cx, 0);
@@ -145,9 +146,11 @@ export class Camera {
     const t = this.tilt * DEG;
     this._s = Math.sin(t);
     this._c = Math.cos(t);
-    this._px = this.tx;
+    const a = this.sideAngle * DEG;
+    this._sa = Math.sin(a); this._ca = Math.cos(a);
+    this._px = this.tx + this.dist * this._sa * this._c;
     this._py = this.ty - this.dist * this._s;
-    this._pz = this.tz + this.dist * this._c;
+    this._pz = this.tz + this.dist * this._ca * this._c;
     this._k = this.scale * this.dist;
     this.version++;
     return this;
@@ -156,6 +159,7 @@ export class Camera {
   /** Copy every parameter from another camera. */
   copy(o) {
     this.tx = o.tx; this.ty = o.ty; this.tz = o.tz; this.tilt = o.tilt; this.dist = o.dist;
+    this.sideAngle = finite(o.sideAngle, 0);
     this.scale = o.scale; this.cx = o.cx; this.cy = o.cy;
     return this.update();
   }
@@ -164,7 +168,7 @@ export class Camera {
 
   /** Plain parameter object (serialisable). */
   params() {
-    return { tx: this.tx, ty: this.ty, tz: this.tz, tilt: this.tilt, dist: this.dist, scale: this.scale, cx: this.cx, cy: this.cy };
+    return { tx: this.tx, ty: this.ty, tz: this.tz, tilt: this.tilt, sideAngle: this.sideAngle, dist: this.dist, scale: this.scale, cx: this.cx, cy: this.cy };
   }
 
   /** World position of the camera (the pinhole). */
@@ -175,7 +179,7 @@ export class Camera {
 
   /** Depth of a world point along the view axis (≥ MIN_DEPTH). */
   depthOf(x, y, z = 0) {
-    const d = (y - this._py) * this._s - (z - this._pz) * this._c;
+    const d = -(x - this._px) * this._sa * this._c + (y - this._py) * this._s - (z - this._pz) * this._ca * this._c;
     return d > MIN_DEPTH ? d : MIN_DEPTH;
   }
 
@@ -185,11 +189,11 @@ export class Camera {
    */
   project(x, y, z = 0, out = { x: 0, y: 0, s: 0, depth: 0 }) {
     const vx = x - this._px, vy = y - this._py, vz = z - this._pz;
-    let depth = vy * this._s - vz * this._c;
+    let depth = -vx * this._sa * this._c + vy * this._s - vz * this._ca * this._c;
     if (!(depth > MIN_DEPTH)) depth = MIN_DEPTH;
-    const up = vy * this._c + vz * this._s;
+    const up = vx * this._sa * this._s + vy * this._c + vz * this._ca * this._s;
     const k = this._k / depth;
-    out.x = this.cx + vx * k;
+    out.x = this.cx + (vx * this._ca - vz * this._sa) * k;
     out.y = this.cy - up * k;
     out.s = k;
     out.depth = depth;
@@ -206,13 +210,12 @@ export class Camera {
    * about half its length.
    */
   liftFor(x, y, z, px) {
-    const vy = y - this._py, vz = z - this._pz;
-    let depth = vy * this._s - vz * this._c;
-    if (!(depth > MIN_DEPTH)) depth = MIN_DEPTH;
-    const up = vy * this._c + vz * this._s;
+    const vx = x - this._px, vy = y - this._py, vz = z - this._pz;
+    const depth = this.depthOf(x, y, z);
+    const up = vx * this._sa * this._s + vy * this._c + vz * this._ca * this._s;
     // screen y = cy − k·up/depth; raising z by h: up += h·sin, depth −= h·cos — solve for the wanted up/depth ratio
     const ratio = up / depth + px / this._k;
-    const den = this._s + ratio * this._c;
+    const den = this._ca * (this._s + ratio * this._c);
     if (!(den > 1e-6)) return px / Math.max(1e-6, (this._k / depth) * Math.max(this._s, 0.1));
     return (ratio * depth - up) / den;
   }
@@ -225,9 +228,9 @@ export class Camera {
     // Ray direction for screen point: d = f + r·a + u·b with a = (sx−cx)/k, b = −(sy−cy)/k.
     const a = (sx - this.cx) / this._k;
     const b = -(sy - this.cy) / this._k;
-    const dx = a;
+    const dx = -this._sa * this._c + a * this._ca + b * this._sa * this._s;
     const dy = this._s + b * this._c;
-    const dz = -this._c + b * this._s;
+    const dz = -this._ca * this._c - a * this._sa + b * this._ca * this._s;
     if (Math.abs(dz) < EPS) return null;
     const t = (z - this._pz) / dz;
     if (!(t > 0) || !Number.isFinite(t)) return null;
@@ -253,11 +256,12 @@ export function threeCameraParams(cam, width, height, opts) {
   const W = Math.max(1, finite(width, 1)), H = Math.max(1, finite(height, 1));
   const t = cam.tilt * DEG, s = Math.sin(t), c = Math.cos(t);
   const fovY = 2 * Math.atan(H / 2 / Math.max(EPS, cam.scale * cam.dist)) / DEG;
-  const pos = [cam.tx, cam.ty - cam.dist * s, cam.tz + cam.dist * c];
+  const a = (cam.sideAngle || 0) * DEG, sa = Math.sin(a), ca = Math.cos(a);
+  const pos = [cam.tx + cam.dist * sa * c, cam.ty - cam.dist * s, cam.tz + cam.dist * ca * c];
   return {
     fov: fovY, aspect: W / H,
     near: Math.max(0.01, finite(o.near, cam.dist * 0.05)), far: Math.max(1, finite(o.far, cam.dist + 80)),
-    position: pos, up: [0, c, s], target: [cam.tx, cam.ty, cam.tz],
+    position: pos, up: [sa * s, c, ca * s], target: [cam.tx, cam.ty, cam.tz],
     view: { fullWidth: W, fullHeight: H, offsetX: W / 2 - cam.cx, offsetY: H / 2 - cam.cy, width: W, height: H },
   };
 }
@@ -292,8 +296,36 @@ export function lerpCamera(a, b, t, out = new Camera()) {
   const L = (p, q) => p + (q - p) * u;
   out.tx = L(a.tx, b.tx); out.ty = L(a.ty, b.ty); out.tz = L(a.tz, b.tz);
   out.tilt = L(a.tilt, b.tilt); out.dist = L(a.dist, b.dist);
+  out.sideAngle = L(a.sideAngle || 0, b.sideAngle || 0);
   out.scale = Math.exp(L(Math.log(Math.max(EPS, a.scale)), Math.log(Math.max(EPS, b.scale))));
   out.cx = L(a.cx, b.cx); out.cy = L(a.cy, b.cy);
+  return out.update();
+}
+
+/** CameraController/Placeholders/SideBy, from the owned client (Unity z = -world height). */
+export function deploymentCamera(cam) {
+  const out = cam.clone(), a = 10 * DEG, c = Math.cos(a), s = Math.sin(a);
+  const x = cam.tx - OFFICIAL.center[0], z = cam.tz;
+  out.tx = OFFICIAL.center[0] + c * x + s * z - .75;
+  out.ty = cam.ty - .5;
+  out.tz = -s * x + c * z + 1;
+  out.sideAngle = 10;
+  return out.update();
+}
+
+/** Shared camera axes in board coordinates, including the native side rotation. */
+export function cameraAxes(cam) {
+  const t = cam.tilt * DEG, s = Math.sin(t), c = Math.cos(t);
+  const a = (cam.sideAngle || 0) * DEG, sa = Math.sin(a), ca = Math.cos(a);
+  return { right: [ca, 0, -sa], up: [sa * s, c, ca * s], forward: [-sa * c, s, -ca * c] };
+}
+
+/** A restrained inspection nudge: a quarter of the former focus, capped at half a tile and 4% of the viewport. */
+export function inspectionCamera(cam, point, viewport) {
+  const out = cam.clone(), p = out.project(point.x, point.y, point.z || 0);
+  const capX = Math.min(p.s * .5, viewport.width * .04), capY = Math.min(p.s * .5, viewport.height * .04);
+  out.cx += clamp((viewport.width * .60 - p.x) * .25, -capX, capX);
+  out.cy += clamp((viewport.height * .64 - p.y) * .25, -capY, capY);
   return out.update();
 }
 

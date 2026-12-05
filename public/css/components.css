@@ -38,23 +38,7 @@
     filter var(--t-fast) var(--ease-out);
 }
 .btn::after {
-  /* hover bracket corners */
-  content: '';
-  position: absolute;
-  inset: -4px;
-  pointer-events: none;
-  opacity: 0;
-  background:
-    linear-gradient(var(--bk-c), var(--bk-c)) top left / var(--bk-l) 2px no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) top left / 2px var(--bk-l) no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) top right / var(--bk-l) 2px no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) top right / 2px var(--bk-l) no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) bottom left / var(--bk-l) 2px no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) bottom left / 2px var(--bk-l) no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) bottom right / var(--bk-l) 2px no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) bottom right / 2px var(--bk-l) no-repeat;
-  transform: scale(1.04);
-  transition: opacity var(--t-fast) var(--ease-out), transform var(--t-med) var(--ease-out);
+  content: none;
 }
 .btn:not(:disabled):hover {
   background-color: var(--btn-bg-hover);
@@ -63,7 +47,6 @@
 }
 /* two rules: a selector list with :focus-visible is dropped whole by Safari < 15.4 */
 .btn:not(:disabled):hover::after { opacity: 1; transform: scale(1); }
-.btn:focus-visible::after { opacity: 1; transform: scale(1); }
 /* touch screens have no hover: a tap must not leave the hover glow stuck on */
 @media (hover: none) { .btn:not(:disabled):hover::after { opacity: 0; transform: none; } }
 .btn:not(:disabled):active { transform: translateY(1px); filter: brightness(.94); }
@@ -745,218 +728,6 @@
 .avatar--lg { --av: 1.4rem; }
 .avatar--xl { --av: 2rem; }
 
-/* ---- phase banner ------------------------------------------------------------------------------------ */
-.pbanner { --pb: var(--mint-500); --pb-glow: rgba(23, 249, 183, .4); width: 100%; pointer-events: none; }
-.pbanner--overlay { position: fixed; left: 0; right: 0; top: 50%; transform: translateY(-50%); z-index: var(--z-banner); }
-.pbanner--orange { --pb: var(--orange-hi); --pb-glow: rgba(255, 110, 40, .45); }
-.pbanner--red { --pb: var(--red-premium); --pb-glow: rgba(255, 60, 60, .45); }
-.pbanner--gold { --pb: var(--gold); --pb-glow: rgba(255, 198, 0, .4); }
-.pbanner--ice { --pb: var(--ice); --pb-glow: rgba(159, 212, 255, .4); }
-.pbanner__band {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .5rem;
-  padding: .24rem 0 .26rem;
-  /* ACRYLIC (需求方 2026-10-17): the phase banner is the same frosted material as the 在线聊天 window and the 表情面板.
-     The plate fades out at both ends, and `backdrop-filter` would otherwise blur a full-width stripe across the whole
-     screen — even where the plate is invisible — so the mask repeats the gradient's own stops and the blur fades with
-     it. The busier `rgba(7, 10, 9, .93)` of the near-opaque plate drops to .62 so the board reads through the glass. */
-  background:
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, .025) 0 1px, transparent 1px 3px),
-    linear-gradient(90deg, transparent, rgba(7, 10, 9, .62) 16%, rgba(7, 10, 9, .62) 84%, transparent);
-  -webkit-backdrop-filter: blur(.12rem) saturate(1.6);
-  backdrop-filter: blur(.12rem) saturate(1.6);
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
-  overflow: hidden;
-  transform-origin: center;
-  animation: pb-open var(--t-med) var(--ease-out) backwards;
-}
-/* no backdrop-filter: the plate composites to this colour anyway — back to the near-opaque band it shipped with */
-@supports not (backdrop-filter: blur(1px)) {
-  .pbanner__band {
-    background:
-      repeating-linear-gradient(0deg, rgba(255, 255, 255, .025) 0 1px, transparent 1px 3px),
-      linear-gradient(90deg, transparent, rgba(7, 10, 9, .93) 16%, rgba(7, 10, 9, .93) 84%, transparent);
-  }
-}
-.pbanner__band::before, .pbanner__band::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--pb) 18%, var(--pb) 82%, transparent);
-  box-shadow: 0 0 8px var(--pb-glow);
-  animation: pb-line 380ms var(--ease-out) backwards;
-}
-.pbanner__band::before { top: 0; }
-.pbanner__band::after { bottom: 0; }
-.pbanner__text {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: .04rem;
-  animation: pb-wipe 380ms 90ms var(--ease-out) backwards;
-}
-.pbanner__text::after {
-  /* one-shot light sweep */
-  content: '';
-  position: absolute;
-  top: -20%;
-  bottom: -20%;
-  left: -30%;
-  width: 20%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .22), transparent);
-  transform: skewX(-20deg);
-  animation: pb-sweep 700ms 250ms var(--ease-out) forwards;
-  opacity: 0;
-}
-.pbanner__micro { font-family: var(--font-display); font-size: calc(.12 * var(--t)); letter-spacing: .5em; color: var(--pb); padding-left: .5em; }
-.pbanner__title {
-  font-size: calc(.56 * var(--t));
-  font-weight: 900;
-  letter-spacing: .16em;
-  padding-left: .16em;
-  line-height: 1.1;
-  color: #fff;
-  text-shadow: 0 0 .22rem var(--pb-glow), 0 2px 0 rgba(0, 0, 0, .5);
-}
-.pbanner__sub { font-size: calc(.16 * var(--t)); color: var(--text-lo); letter-spacing: .12em; }
-.pbanner__chev { --ch-h: .42rem; height: .42rem; flex: none; }
-.pbanner--inline .pbanner__band { animation-duration: var(--t-slow); }
-.pbanner.is-leaving .pbanner__band { animation: pb-close 240ms var(--ease-in-out) forwards; }
-@keyframes pb-open { from { transform: scaleY(0); opacity: 0; } }
-@keyframes pb-close { to { transform: scaleY(0); opacity: 0; } }
-@keyframes pb-line { from { transform: scaleX(0); } }
-@keyframes pb-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes pb-sweep { 0% { left: -30%; opacity: 1; } 100% { left: 120%; opacity: 0; } }
-
-/* ---- result box (ResultDialog: the round's 作战结束 dialog; GitHub #235, PR #112) ---------------------------------- */
-/* A centred framed plate in the tone's colour — four corner ticks, chevrons either side of the title, one light sweep.
-   Under the phase banner (z-index) so a phase change and a result never fight over the same pixels; pointer-events:
-   none — the settlement stays clickable. */
-.rdialog {
-  --rd: var(--mint-500);
-  --rd-glow: rgba(23, 249, 183, .35);
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: calc(var(--z-banner) - 1);
-  pointer-events: none;
-}
-.rdialog--orange { --rd: var(--orange-hi); --rd-glow: rgba(255, 122, 51, .38); }
-.rdialog--red { --rd: var(--red-premium); --rd-glow: rgba(255, 84, 84, .38); }
-.rdialog__box {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: .1rem;
-  min-width: 5.6rem;
-  max-width: 88vw;
-  padding: .34rem .5rem .3rem;
-  /* ACRYLIC (需求方 2026-10-17): the 作战结束 result plate is the same frosted material as the phase banner above it
-     and the 在线聊天 window — a translucent plate plus blur/saturation, with the tone's frame and glow kept. */
-  background:
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, .022) 0 1px, transparent 1px 3px),
-    linear-gradient(180deg, rgba(9, 13, 12, .62), rgba(6, 9, 8, .66));
-  -webkit-backdrop-filter: blur(.12rem) saturate(1.6);
-  backdrop-filter: blur(.12rem) saturate(1.6);
-  border: 1px solid var(--rd);
-  box-shadow: 0 0 .5rem var(--rd-glow), inset 0 0 .7rem rgba(0, 0, 0, .8), 0 .1rem .5rem rgba(0, 0, 0, .6);
-  overflow: hidden;
-  animation: rd-open 320ms var(--ease-out) backwards;
-}
-@supports not (backdrop-filter: blur(1px)) {
-  .rdialog__box { background: linear-gradient(180deg, rgba(9, 13, 12, .96), rgba(6, 9, 8, .97)); }
-}
-.rdialog__box::before, .rdialog__box::after {
-  /* hairlines inside the frame, so the plate reads as a plate and not a card */
-  content: '';
-  position: absolute;
-  left: 6%;
-  right: 6%;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--rd) 20%, var(--rd) 80%, transparent);
-  opacity: .8;
-}
-.rdialog__box::before { top: 4px; }
-.rdialog__box::after { bottom: 4px; }
-.rdialog__tick { position: absolute; width: .16rem; height: .16rem; border: 2px solid var(--rd); opacity: .9; }
-.rdialog__tick--tl { top: 8px; left: 8px; border-right: 0; border-bottom: 0; }
-.rdialog__tick--tr { top: 8px; right: 8px; border-left: 0; border-bottom: 0; }
-.rdialog__tick--bl { bottom: 8px; left: 8px; border-right: 0; border-top: 0; }
-.rdialog__tick--br { bottom: 8px; right: 8px; border-left: 0; border-top: 0; }
-.rdialog__micro {
-  font-family: var(--font-display);
-  font-size: calc(.13 * var(--t));
-  letter-spacing: .48em;
-  padding-left: .48em;
-  color: var(--rd);
-  animation: rd-wipe 300ms 60ms var(--ease-out) backwards;
-}
-.rdialog__row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .22rem;
-  animation: rd-wipe 340ms 110ms var(--ease-out) backwards;
-}
-.rdialog__row::after {
-  /* one-shot light sweep across the title */
-  content: '';
-  position: absolute;
-  top: -30%;
-  bottom: -30%;
-  left: -25%;
-  width: 18%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .26), transparent);
-  transform: skewX(-20deg);
-  opacity: 0;
-  animation: rd-sweep 780ms 300ms var(--ease-out) forwards;
-}
-.rdialog__title {
-  font-size: calc(.62 * var(--t));
-  font-weight: 900;
-  letter-spacing: .14em;
-  padding-left: .14em;
-  line-height: 1.05;
-  color: #fff;
-  text-shadow: 0 0 .26rem var(--rd-glow), 0 2px 0 rgba(0, 0, 0, .55);
-}
-/* ★ 原版的方块机器人图标（需求方 2026-11-13 图二：作战结束弹板左侧有个青色方块机器人）。
-   官方图是 roundStartDialog 那套白模按色遮罩合成的；这里用纯 CSS 画同一形状——方块头 + 一只眼 + 底部横条。 */
-.rdialog__bot { position: relative; flex: none; width: .5rem; height: .46rem; background: var(--rd); opacity: .92; }
-.rdialog__bot::before { content: ''; position: absolute; left: 18%; top: 30%; width: 22%; height: 26%; background: #0b100e; }
-.rdialog__bot::after { content: ''; position: absolute; left: 12%; bottom: 12%; width: 76%; height: 16%; background: #0b100e; }
-.rdialog__chev { --ch-h: .46rem; height: .46rem; flex: none; }
-.rdialog__sub {
-  font-size: calc(.18 * var(--t));
-  letter-spacing: .1em;
-  color: var(--text-lo);
-  text-align: center;
-  animation: rd-wipe 340ms 180ms var(--ease-out) backwards;
-}
-.rdialog.is-leaving .rdialog__box { animation: rd-close 260ms var(--ease-in-out) forwards; }
-@keyframes rd-open { from { transform: scale(.9, .78); opacity: 0; } }
-@keyframes rd-close { to { transform: scale(.96, .86); opacity: 0; } }
-@keyframes rd-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes rd-sweep { 0% { left: -25%; opacity: 1; } 100% { left: 115%; opacity: 0; } }
-@media (max-width: 720px) {
-  .rdialog__box { min-width: 0; width: 92vw; padding: .26rem .3rem .22rem; }
-  .rdialog__title { font-size: calc(.42 * var(--t)); }
-  .rdialog__chev { --ch-h: .34rem; height: .34rem; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .rdialog__box, .rdialog__row, .rdialog__row::after, .rdialog__micro, .rdialog__sub { animation: none; }
-}
 
 /* ---- ping pill ------------------------------------------------------------------------------------- */
 /* 需求方 2026-11-16：延迟不再是独立胶囊，改成与 .home-tool / .btn 同一套终末地方形语言 ——
@@ -1387,3 +1158,13 @@
   .verpick__badge { font-size: calc(.2 * var(--t)); }
   .verpick__period, .verpick__note { font-size: calc(.21 * var(--t)); }
 }
+
+/* 契约加强区块：选择策略详情里的「合约加强」框（从 H 盘离线演示版登记） */
+.strategy-upgrade{margin-top:12px;padding:12px;border:1px solid rgba(73,216,185,.35);background:rgba(22,69,65,.12);font-size:.88em;line-height:1.5}.strategy-upgrade__head{display:flex;justify-content:space-between;gap:10px;color:var(--mint-600,#24a88e)}.strategy-upgrade__head span{font-size:.85em;white-space:nowrap}.strategy-upgrade p{margin:7px 0 0}.strategy-upgrade.is-active{border-color:#40c9aa;box-shadow:inset 3px 0 #40c9aa}
+.strategy-upgrade-tiers{margin-top:10px;padding:10px 12px;border:1px solid rgba(73,216,185,.22);border-left:3px solid rgba(73,216,185,.45);background:rgba(22,69,65,.08);font-size:.86em;line-height:1.55}
+.strategy-upgrade-tiers__head{color:var(--mint-600,#24a88e);margin:0 0 2px;font-size:1em;font-weight:600}
+.strategy-upgrade-tiers__row{margin:10px 0 0}
+.strategy-upgrade-tiers__row:first-child{margin-top:0}
+.strategy-upgrade-tiers__row p{margin:0}
+.strategy-upgrade-tiers__row b{color:#f2f2f2;font-weight:600}
+.strategy-upgrade-tiers__hp{margin-right:2px;color:#4ed8af}

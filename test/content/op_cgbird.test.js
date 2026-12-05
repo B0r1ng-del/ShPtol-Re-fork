@@ -287,12 +287,12 @@ test('幻影: each 夜莺 deployment adds 2 (RIN-Y stage 3: 3) to her stock, at 
   }
 });
 
-test('幻影 without DP waits for it; 夜莺 heals her 幻影 (an injured 友方单位 in range) and her S2 barrier reaches it', () => {
-  const { h, u, bird } = field({ tier: 6, elite: true, mod: RINY, skill: 1, phantom: [12, 4], dp: 0 });
-  // the drain makes it an injured ally of her range
+test('幻影 without DP waits for it; 幻影 has 禁疗 (healFree), so 夜莺 S2 barrier lands on an injured ally instead', () => {
+  const { h, u, a, bird } = field({ tier: 6, elite: true, mod: RINY, skill: 1, phantom: [12, 4], dp: 0 });
+  a(2).hp -= 100;
   u.skill.gainSp(999);
-  assert.ok(h.runUntil(() => bird.findBuff('cgbird:barrier'), 6), 'barrier on the 幻影 with the next heal');
-  assert.ok(h.hooksOf('heal').some((c) => c.source === u && c.target === bird), 'healed');
+  assert.ok(h.runUntil(() => a(2).findBuff('cgbird:barrier'), 6), 'barrier on the injured ally with the next heal');
+  assert.ok(!bird.findBuff('cgbird:barrier'), '幻影 is 禁疗 (healFree) in backups.json');
   h.b.kill(bird, null);
   h.run(25);
   assert.ok(!bird.alive, 'no DP: still down');

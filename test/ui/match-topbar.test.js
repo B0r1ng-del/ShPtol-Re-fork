@@ -30,7 +30,7 @@ test('ui/hud.js TopBar: frame · + · band (deco type, round | capsule | LP) · 
   const at = (s) => { const i = hud.indexOf(s); assert.ok(i > 0, s); return i; };
   const order = ['<div class="gtop__center">', 'gtop__frame gtop__frame--l', 'testid="check-player"', 'gtop__plus gtop__plus--l', '<div class="gtop__band">',
     '<${DecoType} k="txt1"', '<${DecoType} k="txt2"', '<${DecoType} k="txt3"',
-    'gtop__half gtop__half--l', 'class="roundbox"', "cx('gtop__cap'", '<${PhaseCapsule}', 'gtop__half gtop__half--r', '<${LpTower}',
+    'gtop__half gtop__half--l', 'class="roundbox"', '<div class="gtop__cap">', '<${PhaseCapsule}', 'gtop__half gtop__half--r', '<${LpTower}',
     'gtop__plus gtop__plus--r', 'gtop__frame gtop__frame--r', 'testid="check-enemy"'].map(at);
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'in the event\'s order');
   // the round number flips when it changes (a keyed element replays gtop-flip)
@@ -90,22 +90,14 @@ test('css/screens/game.css: the centre and its 进场 — fixed HUD sizes, the p
 
 test('screens/game.js: the HUD waits only while 协议启动！ shows, comes in as it leaves (no wait for the plate), 1.2 s, never with reduced motion', () => {
   const g = read('public/js/screens/game.js');
-  assert.match(g, /const bootShown = !!boot && !hasOffers && !bootLeaving;/);
-  assert.match(g, /const \[hudIn, setHudIn\] = useState\(\(\) => \(bootShown && !reducedMotion\(\) \? 'wait' : null\)\);/);
+  // ★ 第 181 轮：协议启动！ 已删除，HUD 不再等它 —— 挂载即入场（还原成一条注释守住这个契约）
+  assert.doesNotMatch(g, /bootShown|bootLeaving/);
+  assert.match(g, /const \[hudIn, setHudIn\] = useState\(\(\) => \(reducedMotion\(\) \? null : 'enter'\)\);/);
   // once per 协议启动！ (its boot.key): a plugin window's close re-shows it for the fade, and the HUD stays in
-  assert.match(g, /useEffect\(\(\) => \{\n\s+if \(bootShown\) \{ if \(!reducedMotion\(\) && hudCame\.current !== boot\.key\) setHudIn\('wait'\); return; \}\n\s+if \(boot\) hudCame\.current = boot\.key;\n\s+setHudIn\(\(s\) => \(s === 'wait' \? 'enter' : s\)\);\n\s+\}, \[bootShown\]\);/);
+  assert.match(g, /if \(hudIn !== 'enter'\) return undefined;\n\s+const id = setTimeout\(\(\) => setHudIn\(null\), 1200\);/);
   assert.match(g, /if \(hudIn !== 'enter'\) return undefined;\n\s+const id = setTimeout\(\(\) => setHudIn\(null\), 1200\);/);
   assert.doesNotMatch(g, /roundPopShown|setHudIn\('enter'\), 4000/, 'no wait for the round plate, no 4 s cap');
   assert.match(g, /<div class=\$\{cx\('gm__hud', hudIn && `is-\$\{hudIn\}`\)\} ref=\$\{hudElRef\}>/);
   assert.match(g, /held=\$\{hudIn === 'wait'\} \/>/);
 });
 
-test('ui/hud.js useCapsuleFx: a phase change while the HUD is held waits and plays when it comes in', () => {
-  const hud = read('public/js/ui/hud.js');
-  assert.match(hud, /function useCapsuleFx\(phase, round, held = false\) \{/);
-  assert.match(hud, /if \(s\.key !== key && !\(held && s\.key !== null\)\) \{/);
-  assert.match(hud, /const fx = useCapsuleFx\(phase, pub\?\.round, held\);/);
-  // ★ 签名尾部容忍后续追加的参数（crisis 等）：这里只断言「held = false 之后紧跟收尾」，
-  //   旧写法钉死了 `held = false }) {`，一旦后面再加一个默认参数就会误报。
-  assert.match(hud, /onRemoveSpectator = null, room = null, held = false,\s*\n?\s*crisis = null \}\) \{/);
-});

@@ -1,22 +1,16 @@
-// 「协议启动！」 over BATTLE_CHECK (screens/game.js), as the event's pre-game shows it (video 7:43–7:51), drawn with the
-// official battleReady/* sprites and settle/common_logo:
-//   from black the Rhodes Island ship (battleReady/rhodes, turned ≈ 53°) fills the screen in bright teal and zooms out
-//   into the middle; then the contour map (bg_terrain), the two mountains (bg_mountain1 / 2) and the ring (bg_ring) come
-//   up behind it, the doctors' cards (01 COMPLETE ✓ + their avatar) open on both sides with lines into the ship, and
-//   协议启动！ / STRONGHOLD PROTOCOL / 正在连接… stand under it. A solo run has one card under the ring.
-// One 1920×1080 stage in `--u` (1 design px = 0.01 --u, fitted to the viewport). Without the art pack the 0.3.0 banner
-// stays (screens/game.js asks bootArtReady); with prefers-reduced-motion the screen shows at once, without the motion.
-// Styles: css/screens/protocol-boot.css.
-import { html, Icon } from './components.js';
-import { PlayerAvatar } from './gameComponents.js';
+// 协议启动！ 的**素材预载与布局**（ui/protocolBoot.js）。
+//
+// ★ 第 181 轮：用户原话「先把这套新交接动画UI替换掉项目里旧的那一套，把旧的删除」
+//   ProtocolBoot 这个画面层组件（以及 css/screens/protocol-boot.css 的 .pboot* 与 pboot-* keyframes）已整段删除，
+//   game.js 不再挂载它。这个模块现在只提供两件事：
+//     ① battleReady/* + settle/common_logo 这组官方精灵的**预载与 ready 通知**（preloadBootArt / bootArtReady / onBootArt）
+//        —— screens/bandDraft.js 的「请选择策略」横幅（ui/turnBanner.js）靠它决定什么时候播，冷缓存时等它；
+//     ② bootLayout —— 那四张医生卡在原 1920×1080 舞台上的坐标（设计 px，从录像量出）。
+//   main.js 与 bandDraft.js 仍在调 preloadBootArt / bootArtReady，**不要连带删除**。
+//
+// 样式：本文件已无自身的 CSS（.tbanner* 仍在 css/screens/protocol-boot.css，属于 ui/turnBanner.js）。
 import { uiUrl } from './assetUrls.js';
 import { data } from '../data.js';
-import { t } from '../../../shared/i18n.js';
-
-const cx = (...p) => p.flat().filter(Boolean).join(' ');
-
-/** How long the screen takes to fade once BATTLE_CHECK is over (screens/game.js keeps it mounted meanwhile). */
-export const BOOT_LEAVE_MS = 350;
 
 // the pre-game's sprites: this screen's, and the 请选择策略 band's (ui/turnBanner.js) — fetched and judged together
 const ART = ['battleReady/rhodes', 'battleReady/bg_terrain', 'battleReady/bg_mountain1', 'battleReady/bg_mountain2', 'battleReady/bg_ring',
@@ -92,60 +86,4 @@ export function bootLayout(n) {
     const x = right ? 1233 : 172;
     return { x, y, side: right ? 'r' : 'l', from: [right ? x - 10 : x + 525, y + 63], to: NODES[i] };
   });
-}
-
-/** An official sprite as a positioned image (no lazy loading: the screen lasts about 2.3 s). */
-function Art({ k, class: cls, mask = false }) {
-  const src = uiUrl(data.get('assets'), k);
-  if (!src) return null;
-  return mask
-    ? html`<i class=${cls} style=${`--src:url("${src}")`}></i>`
-    : html`<img class=${cls} src=${src} alt="" draggable="false" />`;
-}
-
-/**
- * 「协议启动！」. `leaving` fades it out.
- * @param {{ players: any[], myId: any, leaving?: boolean }} props
- */
-export function ProtocolBoot({ players, myId, leaving = false }) {
-  const list = (Array.isArray(players) ? players : []).slice(0, 6);
-  const spots = bootLayout(list.length);
-  return html`<div class=${cx('pboot', list.length <= 1 && 'pboot--solo', leaving && 'is-leaving')} role="status" aria-live="polite" aria-label=${t('协议启动！')}
-      data-testid="protocol-boot">
-    <div class="pboot__stage">
-      <div class="pboot__scene" aria-hidden="true">
-        <${Art} k="battleReady/bg_mountain1" class="pboot__mtn pboot__mtn--1" />
-        <${Art} k="battleReady/bg_mountain2" class="pboot__mtn pboot__mtn--2" />
-        <${Art} k="battleReady/bg_terrain" class="pboot__terrain" mask=${true} />
-        <${Art} k="battleReady/bg_ring" class="pboot__ring" />
-        <${Art} k="settle/common_logo" class="pboot__logo" mask=${true} />
-        ${[[117, 393], [117, 732], [1800, 393], [1800, 732]].map(([x, y]) => html`<i key=${`${x}-${y}`} class="pboot__cross"
-          style=${`--x:${x};--y:${y}`}></i>`)}
-      </div>
-      <div class="pboot__ship" aria-hidden="true"><${Art} k="battleReady/rhodes" class="pboot__shipimg" /><${Art} k="battleReady/rhodes" class="pboot__shipimg pboot__shipimg--hot" /></div>
-      <svg class="pboot__lines" viewBox="0 0 1920 1080" aria-hidden="true">
-        ${spots.filter((s) => s.from).map((s, i) => html`<g key=${i} style=${`--i:${i}`}>
-          <line x1=${s.from[0]} y1=${s.from[1]} x2=${s.to[0]} y2=${s.to[1]} pathLength="1" />
-          <rect x=${s.to[0] - 9} y=${s.to[1] - 9} width="18" height="18" class="pboot__node" />
-          <rect x=${s.from[0] - 11} y=${s.from[1] - 11} width="22" height="22" class="pboot__anchor" />
-        </g>`)}
-      </svg>
-      ${list.map((p, i) => {
-        const s = spots[i];
-        return html`<div key=${p.playerId ?? i} class=${cx('pboot__card', `pboot__card--${s.side}`, p.playerId === myId && 'is-self')}
-            style=${`--x:${s.x};--y:${s.y};--i:${i}`}>
-          <span class="pboot__txt">
-            <b class="pboot__num num">${String(i + 1).padStart(2, '0')}</b>
-            <span class="pboot__done">COMPLETE</span>
-            <i class="pboot__check"><${Icon} name="check" /></i>
-          </span>
-          <span class="pboot__face"><${PlayerAvatar} player=${p} self=${p.playerId === myId} /></span>
-        </div>`;
-      })}
-      <h2 class="pboot__title">${t('协议启动！')}</h2>
-      <span class="pboot__sub">STRONGHOLD PROTOCOL</span>
-      <span class="pboot__conn">${t('正在连接')}<i class="pboot__dots"></i></span>
-    </div>
-    <div class="pboot__veil" aria-hidden="true"></div>
-  </div>`;
 }

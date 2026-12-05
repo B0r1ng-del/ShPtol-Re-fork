@@ -34,11 +34,12 @@
 }
 /* 剩余可放置角色: the same plate as the two buttons below it (it sits on the bar, not inside it) */
 .shopbar__remain {
-  flex-basis: 100%; max-width: fit-content; pointer-events: none;
+  position: relative; flex-basis: 100%; max-width: fit-content; pointer-events: none;
   font-size: .16rem; color: var(--text-md); padding: .04rem .14rem;
   background: rgba(8, 11, 10, .55); -webkit-backdrop-filter: blur(.12rem) saturate(1.6); backdrop-filter: blur(.12rem) saturate(1.6);
   border-left: 3px solid var(--mint-500);
 }
+.shopbar__remain > *:not(.shopbar__remain-native) { position: relative; z-index: 1; }
 @supports not (backdrop-filter: blur(1px)) {
   .toolbtn { background: rgba(8, 11, 10, .9); }
   .shopbar__remain { background: rgba(8, 11, 10, .78); }
@@ -93,27 +94,35 @@
 .shopbar.is-locked .scard:not(.scard--sold) { filter: saturate(.55) brightness(.8); }
 
 /* ---- level card ---- */
+/* 第 184 轮：底板/边框/四角交给原版 prefab（group_normal / group_max / group_disable，111x175）。
+   尺寸盒必须留着 —— native 层按 el.clientHeight/175 算缩放，盒子为 0 就 scale(0)，整张卡消失。
+   battle-shop.css 里 .gm .shopbar .lvcard 用 calc(111 * var(--shop-unit))!important 覆盖它。 */
 .lvcard {
-  position: relative; width: 1.24rem; height: 2.24rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .12rem;
-  padding: .2rem .1rem .1rem; background: linear-gradient(180deg, #5fe0b9, #36b690); border: 0; color: var(--text-on-mint);
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - .14rem), calc(100% - .14rem) 100%, 0 100%);
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .12rem;
+  width: 1.24rem; height: 2.24rem; padding: 0; border: 0;
   transition: filter var(--t-fast), transform var(--t-fast);
 }
 .lvcard:hover:not(.is-disabled) { filter: brightness(1.08); }
 .lvcard:active:not(.is-disabled) { transform: translateY(1px); }
 .lvcard__price { position: absolute; top: .08rem; left: 50%; transform: translateX(-50%); }
-.lvcard__frame { position: relative; display: flex; flex-direction: column; align-items: center; padding: .04rem .16rem .02rem; border: 2px solid rgba(6, 17, 13, .75); }
-.lvcard__frame::before, .lvcard__frame::after { content: ''; position: absolute; width: .1rem; height: .1rem; border: 2px solid var(--text-on-mint); }
-.lvcard__frame::before { left: -.06rem; top: -.06rem; border-right: 0; border-bottom: 0; }
-.lvcard__frame::after { right: -.06rem; bottom: -.06rem; border-left: 0; border-top: 0; }
+/* 第 184 轮：native 层铺满整张卡 —— 这是组件自身的几何契约（缩放按 el.clientHeight/175 算），
+   不能只写在 battle-shop.css 的皮肤里，否则只加载 game-shop.css 的页面（dev/game-mock.html）会 scale(0)。 */
+.lvcard__native { position: absolute; inset: 0; pointer-events: none; }
+/* .lvcard__frame + the two corner brackets: gone — the original prefab (root_inner/frame) carries them */
 .lvcard__micro { font-family: var(--font-display); font-size: .12rem; letter-spacing: .24em; font-weight: 700; }
 .lvcard__num { font-size: .66rem; line-height: .9; font-weight: 700; }
+/* 第 184 轮：两个罗马数字叠在同一格 ——"IV"→"V" 的预览切换靠 is-preview 换透明度。
+   原本只写在 battle-shop.css 的 .shopbar--live-port 下，只加载 game-shop.css 的页面会两个都显示。 */
+.lvcard__digits { display: inline-grid; align-items: center; text-align: center; }
+.lvcard__digits > span { grid-area: 1 / 1; transition: opacity 160ms ease-out, transform 160ms cubic-bezier(.2, 0, .2, 1); }
+.lvcard__digit-next { opacity: 0; transform: translateY(.19em); }
+.lvcard__digits.is-preview .lvcard__digit-current { opacity: 0; transform: translateY(-.19em); }
+.lvcard__digits.is-preview .lvcard__digit-next { opacity: 1; transform: none; }
 .lvcard__label { font-size: .2rem; font-weight: 900; letter-spacing: .3em; padding-left: .3em; }
 .lvcard__key { position: absolute; right: .08rem; bottom: .06rem; color: var(--mint-900) !important; border-color: rgba(6, 17, 13, .35) !important; background: transparent !important; }
-.lvcard.is-disabled { background: linear-gradient(180deg, #3a4a44, #2a3531); color: #8fa59c; cursor: not-allowed; }
-.lvcard.is-disabled .lvcard__frame { border-color: rgba(143, 165, 156, .5); }
-.lvcard.is-disabled .lvcard__frame::before, .lvcard.is-disabled .lvcard__frame::after { border-color: #8fa59c; }
-.lvcard.is-max { background: linear-gradient(180deg, #d9b24a, #a07a1c); color: #1d1400; cursor: default; filter: none; }
+/* upgrade states come from the original prefab (group_max / group_disable); only the cursor is ours */
+.lvcard.is-disabled { cursor: not-allowed; }
+.lvcard.is-max { cursor: default; }
 
 /* ---- operator / item card ---- */
 /* A tap anywhere on a card is the card's tap (no ⓘ corner — user playtest #6 item 10); the 确认购买 strip takes no
@@ -270,8 +279,7 @@
 .scard__confirm.is-no { background: linear-gradient(0deg, #54150f, #34100c); color: var(--red-premium); }
 .scard__confirm.is-no small { opacity: 1; color: #ffb0a6; max-width: 100%; padding: 0 .06rem; text-align: center; white-space: normal; }
 .shopbar.has-armed .scard:not(.is-armed):not(.scard--sold) { filter: brightness(.72); }
-.lvcard.is-armed { background: linear-gradient(180deg, #ffd65a, #e0a800); color: #1d1400; box-shadow: 0 0 0 2px #fff4c2, 0 0 .3rem rgba(255, 198, 0, .5); animation: pulse-gold 1.1s var(--ease-in-out) infinite; }
-.lvcard.is-armed .lvcard__label { letter-spacing: .12em; padding-left: .12em; }
+/* is-armed: the original group_normal prefab shows root_double_check itself; the hand-drawn gold plate is gone */
 /* ── 干员卡片立绘：轮廓羽化 + 高斯模糊渐隐 ────────────────────────────────────
    用户要求对照明日方舟原版商店干员卡片：立绘不是硬边裁进卡片，而是
    人物轮廓往外「化」进背景 —— 边缘羽化，同时轮廓外面带一层高斯模糊的柔光。
@@ -304,6 +312,12 @@
   background-repeat:no-repeat;
   filter:blur(calc(7 * var(--shop-unit))) saturate(.92);
   opacity:.42;
+  /* ★ 第 168 轮：这一层 inset:-8% 向外扩张，实测右边缘溢出卡片 4px；
+     .scard 是 overflow:visible，于是光晕从每张卡片右侧漏到卡与卡之间的缝里，
+     在收起态资金卡左边（最后一个干员卡 1539..1706 与容器 1713 之间那道 7px 缝）
+     就是用户反复说的「左侧外部那一小条墨绿色凸出来的」。
+     横向把它裁回卡片自身范围：纵向不裁（上下淡出靠 mask），只消掉右侧外溢。 */
+  clip-path: inset(0 4px 0 0);
   -webkit-mask-image:
     radial-gradient(72% 78% at 56% 42%, #000 42%, rgba(0,0,0,.55) 72%, transparent 100%);
   mask-image:

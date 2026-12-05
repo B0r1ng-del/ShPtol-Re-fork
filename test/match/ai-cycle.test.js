@@ -105,7 +105,7 @@ test('cycle rejects engine bans, insufficient natural members, cheap-pool conten
     board: [{ id: 'chess_char_2_19_a' }, { id: 'chess_char_3_04_a' }] }] }).length, 0);
   assert.equal(candidates({ ...digest(), lp: 6 }).length, 0);
   assert.equal(candidates({ ...digest(), feedback: { lastBattle: { leaks: 3 } } }).length, 0);
-  const short = buildPlaybook(DATA, { modeId: 'mode_multi_funny' });
+  const short = buildPlaybook(DATA, { modeId: 'mode_single_funny' });
   assert.equal(candidates(digest(), short).length, 0);
 });
 

@@ -14,6 +14,7 @@ import { audio, resolveBgm } from '../audio.js';
 import { data } from '../data.js';
 import { mountAllianceIntro, preloadSprites, setCycleOrigin, whenResourcesReady, INTRO_AUDIO, INTRO_SPAN } from './allianceScene.js';
 import { t } from '../../../shared/i18n.js';
+import { settingsStore } from './settingsStore.js';
 
 const ENTRY_SFX = '/assets/audio/sfx/customse/act1autochess/act1autochess_g_ui_load.mp3';
 // the cue against the music as the recording mixes them (cue ×0.28, music ×0.18 of their files), at the default
@@ -209,6 +210,9 @@ function run() {
  */
 export function playLobbyIntro(opts = {}) {
   const { skip = () => false } = opts;
+  /* 设置里的「开场动画」开关（settings.js 的 lobbyIntro，默认开）。关掉后这次启动连 .spa-entry 都不插入，
+     否则每张截图 / 每次刷新都被那张黑色「点击进入」卡挡住 —— 那正是它的用途，但开发与截图时不必每次都点。 */
+  if (settingsStore.get().lobbyIntro === false) return;
   const allowed = () => { const r = selectRoute(store.get()); return r !== 'room' && r !== 'game' && !skip(); };
   if (!allowed()) return;
   /* 需求方 2026-10-26：开场动画之后必须是登录界面，再到主页，三段连成一条链。

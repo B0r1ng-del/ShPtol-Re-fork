@@ -509,8 +509,8 @@ describe("a bound area's place", () => {
   });
 });
 
-describe('the extracted effects (when fx was extracted on this machine)', { skip: !HAS_INDEX && 'no public/assets/local/fx/index.json (tools/local-extract: extract.py --only fx --fx-set used)' }, () => {
-  const idx = HAS_INDEX ? JSON.parse(readFileSync(INDEX, 'utf8')) : null;
+const idx = HAS_INDEX ? JSON.parse(readFileSync(INDEX, 'utf8')) : null;
+describe('the extracted effects (when fx was extracted on this machine)', { skip: (!HAS_INDEX || !idx?.units?.enemy_1267_nhpbr?.talents?.PollutedDie) && 'no complete public/assets/local/fx/index.json (tools/local-extract: extract.py --only fx --fx-set used)' }, () => {
   test("every enemy binding's prefabs and the new operator bindings resolve to extracted prefabs of the client", () => {
     for (const [key, kinds] of Object.entries(ENEMY_FX_BINDINGS)) {
       assert.ok(idx.units[key] || idx.units[key.replace(/_\d+$/, '')], `${key} is a unit of the index`);

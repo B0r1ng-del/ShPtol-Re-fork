@@ -524,29 +524,34 @@
 }
 .readywrap__why .icon { width: .16rem; height: .16rem; color: #ff6a55; flex: none; }
 .readywrap__why b { color: #ff8a78; font-size: .16rem; }
+/* 第 184 轮：外观整体交给原版 panel_prep_ready（ui/nativeAutocheUi.js NativePrepReady）：
+   group_ready / group_cancel 两套完整美术都在 prefab 里，原先这里画的薄荷绿描边、方框勾、
+   is-on 反色都是照着原版描的仿件。此处只留**语义**——命中区、禁用态、热键位置。
+   ★ 尺寸盒不能删：NativePrepReady 按 prefab 的 196×68 出图，本元素是它的量具。 */
 .readybtn {
-  display: flex; align-items: center; gap: .12rem; height: .56rem; padding: 0 .16rem 0 .12rem; min-width: 2.3rem;
-  background: rgba(10, 14, 12, .55); -webkit-backdrop-filter: blur(.12rem) saturate(1.6); backdrop-filter: blur(.12rem) saturate(1.6);
-  border: 2px solid var(--mint-500); color: var(--text-hi);
-  font-size: .22rem; font-weight: 700; letter-spacing: .08em;
-  box-shadow: 0 0 .18rem rgba(23, 249, 183, .15);
-  transition: background var(--t-fast), color var(--t-fast), box-shadow var(--t-fast);
+  position: relative; display: block; padding: 0; border: 0; background: none;
+  width: 3.27rem; height: 1.13rem;
+  transition: opacity var(--t-fast), filter var(--t-fast);
 }
 @supports not (backdrop-filter: blur(1px)) {
-  .readybtn { background: rgba(10, 14, 12, .9); }
   .readywrap__why { background: rgba(40, 6, 6, .88); }
 }
-.readybtn:hover:not(:disabled) { background: rgba(78, 216, 175, .14); box-shadow: 0 0 .26rem rgba(23, 249, 183, .3); }
-.readybtn__box { width: .3rem; height: .3rem; border: 2px solid var(--mint-500); display: grid; place-items: center; flex: none; }
-.readybtn__box .icon { width: .26rem; height: .26rem; }
-.readybtn__label { flex: 1 1 auto; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.readybtn__key { font-family: var(--font-num); font-size: .11rem; font-weight: 500; letter-spacing: .06em; color: var(--text-dim); border: 1px solid var(--line-2); padding: 0 .04rem; }
-.readybtn.is-on { background: var(--mint-500); color: var(--text-on-mint); }
-.readybtn.is-on .readybtn__box { border-color: var(--text-on-mint); background: var(--text-on-mint); color: var(--mint-400); }
-.readybtn.is-on .readybtn__key { color: var(--mint-900); border-color: var(--mint-700); }
-.readybtn.is-on:hover:not(:disabled) { background: var(--mint-400); color: var(--text-on-mint); box-shadow: 0 0 .3rem rgba(23, 249, 183, .45); }
-.readybtn:disabled { border-color: var(--line-2); color: var(--text-dim); box-shadow: none; cursor: not-allowed; }
-.readybtn:disabled .readybtn__box { border-color: var(--line-2); }
+.readybtn__native { position: absolute; inset: 0; pointer-events: none; }
+.readybtn:hover:not(:disabled) { filter: brightness(1.12); }
+/* ★ 用户 2026-12-03（截图）：「四角复选框多余了」。
+   theme.css 的 :focus-visible::after 会给所有交互控件画四角框（第 171 轮的统一决定）；
+   但本按钮的外观已经是原版 panel_prep_ready 的完整美术（底板 + 描边 + 图标），
+   再叠一层四角框就是两套边框打架 ⇒ 这里单独摘掉，只保留原版自己的框。
+   ★ 选择器权重 (0,2,1) > 全局 :where(...) 的 (0,1,1)，故能盖过那条 !important。 */
+.readybtn:focus-visible::after { content: none !important; }
+.readybtn__key {
+  position: absolute; left: 50%; bottom: .02rem; transform: translateX(-50%); z-index: 1;
+  font-family: var(--font-num); font-size: .11rem; font-weight: 500; letter-spacing: .06em;
+  color: var(--text-dim); border: 1px solid var(--line-2); padding: 0 .04rem;
+}
+.readybtn.is-on .readybtn__key { color: var(--mint-400); border-color: var(--mint-700); }
+/* 禁用态：原版没有第二套灰图，用统一的不透明度表达，不再重画一张按钮。 */
+.readybtn:disabled { cursor: not-allowed; opacity: .48; filter: saturate(.35); }
 .readybtn.is-busy { opacity: .7; }
 
 /* ---- bond strip ---------------------------------------------------------------------------------------- */
@@ -618,7 +623,7 @@
 
 /* ---- team panel ------------------------------------------------------------------------------------------- */
 .team { position: absolute; left: .22rem; top: 2.36rem; display: flex; flex-direction: column; gap: .14rem; pointer-events: none; }
-.team__row { position: relative; display: flex; align-items: center; gap: .1rem; pointer-events: auto; }
+.team__row { position: relative; display: flex; align-items: center; gap: .1rem; min-height: 1.06rem; height: 1.06rem; pointer-events: auto; }
 .team__btn {
   position: relative; padding: 0; background: none; border: 0;
   transition: transform var(--t-fast);
@@ -1002,8 +1007,8 @@
 .vswitch__arrow:disabled { color: var(--text-dim); cursor: default; }
 .vswitch__label { min-width: 1.6rem; text-align: center; font-size: .2rem; font-weight: 700; letter-spacing: .12em; }
 .vswitch.is-single .vswitch__arrow { visibility: hidden; }
-/* client-side combat (ui/combatHud.js, research 09 §3.1): waiting pill + teammates' progress, observing pill, ‹ › halves */
-.chud__wait { border-color: rgba(255, 198, 0, .45); }
+/* client-side combat (ui/combatHud.js, research 09 §3.1): waiting panel (battle_waiting_dialog) + teammates' progress, observing pill, ‹ › halves */
+.chud__wait { display: flex; justify-content: center; }
 .chud__progress { display: flex; flex-wrap: wrap; justify-content: center; gap: .1rem .18rem; max-width: 9rem; font-size: .15rem; color: var(--text-md); }
 .chud__prog {
   display: inline-flex; align-items: center; gap: .08rem; padding: .03rem .12rem;
@@ -1264,40 +1269,20 @@
 .pauseov__note { font-size: calc(.17 * var(--t)); color: var(--text-md); text-shadow: 0 1px 2px #000; }
 .pauseov__btns { display: flex; gap: .2rem; }
 
-/* 协议已失效 (ui/downedPlate.js): the project's Modal restyled as the event's panel (video 10:56–10:58) — the official map
-   behind, the knocked-out face, the title, and the two buttons under the panel; design px ÷ 100 [ASSUMED: measured from
-   that footage]. The face turns from calm to knocked out after .5 s with a shake; with reduced motion it simply shows. */
-/* the footage dims the field but keeps it sharp: no blur behind this one */
-.modal.downm-veil { background: rgba(3, 5, 4, .6); -webkit-backdrop-filter: none; backdrop-filter: none; }
-.modal__box.downm { --bk-c: transparent; width: min(13.8rem, 96vw); max-height: none; background: none; border: 0; box-shadow: none; overflow: visible; }
-.downm .modal__stripe { display: none; }
-.downm .modal__body { padding: 0; overflow: visible; }
-.downm__panel { position: relative; height: 3.45rem; overflow: hidden; background: rgba(5, 11, 13, .9); box-shadow: 0 0 .5rem .25rem rgba(5, 11, 13, .7); }
-/* the official map is an opaque square: its edges fade into the panel */
-.downm__map { position: absolute; left: 1.6rem; top: -2.6rem; width: 8.67rem; max-width: none; opacity: .55;
-  -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent); mask-image: radial-gradient(closest-side, #000 55%, transparent); }
-.downm__x { position: absolute; width: .24rem; height: .24rem; opacity: .6;
-  background: linear-gradient(var(--red), var(--red)) center / 100% 2px no-repeat, linear-gradient(var(--red), var(--red)) center / 2px 100% no-repeat; }
-.downm__x--tl { left: 3.2rem; top: .5rem; }
-.downm__x--tr { right: 3.2rem; top: .5rem; }
-.downm__x--bl { left: 3.2rem; bottom: .5rem; }
-.downm__x--br { right: 3.2rem; bottom: .5rem; }
-.downm__face { position: absolute; left: 4.79rem; top: 1.05rem; width: 1.12rem; height: 1.04rem; color: #c9cccc; }
-.downm__face.is-out { animation: downm-shake 360ms steps(6, end); }
-.downm__pix { display: block; width: 100%; height: 100%; }
-.downm__title { position: absolute; left: 6.3rem; top: 1.2rem; margin: 0; color: #f0353b; font-size: calc(.6 * var(--t)); font-weight: 900; letter-spacing: .04em;
-  line-height: 1.1; white-space: nowrap; animation: downm-in 260ms 120ms var(--ease-out) both; }
-.downm__sub { position: absolute; left: 6.3rem; top: 2.05rem; color: #6d7779; font-family: var(--font-display); font-size: calc(.2 * var(--t)); letter-spacing: .08em; }
-.downm__btns { display: flex; justify-content: center; gap: 2rem; margin-top: .8rem; }
-.downm__btn { min-width: 3.06rem; min-height: .75rem; font-size: calc(.24 * var(--t)); }
-/* the footage's button glyphs are about as tall as the text block */
-.downm__btn .btn__icon { width: 1.5em; height: 1.5em; }
-.downm__btn--watch { background: #e9ecec; color: #15191a; border-color: #e9ecec; }
-@keyframes downm-shake { 0%, 100% { transform: none; } 20%, 60% { transform: translateX(-.06rem); } 40%, 80% { transform: translateX(.06rem); } }
-@keyframes downm-in { from { opacity: 0; transform: translateX(.3rem); } }
-@media (prefers-reduced-motion: reduce) {
-  .downm__face.is-out, .downm__title { animation: none; }
-}
+/* 协议已失效 (ui/downedPlate.js) —— 第 184 轮批次 1。
+   面板外观全部由原版 prefab self_dead_dialog 承担（ui/nativeAutocheUi.js NativeDownedPlate）：
+   bg 染色压暗层 / bg_mask 1000×520 装饰底 / dec_cross 552×203 十字 / group_main 图标组 /
+   btn_continue 与 btn_end 两枚 250×86 按钮美术。原先这里那套 .downm__panel / .downm__x / .downm__face /
+   .downm__title / .downm__btn 是照着原版描的仿件，已整体删除。
+   本文件只留**容器语义**：铺满视口、接管指针、把 1280×720 舞台缩到当前视口。 */
+.downm-root { position: fixed; inset: 0; z-index: 60; display: block; }
+.downm-root .native-downed { position: absolute; inset: 0; display: block; overflow: hidden;
+  background: rgba(3, 5, 4, .62); }
+.downm-root .native-downed__stage { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px;
+  transform: translate(-50%, -50%) scale(var(--downm-scale, .75)); transform-origin: 50% 50%; }
+/* 原版按钮美术自带底，文字压在上面；指针只落在两枚按钮上 */
+.downm-root [data-native-path$="/btn_continue"],
+.downm-root [data-native-path$="/btn_end"] { cursor: pointer; }
 
 /* ---- 进场 (PR #827; the maintainer's decision of 2026-10-21): the HUD waits hidden while 协议启动！ shows
    (screens/game.js `hudIn`: .gm__hud.is-wait) and comes in as soon as it leaves — the event's top bar is up from the end
@@ -1346,3 +1331,119 @@
 
 .ai-vote { display:flex; flex-wrap:wrap; gap:.12rem; align-items:center; margin:.15rem 0; padding:.1rem; border:1px solid #426055; }
 .ai-participation-entry { flex:none; }
+
+/* 规程 command: the strategy badge remains the anchor for click and drag interactions. */
+.effects__row { display: flex; align-items: center; gap: .12rem; }
+.band-command { display: flex; align-items: center; gap: .08rem; padding: .06rem .1rem; max-width: 2.4rem; min-height: .5rem;
+  color: var(--mint-400); background: #122722ed; border: 1px solid #7fffc988; border-radius: .04rem; text-align: left; touch-action: none; cursor: grab; }
+.band-command > .bandicon { width: .34rem; height: .34rem; }
+.band-command b, .band-command small { display: block; font-size: calc(.11 * var(--t)); line-height: 1.35; }
+.band-command small { color: var(--text-lo); font-size: calc(.1 * var(--t)); }
+.band-command.is-unavailable { opacity: .65; cursor: var(--sp-cursor-default, default); }
+.band-command.is-dragging { box-shadow: 0 0 .12rem #7fffc9; }
+[data-shop-slot].is-command-target { outline: 2px solid #7fffc9; outline-offset: -2px; }
+[data-shop-slot].is-command-target.is-command-hover { outline: 3px solid #ff9a3c; }
+.cmd-aim { position: fixed; inset: 0; z-index: 60; pointer-events: none; --cmd-aim-c: #7fffc9; }
+.cmd-aim.is-on { --cmd-aim-c: #ff9a3c; }
+.cmd-aim__c { position: absolute; left: 0; top: 0; width: 22px; height: 14px; margin: -7px 0 0 -11px; opacity: .85;
+  background: var(--cmd-aim-c); -webkit-mask: var(--cmd-aim-art) center / contain no-repeat; mask: var(--cmd-aim-art) center / contain no-repeat; }
+.cmd-aim__c.is-tip { width: 30px; height: 20px; margin: -10px 0 0 -15px; opacity: 1; }
+.cmd-aim.is-plain .cmd-aim__c { -webkit-mask: none; mask: none; clip-path: polygon(50% 0, 100% 72%, 100% 100%, 50% 32%, 0 100%, 0 72%); }
+.command-draft { display: flex; gap: .16rem; flex-wrap: wrap; }
+.command-draft__card { flex: 1 1 1.8rem; padding: .16rem; border: 1px solid #7fffc966; }
+
+/* 「同盟盟约速查」 flyout (ported from upstream H:\Stronghold-Protocol) */
+.team__fly { --fly-ico: .44rem; --fly-pad: .07rem; position: absolute; top: 0; bottom: 0; left: var(--fly-left, 100%); z-index: 6; width: 0; pointer-events: none; }
+.team__fly-bg {
+  position: absolute; z-index: 0; left: calc(-1 * var(--fly-x0, .22rem)); top: calc(-1 * var(--fly-pad, .07rem)); bottom: calc(-1 * var(--fly-pad, .07rem));
+  width: calc(var(--fly-x0, .22rem) + var(--fly-left, 0px) + var(--fly-w, 0px));
+  background: rgba(9, 11, 12, .92); box-shadow: 0 .06rem .24rem rgba(0, 0, 0, .45); pointer-events: auto;
+}
+.team.has-fly .team__row { z-index: 1; }
+.team__fly-window {
+  position: absolute; left: 0; top: 0; bottom: 0; pointer-events: auto;
+  width: var(--fly-w, calc(100vw - 4rem)); padding: 0 .1rem 0 .06rem;
+}
+.team__fly-rows { display: flex; flex-direction: column; gap: .14rem; height: 100%; overflow: hidden; }
+.team__fly-row {
+  display: grid; grid-template-columns: minmax(0, .63fr) minmax(0, 1fr) var(--fly-square, .86rem);
+  column-gap: .1rem; align-items: center; height: var(--fly-row-h, .8rem); flex: none;
+}
+.team__fly-cell {
+  box-sizing: border-box; min-width: 0; height: var(--fly-square, .86rem); display: flex; align-items: center; padding: 0 .1rem;
+  background: rgba(255, 255, 255, .075); border-radius: 3px;
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; touch-action: pan-x;
+  scrollbar-width: none; cursor: grab;
+}
+.team__fly-cell::-webkit-scrollbar { width: 0; height: 0; }
+.team__fly-cell.is-dragging { cursor: grabbing; user-select: none; }
+.team__fly-cell.is-empty { padding: 0; }
+.team__fly-track { display: flex; align-items: center; gap: .1rem; width: max-content; }
+.team__fly-bonds .team__fly-track { gap: .12rem; }
+.team__fly-bonds .bond { --disc: var(--fly-ico); }
+.team__fly-bonds .bond__name { font-size: .13rem; font-weight: 500; text-shadow: 0 1px 3px #000; }
+.team__fly-bonds .bond.has-temp-layers .bond__count { color: var(--gold-2); }
+.team__fly-bonds .native-bond-disc { position: relative; cursor: pointer; zoom: .82; flex: none; }
+.team__fly-bonds .native-bond-disc__tier { display: none; }
+.team__fly-ops .team__fly-track { gap: .08rem; }
+.team__fly-ops { --fly-op: calc(var(--fly-square, .86rem) * .76); }
+.team__fly-opcell { position: relative; display: block; flex: none; line-height: 0; }
+.team__fly-ops .uthumb { --ut: var(--fly-op); flex: none; }
+.team__fly-ops .uthumb .uthumb__art {
+  clip-path: none; border: 1px solid rgba(255, 255, 255, .32);
+  background: linear-gradient(180deg, #d8dcde, #98a0a4);
+}
+.team__fly-ops .uthumb .uthumb__tier { --tier-h: calc(var(--ut) * .3); top: auto; bottom: 0; left: 0; z-index: 2; }
+.team__fly-ops .uthumb.is-golden .uthumb__art {
+  border-color: rgba(255, 176, 96, .8); box-shadow: none;
+  background: linear-gradient(0deg, #ff7a10 0%, #ff9a3a 34%, #f2c494 66%, #d8dcde 100%);
+}
+.team__fly-ops .uthumb.is-golden::after {
+  inset: 0; z-index: 1; border: 0; clip-path: none; mix-blend-mode: screen;
+  background: linear-gradient(0deg, rgba(255, 122, 16, .6), rgba(255, 122, 16, 0) 45%);
+}
+.team__fly-eq {
+  position: absolute; left: 50%; top: 0; z-index: 3; transform: translate(-50%, -55%);
+  display: flex; gap: calc(var(--fly-op) * .05); pointer-events: none;
+}
+.team__fly-eq i {
+  display: block; flex: none; width: calc(var(--fly-op) * .22); height: calc(var(--fly-op) * .085); border-radius: 999px;
+  background: #f2f4f5; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .45);
+}
+.team__fly-eq i.is-fused { background: #ffcf33; }
+.team__fly-eq.is-many i { width: calc(var(--fly-op) * .16); }
+.team__fly-opbtn { flex: none; padding: 0; border: 0; background: none; line-height: 0; cursor: pointer; border-radius: 2px; }
+.team__fly-opbtn:hover .uthumb { outline: 2px solid var(--mint-400); outline-offset: -2px; }
+.team__fly-opbtn:focus-visible { outline: 2px solid var(--mint-400); outline-offset: -2px; }
+.team__fly-band {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: var(--fly-square, .86rem); height: var(--fly-square, .86rem);
+  background: rgba(255, 255, 255, .075); border: 0; border-radius: 3px;
+}
+.team__fly-band .bandicon { --bi: calc(var(--fly-square, .86rem) * .88); background: transparent; }
+.team__fly-band__zoom {
+  position: absolute; right: calc(var(--fly-square, .86rem) * .04); bottom: calc(var(--fly-square, .86rem) * .04);
+  width: calc(var(--fly-square, .86rem) * .26); height: calc(var(--fly-square, .86rem) * .26); display: grid; place-items: center;
+  color: #fff; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .9));
+}
+.team__fly-band__zoom .icon { width: 100%; height: 100%; }
+.team__fly-band .bandicon img { object-fit: contain; }
+.team__fly-band.is-clickable { appearance: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.team__fly-band.is-clickable:hover { outline: 2px solid var(--mint-400); outline-offset: -2px; }
+.team__fly-band.is-clickable:focus-visible { outline: 2px solid var(--mint-400); outline-offset: -2px; }
+.team__fly-bandpop {
+  position: fixed; z-index: 40; width: min(3.4rem, 44vw); max-height: min(60vh, 4.6rem); overflow: auto;
+  padding: .1rem .12rem .12rem; background: rgba(8, 12, 11, .97); border: 1px solid var(--line-2);
+  border-radius: 4px; box-shadow: 0 .12rem .34rem rgba(0, 0, 0, .6); color: var(--text-hi);
+  font-size: calc(.14 * var(--t)); pointer-events: auto;
+}
+.team__fly-bandpop__head { display: flex; align-items: flex-start; gap: .08rem; }
+.team__fly-bandpop__titles { display: flex; flex-direction: column; gap: .02rem; flex: 1 1 auto; min-width: 0; }
+.team__fly-bandpop__kicker { color: var(--mint-400); font-size: calc(.11 * var(--t)); letter-spacing: .04em; }
+.team__fly-bandpop__titles b { font-size: calc(.17 * var(--t)); }
+.team__fly-bandpop__titles b small { color: var(--text-md); font-weight: 400; }
+.team__fly-bandpop__close {
+  flex: none; width: max(.24rem, 24px); height: max(.24rem, 24px); display: grid; place-items: center;
+  background: none; border: 0; color: var(--text-md); cursor: pointer;
+}
+.team__fly-bandpop__desc { margin: .08rem 0 0; color: var(--text-md); line-height: 1.5; }

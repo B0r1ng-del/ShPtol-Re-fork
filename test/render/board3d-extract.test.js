@@ -214,7 +214,7 @@ describe('extracted board files (when a local client was extracted)', { skip: !m
     for (let i = 0; i < m.rgba.length; i += 4 * 131) assert.equal(r.rgba[i + 1], 255 - m.rgba[i + 3]);
   });
 
-  test('the WebP copies the manifest lists are on disk with their PNGs beside them', { skip: !hasFiles && 'files not extracted' }, () => {
+  test('the WebP copies the manifest lists are on disk with their PNGs beside them', { skip: (!hasFiles || !existsSync(onDisk(manifest.groups['scene/tex']?.TX_wild_common_A?.path || '/x'))) && 'files not extracted' }, () => {
     for (const [g, entries] of Object.entries(manifest.groups)) {
       for (const [n, e] of Object.entries(entries)) {
         if (!/\.webp$/.test(e?.path || '')) continue;

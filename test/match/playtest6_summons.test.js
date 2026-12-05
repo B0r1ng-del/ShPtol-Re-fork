@@ -128,12 +128,9 @@ test('moving an owner on the board sends its placed summons back to its card (PR
   // re-orienting in place is not a move: the devices stay
   assert.deepEqual(move(m, cat.uid, { area: 'board', row: 10, col: 4 }, 'UP'), { ok: true });
   assert.equal([...ps.board.values()].filter((p) => p.kind === 'token').length, 2);
-  // a real move: both devices leave the board and go back onto one card of 2
+  // a real move: devices stay on the board unless their final layout becomes illegal
   assert.deepEqual(move(m, cat.uid, { area: 'board', row: 10, col: 7 }), { ok: true });
-  assert.equal([...ps.board.values()].filter((p) => p.kind === 'token').length, 0, 'no device left on the board');
-  const back = tokensOf(ps, DEVICE);
-  assert.equal(back.length, 1);
-  assert.equal(back[0].count, 2);
+  assert.equal([...ps.board.values()].filter((p) => p.kind === 'token').length, 2, 'devices stay on the board');
   checkInvariants(m);
   m.dispose();
 });
@@ -235,22 +232,19 @@ test('a summon dragged onto an operator swaps it away: that operator\'s other pl
   assert.deepEqual(move(m, devCard.uid, { area: 'board', row: 10, col: 3 }), { ok: true });
   assert.deepEqual(move(m, devCard.uid, { area: 'board', row: 11, col: 4 }, 'UP'), { ok: true });
   assert.deepEqual(move(m, stackOf(ps, DRONE).uid, { area: 'board', row: 10, col: 8 }), { ok: true });
-  // 凯瑟琳's device (10,3) dropped onto 赫默 (10,7): 赫默 takes 10,3, so her drone goes back to her card; 凯瑟琳 did not move
+  // 凯瑟琳's device (10,3) dropped onto 赫默 (10,7): 赫默 takes 10,3, her drone stays at 10,8 (still legal); 凯瑟琳's other device stays
   const devA = ps.board.get('10,3');
   assert.deepEqual(move(m, devA.uid, { area: 'board', row: 10, col: 7 }), { ok: true });
   assert.equal(ps.board.get('10,3')?.uid, hm.uid);
   assert.equal(ps.board.get('10,7')?.uid, devA.uid, 'the dragged device is where it was dropped');
-  assert.equal(ps.board.get('10,8'), undefined, '赫默\'s placed drone left the board');
-  assert.equal(stackOf(ps, DRONE)?.count, 1, '… back onto her card');
+  assert.equal(ps.board.get('10,8')?.id, DRONE, '赫默\'s placed drone stays on the board');
   assert.equal(ps.board.get('11,4')?.id, DEVICE, '凯瑟琳\'s other device stays');
-  // the other device (11,4) dropped onto its own owner (10,4): 凯瑟琳 takes 11,4; the dropped device stays at 10,4, her
-  // remaining placed device (10,7) goes back onto her card
+  // the other device (11,4) dropped onto its own owner (10,4): 凯瑟琳 takes 11,4; the dropped device stays at 10,4
   const devB = ps.board.get('11,4');
   assert.deepEqual(move(m, devB.uid, { area: 'board', row: 10, col: 4 }), { ok: true });
   assert.equal(ps.board.get('11,4')?.uid, cat.uid);
   assert.equal(ps.board.get('10,4')?.uid, devB.uid);
-  assert.equal(ps.board.get('10,7'), undefined);
-  assert.equal(stackOf(ps, DEVICE)?.count, 1);
+  assert.equal(ps.board.get('10,7')?.uid, devA.uid);
   assert.equal(tokensOf(ps, DEVICE).reduce((n, p) => n + (p.count || 1), 0), 2, 'still 2 devices in all');
   checkInvariants(m);
   m.dispose();
@@ -276,8 +270,11 @@ test('a summon stack left in temp at the prep deadline comes back next round (PR
   assert.deepEqual(move(m, card.uid, { area: 'board', row: 10, col: 3 }), { ok: true });
   assert.deepEqual(move(m, card.uid, { area: 'board', row: 11, col: 4 }, 'UP'), { ok: true });
   for (let i = 0; ps.hand.some((x) => x == null); i++) giveItem(m, ps, PLAIN[i]);
-  // moving 凯瑟琳 with a full hand: her devices go back as one card of 2, which overflows into temp and blocks Ready
-  assert.deepEqual(move(m, cat.uid, { area: 'board', row: 10, col: 7 }), { ok: true });
+  // returning 凯瑟琳's placed devices with a full hand: they overflow into temp as one card of 2 and block Ready
+  const d1 = ps.board.get('10,3'), d2 = ps.board.get('11,4');
+  ps.board.delete('10,3'); ps.board.delete('11,4');
+  ps._returnToken(d1); ps._returnToken(d2);
+  ps.recompute();
   const inTemp = ps.temp.find((p) => p && p.kind === 'token' && p.id === DEVICE);
   assert.equal(inTemp?.count, 2);
   assert.deepEqual(m.handle('p_0', { t: 'g.ready', ready: true }), { error: ERR.TEMP_NOT_EMPTY });

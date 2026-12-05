@@ -1,0 +1,27 @@
+/* Original direction-selector sprites, projected onto the board's tilted UI plane. */
+.fwheel--native .fwheel__shade{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.fwheel--native .fwheel__shade path{fill:rgba(0,0,0,.392156863)}
+.fwheel__plane{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;pointer-events:none}
+.fwheel__plane img{max-width:none;max-height:none}
+.fwheel__native-offset{position:absolute;left:0;top:0;width:0;height:0;transform:rotate(45deg)}
+.fwheel__native-side{position:absolute;left:0;top:0;width:0;height:0;transform:rotate(var(--side-rotation))}
+.fwheel__native-edge{position:absolute;left:-213px;top:-213px;width:426px;height:426px;box-sizing:border-box;border-style:solid;border-width:0 6px 6px 0;border-image:url('/assets/ui/native-deploy/direction-edge.png') 0 6 6 0 stretch;pointer-events:none}
+.fwheel__native-side.is-on .fwheel__native-edge{filter:drop-shadow(0 0 5px #ffe2b0)}
+.fwheel__native-arrow{position:absolute;left:94.5px;top:65.5px;width:181px;height:239px;transform:rotate(-135deg);opacity:0;transition:opacity 100ms;pointer-events:none}
+.fwheel__native-side.is-on .fwheel__native-arrow{opacity:1}
+.fwheel--native .fwheel__cancel{position:absolute;left:-444.22px;top:-444.22px;width:426px;height:426px;min-width:0;min-height:0;padding:0;border:0;background:transparent;box-shadow:none;transform:none;pointer-events:auto;clip-path:polygon(39% 39%,72% 39%,72% 72%,39% 72%);transition:opacity 160ms}
+.fwheel--native .fwheel__cancel:hover{background:transparent;filter:brightness(1.12)}
+.fwheel--native .fwheel__cancel img{position:absolute;inset:0;width:100%;height:100%;max-width:none;pointer-events:none}
+.fwheel__cancel-art{position:absolute;left:-444.22px;top:-444.22px;width:426px;height:426px;pointer-events:none;transition:opacity 160ms}
+.fwheel__native-tip{position:absolute;left:-481.22px;top:-216.72px;width:380px;height:115px;pointer-events:none;opacity:0;transition:opacity 160ms}
+.fwheel__native-thumb{position:absolute;left:-150px;top:-150px;width:300px;height:300px;opacity:.5;filter:grayscale(1);pointer-events:none}
+.fwheel--native.has-direction .fwheel__cancel,.fwheel--native.has-direction .fwheel__cancel-art{opacity:0;pointer-events:none}
+.fwheel--native.has-direction .fwheel__native-tip{opacity:1}
+.fwheel--native.has-direction .fwheel__native-thumb{opacity:.35}
+.fwheel__native-fallback{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+/* Selection controls use viewport coordinates and upright screen-space sizes; camera perspective only moves their anchor. */
+body .gm__hud>.uframe.uframe--native{position:fixed;left:0;top:0;transform:none}
+.gm__hud .native-selection__plane{will-change:transform}
+/* The native skill face subtracts 22×14 from its holder: 212×204 yields a true 190px square icon. */
+.gm__hud .native-selection__skill{width:212px;height:204px}
+@media(prefers-reduced-motion:reduce){.fwheel__native-arrow,.fwheel__cancel-art,.fwheel__native-tip,.fwheel--native .fwheel__cancel{transition:none}}

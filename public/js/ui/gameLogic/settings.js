@@ -47,7 +47,7 @@ export const TEXT_SIZES = Object.freeze(['sm', 'md', 'lg', 'xl']);
  *  Default 'off': the browser already syncs to the display, and a ceiling below the panel's refresh rate can only
  *  lose frames. [ASSUMED] the label; FRAME_RATES owns the values.
  */
-export const DEFAULT_SETTINGS = Object.freeze({ bgm: 0.6, sfx: 0.8, voice: 0.8, voiceLang: 'cn', voiceNative: false, voiceOverrides: Object.freeze({}), muted: false, damageNumbers: true, officialDamageNumbers: false, ammoEnergyCount: false, fullscreenWakeLock: false, bondTimers: false, combatMetrics: false, prepDeployFold: true, quality: 'high', officialFx: 'auto', otherSkins: true, workshopSkins: true, textSize: 'sm', frameRate: 'off', homeUiScale: 100, keys: DEFAULT_HOTKEYS });
+export const DEFAULT_SETTINGS = Object.freeze({ bgm: 0.6, sfx: 0.8, voice: 0.8, voiceLang: 'cn', voiceNative: false, voiceOverrides: Object.freeze({}), muted: false, damageNumbers: true, officialDamageNumbers: false, ammoEnergyCount: false, fullscreenWakeLock: false, bondTimers: false, combatMetrics: false, prepDeployFold: true, lobbyIntro: true, quality: 'high', officialFx: 'auto', otherSkins: true, workshopSkins: true, textSize: 'sm', frameRate: 'off', homeUiScale: 100, keys: DEFAULT_HOTKEYS });
 /**
  * 主界面 UI 缩放 (settings 主界面 UI 缩放): the home screen's own scale, written to `--home-ui-scale` on the document
  * element by ui/settings.js `applyHomeUiScale`. css/settings-notices.css consumes it on .home-top / .home-menu /
@@ -99,6 +99,7 @@ export function sanitizeSettings(raw) {
     bondTimers: r.bondTimers === true,
     combatMetrics: typeof r.combatMetrics === 'boolean' ? r.combatMetrics : DEFAULT_SETTINGS.combatMetrics,
     prepDeployFold: typeof r.prepDeployFold === 'boolean' ? r.prepDeployFold : true,
+    lobbyIntro: typeof r.lobbyIntro === 'boolean' ? r.lobbyIntro : DEFAULT_SETTINGS.lobbyIntro,
     fullscreenWakeLock: typeof r.fullscreenWakeLock === 'boolean' ? r.fullscreenWakeLock : DEFAULT_SETTINGS.fullscreenWakeLock,
     quality: QUALITIES.includes(r.quality) ? r.quality : DEFAULT_SETTINGS.quality,
     officialFx: OFFICIAL_FX_MODES.includes(r.officialFx) ? r.officialFx : DEFAULT_SETTINGS.officialFx,

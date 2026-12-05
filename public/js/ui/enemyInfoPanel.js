@@ -87,7 +87,17 @@ function EnemyInfoBody({ pub, priv, onEnemy }) {
  */
 export function EnemyInfoPanel({ pub, priv, anchor = null, onEnemy = () => {} }) {
   if (!anchor) return null;
-  const style = { top: anchor.top + 'px', left: anchor.left + 'px', width: anchor.width + 'px' };
+  /**
+   * ★ 第 165 轮（用户：「黄色点开 ui 长度有问题，显示不全」）：
+   *   原先写的是 `width: anchor.width` —— 那是**放大镜按钮命中盒的宽度**（原生顶栏 .nth-node
+   *   实测 162，旧 DOM 的 CheckBtn 更小），面板因此被压到 151px，敌人词条全挤成一列。
+   *   按钮宽度与面板内容宽度本来就没有关系，这里给它自己的设计宽度。
+   *   left 一并夹在视口内：面板从锚点向右展开，不能让右边界跑出屏幕（实测 1268+420=1688 < 1910 ✅）。
+   */
+  const W = 420;
+  const vw = globalThis.innerWidth || 0;
+  const left = vw > 0 ? Math.max(8, Math.min(anchor.left, vw - W - 12)) : anchor.left;
+  const style = { top: anchor.top + 'px', left: left + 'px', width: W + 'px' };
   if (Number.isFinite(anchor.maxHeight) && anchor.maxHeight > 0) style['--einfo-max'] = anchor.maxHeight + 'px';
   return html`<div class="einfo brackets" role="dialog" aria-label=${t('敌方情报')} style=${style}>
     <${EnemyInfoBody} pub=${pub} priv=${priv} onEnemy=${onEnemy} />

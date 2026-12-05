@@ -77,7 +77,7 @@ export function createStore(initial) {
 }
 
 /** Fresh (empty) match slice. */
-export const emptyMatch = () => ({ public: null, private: null, field: null, result: null, battle: null });
+export const emptyMatch = () => ({ public: null, private: null, field: null, result: null, battle: null, peek: null });
 
 /** Initial app state (exported for tests and resets). */
 export const initialState = Object.freeze({
@@ -104,6 +104,7 @@ export const initialState = Object.freeze({
   // 统计数据 replays (null when none: the lobby preference is never changed to show one). A match's version is its frames'
   // (versions.js matchFrameVersion; absent = 第二期下半), never remembered from the last room.
   versions: null,
+  maxSpectators: null,
   lobbyVersion: (() => { const v = loadPref('lobby.version', null); return typeof v === 'string' && v.length <= 40 ? v : null; })(),
   replayVersion: null,
 });

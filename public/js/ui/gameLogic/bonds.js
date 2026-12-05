@@ -89,6 +89,32 @@ export function nextThreshold(count, thresholds) {
   return null;
 }
 
+export function stripBondList(bonds, getBond = () => null) {
+  return sortBonds(bonds, getBond).filter((b) => (b.off ? b.count > 0 : b.active || b.count > 0
+    || (!getBond(b.bondId)?.noStack && b.layers > 0)));
+}
+
+export function bondPhased(config) {
+  return config?.version?.family === 'regulation';
+}
+
+export function bondCountCap(thresholds) {
+  return Array.isArray(thresholds) && Number.isFinite(thresholds[0]) ? thresholds[0] : null;
+}
+
+export function bondStage(entry, phase, phased = true) {
+  if (!phased || !isObj(entry) || !entry.active) return 0;
+  const n = (v) => (Number.isFinite(v) ? v : 0);
+  const counts = Array.isArray(phase?.phaseCounts) ? phase.phaseCounts : [];
+  const reached = (value) => counts.filter((c) => Number.isFinite(c) && value >= c).length;
+  switch (phase?.phaseType) {
+    case 'NONE': return 0;
+    case 'STACK_COUNT': return reached(n(entry.layers) + n(entry.tempLayers));
+    case 'PEOPLE_COUNT': return reached(entry.tier != null ? n(entry.tier) : n(entry.count));
+    default: return n(entry.tier);
+  }
+}
+
 /**
  * Bonds granted by 变形同构体: an item with `canGiveBond` worn together with an item that has a `giveBondId` makes the
  * wearer a member of that other item's bond (band 变形者集群 "与特定装备一同装备时装备者将视为特定盟约成员"; the item's

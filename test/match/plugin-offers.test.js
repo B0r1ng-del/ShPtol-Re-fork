@@ -50,7 +50,7 @@ function pickAll(h, id, idx = 0) {
 }
 
 test('a window declared before R3 and before R9 opens on exactly those rounds — no round is special', () => {
-  const h = matchWith([window_()]);
+  const h = matchWith([window_()], { fake: true });
   h.start();
   assert.ok(h.run(() => h.m.phase === PHASE.PREP && h.m.round === 1), 'R1 reached');
   assert.equal(h.m.offerWin.length, 0, 'no window before R1');

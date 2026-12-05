@@ -75,13 +75,10 @@ describe('Mod 开关 关闭盟约禁用 (noBondBan) — no 盟约 is disabled in
     }
   });
 
-  test('no mode carries a static inactive list any more, with or without the switch', () => {
-    // The official rule is 「Ordinary modes draw these totals randomly; practice keeps fixed exclusions」, and the live
-    // 10443 build ships `inactiveBondIds: []` for every mode (2026-11-25 owner reference: the ten-bond fixed list is
-    // the WRONG v024 mechanism). So the generated data carries none, and the switch has nothing to empty.
+  test('noBondBan clears the static inactive list in FUNNY modes too', () => {
     for (const modeId of [FUNNY, NORMAL, ABYSS, 'mode_multi_hard', 'mode_single_normal', 'mode_training_1']) {
-      assert.equal(gd(modeId).modeInactiveBonds.size, 0, `${modeId}: no static list`);
-      assert.equal(gd(modeId, { noBondBan: true }).modeInactiveBonds.size, 0, `${modeId}: still none with the switch`);
+      assert.equal(gd(modeId).modeInactiveBonds.size, modeId.endsWith('_funny') ? 10 : 0, `${modeId}: static list`);
+      assert.equal(gd(modeId, { noBondBan: true }).modeInactiveBonds.size, 0, `${modeId}: none with the switch`);
     }
   });
 

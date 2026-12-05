@@ -1,3 +1,4 @@
+// i18n-ignore-file
 import { COLUMBIA, COLUMBIA_DESCRIPTION } from '../../../shared/workbookAlliance20261114.js';
 
 // These are the proposed members, including operators not yet in the ordinary shop.

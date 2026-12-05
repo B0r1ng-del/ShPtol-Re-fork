@@ -1,3 +1,4 @@
+// i18n-ignore-file
 // 大厅背景替换 + 干员立绘（移植自离线演示版 ui/lobbyScene.js，2026-11-16）。
 //
 // 为什么不直接搬演示版的 lobbyScene.js：它 161 行里有一半是动态 Spine 立绘

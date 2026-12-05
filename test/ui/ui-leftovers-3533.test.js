@@ -107,12 +107,13 @@ test('the other event screens at a big 文字大小: 成就统计\'s banner, the
   const panels = css('public/css/screens/game-panels.css');
   assert.match(panels, /\.spov \.rt:lang\(ko\), \.spov \.rt-note:lang\(ko\), \.spov \.rt-vup:lang\(ko\) \{ word-break: keep-all; overflow-wrap: break-word; \}/);
   assert.match(block(panels, '@media (max-height: 520px) {\n  .spov__titles'), /\.spov__sub \{ grid-row: 3; grid-column: 1 \/ -1;/);
-  // ★ 2026-11-24（§125）：has-status 已被 StepHeader 的 status prop 取代 —— 状态改由 .stephead__status 渲染
-  // （matchChrome.js:171），bandDraft.js:449 也不再传 head。这里钉当前的两项事实：持牌态 is-held 仍在，
-  // 且状态走 status 传给 StepHeader。
+  // ★ 策略页已整体换成原生外壳：stephead 那套（含 StepHeader / has-status）在 bandDraft.js 里一个都不剩，
+  //   顶栏由 ui/nativePrepareShell.js 的 NativePrepareTopBar 画。这里钉当前的两项事实：
+  //   ① 持牌态 is-held 仍挂在屏幕根节点上；② 顶栏用的是 NativePrepareTopBar。
   const bdJs = readFileSync(path.join(ROOT, 'public/js/screens/bandDraft.js'), 'utf8');
-  assert.match(bdJs, /held && 'is-held'\)/);
-  assert.match(bdJs, /<\$\{StepHeader\} status=\$/);
+  assert.match(bdJs, /\$\{held \? ' is-held' : ''\}/);
+  assert.match(bdJs, /<\$\{NativePrepareTopBar\}/);
+  assert.doesNotMatch(bdJs, /StepHeader|stephead/, 'the native shell replaced the step header');
   assert.match(css('public/css/screens/game.css'), /\.gtop__net \.ping \{ height: auto; min-height: \.32rem; padding-top: 1px; padding-bottom: 1px; \}/);
   const lo = css('public/css/screens/loadout.css');
   assert.match(lo, /\.lo-top__note \{ margin: 0; max-width: min\(8\.4rem, 100%\);/);
@@ -123,9 +124,14 @@ test('the other event screens at a big 文字大小: 成就统计\'s banner, the
   assert.match(lobby, /\.ally-card--create \.ally-card__bar \{ flex-wrap: wrap;/);
   assert.match(lobby, /\.ally-card__bar small:lang\(ko\) \{ word-break: keep-all;/);
 });
-
 test('the draft\'s name cards fall back to the default picture when an outfit\'s fails, as the seat cards do', () => {
   const js = readFileSync(path.join(ROOT, 'public/js/screens/bandDraft.js'), 'utf8');
-  assert.match(js, /const art = seatArtSrc\(arts, badArt\);/);
-  assert.match(css('public/css/screens/draft.css'), /\.dorder__art \{[^}]*object-fit: cover; object-position: 50% 16%;/);
+  // ★ 决策顺序改成原生 prep-pcard 后，头像不再走 seatArtSrc（那是房间座位卡的取图函数）；
+  //   名片底图改走 ui/namecards.js 的 NameCardLayer + namecardOf，失效回退由该组件自己负责。
+  //   这里钉当前事实：名片层仍在、只在「自己那一行且有卡」时挂、且不吃 seatArtSrc。
+  assert.match(js, /import \{ NameCardLayer, namecardOf \} from '\.\.\/ui\/namecards\.js';/);
+  assert.match(js, /const myHasCard = !!namecardOf\(myBg\);/);
+  assert.match(js, /myHasCard && isSelf \? html`<\$\{NameCardLayer\} card=\$\{myBg\} y=\$\{myBgY\} \/>` : null/);
+  assert.doesNotMatch(js, /seatArtSrc/, 'the native order list has no seat-card art path');
+  assert.match(css('public/css/screens/prepare-native.css'), /\.prep-pcard\.is-self,\n\.prep-pcard\.is-cur \{/);
 });

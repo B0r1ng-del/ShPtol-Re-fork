@@ -83,7 +83,21 @@
 .lobby-dynamic-assistant{position:absolute;inset:0;pointer-events:none;transform:translate(calc(var(--scene-x,0px)*1.4),calc(var(--scene-y,0px)*1.4))}.lobby-dynamic-assistant canvas{display:block;pointer-events:none}
 /* 背景板：骨架不含这张图（皮肤 bundle 里的大背景纹理不在任何 atlas 页内），由组件按骨架 bounds 定位 */
 .lobby-dynamic-assistant__backdrop{position:absolute;pointer-events:none;object-fit:fill;will-change:transform}.assistant-interact{position:absolute;width:28%;height:70%;z-index:1;background:transparent;border:0;cursor:pointer;touch-action:manipulation}.assistant-interact:focus-visible{outline:2px dashed #ffbe6c;outline-offset:-12px}
-.assistant-dialogue{position:absolute;left:34px;bottom:44px;width:clamp(300px,22vw,430px);max-height:52vh;overflow:auto;box-sizing:border-box;z-index:5;background:#102231ed;border-left:3px solid #4ed8af;padding:18px 25px;color:#fff;box-shadow:0 8px 35px #0005;pointer-events:auto}.assistant-dialogue strong{font-size:22px}.assistant-dialogue p{font-size:18px;line-height:1.75;margin:10px 0 0}.assistant-dialogue>button{position:relative;z-index:8;float:right;min-width:40px;min-height:40px;background:none;border:0;color:white;font-size:26px;cursor:pointer}.assistant-search{padding:10px;width:100%;background:#12212c;border:1px solid #77919e;color:#fff;margin-bottom:12px}
+/* ★ 用户 2026-11-30：「把台词框移到图二画红框的位置，可以适当缩小字号，
+   反正无论哪个干员的台词只能有这么大，可以把台词框里的干员名字删去」。
+   红框带 = 身份卡底边与成就统计顶边之间；满高视口实测 y 594..703（高 109px）。
+   旧值 bottom:44px 让框落在 y 686..870，正压住成就统计与工坊按钮。
+   ★ 用户 2026-11-30 再调：「在上来一点，在玩家名片下隔10px，在成就统计之上10px」。
+   竖向 = 名片底 →(10px)→ 框 →(10px)→ 成就统计顶。
+   ★ 本元素有 scale:var(--home-ui-scale)=0.9 且 transform-origin 在底边，
+   所以「渲染出来的高度」= height × 0.9，间距换算必须乘 0.9：
+     可用带高 = 成就顶 − 名片底 = 109px
+     框渲染高 = 109 − 10 − 10 = 89px ⇒ CSS height = 89 / 0.9 ≈ 99px
+     框底边应比成就顶高 10px ⇒ CSS bottom = 成就顶(css) + 10 / 0.9
+   下面 120px 即按 0.9 换算出的「成就统计之上 10px」。 */
+.assistant-dialogue{position:absolute;left:34px;bottom:221px;width:clamp(260px,20vw,360px);height:99px;overflow:hidden;box-sizing:border-box;z-index:5;background:#102231ed;border-left:3px solid #4ed8af;padding:8px 14px 6px;color:#fff;box-shadow:0 8px 35px #0005;pointer-events:auto}
+.assistant-dialogue p{font-size:13px;line-height:1.5;margin:0;height:83px;overflow-y:auto;padding-right:24px;box-sizing:border-box}
+.assistant-dialogue>button{position:absolute;top:2px;right:4px;z-index:8;width:26px;height:26px;min-width:26px;min-height:26px;background:none;border:0;color:white;font-size:20px;line-height:1;cursor:pointer}.assistant-search{padding:10px;width:100%;background:#12212c;border:1px solid #77919e;color:#fff;margin-bottom:12px}
 @keyframes lobby-camera{from{transform:translate(var(--scene-x,0px),var(--scene-y,0px)) scale(1.02)}to{transform:translate(calc(var(--scene-x,0px) - 4px),calc(var(--scene-y,0px) + 2px)) scale(1.05)}}
 @keyframes lobby-cg-breathe{from{transform:translate(var(--scene-x,0px),var(--scene-y,0px)) scale(1.025)}to{transform:translate(calc(var(--scene-x,0px) + 3px),calc(var(--scene-y,0px) - 2px)) scale(1.04)}}
 @media(max-height:760px){.lobby-home .home-menu{top:16%;gap:9px}.home-simulation{min-height:122px}.home-operators button{min-height:76px}.home-rooms{min-height:75px}.home-connect{padding:10px 13px 8px;margin-top:-3px}.home-alliance{padding:15px 20px}.home-personal{bottom:65px}.home-identity{bottom:152px}}
@@ -96,7 +110,7 @@
  .home-rooms{min-height:56px;padding:8px 13px;gap:7px}.home-rooms>div:first-child{gap:3px}.home-rooms strong{font-size:17px}.home-rooms>div>span{font-size:15px}.home-counters>span{font-size:8px!important;gap:3px}.home-counters>span>b{font-size:17px}
  .home-connect{padding:7px 10px 6px;margin-top:-2px}.home-connect .join-row{gap:5px}.home-connect .field__box,.home-connect .join-row .btn{height:29px;min-height:29px}.home-connect .join-row .btn__label{font-size:10px}.home-connect input{font-size:11px}.home-connect .field__box{padding:0 7px}.home-connect .join-foot{min-height:15px;margin-top:4px;font-size:8px;gap:5px}.home-connect .code-chip{min-height:16px;padding:0 5px;font-size:9px}.home-connect .tips{margin-top:5px;padding-top:5px}.home-connect .tips__head{font-size:8px;gap:4px}.home-connect .tips__nav{width:20px;height:16px}.home-connect .tips__text{font-size:9px;line-height:1.4;min-height:13px;margin-top:3px}
  .home-duel{top:61px;font-size:15px;padding:8px 13px}.home-duel small{font-size:6px}.home-duel>span{font-size:22px}.home-identity{bottom:105px;gap:9px}.home-identity__level{width:35px;height:35px;font-size:7px}.home-identity__level>span{font-size:17px}.home-identity strong{font-size:17px}.home-identity small{font-size:7px}.home-personal{bottom:44px}.home-personal .btn,.home-personal>button{height:30px;min-height:30px;padding:0 8px;font-size:10px}.home-personal .btn__label{font-size:10px}.home-personal .icon{width:12px;height:12px}.home-footer{bottom:10px;font-size:6px;letter-spacing:.8px}
- .assistant-dialogue{left:22px;bottom:30px;width:min(46vw,300px);padding:10px 14px;max-height:46vh}.assistant-dialogue p{font-size:13px;line-height:1.4}.assistant-dialogue strong{font-size:15px}
+ .assistant-dialogue{left:22px;bottom:150px;width:min(46vw,300px);height:84px;padding:7px 10px 5px}.assistant-dialogue p{font-size:12px;line-height:1.45;height:70px}
 }
 @media(orientation:portrait){.lobby-home .home-menu{top:30%;width:88%;right:6%;max-height:64%;overflow-y:auto}.home-identity{top:20%;bottom:auto}.home-duel{top:70px}.home-personal{bottom:50px}.home-backgrounds{grid-template-columns:1fr 1fr}}
 @media(pointer:coarse){.lobby-dynamic-assistant{transform:none}.lobby-home .home-menu{transform:none}.home-simulation>button:hover,.home-operators>button:hover,.home-rooms:hover{transform:none;filter:none}}
@@ -722,13 +736,15 @@
   .lobby-home[data-login-enter] > .home-top {
     animation: login-home-rise 560ms cubic-bezier(.05,.7,.1,1) 120ms both;
   }
-  .lobby-home[data-login-enter] > .home-identity {
+  .lobby-home[data-login-enter] > .home-identity,
+  .lobby-home[data-login-enter] > .home-circle-tools {
     animation: login-home-rise 620ms cubic-bezier(.05,.7,.1,1) 200ms both;
   }
   .lobby-home[data-login-enter] > .home-menu {
     animation: login-home-menu 700ms cubic-bezier(.05,.7,.1,1) 280ms both;
   }
   .lobby-home[data-login-enter] > .home-ach-slot,
+  .lobby-home[data-login-enter] > .home-ach-tools,
   .lobby-home[data-login-enter] > .home-footer {
     animation: login-home-rise 520ms cubic-bezier(.05,.7,.1,1) 420ms both;
   }

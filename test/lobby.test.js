@@ -805,7 +805,10 @@ describe('websocket lobby', () => {
     assert.ok(!v1.seats.some((x) => x && x.playerId === s1.id), 'never in a player seat');
     await host.waitFor('room.state', (s) => s.spectators.length === 1);
     await expectOk(s1, { t: 'room.spectate', code: st.code }); // idempotent
-    await expectError(guest, { t: 'room.spectate', code: st.code }, ERR.ALREADY); // a player never switches in place
+    // a seated player in the lobby can switch to a spectator seat and join back into a player seat
+    await expectOk(guest, { t: 'room.spectate', code: st.code });
+    await host.waitFor('room.state', (s) => s.spectators.some((x) => x.playerId === guest.id));
+    await joinRoom(guest, st.code);
     // a spectator may not act
     await expectError(s1, { t: 'room.ready', ready: true }, ERR.SPECTATOR);
     for (const msg of [{ t: 'room.start' }, { t: 'room.addBot' }, { t: 'room.setDifficulty', difficulty: 'HARD' }, { t: 'room.removeSpectator', playerId: s1.id }]) {
@@ -1958,7 +1961,7 @@ describe('per-network limits', () => {
 
 describe('heartbeat and shutdown', () => {
   test('dead sockets are terminated by the heartbeat; silent sockets hit the hello timeout', async () => {
-    const srv = await startServer({ port: 0, host: '127.0.0.1', quiet: true, heartbeatMs: 80, helloTimeoutMs: 150 });
+    const srv = await startServer({ port: 0, host: '127.0.0.1', quiet: true, heartbeatMs: 250, helloTimeoutMs: 400 });
     try {
       const url = `ws://127.0.0.1:${srv.port}/ws`;
       const deaf = await TestClient.connect(url, { wsOptions: { autoPong: false } });

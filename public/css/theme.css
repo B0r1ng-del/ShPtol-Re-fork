@@ -177,7 +177,8 @@ button { cursor: pointer; }
 img { max-width: 100%; }
 h1, h2, h3, h4, p { margin: 0; }
 :focus { outline: none; }
-:focus-visible { outline: 2px solid var(--mint-400); outline-offset: 2px; }
+/* 焦点框：不显示四角绿色预选框与默认焦点轮廓。 */
+:focus-visible { outline: none; }
 
 ::selection { background: var(--mint-500); color: var(--text-on-mint); }
 
@@ -220,20 +221,7 @@ h1, h2, h3, h4, p { margin: 0; }
 /* ---- bracket corners: 4 L-shaped corners drawn with gradients on ::after ---------------------- */
 .brackets { position: relative; }
 .brackets::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  pointer-events: none;
-  background:
-    linear-gradient(var(--bk-c), var(--bk-c)) top left / var(--bk-l) var(--bk-w) no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) top left / var(--bk-w) var(--bk-l) no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) top right / var(--bk-l) var(--bk-w) no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) top right / var(--bk-w) var(--bk-l) no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) bottom left / var(--bk-l) var(--bk-w) no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) bottom left / var(--bk-w) var(--bk-l) no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) bottom right / var(--bk-l) var(--bk-w) no-repeat,
-    linear-gradient(var(--bk-c), var(--bk-c)) bottom right / var(--bk-w) var(--bk-l) no-repeat;
-  transition: opacity var(--t-med) var(--ease-out);
+  content: none;
 }
 
 /* ---- texture overlays -------------------------------------------------------------------------- */

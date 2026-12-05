@@ -111,6 +111,17 @@ export const FX_KINDS = Object.freeze({
   // bonds / garrisons (support/index.js fxOn)
   bondMilestone: { a: 'buff', c: 0xffc600 }, bondProc: { a: 'buff', c: 0x4ed8af }, bondShare: { a: 'wave', c: 0x4ed8af },
   garrison: { a: 'buff', c: 0x4ed8af }, layer: { a: 'buff', c: 0xffe066 }, sp: { a: 'sp', c: 0x6fd3ff },
+  // 0.3.3+ operators & regulation
+  fear: { a: 'mark', c: 0xb97aff }, achuntHit: { a: 'strike', c: 0xffd080 }, domain: { a: 'zone', c: 0x7fd4ff },
+  lfkghtHit: { a: 'strike', c: 0x9fd8ff }, philaeRage: { a: 'buff', c: 0xff9f43 }, philaeRageLoop: { a: 'buff', c: 0xff9f43 },
+  fxHit: { a: 'strike', c: 0xfff0c0 }, gvialBleed: { a: 'mark', c: 0xff4b3e }, skadiWard: { a: 'shield', c: 0x89d6ff },
+  aphrisPath: { a: 'zone', c: 0x9dff6a }, aphrisHit: { a: 'strike', c: 0x9dff6a },
+  asclnDread: { a: 'mark', c: 0xc96aff }, asclnDreadEnd: { a: 'vanish', c: 0xc96aff },
+  mantraHop: { a: 'blink', c: 0x9ff0dc }, heatwave: { a: 'wave', c: 0xff7a33 }, amiyaHeal: { a: 'heal', c: 0x6ef2a8 },
+  turdusHot: { a: 'buff', c: 0xff9a44 }, turdusCamou: { a: 'vanish', c: 0x9bb8d4 },
+  varkisShield: { a: 'shield', c: 0x7fd4ff }, varkisShieldEnd: { a: 'vanish', c: 0x7fd4ff },
+  zebraCamou: { a: 'vanish', c: 0xb0c4de },
+  saltCannonShot: { a: 'beam', c: 0xffe08a }, saltCannonHit: { a: 'blast', c: 0xffe08a, smoke: 0x4a453c },
 });
 
 /** Keyword guesses for kinds added later (checked in order), before the generic sparkle. */

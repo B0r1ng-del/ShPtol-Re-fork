@@ -1,0 +1,16 @@
+/* Waiting-room scope only; the native room remains visible when the menu is closed. */
+.room-music{display:inline-flex;align-items:center;min-width:0}
+.room-music button{cursor:pointer;min-height:36px;padding:6px 10px;color:#d9f8ed;background:#284039;border:1px solid #83a99b55;font-size:12px}
+.room-music .room-music-toggle{white-space:nowrap;background:#142b30e6}
+.room-music .room-music-toggle[aria-expanded=true]{border-color:#56ddbe;background:#256354}
+.room-music button:disabled{opacity:.55;cursor:wait}
+.room-music-popover{position:fixed;z-index:80;right:24px;top:86px;width:min(400px,calc(100vw - 28px));max-height:calc(100dvh - 112px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;padding:12px;color:#e2efed;background:linear-gradient(115deg,#102a30fc,#0c1921fa);border:1px solid #82d5c580;border-left:3px solid #56ddbe;box-shadow:0 12px 35px #0008;font-size:12px}
+.room-music__head{display:flex;align-items:center;justify-content:space-between;gap:10px}.room-music__head strong{font-size:14px}.room-music__head button{font-size:20px;width:36px;padding:0}
+.room-music-popover p{margin:8px 0;overflow-wrap:anywhere}.room-music-popover small{display:block;line-height:1.5;color:#aac2bc}
+.room-music__actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.room-music .home-music{position:static;width:100%;max-width:none;max-height:none;padding:8px;margin:8px 0 0;box-shadow:none;overflow:visible}
+.room-music .home-music__list{max-height:30vh}.room-music .home-music__controls{flex-wrap:wrap}
+.room-music .home-music label{display:flex!important;min-width:110px}.room-music .home-music button{min-height:36px}
+.room-music .home-music .room-music__progress{display:block!important;margin:6px 0;min-width:0;font-size:11px}
+.room-music__progress>span{display:flex;align-items:center;justify-content:space-between}.room-music .room-music__progress input{height:32px;min-height:32px;width:100%;margin:0;touch-action:pan-y}.room-music .room-music__progress small{margin:0;letter-spacing:0;font-size:10px}
+@media(max-height:550px){.room-music .room-music-toggle{min-height:32px;padding:4px 8px;font-size:11px}.room-music-popover{top:54px;right:10px;max-height:calc(100dvh - 68px);padding:8px;width:min(370px,calc(100vw - 20px))}.room-music .home-music__list{max-height:36dvh}}

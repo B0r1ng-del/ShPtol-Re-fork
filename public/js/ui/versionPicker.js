@@ -46,7 +46,8 @@ export function VersionPicker({ mode, versions, current, serverDefault, roomMode
     <ul class="verpick__list" role="listbox" aria-label=${t('游戏版本')} data-testid="version-picker">
       ${list.map((v) => {
         const on = v.id === current;
-        const usable = !roomMode || !Array.isArray(v.roomModes) || v.roomModes.includes(roomMode);
+        const checkMode = (roomMode === 'crisis' || roomMode === 'ultimate') ? 'coop' : roomMode;
+        const usable = !checkMode || !Array.isArray(v.roomModes) || v.roomModes.includes(checkMode);
         const preview = v.id !== DEFAULT_VERSION;
         return html`<li key=${v.id} role="option" aria-selected=${on ? 'true' : 'false'} class=${cx('verpick__row', on && 'is-on', preview && 'is-preview')}>
           <button type="button" class="verpick__pick" data-version=${v.id} data-autofocus=${on ? '' : undefined}

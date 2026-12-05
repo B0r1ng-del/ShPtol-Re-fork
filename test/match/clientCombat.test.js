@@ -252,7 +252,8 @@ test('observing: a live own battle no longer blocks watching; the teammate\'s sp
   assert.equal(st.watch, true);
   assert.equal(st.authoritative, false);
   assert.ok(st.elapsed > 0, 'the replica fast-forwards to the field clock');
-  assert.deepEqual(st.spec, target.spec);
+  assert.deepEqual(st.spec, m._spectatorSpec(target));
+  assert.equal(st.spec.players[0].contentInfo.funds, undefined, 'spectator spec strips private funds');
   assert.equal(m.watchers.get('p_0'), 'n:p_2');
   // back to the own (finished) field
   assert.deepEqual(m.handle('p_0', { t: 'g.watch', fieldId: 'n:p_0' }), { ok: true });

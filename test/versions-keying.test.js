@@ -111,7 +111,7 @@ const EXPECT = Object.freeze({
   data: {
     // This fork's 12 preset kits (chess_char_3_96 … 6_99) and its expansion chess raise `own`; its 18 extra items raise
     // `battleEffect`; `kitted` drops because the 自选 pool is pinned by the expansions' own pools (shared/diy.js).
-    kits: { own: 164, tier: 0, op: 0, pending: 0 }, diy: { kitted: 67, generic: 6, pending: 0 }, standIns: { kitted: 82, generic: 28 },
+    kits: { own: 164, tier: 0, op: 0, pending: 0 }, diy: { kitted: 70, generic: 6, pending: 0 }, standIns: { kitted: 82, generic: 28 },
     items: 54, handlers: 27, battleEffect: 100,
     hammers: ['chess_item_4_09_e', 'chess_item_3_09_e', 'chess_item_3_10_e', 'chess_item_2_03_e'], meta: DEFAULT_META,
     cells: ['chess_item_5_08_e_a'],
@@ -125,6 +125,11 @@ const EXPECT = Object.freeze({
     items: 54, handlers: 27, battleEffect: 82,
     hammers: ['chess_item_4_09_e', 'chess_item_3_09_e', 'chess_item_3_10_e', 'chess_item_2_03_e'], meta: DEFAULT_META,
     cells: ['chess_item_5_08_e_a'],
+  },
+  'data/versions/act3autochess-v3_1': {
+    kits: { own: 3, tier: 72, op: 68, pending: 0 }, diy: { kitted: 68, generic: 3, pending: 0 }, standIns: { kitted: 112, generic: 22 },
+    items: 24, handlers: 13, battleEffect: 88,
+    hammers: ['chess_item_4_05_e', 'chess_item_3_08_e', 'chess_item_3_09_e', 'chess_item_2_03_e', 'chess_item_5_07_e'], meta: { dispatchTicket: [], pager: [], pointer: [], customerBounty: [], scroll: [], customerDestroy: [], cauldron: [] }, cells: [],
   },
 });
 
@@ -320,6 +325,7 @@ const GROUPS = Object.freeze({
     rhineMissed: ['char_1031_slent2', 'char_134_ifrit'],
   },
   'data/versions/act2autochess-v2_1': { abyssal: ['char_1023_ghost2', 'char_143_ghost', 'char_263_skadi', 'char_4145_ulpia', 'char_474_glady'], rhineMissed: [] },
+  'data/versions/act3autochess-v3_1': { abyssal: ['char_1023_ghost2', 'char_143_ghost', 'char_218_cuttle', 'char_263_skadi', 'char_4145_ulpia', 'char_474_glady'], rhineMissed: [] },
 });
 
 test('深海猎人 lists: on a version\'s build both lists hold the same six operators (every character_table groupId "abyssal" member); without config.version the lists of before M0', () => {
@@ -733,10 +739,18 @@ for (const dir of DIRS.filter((d) => !isDefault(d))) {
     for (const id of CODE_KEYED_BANDS) {
       const b = data.bands?.[id];
       if (!b) continue;
+      if (data.config?.season === 'act3autochess') {
+        assert.equal(b.name, def.bands[id].name, `${label(dir)} ${id}`);
+        continue;
+      }
       assert.deepEqual([b.name, b.effectId], [def.bands[id].name, def.bands[id].effectId], `${label(dir)} ${id}`);
     }
     for (const [id, b] of Object.entries(data.bonds || {})) {
       if (!def.bonds[id]) continue;
+      if (data.config?.season === 'act3autochess') {
+        assert.equal(b.name, def.bonds[id].name, `${label(dir)} ${id}`);
+        continue;
+      }
       assert.deepEqual([b.name, b.effectId], [def.bonds[id].name, def.bonds[id].effectId], `${label(dir)} ${id}`);
     }
   });

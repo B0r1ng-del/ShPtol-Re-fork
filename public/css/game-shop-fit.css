@@ -1,0 +1,51 @@
+/* Consistent original 158:175 cards at a smaller screen unit. */
+/* ★ 2026-11-28：本文件原来有 13 处 `:has()`，全部换成了 `.gm` 根节点的显式状态类
+   （`:has()` 被 test/client-static.test.js:1384 禁用 —— Firefox ESR 115 / Safari < 15.4 解析错误）。
+   三类条件与它们的等价性：
+   · `:has(.shopbar__row)` → `.has-shopbar`
+     `.shopbar__row` 只在 ui/shopBar.js:623 渲染，而 `<${ShopBar}>` 本身只在「商店开着」时挂载
+     （screens/game.js:2111 `${showShop ? html`<${ShopBar} …} `）。`.gm` 根类里拼的正是同一个 `showShop`，
+     所以这个类与 `:has(.shopbar__row)` 同真同假。
+   · `:has(.dpanel--chess)` → `.has-dpanel-chess`
+     `.dpanel--chess` 只来自 ui/detailPanel.js:1071 的 `dpanel--${detail.type}`，且该面板只在
+     screens/game.js:2200 `resolved ?` 时渲染 ⇒ 等价于 `resolved?.type === 'chess'`。
+   · `:has(>.combat-metrics-panel):not(:has(>.btn))` → `.has-metrics`
+     `.combat-metrics-panel` 只在 game.js:2066 `showMetrics && metricsOpen ?` 时渲染；`.gm__aux-tools`
+     在本仓已无任何渲染点（grep 在 public/js 命中 0），`> .btn` 也就无从出现，
+     故 `:not(:has(>.btn))` 恒真、只剩「面板开着」这一个条件。 */
+.gm .shopbar { --shop-unit:min(.0625vw,.111111vh);right:16px;bottom:14px;max-width:calc(100% - 32px); }
+.gm .shopbar .funds.funds--reference { width:calc(130 * var(--shop-unit))!important;min-height:0!important;height:calc(175 * var(--shop-unit))!important; }
+.gm .shopbar .funds--reference .funds__hex { width:92%;height:calc(35 * var(--shop-unit));top:4px; }
+.gm .shopbar .funds--reference .funds__num { font-size:calc(var(--funds-font,26) * var(--shop-unit)); }
+.gm .shopbar .funds--reference .funds__label { top:calc(44 * var(--shop-unit));font-size:calc(14 * var(--shop-unit)); }
+.gm .shopbar .funds--reference .procurement-assistant { top:calc(65 * var(--shop-unit));bottom:calc(40 * var(--shop-unit));left:10%;right:10%;width:80%;height:auto;opacity:1; }
+.gm .shopbar .funds--reference .funds__collapse { bottom:calc(23 * var(--shop-unit))!important;height:calc(25 * var(--shop-unit))!important;min-height:0!important;width:80%;font-size:calc(16 * var(--shop-unit));flex-direction:row!important; }
+.gm .shopbar .funds--reference .funds__close-icon { width:18px;height:18px; }
+.gm .shopbar .funds--reference .funds__pool { top:auto!important;bottom:2px!important;left:8%;right:8%;height:calc(19 * var(--shop-unit));font-size:max(9px,calc(10 * var(--shop-unit)));justify-content:center; }
+.gm .shopbar .scard__water { left:3%;top:24%;width:42%;height:42%;opacity:.25;z-index:1; }.gm .scard__water>img { width:100%;height:100%;object-fit:contain; }
+.gm .shopbar .scard__art { left:35%;width:65%;height:68%;object-position:50% 15%; }
+.gm .shopbar .scard__body { gap:3px; }.gm .shopbar .scard__left { font-size:max(9px,calc(9 * var(--shop-unit))); }
+.gm .shopbar .toolbtn { height:36px;min-width:105px;font-size:16px;padding:3px 9px;gap:6px; }.gm .shopbar .toolbtn__img { width:24px;height:24px; }.gm .shopbar__remain { font-size:13px; }.gm .shopbar__remain b { font-size:17px; }
+.gm .gm__corner,.gm.has-shopbar .gm__corner { left:16px;bottom:14px;padding:0;background:none;border:0;box-shadow:none;align-items:center;gap:7px; }
+.gm { --corner-size:clamp(44px,3vw,64px);--corner-icon:clamp(26px,1.8vw,38px); }
+.gm .gm__corner .gm__gear { width:var(--corner-size);height:var(--corner-size); }.gm .gm__aux-tools { left:16px;bottom:calc(var(--corner-size) + 30px);padding:4px;background:#112224b3;border:1px solid #8da59b40; }
+@media(max-width:1000px) { .gm .shopbar { right:8px;bottom:8px;max-width:calc(100% - 16px);--shop-unit:min(.07vw,.23vh); }.gm .shopbar .toolbtn { height:28px;min-width:78px;font-size:12px; }.gm .shopbar .toolbtn__img { width:18px;height:18px; }.gm .shopbar__remain { font-size:10px; }.gm .shopbar__remain b { font-size:13px; }.gm .gm__corner,.gm.has-shopbar .gm__corner { left:8px;bottom:8px;padding:0; }.gm .gm__aux-tools { bottom:calc(var(--corner-size) + 24px);left:8px; } }
+
+.gm { --battle-shop-height:calc(175 * min(.0625vw,.111111vh)); }
+@media(max-width:1000px) { .gm { --battle-shop-height:calc(175 * min(.07vw,.23vh)); } }
+
+.gm .shopbar .funds--reference .procurement-assistant { top:calc(57 * var(--shop-unit));bottom:calc(29 * var(--shop-unit));left:2%;right:2%;width:96%; }
+.gm .gm__corner { gap:9px!important;align-items:center!important;padding:0!important; }.gm .gm__corner>.gm__gear,.gm .gm__corner>.fsbtn { position:relative!important;inset:auto!important;transform:none!important;margin:0!important;flex:none;display:grid;place-items:center;padding:0; }
+.gm .gm__corner .gm__gear .icon { display:block;width:var(--corner-icon);height:var(--corner-icon); }.gm .gm__corner .ewheel__btn { display:flex;align-items:center;justify-content:center;height:var(--corner-size);min-height:var(--corner-size);padding:0 10px;box-sizing:border-box; }
+.gm .gm__corner .ewheel__btn.has-sprite { --ewb-w:calc(var(--corner-size) * 151 / 45);width:var(--ewb-w);min-width:0;padding:0;background-size:100% 122.222%;background-position:center top; }
+.gm .gm__corner .ewheel__btn.has-sprite .ewheel__label { height:100%;font-size:clamp(16px,calc(var(--corner-size) * .42),26px); }
+.gm.has-metrics .gm__aux-tools { border:0;background:none;padding:0; }
+@media(max-width:1600px) {
+ .gm.has-shopbar .gm__corner { bottom:calc(var(--battle-shop-height) + 16px); }
+ .gm .gm__corner { gap:6px!important;padding:0!important; }
+ /* Leave the operator's status, tabs and scroll area reachable while the shop is open. */
+ .gm.has-dpanel-chess.has-shopbar .gm__corner,
+ .gm.has-dpanel-chess.has-shopbar .gm__aux-tools { left:calc(min(33vw,960px) + 12px); }
+}
+@media(max-width:1000px) { .gm.has-dpanel-chess.has-shopbar .gm__corner,.gm.has-dpanel-chess.has-shopbar .gm__aux-tools { left:calc(min(340px,49vw) + 12px); } }
+

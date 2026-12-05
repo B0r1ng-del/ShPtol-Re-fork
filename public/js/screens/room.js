@@ -48,7 +48,7 @@
 // Texts go through t() (docs/I18N.md).
 
 import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
-import { DIFFICULTY_NAMES, DIFFICULTY_COLORS, MAX_SEATS, MAX_SPECTATORS, HOST_CONFIG_DEFAULTS, MOD_DEFAULTS, roomSeatCap } from '../../../shared/constants.js';
+import { DIFFICULTY_NAMES, DIFFICULTY_COLORS, MAX_SEATS, spectatorSeatLimit, HOST_CONFIG_DEFAULTS, MOD_DEFAULTS, roomSeatCap } from '../../../shared/constants.js';
 // ★ fork 的工坊 / 房主配置 / 终极模拟导入：`-X theirs` 用了上游那份 import 表，函数体里的 fork 分支却还在
 // （`N_` 20 处、`roomMods`、`MOD_RULE_ROWS`、`isAlignBlocked`、`roomSeatCap` …）。两边合并，不是二选一。
 import { MOD_ROWS, MOD_RULE_ROWS, rememberMods, splitByLength } from '../ui/mods.js';
@@ -68,7 +68,8 @@ import { LoadoutButton } from './loadout.js';
 import { PluginTag, VersionTag, isModdedRoom } from '../ui/pluginTag.js';
 import { VersionVote, versionVoteOf } from '../ui/versionVote.js';
 import { VersionPicker } from '../ui/versionPicker.js';
-import { DEFAULT_VERSION, lobbyVersion, needsContent, offeredDifficulties, roomVersion, serverDefaultVersion, soloTimedOf, soloTimeMsgid, versionLabel } from '../versions.js';
+import { SpectatorPill } from '../ui/hud.js';
+import { DEFAULT_VERSION, lobbyVersion, needsContent, offeredDifficulties, roomVersion, serverDefaultVersion, soloTimedOf, soloTimeMsgid, versionLabel, ladderModes, seasonOf } from '../versions.js';
 import { hasScriptConsent, rememberScriptConsent, pageVersion } from '../content.js';
 import { net } from '../net.js';
 import { store, useStore, shallowEqual, emptyMatch, isSpectating, savePref } from '../store.js';
@@ -80,13 +81,14 @@ import { NameCardLayer, NameCardPicker, namecardOf, namecardSrc, BADGE_CARDS } f
 import { TrophyBadge } from '../ui/trophies.js';
 import { skinsStore, SKINS_KEY, ownerSkin } from '../ui/skins.js';
 import { settingsStore } from '../ui/settingsStore.js';
-import { difficultyInfo, ProtocolSelect } from './lobby.js';
+import { difficultyInfo, modeInfo, RegulationProtocol } from './lobby.js';
 import { CrisisGlyph } from '../ui/crisisGlyph.js';
 import { crisisTag, crisisFxText, isArcCrisis } from '../../../shared/crisis.js';
 import { arcTag } from '../../../shared/crisisArc.js';
 import { useRise } from '../ui/transitions.js';
 import { t, tc, N_ } from '../../../shared/i18n.js';
 import { C2S } from '../../../shared/protocol.js';
+import { NativeOuterBackground } from '../ui/nativeAutocheUi.js';
 
 
 /**
@@ -528,17 +530,35 @@ function SeatCard({ seat, index, room, facts, myId, busy, onAddBot, onRemoveBot,
   </article>`;
 }
 
-/** 观战席: the room's spectators (host: ✕ frees a seat), and 入座 for a spectator while a player seat is free. */
-function SpectatorBar({ facts, myId, busy, onRemove, onSit }) {
-  if (!facts.spectators.length) return null;
-  return html`<section class="specbar" aria-label=${t('观战席')}>
-    <span class="specbar__label"><${Icon} name="eye" />${t('观战席')}<b class="num">${facts.spectators.length}</b><span class="num t-dim">/${MAX_SPECTATORS}</span></span>
-    ${facts.spectators.map((s) => html`<span key=${s.playerId} class=${`specbar__who${s.playerId === myId ? ' is-me' : ''}${s.connected === false ? ' is-offline' : ''}`}>
+export const SPECTATOR_STRIP_INLINE = 4;
+export function spectatorStripCompact(count) { return Number(count) > SPECTATOR_STRIP_INLINE; }
+
+export function spectateSwitchReason(room, facts, myId) {
+  if (room?.inMatch) return t('模拟已开始');
+  if ((facts?.spectators?.length || 0) >= spectatorSeatLimit(room?.maxSpectators)) return t('观战席已满');
+  if (!facts?.humans?.some((s) => s.playerId !== myId && s.connected)) return t('至少保留一名参赛博士');
+  return '';
+}
+
+/** 观战席: the room's spectators (host: ✕ frees a seat), 入座 for a spectator while a player seat is free, and 转为观战 for a seated player.
+ *  More than SPECTATOR_STRIP_INLINE names use SpectatorPill so the strip stays one row (room.css). */
+function SpectatorBar({ facts, room, myId, busy, onRemove, onSit, onSpectate }) {
+  if (room?.mode === 'solo') return null;
+  const reason = spectateSwitchReason(room, facts, myId);
+  const compact = spectatorStripCompact(facts.spectators.length);
+  const cap = spectatorSeatLimit(room?.maxSpectators);
+  return html`<section class=${`specbar${facts.spectators.length ? '' : ' specbar--empty'}${compact ? ' specbar--compact' : ''}`} aria-label=${t('观战席')}>
+    <span class="specbar__label"><${Icon} name="eye" />${t('观战席')}<b class="num">${facts.spectators.length}</b><span class="num t-dim">/${cap}</span></span>
+    ${compact
+      ? html`<${SpectatorPill} spectators=${facts.spectators} myId=${myId} isHost=${!!facts.isHost} onRemove=${facts.isHost ? onRemove : null} />`
+      : facts.spectators.map((s) => html`<span key=${s.playerId} class=${`specbar__who${s.playerId === myId ? ' is-me' : ''}${s.connected === false ? ' is-offline' : ''}`}>
       ${s.connected === false ? html`<${Icon} name="wifiOff" />` : null}${s.name || t('博士')}${s.playerId === myId ? html`<span class="seat__you">${t('你')}</span>` : null}
       ${facts.isHost ? html`<${Button} variant="ghost" size="sm" square=${true} icon="close" loading=${busy === `rs${s.playerId}`}
         onClick=${() => onRemove(s.playerId)} aria-label=${t('移出观战者 {name}', { name: s.name || '' })} title=${t('移出该观战者')} />` : null}
     </span>`)}
     ${facts.spectating && facts.emptySeats > 0 ? html`<${Button} size="sm" icon="user" loading=${busy === 'sit'} onClick=${onSit}>${t('入座')}<//>` : null}
+    ${facts.mine ? html`<${Button} variant="secondary" size="sm" icon="eye" disabled=${!!reason || !!busy} loading=${busy === 'spectate'}
+      title=${reason || t('转为观战')} data-testid="room-spectate" onClick=${onSpectate}>${t('转为观战')}<//>` : null}
   </section>`;
 }
 
@@ -833,16 +853,16 @@ export function RoomScreen() {
   const [protoOpen, setProtoOpen] = useState(false);
   const [protoPick, setProtoPick] = useState(null);
   // the host's change of difficulty, told to the others (see the header); never on entering a room or switching rooms
-  const seenDiff = useRef(room ? `${room.code}|${room.difficulty}` : '');
+  const seenDiff = useRef(room ? `${room.code}|${room.modeId || room.difficulty}` : '');
   useEffect(() => {
     if (!room) return;
-    const key = `${room.code}|${room.difficulty}`;
+    const key = `${room.code}|${room.modeId || room.difficulty}`;
     const before = seenDiff.current;
     seenDiff.current = key;
     if (!before || before === key || !before.startsWith(`${room.code}|`) || room.hostId === me.playerId) return;
-    const name = DIFFICULTY_NAMES[room.difficulty] ? t(DIFFICULTY_NAMES[room.difficulty]) : room.difficulty;
+    const name = room.modeId ? modeInfo(room.modeId).name : (DIFFICULTY_NAMES[room.difficulty] ? t(DIFFICULTY_NAMES[room.difficulty]) : room.difficulty);
     toast(t('创建者已将模拟难度改为「{name}」', { name }), 'info');
-  }, [room?.code, room?.difficulty]);
+  }, [room?.code, room?.difficulty, room?.modeId]);
   // official versions (DESIGN §35.23): the room's switch is told to everybody (the host's own page included — a vote's
   // result arrives later than the pick); never on entering a room or switching rooms
   const versions = useStore((s) => s.versions);
@@ -875,7 +895,8 @@ export function RoomScreen() {
   const ultimate = room.mode === 'ultimate';
   const facts = roomFacts(room, me.playerId);
   const myReady = !!facts.mine?.ready;
-  const info = difficultyInfo(room.mode, room.difficulty);
+  const info = room.modeId ? modeInfo(room.modeId) : difficultyInfo(room.mode, room.difficulty);
+  const diffLabel = room.modeId ? info.name : (DIFFICULTY_NAMES[room.difficulty] ? t(DIFFICULTY_NAMES[room.difficulty]) : '');
   // 名片干员: the pickable operators, the default pool (5★/6★ by charId, the same order on every client), one's pick
   // (`cardList` 已在上面按同一份 data 算过 —— 合并 v0.3.2 时这里重复声明了一次)
   const portraits = useMemo(() => ({
@@ -922,6 +943,7 @@ export function RoomScreen() {
     if (ok) run(`kick${seat}`, () => net.request('room.kick', { seat, playerId }));
   };
   const setDifficulty = (difficulty) => run('diff', () => net.request('room.setDifficulty', { difficulty }));
+  const setMode = (modeId) => run('diff', () => net.request('room.setMode', { modeId }));
   const setAiTakeover = (on) => run('aihandover', () => net.request('room.setAiTakeover', { on }));
   const setAiLast = (on) => run('ailast', () => net.request('room.setAiPicksLast', { on }));
   // 房主配置 (room.setHostConfig): one option at a time, the key naming which (shared/constants.js HOST_CONFIG_KEYS).
@@ -943,6 +965,7 @@ export function RoomScreen() {
   // spectator seats: the host frees one; a spectator takes a free player seat with room.join of this room
   const removeSpectator = (playerId) => run(`rs${playerId}`, () => net.request('room.removeSpectator', { playerId }));
   const sit = () => run('sit', () => net.request('room.join', { ...roomMods.buildJoinPayload(room.code), ...(room.test ? { testAck: true } : {}) }));
+  const becomeSpectator = () => run('spectate', () => net.request('room.spectate', { code: room.code, ...(room.test ? { testAck: true } : {}) }));
   const leave = async () => {
     if (inFlight.current) return;
     const othersHere = facts.humans.some((s) => s.playerId !== me.playerId);
@@ -1001,10 +1024,20 @@ export function RoomScreen() {
   // unless a plugin mode is on, which picking a difficulty leaves: server/lobby.js setDifficulty); it closes only once the
   // server took it, and the accepted pick becomes the remembered difficulty (`lobby.difficulty`, the one 创建同盟 and
   // 独立模拟's 选择模拟协议 start from — README / PLAYING 难度沿用上次选的). Everybody else opens it read-only.
-  const openProto = () => { setOpts(false); setProtoPick(room.difficulty); setProtoOpen(true); };
+  const ladder = room.modeId ? ladderModes(pageVersion() === roomVersion(room) ? getConfig() : null, room.mode) : null;
+  const openProto = () => { setOpts(false); setProtoPick(room.modeId || room.difficulty); setProtoOpen(true); };
   const closeProto = () => { setProtoOpen(false); setProtoPick(null); };
   const pluginMode = room.content?.modeId ? (room.content.modes || []).find((m) => m.id === room.content.modeId)?.name || room.content.modeId : null;
   const confirmDifficulty = async () => {
+    if (ladder) {
+      const m = protoPick || room.modeId;
+      if (m === room.modeId && !pluginMode) { closeProto(); return; }
+      if (!(await setMode(m))) return;
+      savePref('lobby.ladderMode', m);
+      if (pluginMode) toast(t('已退出插件模式「{name}」', { name: pluginMode }), 'info');
+      if (alive.current) closeProto();
+      return;
+    }
     const d = protoPick || room.difficulty;
     if (d === room.difficulty && !pluginMode) { closeProto(); return; }
     if (!(await setDifficulty(d))) return;
@@ -1059,6 +1092,7 @@ export function RoomScreen() {
   };
 
   return html`<div class=${`screen room-screen rs${coop ? '' : ' rs--solo'}`} style=${`--d-color:${DIFFICULTY_COLORS[room.difficulty] || 'var(--amber)'}; --n:${facts.seats.length}`}>
+    <${NativeOuterBackground} />
     <div class="rs__bg" aria-hidden="true"></div>
     <header class="topbar rs-top">
       <div class="topbar__left rs-top__left">
@@ -1107,7 +1141,7 @@ export function RoomScreen() {
       })}
       ${coop ? null : html`<aside class="solo-brief rs-brief brackets">
         <${MicroLabel} tone="mint">BRIEFING<//>
-        <h2>${DIFFICULTY_NAMES[room.difficulty] ? t(DIFFICULTY_NAMES[room.difficulty]) : ''} <span class="num t-dim">${info.code}</span></h2>
+        <h2>${diffLabel} <span class="num t-dim">${info.code}</span></h2>
         <p>${info.desc}</p>
         <ul>
           ${info.effects.map((e) => html`<li key=${e}>${e}</li>`)}
@@ -1117,7 +1151,7 @@ export function RoomScreen() {
       </aside>`}
       <div class="modslot" data-mod-slot="screen.room.aside"></div>
     </main>
-    <${SpectatorBar} facts=${facts} myId=${me.playerId} busy=${busy} onRemove=${removeSpectator} onSit=${sit} />
+    <${SpectatorBar} facts=${facts} room=${room} myId=${me.playerId} busy=${busy} onRemove=${removeSpectator} onSit=${sit} onSpectate=${becomeSpectator} />
     <${VersionVote} room=${room} />
     ${bannerText ? html`<p class="rs-verbanner" data-testid="version-banner"><${Icon} name="info" />${bannerText}</p>` : null}
 
@@ -1127,7 +1161,7 @@ export function RoomScreen() {
         <p class="rs-hint">${coop ? html`<span class="rs-ready num" title=${t('已就绪')}>${facts.humans.map((s) => html`<${Icon} key=${s.playerId} name="user" class=${facts.isReady(s) ? 'is-on' : ''} />`)}<b>${facts.readyHumans}</b>/${facts.humans.length}</span>` : null}<span class="room-bar__status">${statusLine}</span></p>
         <div class="rs-pill">
           <button type="button" class=${`rs-pill__diff${facts.isHost ? '' : ' is-ro'}`} disabled=${facts.isHost && !!busy} onClick=${openProto}
-            title=${facts.isHost ? t('更改模拟难度') : t('由创建者选择')}><${DifficultyIcon} difficulty=${room.difficulty} />${DIFFICULTY_NAMES[room.difficulty] ? t(DIFFICULTY_NAMES[room.difficulty]) : ''}<span class="num rs-pill__code">${info.code}</span></button>
+            title=${facts.isHost ? t('更改模拟难度') : t('由创建者选择')}><${DifficultyIcon} difficulty=${room.difficulty} />${diffLabel}<span class="num rs-pill__code">${info.code}</span></button>
           ${versionCtl ? html`<${Tooltip} text=${versionCtl.why} class="rs-pill__version"><button type="button" class=${`rs-pill__ver${versionCtl.editable ? '' : ' is-ro'}`} data-testid="room-version"
             disabled=${versionCtl.disabled} onClick=${versionCtl.onOpen} aria-label=${t('游戏版本：{name}', { name: versionLabel(curVersion) })}><${Icon} name="book" /><span class="rs-pill__vername">${versionLabel(curVersion)}</span></button><//>` : null}
           ${/* 图一 (2026-10-26, owner)：「把这个菜单改成像 Mod 菜单一样，弹出个子窗口」 — 齿轮开「房间配置」子窗口
@@ -1155,10 +1189,12 @@ export function RoomScreen() {
       onClose=${() => setPicking(null)} />` : null}
     ${picking === 'op' ? html`<${CardPicker} current=${myCard} list=${cardList} m=${data.get('assets')} localSkins=${localSkins} badge=${myBadge} onPick=${pickCard} onPickBadge=${pickBadge} onClose=${() => setPicking(null)} />` : null}
     ${protoOpen ? facts.isHost
-      ? html`<${ProtocolSelect} roomMode=${room.mode} difficulty=${protoPick || room.difficulty} onDifficulty=${setProtoPick} onClose=${closeProto}
-          onCreate=${confirmDifficulty} busy=${busy === 'diff' ? 'create' : null} online=${online} action=${t('确认')} hint=${protoHint} difficulties=${protoDifficulties} />`
-      : html`<${ProtocolSelect} roomMode=${room.mode} difficulty=${room.difficulty} onDifficulty=${() => {}} onClose=${closeProto}
-          online=${online} readOnly=${true} difficulties=${protoDifficulties} />` : null}
+      ? html`<${RegulationProtocol} roomMode=${room.mode} difficulty=${protoPick || room.difficulty} onDifficulty=${setProtoPick} onClose=${closeProto}
+          onCreate=${confirmDifficulty} busy=${busy === 'diff' ? 'create' : null} online=${online} action=${t('确认')} hint=${protoHint} difficulties=${protoDifficulties}
+          ladder=${ladder} modeId=${protoPick || room.modeId} onMode=${setProtoPick} season=${seasonOf(curVersion)} />`
+      : html`<${RegulationProtocol} roomMode=${room.mode} difficulty=${room.difficulty} onDifficulty=${() => {}} onClose=${closeProto}
+          online=${online} readOnly=${true} difficulties=${protoDifficulties}
+          ladder=${ladder} modeId=${room.modeId} season=${seasonOf(curVersion)} />` : null}
     ${versionOpen && versionCtl ? html`<${VersionPicker} mode="room" versions=${versions || [{ id: curVersion, roomModes: [room.mode] }]} current=${curVersion}
       serverDefault=${serverDefault} roomMode=${room.mode} editable=${versionEditable && !versionWhy} busy=${busy === 'version'}
       note=${versionEditable ? versionWhy || (facts.humans.length > 1 ? t('其他博士同意后才会切换；切换后需要重新准备。') : null) : t('由创建者发起')}

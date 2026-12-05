@@ -20,60 +20,61 @@ const { DIFFICULTIES } = await import('../../shared/constants.js');
 const CS = (c) => c.repeat(64);
 const LIST = V.sanitizeVersions([
   { id: 'act2autochess', cs: CS('a'), default: true, roomModes: ['solo', 'coop'] },
-  { id: 'act1autochess', cs: CS('b'), roomModes: ['solo', 'coop'] },
-  { id: 'act1autochess@V1_1', cs: CS('c') },
+  { id: 'act2autochess@V2_1', cs: CS('b'), roomModes: ['solo', 'coop'] },
+  { id: 'act3autochess@V3_1', cs: CS('c') },
 ]);
 
 test('sanitizeVersions: registry ids with a full cs, in order, the registry\'s label and family; junk dropped; null without any', () => {
-  assert.deepEqual(LIST.map((e) => [e.id, e.cs[0], !!e.default]), [['act2autochess', 'a', true], ['act1autochess', 'b', false], ['act1autochess@V1_1', 'c', false]]);
-  assert.equal(LIST[1].label, '第一期下半');
+  assert.deepEqual(LIST.map((e) => [e.id, e.cs[0], !!e.default]), [['act2autochess', 'a', true], ['act2autochess@V2_1', 'b', false], ['act3autochess@V3_1', 'c', false]]);
+  assert.equal(LIST[1].label, '第二期上半');
   assert.deepEqual(LIST[2].roomModes, ['solo', 'coop'], 'the registry\'s modes when the entry names none');
   assert.equal(V.sanitizeVersions(null), null);
   assert.equal(V.sanitizeVersions([]), null);
-  assert.equal(V.sanitizeVersions([{ id: 'act1vautochess', cs: CS('d') }, { id: 'act1autochess', cs: 'short' }, 'x']), null, 'unknown ids and short hashes');
-  assert.equal(V.sanitizeVersions([{ id: 'act1autochess', cs: CS('b') }, { id: 'act1autochess', cs: CS('e') }]).length, 1, 'an id once');
+  assert.equal(V.sanitizeVersions([{ id: 'act1vautochess', cs: CS('d') }, { id: 'act2autochess@V2_1', cs: 'short' }, 'x']), null, 'unknown ids and short hashes');
+  assert.equal(V.sanitizeVersions([{ id: 'act2autochess@V2_1', cs: CS('b') }, { id: 'act2autochess@V2_1', cs: CS('e') }]).length, 1, 'an id once');
 });
 
 test('lobbyVersion: the preference when welcome lists it, else the server\'s default, else 第二期下半; no list = the default data', () => {
-  assert.equal(V.lobbyVersion({ versions: null, lobbyVersion: 'act1autochess' }), 'act2autochess', 'the switch is off');
-  assert.equal(V.lobbyVersion({ versions: LIST, lobbyVersion: 'act1autochess' }), 'act1autochess');
-  assert.equal(V.lobbyVersion({ versions: LIST, lobbyVersion: 'act2autochess@V2_1' }), 'act2autochess', 'not enabled here: the server\'s default');
-  const v1Default = V.sanitizeVersions([{ id: 'act1autochess', cs: CS('b'), default: true }, { id: 'act2autochess', cs: CS('a') }]);
-  assert.equal(V.lobbyVersion({ versions: v1Default, lobbyVersion: null }), 'act1autochess', 'a server whose default is 第一期下半');
-  assert.equal(V.serverDefaultVersion({ versions: v1Default }), 'act1autochess');
-  assert.equal(V.lobbyVersion({ versions: V.sanitizeVersions([{ id: 'act1autochess', cs: CS('b') }]), lobbyVersion: null }), 'act2autochess', 'no default marked: 第二期下半');
+  assert.equal(V.lobbyVersion({ versions: null, lobbyVersion: 'act2autochess@V2_1' }), 'act2autochess', 'the switch is off');
+  assert.equal(V.lobbyVersion({ versions: LIST, lobbyVersion: 'act2autochess@V2_1' }), 'act2autochess@V2_1');
+  const twoOnly = V.sanitizeVersions([{ id: 'act2autochess', cs: CS('a'), default: true }, { id: 'act3autochess@V3_1', cs: CS('c') }]);
+  assert.equal(V.lobbyVersion({ versions: twoOnly, lobbyVersion: 'act2autochess@V2_1' }), 'act2autochess', 'not enabled here: the server\'s default');
+  const v21Default = V.sanitizeVersions([{ id: 'act2autochess@V2_1', cs: CS('b'), default: true }, { id: 'act2autochess', cs: CS('a') }]);
+  assert.equal(V.lobbyVersion({ versions: v21Default, lobbyVersion: null }), 'act2autochess@V2_1', 'a server whose default is 第二期上半');
+  assert.equal(V.serverDefaultVersion({ versions: v21Default }), 'act2autochess@V2_1');
+  assert.equal(V.lobbyVersion({ versions: V.sanitizeVersions([{ id: 'act2autochess@V2_1', cs: CS('b') }]), lobbyVersion: null }), 'act2autochess', 'no default marked: 第二期下半');
 });
 
 test('roomVersion / shownVersion: a room plays its version; a result keeps its frames\' version once the room is gone; a stats replay its own; else the lobby', () => {
   assert.equal(V.roomVersion(null), 'act2autochess');
   assert.equal(V.roomVersion({ code: 'A' }), 'act2autochess', 'absent = 第二期下半');
-  assert.equal(V.roomVersion({ version: 'act1autochess' }), 'act1autochess');
-  const s = { versions: LIST, lobbyVersion: 'act1autochess@V1_1' };
-  assert.equal(V.shownVersion(s), 'act1autochess@V1_1');
+  assert.equal(V.roomVersion({ version: 'act2autochess@V2_1' }), 'act2autochess@V2_1');
+  const s = { versions: LIST, lobbyVersion: 'act3autochess@V3_1' };
+  assert.equal(V.shownVersion(s), 'act3autochess@V3_1');
   assert.equal(V.shownVersion({ ...s, room: { code: 'A' } }), 'act2autochess', 'a default room overrides the lobby');
-  assert.equal(V.shownVersion({ ...s, room: { code: 'A', version: 'act1autochess' } }), 'act1autochess');
-  assert.equal(V.shownVersion({ ...s, room: null, match: { public: { phase: 'RESULT', version: 'act1autochess' } } }), 'act1autochess', 'a result after the room is gone');
+  assert.equal(V.shownVersion({ ...s, room: { code: 'A', version: 'act2autochess@V2_1' } }), 'act2autochess@V2_1');
+  assert.equal(V.shownVersion({ ...s, room: null, match: { public: { phase: 'RESULT', version: 'act2autochess@V2_1' } } }), 'act2autochess@V2_1', 'a result after the room is gone');
   // a freshly loaded page that never saw the room (the lobby's replay after a kick / grace timeout): the frames say it
-  assert.equal(V.shownVersion({ ...s, room: null, match: { public: null, result: { victory: true, version: 'act1autochess' } } }), 'act1autochess', 'a replayed result on a fresh page');
+  assert.equal(V.shownVersion({ ...s, room: null, match: { public: null, result: { victory: true, version: 'act2autochess@V2_1' } } }), 'act2autochess@V2_1', 'a replayed result on a fresh page');
   assert.equal(V.shownVersion({ ...s, room: null, match: { public: { phase: 'RESULT' }, result: { victory: true } } }), 'act2autochess', 'frames without `version`: 第二期下半, not the lobby\'s');
   assert.equal(V.shownVersion({ ...s, room: null, match: { public: null, result: { version: 'act9' } } }), 'act2autochess', 'an unknown id: the default');
-  assert.equal(V.shownVersion({ ...s, room: null, match: { public: null, result: null } }), 'act1autochess@V1_1', 'the result closed: the lobby again');
+  assert.equal(V.shownVersion({ ...s, room: null, match: { public: null, result: null } }), 'act3autochess@V3_1', 'the result closed: the lobby again');
   // 统计数据's replay: a transient override, the lobby preference untouched; a room still wins
   assert.equal(V.shownVersion({ ...s, replayVersion: 'act2autochess@V2_1' }), 'act2autochess@V2_1', 'a stats replay of another version');
-  assert.equal(V.shownVersion({ ...s, replayVersion: 'act2autochess@V2_1', room: { code: 'A', version: 'act1autochess' } }), 'act1autochess', 'a room wins over a replay');
-  assert.equal(V.shownVersion({ ...s, replayVersion: 'act9' }), 'act1autochess@V1_1', 'an unknown replay id is ignored');
-  assert.equal(V.matchFrameVersion({ result: { version: 'act1autochess@V1_1' }, public: { version: 'act1autochess' } }), 'act1autochess@V1_1', 'the result\'s own first');
+  assert.equal(V.shownVersion({ ...s, replayVersion: 'act2autochess@V2_1', room: { code: 'A', version: 'act3autochess@V3_1' } }), 'act3autochess@V3_1', 'a room wins over a replay');
+  assert.equal(V.shownVersion({ ...s, replayVersion: 'act9' }), 'act3autochess@V3_1', 'an unknown replay id is ignored');
+  assert.equal(V.matchFrameVersion({ result: { version: 'act3autochess@V3_1' }, public: { version: 'act2autochess@V2_1' } }), 'act3autochess@V3_1', 'the result\'s own first');
   assert.equal(V.matchFrameVersion(null), 'act2autochess');
 });
 
 test('setLobbyVersion: saved as sp.pref.lobby.version and shown at once; an unknown id is ignored', () => {
   const store = createStore(initialState);
-  V.setLobbyVersion('act1autochess', { store });
-  assert.equal(store.get().lobbyVersion, 'act1autochess');
-  assert.equal(mem.get('sp.pref.lobby.version'), '"act1autochess"');
-  assert.equal(V.storedLobbyVersion(), 'act1autochess');
+  V.setLobbyVersion('act2autochess@V2_1', { store });
+  assert.equal(store.get().lobbyVersion, 'act2autochess@V2_1');
+  assert.equal(mem.get('sp.pref.lobby.version'), '"act2autochess@V2_1"');
+  assert.equal(V.storedLobbyVersion(), 'act2autochess@V2_1');
   V.setLobbyVersion('act9', { store });
-  assert.equal(store.get().lobbyVersion, 'act1autochess');
+  assert.equal(store.get().lobbyVersion, 'act2autochess@V2_1');
   mem.set('sp.pref.lobby.version', '"nope"');
   assert.equal(V.storedLobbyVersion(), null);
 });
@@ -81,7 +82,6 @@ test('setLobbyVersion: saved as sp.pref.lobby.version and shown at once; an unkn
 test('offeredDifficulties / fallbackDifficulty: a version\'s modes; the server\'s rule — the highest offered below, else the lowest', () => {
   const read = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
   assert.deepEqual(V.offeredDifficulties(read('data/config.json'), 'solo'), DIFFICULTIES, '第二期下半: all four');
-  assert.deepEqual(V.offeredDifficulties(read('data/versions/act1autochess/config.json'), 'solo'), ['FUNNY', 'NORMAL', 'HARD'], '第一期下半: no 终极');
   assert.deepEqual(V.offeredDifficulties(read('data/versions/act2autochess-v2_1/config.json'), 'coop'), ['FUNNY', 'NORMAL', 'HARD'], '第二期上半: no 终极');
   assert.deepEqual(V.offeredDifficulties(null, 'coop'), DIFFICULTIES, 'no config yet: all four');
   assert.equal(V.fallbackDifficulty(['FUNNY', 'NORMAL', 'HARD'], 'ABYSS'), 'HARD');
@@ -94,17 +94,17 @@ test('needsContent / seasonOf / versionLabel / periodLine', () => {
   assert.equal(V.needsContent(null), false);
   assert.equal(V.needsContent({ content: { vanilla: true } }), false, 'a default room');
   assert.equal(V.needsContent({ content: { vanilla: false } }), true, 'gameplay plugins');
-  assert.equal(V.needsContent({ version: 'act1autochess', content: { vanilla: true } }), true, 'another version');
-  assert.equal(V.seasonOf('act1autochess@V1_1'), 'act1autochess');
+  assert.equal(V.needsContent({ version: 'act2autochess@V2_1', content: { vanilla: true } }), true, 'another version');
+  assert.equal(V.seasonOf('act3autochess@V3_1'), 'act3autochess');
   assert.equal(V.seasonOf('act2autochess@V2_1'), 'act2autochess');
   assert.equal(V.seasonOf('nope'), 'act2autochess');
-  assert.equal(V.versionLabel('act1autochess'), '第一期下半');
+  assert.equal(V.versionLabel('act2autochess@V2_1'), '第二期上半');
   assert.equal(V.versionLabel('zzz'), 'zzz');
-  assert.match(V.periodLine('act1autochess@V1_1'), /盟约·上半.*V1_1.*2025-11-14.*2025-11-25/);
+  assert.match(V.periodLine('act2autochess@V2_1'), /盟约·下半.*V2_1/);
   assert.match(V.periodLine('act2autochess'), /盟约·下半.*V2_2.*2026-03-27/);
   assert.equal(V.periodLine('zzz'), '');
   assert.equal(V.isDefaultVersion(null), true);
-  assert.equal(V.isDefaultVersion('act1autochess'), false);
+  assert.equal(V.isDefaultVersion('act2autochess@V2_1'), false);
 });
 
 test('the client renders no research texts of the data (spec / implFormula / howToPlay / note)', () => {

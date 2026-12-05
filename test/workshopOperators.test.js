@@ -518,7 +518,7 @@ describe('干员包: 磁盘未被改写（生成器仍是唯一来源）', () =>
       assert.equal(after[i], before[i], `data/${f}.json 被改写了 —— 生成物不该被动`);
     }
     // 生成器契约（对**文件**的断言）因此完全不受影响
-    assert.equal(load('backups').diy.ownedPool.length, 58, '磁盘上的 ownedPool 仍是 72（test/backups.test.js 钉着它）');
+    assert.equal(load('backups').diy.ownedPool.length, 61, '磁盘上的 ownedPool 仍是 61（test/backups.test.js 钉着它）');
     assert.equal(load('backups').units[HER], undefined, '磁盘上没有她');
   });
 
@@ -529,7 +529,7 @@ describe('干员包: 磁盘未被改写（生成器仍是唯一来源）', () =>
     assert.deepEqual([...files.keys()].sort(), ['assets', 'backups'], '夹具触及 backups（干员记录 + 自选池）与 assets（图标 + 语音 + 外观）');
     const served = JSON.parse(files.get('backups').toString('utf8'));
     assert.ok(served.units[HER], '发出去的那份里有她');
-    assert.equal(served.diy.ownedPool.length, 59);
+    assert.equal(served.diy.ownedPool.length, 62);
   });
 });
 
@@ -565,7 +565,7 @@ describe('干员包: 端到端（社区 mod「克莱门莎」当夹具）', () =
     assert.deepEqual(Object.keys(rec.forms), requiredUnitForms({ chess: load('chess'), backups: load('backups') }), '夹具的形态集合与自选槽要求的一致');
   });
 
-  test('applyWorkshop 之后：干员记录 / 自选池 58→59 / 图标 / 双语语音全部就位', () => {
+  test('applyWorkshop 之后：干员记录 / 自选池 61→62 / 图标 / 双语语音全部就位', () => {
     const loaded = loadWorkshop(ws, { log: quiet });
     const base = loadData(DATA_DIR, { log: quiet, workshopDir: null });
     const { data, report } = applyWorkshop(base, loaded.packs);
@@ -575,10 +575,10 @@ describe('干员包: 端到端（社区 mod「克莱门莎」当夹具）', () =
     assert.ok(data.backups.units[HER], 'data.backups.units[char_ws_clemnt] 在');
     assert.equal(data.backups.units[HER].name, '克莱门莎');
     assert.equal(data.backups.units[HER].rarity, 6);
-    // ② 自选池 58 → 59
-    assert.equal(base.backups.diy.ownedPool.length, 58);
-    assert.equal(data.backups.diy.ownedPool.length, 59, 'ownedPool 58 → 59');
-    assert.equal(data.backups.diy.ownedPool[58], HER, '追加在末尾（入池顺序只由包 id 排序决定）');
+    // ② 自选池 61 → 62
+    assert.equal(base.backups.diy.ownedPool.length, 61);
+    assert.equal(data.backups.diy.ownedPool.length, 62, 'ownedPool 61 → 62');
+    assert.equal(data.backups.diy.ownedPool[61], HER, '追加在末尾（入池顺序只由包 id 排序决定）');
     // ③ diy.operators
     assert.deepEqual(data.backups.diy.operators[HER], {
       name: '克莱门莎', rarity: 6, profession: 'WARRIOR', subProfessionId: 'primguard',
@@ -632,11 +632,11 @@ describe('干员包: 端到端（社区 mod「克莱门莎」当夹具）', () =
   test('浏览器拿到的那份 /data/backups.json 是合并后的（磁盘上那份没变）', async () => {
     const remote = await fetch(`${srv.url}/data/backups.json`).then((r) => r.json());
     assert.ok(remote.units[HER], '合并后的 backups.json 里有她');
-    assert.equal(remote.diy.ownedPool.length, 59);
+    assert.equal(remote.diy.ownedPool.length, 62);
     assert.equal(remote.diy.operators[HER].bonds[0], 'egirShip');
     const onDisk = JSON.parse(fs.readFileSync(join(DATA_DIR, 'backups.json'), 'utf8'));
     assert.equal(onDisk.units[HER], undefined, 'data/backups.json 本身永不被改写');
-    assert.equal(onDisk.diy.ownedPool.length, 58);
+    assert.equal(onDisk.diy.ownedPool.length, 61);
     // 图标与语音走的是同一份合并后的 assets.json
     const assets = await fetch(`${srv.url}/data/assets.json`).then((r) => r.json());
     assert.equal(assets.prof.sub.primguard, '/workshop-assets/clementia/prof/sub/primguard.png');
@@ -675,7 +675,7 @@ describe('干员包: 临时工坊根的端到端（自造包，不依赖例子�
     assert.deepEqual(report.errors, []);
     assert.equal(data.backups.units.char_ws_tmp.name, '临时干员');
     assert.equal(data.backups.diy.operators.char_ws_tmp.name, '临时干员');
-    assert.equal(data.backups.diy.ownedPool.length, 59);
+    assert.equal(data.backups.diy.ownedPool.length, 62);
   });
 });
 

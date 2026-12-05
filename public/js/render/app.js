@@ -142,7 +142,7 @@ import { attackRateEvents } from './attackRate.js';
 import { GEO, ANIM } from '../../../shared/constants.js';
 import { KAZDEL_BOND } from '../../../shared/kazdel.js';
 import { fxForm } from '../../../shared/protocol.js';
-import { Camera, presetCamera, lerpCamera, easeInOutCubic, pickTile, normRect } from './projection.js';
+import { Camera, presetCamera, deploymentCamera, inspectionCamera, lerpCamera, easeInOutCubic, pickTile, normRect } from './projection.js';
 import { SnapshotBuffer, frameTime } from './interp.js';
 import { BattlePresentation } from './battlePresentation.js';
 import { TileField } from './tiles.js';
@@ -159,6 +159,7 @@ import { loadBoardArt } from './boardArt.js';
 import { ImpostorAtlas } from './impostor.js';
 import { stepClipBounds } from './spine.js';
 import { loadThree, loadBoardPack, loadScenePack, loadThemePack, webgl2Available, boardArtListed } from './board3d/load.js';
+import { arenaField, arenaViewOf } from './arenaView.js';
 import { BoardScene } from './board3d/scene.js';
 import { layoutPen, penSignature } from './pen.js';
 import { IDENTITY, bossPrepField, tilesToDisp, circleToDisp, leaderStand } from './prepfield.js';
@@ -317,6 +318,7 @@ export async function createFieldView(host, options = {}) {
   };
 
   let mode = 'idle';          // 'idle' | 'prep' | 'battle'
+  let stageData = null;
   let stageRec = null;
   let cam = presetCamera('prep', { width: s0.width, height: s0.height, padding: defaultPadding('prep', s0) }, { hud: hudBands('prep', s0) });
   let camFrom = null, camTo = null, camT0 = 0, camKind = 'prep', camOpts = {}, camMs = CAMERA_MS;
@@ -365,6 +367,10 @@ export async function createFieldView(host, options = {}) {
   let camBeforePen = null;    // { kind, opts } the camera the pen returns to
   let leader = null;          // { key, view, stand, area } the round leader standing on the boss field in the prep (setLeader)
   let leaderHidden = true;    // shown only by the boss-field prep camera (leaderShown)
+  let facingUid = null;
+  let placementPreview = false;
+  let placementFocus = null;
+  let selectionUiSize = null;
 
   const heightAt = (r, c) => (tiles ? tiles.heightAt(r, c) : 0);
   const ctx = {
@@ -391,6 +397,7 @@ export async function createFieldView(host, options = {}) {
     viewport: () => vp,
     loadLevel: () => loadLevel,
     surfaceLayer: (row) => tiles.surfaceLayer(row),
+    isFacing: (v) => facingUid != null && v?.info?.uid === facingUid,
   };
   // the prep landings' generic sounds ahead of the first round start (audio.js warmLandings: a download would bunch the
   // replay's first landings together); a wish kept until the first gesture / audible SFX
@@ -611,9 +618,14 @@ export async function createFieldView(host, options = {}) {
     return opts.hud && typeof opts.hud === 'object' ? opts.hud : null;
   }
 
+  function parsePenRect(spec) {
+    const m = /\(\((\d+),(\d+)\),\((\d+),(\d+)\)\)/.exec(String(spec || ''));
+    return m ? { r0: Number(m[1]), c0: Number(m[2]), r1: Number(m[3]), c1: Number(m[4]) } : null;
+  }
+
   function camRect() {
     const k = viewKind(camKind, camOpts);
-    if (k === 'pen') return { r0: 14, r1: 18, c0: 7, c1: 13 };
+    if (k === 'pen') return (stageRec?.scenePiece && parsePenRect(stageRec.config?.enemy_place_rect)) || { r0: 14, r1: 18, c0: 7, c1: 13 };
     // prep lights the bench (hand row 7 / temp row 8) with the field, like the official prep view
     if (camOpts.rect) { const r = normRect(camOpts.rect); return k === 'prep' ? { ...r, r0: Math.min(r.r0, GEO.HAND_ROW) } : r; }
     // the boss round's prep lights the whole boss field: the pair partner's half is shown with its pieces (item 51)
@@ -631,10 +643,17 @@ export async function createFieldView(host, options = {}) {
     // — `shop: false` (the folded shop, public issue #5) = the official shop-collapsed camera, clear of the folded
     // shop's HUD band (re-evaluated on resize: camOpts keep the flag)
     const vk = viewKind(kind, o); // (a 'prep' camera on the boss rows = the Final Assault prep)
-    return presetCamera(k, { width: sz.width, height: sz.height, padding: o.padding || defaultPadding(k, sz) }, {
+    if (k === 'pen' && stageRec?.scenePiece) return presetCamera(k, { width: sz.width, height: sz.height, padding: o.padding || defaultPadding(k, sz) }, { rect: camRect(), fit: true });
+    let cam0 = presetCamera(k, { width: sz.width, height: sz.height, padding: o.padding || defaultPadding(k, sz) }, {
       rect, side: o.side, half: !!o.half, shop: o.shop, fit: !!o.fit, config: stageRec?.config || null,
       hud: hudBands(vk, sz, { shop: o.shop !== false }),
     });
+    if (placementPreview && (vk === 'prep' || vk === 'bossPrep')) cam0 = deploymentCamera(cam0);
+    if (placementPreview && placementFocus && (vk === 'prep' || vk === 'bossPrep')) {
+      const { row, col, area } = placementFocus;
+      cam0 = inspectionCamera(cam0, boardWorld(row, col, area === 'hand' || area === 'temp' || area === 'equip'), sz);
+    }
+    return cam0;
   }
 
   // what a camera shows and builds (the 3D area, the drawn 2D rows, the active field rows, the pen's figures, the boss-prep
@@ -657,6 +676,7 @@ export async function createFieldView(host, options = {}) {
     camOpts = { ...o };
     // the field actually shown (a 'prep' camera on the boss rows is the Final Assault prep: boss field built / drawn)
     const vk = viewKind(camKind, camOpts);
+    syncArenaStage(vk);
     if (vk === 'prep') setPrepField(IDENTITY);
     else if (vk === 'bossPrep') setPrepField(bossPrepField(camOpts.side === 'R' ? 'R' : 'L'));
     const target = targetCamera(camKind, camOpts);
@@ -749,16 +769,30 @@ export async function createFieldView(host, options = {}) {
 
   // ---- stage ----------------------------------------------------------------------------------------------
 
-  function setStage(st) {
-    if (!st || typeof st !== 'object' || !Array.isArray(st.rows)) return false;
+  function arenaViewFor(vk) {
+    const origin = vk === 'pen' && camBeforePen ? viewKind(camBeforePen.kind, camBeforePen.opts) : null;
+    return arenaViewOf(vk, origin);
+  }
+
+  function drawStage(st) {
     stageRec = st;
     tiles.setStage(st);
     tiles.setBattleRect(mode === 'battle' && battleMeta ? battleMeta.rect : null);
     if (board3d) { board3d.setStage(st); board3d.setBattleRect(mode === 'battle' && battleMeta ? battleMeta.rect : null); useOfficialScene(st); }
     tiles.project(cam, true);
-    // a pen laid out before the stage arrived (setPrep / a scouting board first) used the default zones and the old
-    // tile heights: lay it out again on this stage
     if (penList) { const l = penList; clearPen(); setPenList(l); }
+  }
+
+  function syncArenaStage(vk) {
+    if (!stageData) return;
+    const st = arenaField(stageData, arenaViewFor(vk));
+    if (st !== stageRec) drawStage(st);
+  }
+
+  function setStage(st) {
+    if (!st || typeof st !== 'object' || !Array.isArray(st.rows)) return false;
+    stageData = st;
+    drawStage(arenaField(st, arenaViewFor(viewKind(camKind, camOpts))));
     return true;
   }
 
@@ -2237,13 +2271,37 @@ export async function createFieldView(host, options = {}) {
       // Final Assault prep: a board tile that does not land on the boss field (a range reaching past it) has no screen
       // place there (the same rule as the highlights, render/prepfield.js tilesToDisp)
       if (mode === 'prep' && prepXf !== IDENTITY && !tilesToDisp(prepXf, [[row, col]]).length) return null;
-      const z = heightAt(d.row, d.col);
+      const menu = placementFocus?.row === row && placementFocus?.col === col;
+      const unit = menu && placementFocus.uid != null ? views.get('p:' + placementFocus.uid) : null;
+      const x = unit ? unit.x : d.col, y = unit ? unit.y : d.row;
+      const z = unit ? unit.z + (unit.hover || 0) + (unit.lift || 0) : heightAt(d.row, d.col);
       const r = canvas.getBoundingClientRect();
-      const c = cam.project(d.col, d.row, z);
+      const c = cam.project(x, y, z);
       if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y)) return null;
-      const corner = (dx, dy) => { const p = cam.project(d.col + dx, d.row + dy, z); return [r.left + p.x, r.top + p.y]; };
-      return { x: r.left + c.x, y: r.top + c.y, s: c.s, poly: [corner(-0.5, 0.5), corner(0.5, 0.5), corner(0.5, -0.5), corner(-0.5, -0.5)], mirror: mode === 'prep' && prepXf.mirror };
+      const corner = (dx, dy) => { const p = cam.project(x + dx, y + dy, z); return [r.left + p.x, r.top + p.y]; };
+      const menuS = selectionUiSize ? selectionUiSize.s * size().height / selectionUiSize.height : undefined;
+      return { x: r.left + c.x, y: r.top + c.y, s: c.s, menuS, poly: [corner(-0.5, 0.5), corner(0.5, 0.5), corner(0.5, -0.5), corner(-0.5, -0.5)], mirror: mode === 'prep' && prepXf.mirror };
     },
+    setFacingUid(uid) {
+      facingUid = Number.isInteger(uid) ? uid : null;
+      return true;
+    },
+    setPlacementPreview(active, options = {}) {
+      const next = !!active;
+      const focus = options?.focus;
+      const target = next && Number.isInteger(focus?.row) && Number.isInteger(focus?.col)
+        ? { row: focus.row, col: focus.col, area: focus.area || 'board', uid: focus.uid ?? null } : null;
+      if (target && !selectionUiSize) {
+        const p = boardWorld(target.row, target.col, target.area !== 'board');
+        selectionUiSize = { s: cam.scaleAt(p.x, p.y, p.z), height: size().height };
+      }
+      if (placementPreview === next && placementFocus?.row === target?.row && placementFocus?.col === target?.col && placementFocus?.area === target?.area && placementFocus?.uid === target?.uid) return false;
+      placementPreview = next;
+      placementFocus = target;
+      if (!options?.defer) setCamera(camKind, { ...camOpts, ms: 200 });
+      return true;
+    },
+    cameraMoving() { return !destroyed && !!camTo; },
     /**
      * True when the view itself stripes range previews ('facing' / 'selRange' / 'range' groups) under the units (the 2D
      * board): the direction wheel then needs no striped overlay of its own (it would cover the units).

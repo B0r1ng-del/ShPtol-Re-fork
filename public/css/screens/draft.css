@@ -34,13 +34,10 @@
   transition: border-color var(--t-med), background var(--t-med);
 }
 .dorder .pavatar { --pa: .66rem; }
-/* ★ 2026-11-24：姓名卡的名片干员立绘（B6 皮肤）。与房间座位卡同款取景：cover + 竖向偏上 16%，
-   正好把干员的头和肩留在方框里（ui/seatArt.js seatArtSrc 负责选图与失效回退）。 */
-.dorder__art { flex: none; width: max(.66rem, 32px); height: max(.66rem, 32px); object-fit: cover; object-position: 50% 16%; }
 .dorder__idx { font-size: calc(.22 * var(--t)); color: var(--text-dim); width: .26rem; text-align: center; }
 .dorder__text { display: flex; flex-direction: column; gap: .02rem; min-width: 0; }
-.dorder__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: .06rem; }
-.dorder__ai { font-family: var(--font-num); padding: 0 .04rem; background: #a9c3d8; color: #0b1520; }
+.dorder__name { font-size: calc(.18 * var(--t)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: .06rem; }
+.dorder__ai { font-family: var(--font-num); font-size: calc(.11 * var(--t)); padding: 0 .04rem; background: #a9c3d8; color: #0b1520; }
 /*
  * 分队标记 (owner:「决策顺序的时候在玩家决策顺序加上分队 p1 p2 字样只有有分队的对局才有」)。
  *
@@ -65,7 +62,7 @@
  * ⚠ 颜色不能用 `--text-dim`:实测它在这个背景上只有约 **1.9:1** 对比度(10px 字号下肉眼基本看不见),
  * 那不是"低调"而是"没显示"。改用淡青 + 提亮,既和 `P1` 徽章同色系,又能真的读出来。
  */
-.dorder__state { display: flex; align-items: center; gap: .06rem; flex-wrap: wrap; }
+.dorder__state { font-size: calc(.14 * var(--t)); display: flex; align-items: center; gap: .06rem; flex-wrap: wrap; }
 .dorder__squadname { font-size: calc(.13 * var(--t)); color: var(--mint-400); opacity: .78; flex: none; letter-spacing: .01em; }
 .dorder__name { font-size: calc(.18 * var(--t)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: .06rem; }
 .dorder__ai { font-family: var(--font-num); font-size: calc(.11 * var(--t)); padding: 0 .04rem; background: #a9c3d8; color: #0b1520; }
@@ -78,9 +75,6 @@
  * 那个红框就是 `.dorder__box`)。金色描边 + 半透明底,和"已选择"的实心勾区分开:
  * 这只是**本机的备忘**,不是已经选定,所以画得比 `dorder__check` 轻。
  */
-.dorder__want { opacity: .92; outline: 2px solid var(--amber); outline-offset: -2px; background: rgba(255, 178, 44, .1); }
-/* 「想选择的」按钮激活态:和 `.dorder__want` 用同一个金色,让"按钮亮着 = 方块里有头像"一眼可对应 */
-.draft-detail__want.is-on { border-color: var(--amber); color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
 .dorder__check { position: absolute; right: -.06rem; bottom: -.06rem; width: .22rem; height: .22rem; display: grid; place-items: center; background: var(--mint-500); color: var(--text-on-mint); }
 .dorder__check .icon { width: .16rem; height: .16rem; }
 .dorder__finger { width: .44rem; height: .44rem; animation: finger 1s ease-in-out infinite; }
@@ -104,15 +98,8 @@
 .dband__name { font-size: calc(.16 * var(--t)); font-weight: 700; color: var(--text-hi); white-space: nowrap; }
 .dband__lp { display: inline-flex; align-items: center; gap: .04rem; font-size: calc(.15 * var(--t)); color: var(--mint-400); }
 .dband__lp i { width: .12rem; height: .14rem; background: var(--mint-500); clip-path: polygon(0 0, 30% 0, 30% 20%, 45% 20%, 45% 0, 55% 0, 55% 20%, 70% 20%, 70% 0, 100% 0, 100% 35%, 85% 50%, 85% 80%, 100% 90%, 100% 100%, 0 100%, 0 90%, 15% 80%, 15% 50%, 0 35%); }
-/* ★ 2026-11-24：这四条规则在 2026-11-21 那批改写里被整段删掉了，而 bandDraft.js:497-498 仍在渲染
-   .dband__badge / .dband__badge-art（官方 statistics/strategyBadge 徽章）和它的 fallback .dband__medal。
-   逐字取自 HEAD:public/css/screens/draft.css:181-185，只补这两组，不恢复其余同期丢失的规则
-   （dband__frame / dband__selmark / draft-skip / stephead__info / dturn__finger 在 JS 侧零引用，属死代码）。 */
-.dband__badge { position: absolute; top: -10.8%; right: -10.8%; width: 82.35%; height: 84.8%; pointer-events: none; }
-.dband__badge-art { display: block; width: 100%; height: 100%; object-fit: contain; }
-.dband__medal { position: absolute; right: 20%; top: 20%; width: .36rem; height: .36rem; display: grid; place-items: center; color: #ffb03a;
-  background: rgba(70, 36, 4, .7); box-shadow: inset 0 0 0 .03rem #ff9a1f, 0 0 .1rem rgba(255, 150, 30, .4); }
-.dband__medal .icon { width: 70%; height: 70%; }
+.dband__who { position: absolute; right: .04rem; top: .04rem; display: flex; flex-direction: column; gap: .02rem; }
+.dband__who .pavatar { --pa: .3rem; border-radius: 50%; overflow: hidden; border: 2px solid var(--mint-400); }
 .dband.is-sel { border-color: var(--mint-400); background: linear-gradient(180deg, rgba(78, 216, 175, .18), rgba(12, 15, 14, .85)); box-shadow: 0 0 0 1px var(--mint-400), 0 0 .24rem rgba(23, 249, 183, .2); }
 .dband.is-mine::after { content: '已选择'; position: absolute; left: 0; top: 0; font-size: calc(.11 * var(--t)); font-weight: 700; padding: 0 .06rem; background: var(--mint-500); color: var(--text-on-mint); }
 
@@ -130,11 +117,6 @@
 .draft-detail__art .bandicon { --bi: 2rem; }
 .draft-detail__hp { display: flex; align-items: center; gap: .12rem; font-size: calc(.16 * var(--t)); color: var(--text-lo); }
 .draft-detail__name { font-size: calc(.42 * var(--t)); font-weight: 900; letter-spacing: .1em; }
-/* ★ 2026-11-24：bandDraft.js:530 会渲染「已通过模拟{n}次」徽章（.draft-detail__medal），
-   但这条规则在 2026-11-21 那批改写里丢了 —— 徽章成了无样式纯文本。
-   配色沿用 HEAD 的琥珀底 + 内描边，字号接本地详情栏口径（.16 * var(--t)）。 */
-.draft-detail__medal { align-self: center; margin-bottom: .06rem; padding: .02rem .14rem; font-size: calc(.16 * var(--t)); font-weight: 700; color: #ffc25c;
-  background: rgba(70, 36, 4, .7); box-shadow: inset 0 0 0 .02rem #ff9a1f; }
 .draft-detail__eff { align-self: stretch; display: flex; flex-direction: column; gap: .06rem; padding: .12rem .14rem; background: rgba(0, 0, 0, .3); border-left: 3px solid var(--mint-500); flex: 1; min-height: 0; overflow: auto; }
 .draft-detail__eff b { font-size: calc(.2 * var(--t)); color: var(--mint-400); }
 .draft-detail__desc { font-size: calc(.16 * var(--t)); line-height: 1.7; color: var(--text-md); }
@@ -157,10 +139,10 @@
 /* a strategy built around a bond this mode switches off (bandDraft.js BandOffTag / BandOffNote, DESIGN §21.26 — the
    §21.7 本局禁用 look: dim, dashed, the bond struck through): information only, it stays selectable. Px floors keep it
    readable on phones (1rem = 40 px). */
-.dband__off { font-size: max(calc(.12 * var(--t)), 8px); line-height: 1.5; padding: 0 .05rem; color: var(--text-dim); border: 1px dashed rgba(255, 255, 255, .28); white-space: nowrap; }
+.dband__off { font-size: max(calc(.12 * var(--t)),8px); line-height: 1.5; padding: 0 .05rem; color: var(--text-dim); border: 1px dashed rgba(255, 255, 255, .28); white-space: nowrap; }
 .draft-detail__off { align-self: stretch; display: flex; align-items: flex-start; gap: .06rem; margin: 0; padding: .06rem .1rem;
-  font-size: max(calc(.14 * var(--t)), 9px); line-height: 1.5; color: var(--text-lo); background: rgba(255, 255, 255, .03); border-left: 2px solid rgba(255, 255, 255, .28); }
-.draft-detail__off .icon { width: max(.16rem, 10px); height: max(.16rem, 10px); flex: none; margin-top: .02rem; }
+  font-size: max(calc(.14 * var(--t)),9px); line-height: 1.5; color: var(--text-lo); background: rgba(255, 255, 255, .03); border-left: 2px solid rgba(255, 255, 255, .28); }
+.draft-detail__off .icon { width: max(.16rem,10px); height: max(.16rem,10px); flex: none; margin-top: .02rem; }
 .draft-detail__offname { color: var(--text-dim); text-decoration: line-through; text-decoration-color: rgba(255, 84, 84, .6); }
 
 /* ---- 本局信息 (GitHub issue #8 item 1, DESIGN §21.28): the entry under the order list and the read-only dialog -------
@@ -168,15 +150,12 @@
    at the briefing's size on desktop; every size is max(design rem, px floor), so on a phone (1rem = 40 px) the text
    stays at ≥ 9–15 px and the dialog's body scrolls inside the screen (756×366, 844×390) while the header and the
    footer (the turn's countdown, 关闭) stay in view. */
-/* ★ 2026-11-24：类名跟着 bandDraft.js:491 的 draft-order__matchinfo 走。
-   这条规则原先挂在一个渲染端早已不用的旧类名上 —— 等于样式丢失（按钮失去 mint 描边、
-   max(.5rem,28px) 高度和 0 .16rem 左内距）。不是为迎合测试恢复旧结构，是把规则接到现存类名上。 */
-.draft-order__matchinfo {
+.draft-order__info {
   margin-top: .04rem; justify-content: flex-start; padding: 0 .16rem;
-  height: max(.5rem, 28px); font-size: max(calc(.18 * var(--t)), 10px);
+  height: max(.5rem,28px); font-size: max(calc(.18 * var(--t)),10px);
   --btn-bd: var(--mint-800); --btn-bg: rgba(78, 216, 175, .06); --btn-bg-hover: rgba(78, 216, 175, .14);
 }
-.draft-order__matchinfo .btn__icon { color: var(--mint-400); }
+.draft-order__info .btn__icon { color: var(--mint-400); }
 
 /* ─────────────────────────────────────────────────────────────────────────────
  * 贴边可折叠聊天 (ui/sideChat.js) — owner:「再选择策略最右边加个可以折叠贴边的聊天」
@@ -262,8 +241,7 @@
   background: rgba(0, 0, 0, .82);
   border: 1px solid var(--line);
   border-right: 0;               /* 贴边:右边框在视口外,画出来只是多一条线 */
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
 }
 .sidechat__label { display: flex; align-items: center; gap: .07rem; font-size: calc(.14 * var(--t)); color: var(--text-lo); }
 .sidechat__label .icon { width: .16rem; height: .16rem; color: var(--mint-500); }
@@ -350,12 +328,8 @@
  * 最右那 5rem 正是**策略详情**(生命值 / 效果说明 / 确认选择)。抽屉 `position: fixed` 浮在上面
  * 会把这些文字压掉一半 —— owner 要的是"贴边",不是"盖住本来贴着边的东西"。
  *
- * ★ 2026-11-28: 这里原来写的是 `html:has(.sidechat.is-open)`,现已改成 `html.sp-sidechat-open`。
- * `:has()` 被 test/client-static.test.js:1384 禁用(Firefox ESR 115 / Safari < 15.4 解析错误)。
- * 当初改用 `:has()` 是因为「给 <html> 加类」踩过 useEffect cleanup 的时序坑 —— 但现在的实现
- * **不在 effect 里加类**:ui/sideChat.js setRootOpen() 在 toggle() 的点击处理器里**同步**设类(:167-169),
- * 与 setOpen() 同一拍,不存在"类设了、布局没动";另外挂载补一次、快捷键展开时补一次(:93-96 / :101-103)。
- * 所以状态类与 `.sidechat.is-open` 是同义的,不需要 `:has()`。先例:official/crisis-s1.css:85-89。
+ * 用 `<html>` 上的 `sp-sidechat-open` 类(由 sideChat.js 直接切换),不用 `:has()`:
+ * 项目兼容规则禁止 `:has()`(Firefox ESR 115 / Safari < 15.4),client-static 测试会拦。
  *
  * `3.5rem` 是抽屉展开后的总宽(标签 .42rem + 面板 3.4rem ≈ 3.82rem,取 3.5rem 让面板稍稍搭在
  * 详情栏边上,看起来像"抽屉贴着内容"而不是一堵墙)。
@@ -381,80 +355,80 @@ html.sp-sidechat-open .draft__main { grid-template-columns: 3.9rem minmax(0, 1fr
   html.sp-sidechat-open .screen.brief .brief__main { padding-right: .5rem !important; }
 }
 .modal__box.minfo-dlg {
-  width: min(max(12rem, 32px, calc(600px * var(--sp-ui, 1))), calc(100vw - .6rem - var(--sa-l, 0px) - var(--sa-r, 0px)));
+  width: min(max(12rem,calc(600px * var(--sp-ui, 1)),32px), calc(100vw - .6rem - var(--sa-l, 0px) - var(--sa-r, 0px)));
   max-height: calc(100vh - .6rem);
   max-height: calc(100svh - .6rem);
 }
 .minfo-dlg .modal__head { padding: .16rem .3rem .02rem; }
-.minfo-dlg .modal__head .micro { font-size: max(.11rem, 8px); }
-.minfo-dlg .modal__title { font-size: max(.26rem, 15px); }
-.minfo-dlg .modal__body { display: flex; flex-direction: column; gap: max(.16rem, calc(6px * var(--sp-ui, 1))); padding: .1rem .3rem .2rem; }
-/* ★ 2026-11-24：本局信息对话框的**敌人与势力块**在 2026-11-21 那批改写里被整段删掉了（只保留了盟约/禁用部分），
-   而 matchEnemies.js 仍在渲染 .brief-enemies / .brief-faction / .brief-stage 这些节点 —— 后果是对话框里的敌人卡片完全无样式、
-   势力图标没有圆形底和焦点框。逐字取自 HEAD:public/css/screens/draft.css:322-356。
-   同期丢的 .dband__badge 已在上方补回，属同一次回退。 */
+.minfo-dlg .modal__head .micro { font-size: max(calc(.11 * var(--t)), 8px); }
+.minfo-dlg .modal__title { font-size: max(calc(.26 * var(--t)), 15px); }
+.minfo-dlg .modal__body { display: flex; flex-direction: column; gap: max(.16rem,calc(6px * var(--sp-ui, 1))); padding: .1rem .3rem .2rem; }
+.minfo-dlg .modal__actions { align-items: center; padding: .12rem .3rem; }
+.minfo-dlg .modal__actions .btn { height: max(.5rem,30px); font-size: max(calc(.18 * var(--t)), 12px); }
+.minfo-dlg__status { margin-right: auto; min-width: 0; }
+.minfo-dlg__turn { display: inline-flex; align-items: center; gap: .06rem; font-size: max(calc(.17 * var(--t)), 11px); font-weight: 700; color: var(--gold); white-space: nowrap; }
+.minfo-dlg__turn .icon { width: max(.18rem,12px); height: max(.18rem,12px); }
+.minfo-dlg__turn b { margin-left: .04rem; font-size: max(calc(.22 * var(--t)), 14px); }
+.minfo-dlg__turn.is-warn { color: var(--orange-hi); }
+.minfo-dlg__turn.is-mint { color: var(--mint-400); }
+.minfo-dlg__turn.is-dim { color: var(--text-lo); }
 .minfo-dlg__content { flex: none; min-width: 0; }
-.minfo-dlg__content.has-enemies { display: grid; grid-template-columns: minmax(0, 6.2rem) minmax(0, 1fr); gap: max(.2rem, calc(10px * var(--sp-ui, 1))); }
-.minfo-dlg__enemies, .minfo-dlg__bonds { display: flex; flex-direction: column; gap: max(.16rem, calc(6px * var(--sp-ui, 1))); min-width: 0; }
+.minfo-dlg__content.has-enemies { display: grid; grid-template-columns: minmax(0, 6.2rem) minmax(0, 1fr); gap: max(.2rem,calc(10px * var(--sp-ui, 1))); }
+.minfo-dlg__enemies, .minfo-dlg__bonds { display: flex; flex-direction: column; gap: max(.16rem,calc(6px * var(--sp-ui, 1))); min-width: 0; }
 .minfo-dlg__enemies > *, .minfo-dlg__bonds > * { flex-shrink: 0; }
-/* the shared 本局遭遇敌方 block (ui/matchEnemies.js; its briefing layout is scoped under .brief) stacked into the
-   dialog's column: portrait + 敌方领袖 | name, round, abilities, battlefield; the special enemies as rows under them */
-.minfo-dlg .brief-enemies { padding: max(.16rem, calc(6px * var(--sp-ui, 1))) max(.2rem, calc(8px * var(--sp-ui, 1))) max(.2rem, calc(8px * var(--sp-ui, 1))); background: rgba(12, 15, 14, .8); border: 1px solid var(--line); }
-.minfo-dlg .brief-enemy { display: grid; grid-template-columns: max(1.4rem, 32px, calc(70px * var(--sp-ui, 1))) minmax(0, 1fr); align-items: start; gap: max(.16rem, calc(8px * var(--sp-ui, 1))); }
-.minfo-dlg .brief-boss { display: flex; flex-direction: column; align-items: center; gap: max(.04rem, calc(2px * var(--sp-ui, 1))); }
+/* 本局遭遇敌方（ui/matchEnemies.js，简报页那套 brief-* 结构）在对话框里排成左列：
+   头像 + 敌方领袖 | 名称、回合、能力、战场；特训敌人是它们下面的行。
+   ⚠ 这一段（__content / __enemies / .brief-enemies 起到 .brief-faction__text 止）在 2026-11-21
+   那批改写里被整段删掉了，而 matchInfo.js:249-252 与 matchEnemies.js:76-94 仍在渲染这些类名 ——
+   缺了它就是「确认本局信息」里特训敌人图标错位、左列塌成满宽。逐字取回 HEAD 版本。 */
+.minfo-dlg .brief-enemies { padding: max(.16rem,calc(6px * var(--sp-ui, 1))) max(.2rem,calc(8px * var(--sp-ui, 1))) max(.2rem,calc(8px * var(--sp-ui, 1))); background: rgba(12, 15, 14, .8); border: 1px solid var(--line); }
+.minfo-dlg .brief-enemy { display: grid; grid-template-columns: max(1.4rem,32px,calc(70px * var(--sp-ui, 1))) minmax(0, 1fr); align-items: start; gap: max(.16rem,calc(8px * var(--sp-ui, 1))); }
+.minfo-dlg .brief-boss { display: flex; flex-direction: column; align-items: center; gap: max(.04rem,calc(2px * var(--sp-ui, 1))); }
 .minfo-dlg .brief-boss__art {
-  position: relative; width: max(1.4rem, 32px, calc(70px * var(--sp-ui, 1))); height: max(1.4rem, 32px, calc(70px * var(--sp-ui, 1))); display: grid; place-items: center; overflow: hidden;
+  position: relative; width: max(1.4rem,32px,calc(70px * var(--sp-ui, 1))); height: max(1.4rem,32px,calc(70px * var(--sp-ui, 1))); display: grid; place-items: center; overflow: hidden;
   background: radial-gradient(circle at 50% 40%, #6b3420, #2a120b 75%); box-shadow: 0 0 0 2px #4a4e50, 0 0 0 3px #1a1c1d;
 }
 .minfo-dlg .brief-boss__img { width: 100%; height: 100%; object-fit: cover; }
-.minfo-dlg .brief-boss__q { font-size: max(.6rem, 28px); font-weight: 900; color: rgba(255, 140, 70, .6); }
-.minfo-dlg .brief-boss__tag { width: 100%; padding: max(.02rem, calc(1px * var(--sp-ui, 1))) 0; text-align: center; font-size: max(.13rem, 9px); font-weight: 700; letter-spacing: .1em;
+.minfo-dlg .brief-boss__q { font-size: max(.6rem,28px); font-weight: 900; color: rgba(255, 140, 70, .6); }
+.minfo-dlg .brief-boss__tag { width: 100%; padding: max(.02rem,calc(1px * var(--sp-ui, 1))) 0; text-align: center; font-size: max(.13rem,9px); font-weight: 700; letter-spacing: .1em;
   color: #ffcf4a; background: linear-gradient(180deg, #5a4210, #3a2a08); box-shadow: inset 0 0 0 1px rgba(255, 207, 74, .25); }
-.minfo-dlg .brief-boss__text { display: flex; flex-direction: column; gap: max(.06rem, calc(3px * var(--sp-ui, 1))); min-width: 0; overflow-wrap: anywhere; }
+.minfo-dlg .brief-boss__text { display: flex; flex-direction: column; gap: max(.06rem,calc(3px * var(--sp-ui, 1))); min-width: 0; overflow-wrap: anywhere; }
 .minfo-dlg .brief-boss__name { margin: 0; font-size: max(calc(.34 * var(--t)), 16px); font-weight: 900; letter-spacing: .04em; line-height: 1.25; }
 .minfo-dlg .brief-boss__when { font-size: max(calc(.15 * var(--t)), 10px); color: var(--orange-hi); }
-.minfo-dlg .brief-boss__abil { margin: 0; padding-left: max(.18rem, calc(12px * var(--sp-ui, 1))); display: flex; flex-direction: column; gap: .04rem; font-size: max(calc(.14 * var(--t)), 10px); line-height: 1.6; color: var(--text-md); }
-.minfo-dlg .brief-stage { display: flex; flex-wrap: wrap; align-items: center; gap: max(.08rem, calc(4px * var(--sp-ui, 1))); color: var(--text-lo); }
-.minfo-dlg .brief-stage .icon { width: max(.2rem, 12px); height: max(.2rem, 12px); color: var(--mint-500); }
+.minfo-dlg .brief-boss__abil { margin: 0; padding-left: max(.18rem,calc(12px * var(--sp-ui, 1))); display: flex; flex-direction: column; gap: .04rem; font-size: max(calc(.14 * var(--t)), 10px); line-height: 1.6; color: var(--text-md); }
+.minfo-dlg .brief-stage { display: flex; flex-wrap: wrap; align-items: center; gap: max(.08rem,calc(4px * var(--sp-ui, 1))); color: var(--text-lo); }
+.minfo-dlg .brief-stage .icon { width: max(.2rem,12px); height: max(.2rem,12px); color: var(--mint-500); }
 .minfo-dlg .brief-stage__pool { font-size: max(calc(.14 * var(--t)), 10px); }
 .minfo-dlg .brief-stage__name { font-size: max(calc(.19 * var(--t)), 12px); color: var(--text-hi); }
-.minfo-dlg .brief-factions { grid-column: 1 / -1; display: flex; flex-direction: column; gap: max(.08rem, calc(4px * var(--sp-ui, 1))); min-width: 0; }
+.minfo-dlg .brief-factions { grid-column: 1 / -1; display: flex; flex-direction: column; gap: max(.08rem,calc(4px * var(--sp-ui, 1))); min-width: 0; }
 .minfo-dlg .brief-faction__tt { min-width: 0; }
-.minfo-dlg .brief-faction { flex: 1; min-width: 0; display: flex; align-items: center; gap: max(.14rem, calc(6px * var(--sp-ui, 1))); padding: max(.1rem, calc(5px * var(--sp-ui, 1))) max(.14rem, calc(6px * var(--sp-ui, 1)));
+.minfo-dlg .brief-faction { flex: 1; min-width: 0; display: flex; align-items: center; gap: max(.14rem,calc(6px * var(--sp-ui, 1))); padding: max(.1rem,calc(5px * var(--sp-ui, 1))) max(.14rem,calc(6px * var(--sp-ui, 1)));
   background: rgba(255, 255, 255, .03); border-left: 3px solid var(--amber); cursor: help; }
+.minfo-dlg .brief-faction__text { display: flex; flex-direction: column; gap: .03rem; min-width: 0; overflow-wrap: anywhere; }
+.minfo-dlg .brief-faction__text b { font-size: max(calc(.2 * var(--t)), 12px); color: var(--amber); }
+.minfo-dlg .brief-bonds, .minfo-dlg .brief-banned { padding: max(.16rem,calc(6px * var(--sp-ui, 1))) max(.2rem,calc(8px * var(--sp-ui, 1))) max(.2rem,calc(8px * var(--sp-ui, 1))); }
+.minfo-dlg .brief-h { font-size: max(calc(.21 * var(--t)), 12px); margin-bottom: max(.12rem,calc(5px * var(--sp-ui, 1))); }
+.minfo-dlg .brief-h::before { width: max(.06rem,3px); height: max(.2rem,11px); }
+.minfo-dlg .brief-bonds__row { gap: max(.16rem,calc(6px * var(--sp-ui, 1))) max(.1rem,calc(4px * var(--sp-ui, 1))); }
+.minfo-dlg .brief-bond { width: max(1rem,calc(50px * var(--sp-ui, 1)),32px); }
+.minfo-dlg .brief-bond .bond { --disc: max(.66rem,32px); }
+.minfo-dlg .brief-bond .bond__name { font-size: max(calc(.16 * var(--t)), 10px); }
+.minfo-dlg .brief-bond__ban { font-size: max(calc(.12 * var(--t)), 9px); padding: 0 max(.05rem,calc(2px * var(--sp-ui, 1))); }
+.minfo-dlg .brief-bond__ban .icon { width: max(.12rem,9px); height: max(.12rem,9px); }
+.minfo-dlg .brief-legend { margin-top: 0; font-size: max(calc(.14 * var(--t)), 10px); }
+.minfo-dlg .brief-legend__off { width: max(.16rem,9px); height: max(.16rem,9px); }
+.minfo-dlg .brief-legend__ban { width: max(.2rem,12px); height: max(.18rem,11px); }
+.minfo-dlg .brief-legend__ban .icon { width: max(.12rem,8px); height: max(.12rem,8px); }
+.minfo-dlg .brief-banned__n { font-size: max(calc(.22 * var(--t)), 13px); }
+.minfo-dlg .brief-banned__grid { grid-template-columns: repeat(auto-fill, minmax(max(.6rem,calc(34px * var(--sp-ui, 1)),32px), 1fr)); gap: max(.08rem,calc(3px * var(--sp-ui, 1))); }
+.minfo-dlg .brief-banned__grid .uthumb { --ut: max(.6rem,calc(34px * var(--sp-ui, 1)),32px); }
+.minfo-dlg .brief-banned__diy { font-size: max(calc(.14 * var(--t)), 12px); }
+/* 特训敌人一栏（ui/matchEnemies.js 在 idScope="minfo" 时仍用 brief-faction__*）：
+   图标井、聚焦环、灰化图，与简报页同一套观感，只是尺寸按对话框收紧。 */
 .minfo-dlg .brief-faction__icon {
   flex: none; width: max(.72rem, 32px); height: max(.72rem, 32px); display: grid; place-items: center; border-radius: 50%; outline: none;
   background: radial-gradient(circle at 50% 45%, #2a3a38, #121817 70%);
 }
 .minfo-dlg .brief-faction__icon:focus-visible { box-shadow: 0 0 0 2px var(--mint-400); }
 .minfo-dlg .brief-faction__icon img { width: 78%; height: 78%; object-fit: contain; filter: grayscale(1) brightness(1.6); }
-/* the name; the description in the tooltip (ui/matchEnemies.js, the maintainer's decision of 2026-10-22) */
-.minfo-dlg .brief-faction__text { display: flex; flex-direction: column; gap: .03rem; min-width: 0; overflow-wrap: anywhere; }
-.minfo-dlg .brief-faction__text b { font-size: max(calc(.2 * var(--t)), 12px); color: var(--amber); }
-.minfo-dlg .modal__actions { align-items: center; padding: .12rem .3rem; }
-.minfo-dlg .modal__actions .btn { height: max(.5rem, 30px); font-size: max(.18rem, 12px); }
-.minfo-dlg__status { margin-right: auto; min-width: 0; }
-.minfo-dlg__turn { display: inline-flex; align-items: center; gap: .06rem; font-size: max(.17rem, 11px); font-weight: 700; color: var(--gold); white-space: nowrap; }
-.minfo-dlg__turn .icon { width: max(.18rem, 12px); height: max(.18rem, 12px); }
-.minfo-dlg__turn b { margin-left: .04rem; font-size: max(.22rem, 14px); }
-.minfo-dlg__turn.is-warn { color: var(--orange-hi); }
-.minfo-dlg__turn.is-mint { color: var(--mint-400); }
-.minfo-dlg__turn.is-dim { color: var(--text-lo); }
-.minfo-dlg .brief-bonds, .minfo-dlg .brief-banned { padding: max(.16rem, calc(6px * var(--sp-ui, 1))) max(.2rem, calc(8px * var(--sp-ui, 1))) max(.2rem, calc(8px * var(--sp-ui, 1))); }
-.minfo-dlg .brief-h { font-size: max(.21rem, 12px); margin-bottom: max(.12rem, calc(5px * var(--sp-ui, 1))); }
-.minfo-dlg .brief-h::before { width: max(.06rem, 3px); height: max(.2rem, 11px); }
-.minfo-dlg .brief-bonds__row { gap: max(.16rem, calc(6px * var(--sp-ui, 1))) max(.1rem, calc(4px * var(--sp-ui, 1))); }
-.minfo-dlg .brief-bond { width: max(1rem, 32px, calc(50px * var(--sp-ui, 1))); }
-.minfo-dlg .brief-bond .bond { --disc: max(.66rem, 32px); }
-.minfo-dlg .brief-bond .bond__name { font-size: max(.16rem, 10px); }
-.minfo-dlg .brief-bond__ban { font-size: max(.12rem, 9px); padding: 0 max(.05rem, calc(2px * var(--sp-ui, 1))); }
-.minfo-dlg .brief-bond__ban .icon { width: max(.12rem, 9px); height: max(.12rem, 9px); }
-.minfo-dlg .brief-legend { margin-top: 0; font-size: max(.14rem, 10px); }
-.minfo-dlg .brief-legend__off { width: max(.16rem, 9px); height: max(.16rem, 9px); }
-.minfo-dlg .brief-legend__ban { width: max(.2rem, 12px); height: max(.18rem, 11px); }
-.minfo-dlg .brief-legend__ban .icon { width: max(.12rem, 8px); height: max(.12rem, 8px); }
-.minfo-dlg .brief-banned__n { font-size: max(.22rem, 13px); }
-.minfo-dlg .brief-banned__grid { grid-template-columns: repeat(auto-fill, minmax(max(.6rem, 32px, calc(34px * var(--sp-ui, 1))), 1fr)); gap: max(.08rem, calc(3px * var(--sp-ui, 1))); }
-.minfo-dlg .brief-banned__grid .uthumb { --ut: max(.6rem, 32px, calc(34px * var(--sp-ui, 1))); }
-.minfo-dlg .brief-banned__diy { font-size: max(.14rem, 12px); }
-.minfo-dlg .t-dim { font-size: max(.16rem, 10px); }
+.minfo-dlg .t-dim { font-size: max(calc(.16 * var(--t)), 10px); }

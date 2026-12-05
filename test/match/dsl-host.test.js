@@ -73,6 +73,13 @@ async function roundOneFunds(hosts, cs) {
     await delay(50);
   }
   assert.equal(band.ok, true, JSON.stringify(band));
+  let diy = { error: 'WRONG_PHASE' };
+  for (let i = 0; i < 40 && !diy.ok; i++) {
+    diy = await m.handle('p_1', { t: 'g.diyBring', slots: [] });
+    if (diy.ok || diy.error !== 'WRONG_PHASE') break;
+    await delay(50);
+  }
+  assert.equal(diy.ok, true, JSON.stringify(diy));
   let funds = null;
   for (let i = 0; i < 80 && funds == null; i++) {
     const view = out.sent.map(([, msg]) => msg).find((msg) => msg && msg.t === 'm.private' && msg.playerId === 'p_1' && msg.funds > 0);

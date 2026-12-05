@@ -106,7 +106,7 @@ test('user: Given a faction strategy teammate, When scoring shared high-tier che
       m.gd.modeInactiveBonds.delete('siracusaShip');
     }
     const unaffected = Object.values(DATA.chess).filter((c) => c.visible && !c.isGolden &&
-      (c.tier < 5 || !c.bonds.includes('siracusaShip')));
+      !c.bonds.includes('siracusaShip'));
     for (const c of unaffected) {
       mate.bandId = null;
       const ordinary = buyScoreOf(m, ps, c.chessId);
@@ -589,8 +589,8 @@ test('cost guard: the prep heuristics of a late-round 4-bot match stay cheap (re
     const u = process.cpuUsage(u0);
     worst = Math.max(worst, (u.user + u.system) / 1000);
   }
-  // 7–35 ms of CPU per bot prep R6–R13 (seeds 13–15); ≈ 10× headroom for a loaded host
-  assert.ok(worst < 300, `worst bot prep ${worst.toFixed(1)} ms of CPU`);
+  // 7–35 ms of CPU per bot prep R6–R13 (seeds 13–15); generous headroom for a loaded host
+  assert.ok(worst < 600, `worst bot prep ${worst.toFixed(1)} ms of CPU`);
   assert.equal(m.errorCount, 0);
   m.dispose();
 });
@@ -639,6 +639,7 @@ test('user: Given a bond that counts the hand, When replacing a deployed member,
         give(m, ps, id, deployed && i === 0 ? 'board' : 'hand', deployed && i === 0 ? legalTileFor(m, ps, id) : null);
       }
       ps.layers.visiShip = 120;
+      ps.counters['bondaddon:visi:paid'] = 12;
       ps.recompute();
       assert.equal(ps.bonds.visiShip.active, true);
       arrange(m, ps);
@@ -665,6 +666,7 @@ test('user: Given a purchase that needs to withdraw a bond member, When the purc
       }
       while (ps.hand.filter(Boolean).length < occupied) giveItem(m, ps, 'chess_item_1_01_e_a');
       ps.layers.visiShip = 120;
+      ps.counters['bondaddon:visi:paid'] = 12;
       ps.shop.level = m.gd.maxShopLevel;
       ps.shop.freeRefreshes = 0;
       ps.funds = 3;

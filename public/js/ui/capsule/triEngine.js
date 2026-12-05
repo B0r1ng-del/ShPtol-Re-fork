@@ -17,6 +17,7 @@ import { DEF_NODES, DEF_CLIPS } from './data.js';
 import { ZORDER } from './zorder.js';
 import { DEF_SCALE, DEF_ROT } from './scalerot.js';
 import { DEF_MAT } from './nodemat.js';
+import { N_ } from '../../../../shared/i18n.js';
 
 /** 引擎设计的胶囊尺寸（Unity prefab 原始单位）。容器必须正好是这个尺寸。 */
 export const CAP_W = 482;
@@ -24,9 +25,9 @@ export const CAP_H = 56;
 
 /** 三个状态：clip 名 → 顶层组。顺序即参考页 1/2/3 键。 */
 export const TRI_STATES = [
-  { key: 'trans_rest', en: 'REST', cn: '休整', grp: 'group_rest' },
-  { key: 'trans_battle', en: 'NORMAL_BATTLE', cn: '进入作战', grp: 'group_battle' },
-  { key: 'trans_coop', en: 'HELP_BATTLE', cn: '协同作战', grp: 'group_coop' },
+  { key: 'trans_rest', en: 'REST', cn: N_('休整'), grp: 'group_rest' },
+  { key: 'trans_battle', en: 'NORMAL_BATTLE', cn: N_('进入作战'), grp: 'group_battle' },
+  { key: 'trans_coop', en: 'HELP_BATTLE', cn: N_('协同作战'), grp: 'group_coop' },
 ];
 
 /** RectMask2D 等价：只有这些节点裁切子级（三态各一个）。 */

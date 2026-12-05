@@ -1,5 +1,6 @@
-// 「协议已失效」 (ui/downedPlate.js, css/screens/game.css .downm): when it is due, the face drawings, the project's Modal,
-// the wiring in screens/game.js and the stylesheet's rules. In a browser: test/ui/downed-plate.e2e.test.js.
+// 「协议已失效」 (ui/downedPlate.js + ui/nativeAutocheUi.js NativeDownedPlate): the prefab that draws it,
+// the semantics that decide when it opens, and the stylesheet's remaining container rules.
+// In a browser: test/ui/downed-plate.e2e.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,21 +23,23 @@ test('downedDue: the own alive turning false with a teammate still in; not a rel
   assert.equal(D.downedDue({ was: true, alive: false, spectator: false, pub: pub([{ playerId: 'b', alive: false }]), myId: 'me' }), false, 'nobody left: the match ends');
 });
 
-test('the faces: equal rows, the knocked-out one with X eyes; one path of whole pixels', () => {
-  for (const k of ['calm', 'downed']) {
-    const rows = D.PIX[k];
-    assert.ok(rows.every((r) => r.length === rows[0].length), k);
-  }
-  assert.match(D.PIX.downed[4], /#\.#/, 'an X');
-  assert.equal(D.pixPath(['.##.', '#..#']), 'M1 0h2v1h-2zM0 1h1v1h-1zM3 1h1v1h-1z');
+test('第 184 轮批次 1: the face is the official icon_04 sprite, so the hand-drawn pixel face is gone', () => {
+  // 原版 icon_1_mask 下就有 icon_04 的「X 眼」脸，画一套 PIX 出来是仿件
+  assert.equal(D.PIX, undefined, 'PIX 像素脸已删除');
+  assert.equal(D.pixPath, undefined, 'pixPath 已删除');
+  // 注释会点名 PIX 说明它去哪了 —— 判据只看真正的代码正文
+  const code = read('public/js/ui/downedPlate.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.doesNotMatch(code, /PIX|pixPath|PixFace|svg/, '代码里不许再画像素脸');
 });
 
-test('the official map, the project\'s Modal, no drawn crest; not ready without the art', () => {
+test('the panel is the prefab, not the project Modal: NativeDownedPlate over self_dead_dialog', () => {
   const js = read('public/js/ui/downedPlate.js');
-  assert.ok('settle/settlemen_personal_fail' in JSON.parse(read('data/assets.json')).ui);
-  assert.match(js, /<\$\{Modal\} open=\$\{open\} onClose=\$\{onWatch\}/, 'focus trap and Esc');
-  assert.match(js, /data-autofocus=\$\{true\} onClick=\$\{onWatch\}/, '继续观战 has the focus');
-  assert.equal(D.downedArtReady(), false, 'in Node (no Image) it never turns ready');
+  const nat = read('public/js/ui/nativeAutocheUi.js');
+  assert.match(js, /NativeDownedPlate/, '走原版 prefab 组件');
+  assert.doesNotMatch(js, /<\$\{Modal\}/, '不再用项目 Modal');
+  assert.doesNotMatch(js, /uiUrl|settle\/settlemen_personal_fail/, '不再拼那张地图底图');
+  assert.match(nat, /m\.layouts\.self_dead_dialog/, '组件读 self_dead_dialog');
+  assert.equal(D.downedArtReady(), false, 'in Node (no fetch) it never turns ready');
 });
 
 test('screens/game.js: the dialog once the own alive turns false from real data; 离开模拟 opens the exit dialog', () => {
@@ -46,11 +49,21 @@ test('screens/game.js: the dialog once the own alive turns false from real data;
   assert.match(g, /<\$\{DownedPlate\} open=\$\{downed\} onWatch=\$\{\(\) => setDowned\(false\)\} onLeave=\$\{\(\) => \{ setDowned\(false\); setExitOpen\(true\); \}\} \/>/);
 });
 
-test('the stylesheet: keyframes defined, text follows 文字大小, reduced motion stops it, the project\'s rules', () => {
+test('the stylesheet keeps only container semantics — every hand-drawn piece is gone', () => {
   const css = read('public/css/screens/game.css');
   const block = css.slice(css.indexOf('/* 协议已失效'));
-  for (const n of ['downm-shake', 'downm-in']) assert.match(block, new RegExp(`@keyframes ${n} \\{`), n);
-  for (const m of block.matchAll(/font-size:\s*([^;]+);/g)) assert.match(m[1], /var\(--t\)/, m[1]);
-  assert.match(block, /@media \(prefers-reduced-motion: reduce\) \{\n\s+\.downm__face\.is-out, \.downm__title \{ animation: none; \}/);
-  assert.doesNotMatch(block, /!important|:has\(|--t\s*:/);
+  const stop = block.indexOf('/* ---- 进场');
+  // 注释里会点名那些已删除的类（说明它们去哪了），判据必须只看真正的规则正文。
+  const rules = (stop > 0 ? block.slice(0, stop) : block).replace(/\/\*[\s\S]*?\*\//g, '');
+  // 手绘仿件的每一件都不许回来
+  for (const dead of ['.downm__panel', '.downm__x', '.downm__face', '.downm__title', '.downm__sub', '.downm__btn', '.downm__map', '.modal.downm-veil']) {
+    assert.ok(!rules.includes(dead), dead + ' 已删除');
+  }
+  for (const kf of ['@keyframes downm-shake', '@keyframes downm-in']) {
+    assert.ok(!css.includes(kf), kf + ' 已删除');
+  }
+  // 留下的必须只是容器 + 缩放舞台
+  assert.match(rules, /\.downm-root \{/, '容器语义保留');
+  assert.match(rules, /\.downm-root \.native-downed \{/, '面板铺满视口');
+  assert.doesNotMatch(rules, /!important|:has\(/);
 });

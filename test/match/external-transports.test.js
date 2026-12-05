@@ -92,12 +92,12 @@ test('stdio example is long-lived, multiplexes IDs and terminates on close', asy
 for (const script of ['process.exit(1)', 'process.stdin.on("data",()=>process.stdout.write("broken\\n"))',
   'process.stdin.on("data",()=>process.stdout.write("x".repeat(70000)))', 'process.stdin.resume()']) {
   test(`stdio failure, bounded wait and backoff: ${script.slice(0, 24)}`, async t => {
-    const c = new StdioAI({ ...stdioConfig([NODE_BIN, '-e', script]), timeoutMs: 100 });
+    const c = new StdioAI({ ...stdioConfig([NODE_BIN, '-e', script]), timeoutMs: 400, backoffMs: 200 });
     t.after(() => c.close());
     await assert.rejects(c.request(observation, new AbortController().signal));
     assert.equal(c.child, null);
     await assert.rejects(c.request(observation, new AbortController().signal), /backoff/);
-    await delay(25);
+    await delay(220);
     c.config.command = [NODE_BIN, 'tools/ai/stdio.mjs'];
     c.config.timeoutMs = 1500;
     assert.equal((await c.request(observation, new AbortController().signal)).done, true);
@@ -125,10 +125,10 @@ test('stdio abort cancels only that request; its late reply is ignored and the c
 });
 
 test('stdio timeout cancels a slow request while the child answers others, and kills a silent child', async t => {
-  const c = new StdioAI({ ...stdioConfig([NODE_BIN, '-e', ECHO]), timeoutMs: 200 });
+  const c = new StdioAI({ ...stdioConfig([NODE_BIN, '-e', ECHO]), timeoutMs: 800 });
   t.after(() => c.close());
   const child = c.child ?? (c.start(), c.child);
-  const slow = c.request({ ...observation, id: 'slow', delay: 400 }, new AbortController().signal);
+  const slow = c.request({ ...observation, id: 'slow', delay: 1600 }, new AbortController().signal);
   const quick = c.request({ ...observation, id: 'quick', delay: 20 }, new AbortController().signal);
   assert.equal((await quick).id, 'quick');
   await assert.rejects(slow);

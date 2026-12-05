@@ -10,6 +10,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { DATA, makeMatch, give, giveItem, legalTileFor } from '../match/harness.js';
 import { placementContext, dropIntent, equipMerges, phaseTotalSeconds, countdownState } from '../../public/js/ui/gameLogic.js';
 import { underframeActions, itemDestroyable } from '../../public/js/ui/facing.js';
@@ -273,5 +274,24 @@ describe('4. solo pause', () => {
     assert.equal(frozenNow(pub(PHASE.COMBAT), 30_000, 20_000), 30_000, 'not paused: live');
     assert.equal(remainAt(p.deadline, frozenNow(p, 45_000, 20_000)), 30);
     assert.equal(remainAt(0, 1), null);
+  });
+});
+
+describe('imperative dialogs: the veil mountVeil moved out is cleaned up on unmount', () => {
+  const src = readFileSync(new URL('../../public/js/ui/components.js', import.meta.url), 'utf8');
+
+  test('mountVeil 搬走后，卸载清理必须自己把节点移出宿主', () => {
+    // ★ 2026-12-03（用户报「点击准备就绪后关不掉」）：mountVeil appendChild 到 .screen / body 之后，
+    //   浮层已经不在 preact 的宿主子树里。DialogHost 清空队列返回 null 时，preact 只删自己那层包装 div，
+    //   body 上的 .modal 成了孤魂 —— 队列空了、DOM 还在，确认 / 取消 / Escape 全都关不掉。
+    //   实测：点 4 次 OK、按 Escape，.modal 计数恒为 1。修法是在 useLayoutEffect 的清理里自己 removeChild。
+    assert.match(src, /const mountVeil = \(el\) => \{/, 'mountVeil 仍在（它是搬移浮层的唯一入口）');
+    assert.match(src, /el\.parentNode\.removeChild\(el\)/, '卸载时必须自己回收被搬走的浮层');
+    const i = src.indexOf('const mountVeil');
+    const j = src.indexOf('ref=${mountVeil}', i);
+    assert.ok(i > 0 && j > i, 'mountVeil 与它的使用点都在');
+    const tail = src.slice(i, j);
+    assert.match(tail, /useLayoutEffect\(\(\) => \{/, '清理挂在 useLayoutEffect 里（卸载时机才拿得到节点）');
+    assert.match(tail, /\}, \[\]\);/, '依赖数组为空：只在卸载时跑一次');
   });
 });

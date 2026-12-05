@@ -59,7 +59,7 @@ for (const version of VERSIONS.filter((v) => v.dir)) {
       assert.equal(doc.version, version.id);
       for (const [id, digest] of Object.entries(doc.scenarios)) {
         expected.push(`${family}\t${id}`);
-        assert.ok(!digest.modeId?.endsWith('_abyss'), id);
+        if (version.family !== 'regulation') assert.ok(!digest.modeId?.endsWith('_abyss'), id);
         const errors = digest.errors || {};
         const count = errors.count ?? Object.values(errors).reduce((a, b) => a + (typeof b === 'number' ? b : 0), 0);
         assert.equal(count, 0, `${family}/${id}: ${JSON.stringify(errors)}`);

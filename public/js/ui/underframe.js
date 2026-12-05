@@ -31,6 +31,8 @@ import { hotkeyLabelOf } from './settings.js';
 import { localAsset } from '../data.js';
 import { GEO } from '../../../shared/constants.js';
 import { t, tParts } from '../../../shared/i18n.js';
+import { NativeSelectionMenu } from './nativeSelection.js';
+import { selectionLayout } from './selectionGeometry.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -56,24 +58,15 @@ export function PlateIcon({ sprite, glyph, tone }) {
 }
 
 /**
- * Client-px rect the underframe of a tile covers: the diamond plus its buttons (plates, labels, the +N price) — the
- * geometry of the css below (.uframe__btn--retreat / --sell: .56rem plates at 25 % / 75 % across, 25 % down, shifted
- * −80 % / −20 % horizontally and −90 % vertically). Used for the detail panel placement.
+ * Conservative client-px bounds for the native field menu and bench sale capsule, used to dock the detail panel.
  * @param {{ x: number, y: number, s: number }|null} g view.tileScreen(row, col)
  * @param {number} [rem] root font size (px)
  * @returns {{ left: number, right: number, top: number, bottom: number }|null}
  */
-export function underframeRect(g, rem = 100) {
-  if (!g || !Number.isFinite(g.x) || !Number.isFinite(g.y)) return null;
-  const s = g.s > 0 ? g.s : 64;
-  const half = s * 1.05;
-  const P = rem * 0.56;                 // plate
-  const H = P + rem * 0.26;             // plate + label
-  const q = half / 2;                   // 25 % / 75 % of the diamond box, from its centre
-  const btnTop = g.y - q - 0.9 * H;
-  const left = Math.min(g.x - half, g.x - q - 0.8 * P);
-  const right = Math.max(g.x + half, g.x + q - 0.2 * P + P + rem * 0.14);
-  return { left, right, top: Math.min(g.y - half, btnTop - rem * 0.08), bottom: g.y + half };
+export function underframeRect(g, _rem = 100) {
+  const field = selectionLayout(g)?.bounds, bench = selectionLayout(g, { board: false })?.bounds;
+  return field && bench ? { left: Math.min(field.left, bench.left), right: Math.max(field.right, bench.right),
+    top: Math.min(field.top, bench.top), bottom: Math.max(field.bottom, bench.bottom) } : null;
 }
 
 /**
@@ -87,7 +80,7 @@ export function Underframe({ view, uid = null, row, col, actions, name = '', bus
   const half = s * 1.05;
   const stop = (e) => e.stopPropagation();
   const keys = { retreat: hotkeyLabelOf('retreat'), sell: hotkeyLabelOf('sell') }; // the player's keys (设置 → 快捷键)
-  return html`<div class="uframe" data-uid=${uid} style=${`left:${g.x}px;top:${g.y}px;width:${half * 2}px;height:${half * 2}px`} role="group"
+  const fallback=html`<div class="uframe" data-uid=${uid} style=${`left:${g.x}px;top:${g.y}px;width:${half * 2}px;height:${half * 2}px`} role="group"
       aria-label=${t('{name} 操作', { name: name || t('单位') })}>
     <svg class="uframe__dia" viewBox="-110 -110 220 220" aria-hidden="true">
       <path class="uframe__outer" d="M0 -100 L100 0 L0 100 L-100 0 Z" />
@@ -109,6 +102,7 @@ export function Underframe({ view, uid = null, row, col, actions, name = '', bus
       <span class="uframe__label">${t('销毁')}</span>
     </button>` : null}
   </div>`;
+  return html`<${NativeSelectionMenu} g=${g} uid=${uid} actions=${actions} name=${name} busy=${busy} onRetreat=${onRetreat} onSell=${onSell} fallback=${fallback}/>`;
 }
 
 // ---- the temp overflow row (临时整备区) ---------------------------------------------------------------------------

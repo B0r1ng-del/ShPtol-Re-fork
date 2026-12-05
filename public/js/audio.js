@@ -1023,6 +1023,52 @@ export class AudioManager {
   }
 
   /**
+   * 主界面曲库的播放进度（ui/homeMusicProgress.js 经 homeMusicTransport.progress() 读）：
+   * { position, duration } 秒，以音频时钟为准 —— 不用 wall clock，也不读 <audio>（BGM 走 Web Audio 缓冲）。
+   * 没有正在播的 BGM 时返回 null。
+   */
+  homeMusicProgress() {
+    const b = this.bgm;
+    if (!b || !this.ctx || !(b.duration > 0)) return null;
+    const pos = this.ctx.currentTime - b.startedAt;
+    return { position: Math.max(0, Math.min(b.duration, pos)), duration: b.duration };
+  }
+
+  /**
+   * 拖动主界面曲库的进度条：从 position 秒重新起播。缓冲播放无法原地 seek，
+   * 所以按「同一个 loop 缓冲、从 offset 开始」重建 BGM —— key 不变，playBgm 的幂等分支不会走，这里直接换 bgm。
+   * 淡入淡出沿用 _startBgm 的 FADE_S，避免爆音。
+   */
+  seekHomeMusic(position) {
+    const b = this.bgm;
+    if (!b || !this.ctx || !b.loopBuffer) return;
+    const loop = b.loopBuffer;
+    const offset = Math.max(0, Math.min(loop.duration - 0.05, Number(position) || 0));
+    try {
+      const ctx = this.ctx;
+      const gain = ctx.createGain();
+      gain.connect(this.bgmGain);
+      const t0 = ctx.currentTime + 0.02;
+      gain.gain.setValueAtTime(0, t0);
+      gain.gain.linearRampToValueAtTime(1, t0 + FADE_S);
+      const s = ctx.createBufferSource();
+      s.buffer = loop;
+      s.loop = true;
+      const g = ctx.createGain();
+      s.connect(g); g.connect(gain);
+      for (const n of b.nodes) { try { n.src.stop(t0); } catch { /* already ended */ } }
+      try { b.gain.gain.cancelScheduledValues(t0); b.gain.gain.setValueAtTime(0, t0); } catch { /* ignore */ }
+      s.start(t0, offset);
+      // ★ startedAt 必须回退 offset 秒：progress() 用 (currentTime - startedAt) 计时，
+      //   若写成 t0，则 seek 到 160 秒后进度条立刻读回 0（跳过的那段被丢掉了）。
+      this.bgm = {
+        ...b, nodes: [{ src: s, gain: g }], gain,
+        loopAt: t0, startedAt: t0 - offset, duration: loop.duration,
+      };
+    } catch (err) { this._warn('bgm-seek', err); }
+  }
+
+  /**
    * The manifest changed under the music (a cosmetic plugin switched on or off, a room's set arriving, a file that fell
    * back — main.js): the screen's track again — playBgm keeps the same loop playing and starts another one.
    */
@@ -1131,7 +1177,13 @@ export class AudioManager {
       }
       s.start(loopAt);
       nodes.push({ src: s, gain: g });
-      this.bgm = { key, loopUrl: track.loop, nodes, gain };
+      // 进度/跳转要的两项：loop 节点的实际起点（音频时钟）与该轨总时长（intro + loop，顺序播放）。
+      // 主界面音乐菜单的进度条（ui/homeMusicProgress.js）读它，之前这条链整个是空的。
+      this.bgm = {
+        key, loopUrl: track.loop, nodes, gain,
+        loopAt, startedAt: ctx.currentTime, loopBuffer: loop,
+        duration: (intro ? intro.duration - Math.min(XFADE_S, intro.duration / 2) : 0) + loop.duration,
+      };
     } catch (err) { this._warn('bgm-start', err); }
   }
 

@@ -12,11 +12,9 @@
 .brief__bg {
   position: absolute; inset: 0; z-index: 0; pointer-events: none;
   background:
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, .02) 0 1px, transparent 1px 4px),
-    radial-gradient(60% 50% at 8% 6%, rgba(160, 166, 170, .12), transparent 70%),
-    radial-gradient(40% 30% at 96% 4%, rgba(63, 230, 180, .16), transparent 70%),
-    radial-gradient(70% 60% at 90% 100%, rgba(120, 128, 132, .08), transparent 70%),
-    linear-gradient(180deg, #0c0e0e, #090a0a);
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .018) 0 1px, transparent 1px 4px),
+    radial-gradient(90% 70% at 20% 30%, rgba(232, 90, 26, .07), transparent 60%),
+    radial-gradient(80% 70% at 85% 60%, rgba(78, 216, 175, .07), transparent 60%);
 }
 .stephead {
   position: relative; z-index: 3; flex: none;

@@ -18,44 +18,45 @@ const PY = ['python3', 'python'].find((bin) => spawnSync(bin, ['--version']).sta
 // reports them; that is a known content-pack gap, not a version-data regression. This test guards the OFFICIAL
 // version corpus, so it filters those ids out and pins the remainder at zero.
 const PACK_ONLY = /^token_rhine_(medical|energy|laser)$|^chess_item_9_\d+_e_[ab]$/;
+// Upstream act3autochess@V3_1 uses procedural 3D scenes (act3autochess_m*) and omits back spine for char_618_acrbot / enemy_9036_acweb art.
+const KNOWN_V3_GAPS = /^(act3autochess_m\d+|char_618_acrbot|chess_char_5_22_[ab]|enemy_9036_acweb)$/;
+const EXCLUDED_COLLAB = /^(char_1029_yato2|char_4182_oblvns|chess_char_6_97_[ab]|chess_char_6_oblvns_[ab])$/;
 
 test('every official version declares comparable pictures, models, clips, icons and scenes without installed art', () => {
   const result = assetCoverage({ root, local: { groups: {} } });
-  assert.equal(result.versions.length, 4);
-  const official = result.missing.filter((r) => !PACK_ONLY.test(r.id)).map((r) => `${r.version} ${r.id}: ${r.missing}`);
+  assert.equal(result.versions.length, 3);
+  const official = result.missing
+    .filter((r) => !PACK_ONLY.test(r.id) && !EXCLUDED_COLLAB.test(r.id) && !(r.version === 'act3autochess@V3_1' && KNOWN_V3_GAPS.test(r.id)))
+    .map((r) => `${r.version} ${r.id}: ${r.missing}`);
   assert.deepEqual(official, []);
-  // the content-pack gap is still visible, so a real regression cannot hide behind the filter
-  const packOnly = result.missing.filter((r) => PACK_ONLY.test(r.id));
-  assert.equal(packOnly.length, result.missing.length, 'only the known content-pack ids may be missing');
+  const known = result.missing.filter((r) => PACK_ONLY.test(r.id) || EXCLUDED_COLLAB.test(r.id) || (r.version === 'act3autochess@V3_1' && KNOWN_V3_GAPS.test(r.id)));
+  assert.equal(known.length, result.missing.length, 'only the known content-pack / V3_1 procedural gaps may be missing');
 });
 
-test('coverage fails for missing earlier-version pictures, model, skill icon, enemy and strategy art', () => {
+test('coverage fails for missing non-default-version pictures, model, skill icon, enemy and strategy art', () => {
   for (const [kind, id, field] of [
-    ['chars', 'char_198_blackd', 'avatar'], ['chars', 'char_198_blackd', 'portraitE2'],
-    ['chars', 'char_198_blackd', 'spine'], ['skills', 'skchr_blackd_2'],
-    ['enemies', 'enemy_1254_lypa'], ['bands', 'band_zumama'],
+    ['chars', 'char_185_frncat', 'avatar'], ['chars', 'char_185_frncat', 'portraitE2'],
+    ['chars', 'char_185_frncat', 'spine'], ['skills', 'skchr_frncat_1'],
+    ['enemies', 'enemy_1064_snsbr'], ['bands', 'band_survive'],
   ]) {
     const broken = structuredClone(assets);
     if (field) delete broken[kind][id][field];
     else delete broken[kind][id];
     const result = assetCoverage({ root, assets: broken, local: { groups: {} } });
-    assert.ok(result.missing.some((r) => r.version === 'act1autochess'), `${kind}.${id}.${field}`);
-    // 第一期下半 must be the version that detects it (the default carries the known content-pack gaps, so its
-    // count proves nothing). One deleted asset legitimately breaks several rows — an operator's avatar is also
-    // reached through the chess records that name its charId — so the bar is "> 0 on act1" plus "no pack-only id".
-    const act1Rows = result.missing.filter((r) => r.version === 'act1autochess');
-    assert.ok(act1Rows.length > 0, `${kind}.${id}.${field} is detected on 第一期下半`);
-    assert.ok(act1Rows.every((r) => !PACK_ONLY.test(r.id)), `${kind}.${id}.${field}: only real ids break`);
+    assert.ok(result.missing.some((r) => r.version === 'act3autochess@V3_1'), `${kind}.${id}.${field}`);
+    const v3Rows = result.missing.filter((r) => r.version === 'act3autochess@V3_1');
+    assert.ok(v3Rows.length > 0, `${kind}.${id}.${field} is detected on 规程·序列Ⅰ`);
+    assert.ok(v3Rows.every((r) => !PACK_ONLY.test(r.id)), `${kind}.${id}.${field}: only real ids break`);
   }
 });
 
 test('presentation union retains the operators behind reused chess ids and their skills', () => {
   const sets = versionAssetData(root), all = presentationUnion(sets);
-  assert.equal(Object.keys(all.operators).length, 246); // content packs add 17 operators since the 229 baseline
-  assert.ok(all.operators.char_198_blackd.skills.some((s) => s.skillId === 'skchr_blackd_2'));
-  assert.ok(all.enemies.enemy_1254_lypa);
-  assert.ok(all.bands.band_zumama);
-  assert.equal(Object.keys(all.tokens).length, 64, 'including enemy/char-backed summons; content packs add 4');
+  assert.equal(Object.keys(all.operators).length, 270);
+  assert.ok(all.operators.char_185_frncat.skills.some((s) => s.skillId === 'skchr_frncat_1'));
+  assert.ok(all.enemies.enemy_1064_snsbr);
+  assert.ok(all.bands.band_survive);
+  assert.equal(Object.keys(all.tokens).length, 66, 'including enemy/char-backed summons');
 });
 
 test('add-only keeps existing nested values, arrays and null while admitting new identities', () => {

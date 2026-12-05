@@ -176,6 +176,16 @@ export function shopBlockReason(kind, { priv, editable, slot } = {}) {
  * @param {{ ready?: boolean, keptBands?: string[]|null, autoplay?: boolean }} [opts] `ready`: the state asked for
  * @returns {{ title: string, text: string, okText: string, cancelText: string, micro: string } | null}
  */
+export function readyOverflowPrompt(priv, { config = null, ready = true } = {}) {
+  if (!ready || !isObj(priv) || priv.alive === false || priv.ready || config?.version?.family !== 'regulation') return null;
+  const count = config.version.rules?.equipHand === true ? priv.stashCount : (priv.temp || []).filter(Boolean).length;
+  if (!(count > 0)) return null;
+  return {
+    title: t('准备就绪前'), micro: 'BEFORE READY', okText: t('准备就绪'), cancelText: t('继续整备'),
+    text: t('当前仍处于临时整备区的干员和装备，将在进入战斗后自动销毁（召唤物仍会在下个休整期出现）。确定准备就绪吗？'),
+  };
+}
+
 export function readyFundsPrompt(priv, { ready = true, keptBands = null, autoplay = false } = {}) {
   if (!ready || autoplay || !isObj(priv) || priv.alive === false || priv.ready) return null;
   const funds = Math.trunc(Number(priv.funds) || 0);

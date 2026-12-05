@@ -976,7 +976,16 @@ describe('extracted scenes (when scene bundles were extracted here)', { skip: !O
   const file = (p) => path.join(ROOT, 'public', p.replace(/^\//, ''));
 
   for (const g of Object.keys(groups).filter((k) => k.startsWith('scene/act'))) {
-    test(`${g}: scene.json records fit scene.bin; lightmap pages and textures are listed and on disk`, { skip: !existsSync(file(groups[g].scene?.path || '/x')) && 'files not on this machine' }, () => {
+    const sp = groups[g].scene?.path;
+    const bp = groups[g].bin?.path;
+    let stale = !sp || !bp || !existsSync(file(sp)) || !existsSync(file(bp));
+    if (!stale) {
+      const doc = JSON.parse(readFileSync(file(sp), 'utf8'));
+      const bin = readFileSync(file(bp));
+      const chunks = parseSceneChunks(doc, bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length));
+      stale = doc.version !== SCENE_VERSION || !chunks?.some((c) => !c.group);
+    }
+    test(`${g}: scene.json records fit scene.bin; lightmap pages and textures are listed and on disk`, { skip: stale && 'stale or incomplete scene files on this machine' }, () => {
       const doc = JSON.parse(readFileSync(file(groups[g].scene.path), 'utf8'));
       const bin = readFileSync(file(groups[g].bin.path));
       assert.equal(doc.version, SCENE_VERSION);
@@ -1010,10 +1019,11 @@ describe('extracted scenes (when scene bundles were extracted here)', { skip: !O
   test('each built area is one mesh per material and lightmap, with every shown vertex and no switched-off part', () => {
     const views = [['normal', AREAS.normal], ['boss', AREAS.boss], ['unite', AREAS.unite]];
     for (const g of Object.keys(groups).filter((k) => k.startsWith('scene/act'))) {
-      if (!existsSync(file(groups[g].scene?.path || '/x'))) continue;
+      if (!existsSync(file(groups[g].scene?.path || '/x')) || !existsSync(file(groups[g].bin?.path || '/x'))) continue;
       const doc = JSON.parse(readFileSync(file(groups[g].scene.path), 'utf8'));
       const bin = readFileSync(file(groups[g].bin.path));
       const chunks = parseSceneChunks(doc, bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length));
+      if (doc.version !== SCENE_VERSION || !chunks?.some((c) => !c.group)) continue;
       const rects = sceneGroupRects(chunks);
       const stage = stages[doc.stage];
       const board = new BoardScene(THREE, fakePack(), { renderer: stubRenderer() });

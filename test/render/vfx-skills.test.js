@@ -315,7 +315,7 @@ const desc = (key) => {
   return f && existsSync(path.join(FX_DIR, f)) ? JSON.parse(readFileSync(path.join(FX_DIR, f), 'utf8')) : null;
 };
 
-describe('the extracted effects (when fx was extracted on this machine)', { skip: !HAS_INDEX && 'no public/assets/local/fx/index.json (tools/local-extract: extract.py --only fx --fx-set used)' }, () => {
+describe('the extracted effects (when fx was extracted on this machine)', { skip: (!HAS_INDEX || !Object.keys(real?.skills || {}).length) && 'no complete public/assets/local/fx/index.json (tools/local-extract: extract.py --only fx --fx-set used)' }, () => {
   test('every skill of the index plans, and every key of its uses is placed or unmapped (none lost)', () => {
     let skills = 0;
     for (const sid of Object.keys(real.skills)) {

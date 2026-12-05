@@ -23,6 +23,7 @@ export function phaseMode(phase) {
   if (!phase) return 'loading';
   if (phase === PHASE.INFO_CHECK) return 'briefing';
   if (phase === PHASE.BAND_DRAFT) return 'draft';
+  if (phase === PHASE.CUSTOM_CHECK) return 'diyCheck';
   if (phase === PHASE.BATTLE_CHECK) return 'boot';
   if (phase === PHASE.RESULT) return 'result';
   if (phase === PHASE.SETTLE) return 'settle';
@@ -41,6 +42,27 @@ export const isCombatPhase = (phase) => COMBAT_PHASES.has(phase);
  */
 export const showDeadPill = (alive, phase) => !alive && !COMBAT_PHASES.has(phase) && phase !== PHASE.SETTLE;
 export const isBossPhase = (phase) => phase === PHASE.FINAL_ASSAULT || phase === PHASE.HIDDEN_CORE;
+
+function pregameSteps(config) {
+  const steps = config?.timers?.enterSteps;
+  return Array.isArray(steps)
+    ? steps.map((s) => s?.step).filter((s) => s && s !== 'BATTLE_CHECK')
+    : [];
+}
+
+export function pregameStepCount(config) {
+  return pregameSteps(config).length || 2;
+}
+
+export function pregameStepIndex(config, step) {
+  const key = step === 'BAND_DRAFT' ? 'BAND_CHECK' : step;
+  const steps = pregameSteps(config);
+  const i = steps.indexOf(key);
+  if (i >= 0) return i + 1;
+  if (key === 'INFO_CHECK') return 1;
+  if (key === 'BAND_CHECK') return 2;
+  return steps.length || 2;
+}
 
 /**
  * Banner shown when a phase starts: { title, sub?, tone } or null.
@@ -80,8 +102,9 @@ export function phaseBanner(phase, pub, { alive = true, spectator = false } = {}
 // the sources do not time the dialog, and a 联防 leaker's number exists only after the 联防. Boss rounds have no SETTLE
 // (最终攻势 / 隐秘核心 go to the result screen or the Hidden Core round), so they get neither [ASSUMED].
 
-/** How long a result box (ui/components.js ResultDialog) stays up, ms — inside SETTLE's 3 s (server DELAYS.SETTLE). */
-export const RESULT_BOX_MS = 2800;
+// ★ 第 183 轮：结果框（ResultDialog）已随阶段交接动画全套删除 —— RESULT_BOX_MS / roundResultBox /
+//   uniteResultBox / battleResultBox 四个构造器一并删除（它们的唯一消费者就是那个框）。
+//   保留 ownRoundLoss 与 battleOverSfx：前者算的是「这回合我掉了多少血」，后者决定 SETTLE 播哪个 BATTLEOVER 音效。
 
 /**
  * What this round's own battle cost the viewer: `min(cap, leaks)`, exactly what settlement charges outside a 联防.
@@ -120,59 +143,6 @@ export function battleOverSfx(cost, uniteLoss = null) {
   if (loss == null) return null;
   if (loss > 0) return 'battleOverReduce';
   return cost.unite ? 'battleOverNoReduce' : 'battleOverNormal';
-}
-
-/**
- * The official round result dialog for the viewer's own LP charge `loss`: 「作战结束」 + 「全员无伤！」 (mint) at 0, else
- * 「生命值减少 −N」 (red).
- * @param {number} loss
- * @returns {{ title: string, micro: string, tone: string, sub: string, duration: number }}
- */
-export function roundResultBox(loss) {
-  const n = Math.trunc(Number(loss) || 0);
-  // 六.E: 时间机器 turns a round's charge into a gain; the official dialog has 「生命值增加 +N」 for it
-  if (n < 0) return { title: t('作战结束'), micro: 'BATTLE OVER', tone: 'mint', sub: t('生命值增加 +{n}', { n: -n }), duration: RESULT_BOX_MS };
-  return n === 0
-    ? { title: t('作战结束'), micro: 'BATTLE OVER', tone: 'mint', sub: t('全员无伤！'), duration: RESULT_BOX_MS }
-    : { title: t('作战结束'), micro: 'BATTLE OVER', tone: 'red', sub: t('生命值减少 −{n}', { n }), duration: RESULT_BOX_MS };
-}
-
-/**
- * The result box of a round whose 联防 resolved: the same official dialog, its number the authority's charge for the
- * viewer (m.public.uniteResult.losses — in a 联防 a leaker pays for the survivors, not for its own battle's leaks, so the
- * client cannot work it out). The official words only, and only when they are true:
- *   生命值减少 −N  the round charged the viewer N (red);
- *   全员无伤！     nothing got through (`through` 0): nobody paid, true for every participant (mint);
- *   title alone   the 联防 leaked but the viewer was not charged (a helper, a spared leaker — 全员无伤！ would claim the
- *                 teammate who paid was unharmed too, and the official dialog has no other line; orange). Also the
- *                 reading of a view without `losses`, which never falls back to the own battle's leaks.
- * A viewer `losses` does not list — a spectator seat, a player eliminated before the round — gets no box, as in a
- * round without 联防, where a viewer without a battle gets none (and no sound) [ASSUMED].
- * @param {{ through?: number, losses?: Record<string, number> } | null | undefined} res m.public.uniteResult
- * @param {string|null|undefined} selfId the viewer's playerId
- * @returns {{ title: string, micro: string, tone: string, sub: string, duration: number } | null} null: no 联防 resolved, or not in the round
- */
-export function uniteResultBox(res, selfId) {
-  const through = Number(res?.through);
-  if (!isObj(res) || !Number.isFinite(through) || through < 0) return null;
-  const losses = isObj(res.losses) ? res.losses : null;
-  if (losses && (selfId == null || !Object.hasOwn(losses, selfId))) return null;
-  const raw = losses ? Number(losses[selfId]) : NaN;
-  // 六.E: a negative loss is 时间机器's gain, not 0 — keep the sign for roundResultBox
-  const loss = Number.isFinite(raw) ? Math.trunc(raw) : null;
-  if (loss != null && loss !== 0) return roundResultBox(loss);
-  if (loss != null && through === 0) return roundResultBox(0);
-  return { title: t('作战结束'), micro: 'BATTLE OVER', tone: 'orange', sub: '', duration: RESULT_BOX_MS };
-}
-
-/**
- * The result box of a round without 联防: the own battle's cost as kept while it ran (`ownRoundLoss`; the live pending
- * value is 0 again by the time SETTLE renders). null without a battle seen this round.
- * @param {{ leaks?: number, cap?: number } | null | undefined} cost
- */
-export function battleResultBox(cost) {
-  const loss = ownRoundLoss(cost);
-  return loss == null ? null : roundResultBox(loss);
 }
 
 /** Label of the prep capsule ("休息一下" in the original). */

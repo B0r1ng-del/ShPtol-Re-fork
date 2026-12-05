@@ -106,9 +106,9 @@ test('VersionTag: another version\'s name; nothing for 第二期下半 or an unk
   assert.equal(VersionTag({ version: null }), null);
   assert.equal(VersionTag({ room: { code: 'A' } }), null);
   assert.equal(VersionTag({ version: 'zzz' }), null);
-  const tag = VersionTag({ room: { version: 'act1autochess@V1_1' } });
-  assert.equal(textOf(tag), '第一期上半');
-  assert.equal(tag.props['data-version'], 'act1autochess@V1_1');
+  const tag = VersionTag({ room: { version: 'act2autochess@V2_1' } });
+  assert.equal(textOf(tag), '第二期上半');
+  assert.equal(tag.props['data-version'], 'act2autochess@V2_1');
 });
 
 test('the room screen: the strip between the 观战席 and the footer, the version pill, the vote blocks 开始模拟, the banner, the invite', () => {

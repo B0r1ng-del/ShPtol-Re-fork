@@ -303,7 +303,9 @@ test('选择同盟方式 creates the room at once for BOTH co-op modes; 扩展�
   assert.match(lobbySrc, /onCreate=\$\{\(\) => create\(allyMode\)\}/);
   assert.match(lobbySrc, /onCreate=\$\{\(\) => create\('solo'\)\}/);
   assert.doesNotMatch(lobbySrc, /setProtocol\('coop'\)/);
-  assert.match(lobbySrc, /<\$\{ProtocolSelect\} roomMode="solo"/, '选择模拟协议 stays before 独立模拟');
+  // ★ 协议选择面板已由 ProtocolSelect 换成 RegulationProtocol（同一入口，原生列表）；
+  //   钉旧组件名等于钉一个已删的符号，改为钉当前的渲染点。
+  assert.match(lobbySrc, /<\$\{RegulationProtocol\} roomMode="solo"/, '选择模拟协议 stays before 独立模拟');
   // `-X theirs` had folded the two cases into `m === 'solo' || m === 'ultimate'`, which skipped 选择同盟方式 for 扩展模拟
   assert.match(lobbySrc, /if \(m === 'solo'\) \{ setProtoOpen\(m\); return; \}/);
   assert.match(lobbySrc, /setAllyMode\(m\); setAllyOpen\(true\);/);
@@ -653,15 +655,19 @@ test('official versions (DESIGN §35.23): the cards of the version shown, the wa
 test('统计数据 replay wait (screens/stats.js ReplayWait): 返回统计 always, 重试 for a failed set outside a room, the line of each case', () => {
   const byId = (tree, id) => find(tree, (x) => x.props?.['data-testid'] === id);
   const back = [];
-  const base = { version: 'act1autochess', otherInRoom: false, offered: true, failed: false, inRoom: false, onBack: () => back.push(1) };
+  // ★ 原先用 act1autochess（第一期下半）。第一期已从注册表删除（本轮：只保留 第二期下半 / 第二期上半 / 规程·序列Ⅰ），
+  //   versionLabel 对不认识的 id 会退回 id 本身，所以这些断言必须挂在**现存的**版本上 —— 这里用 第二期上半。
+  const OLD = 'act2autochess@V2_1';
+  const OLD_LABEL = '第二期上半';
+  const base = { version: OLD, otherInRoom: false, offered: true, failed: false, inRoom: false, onBack: () => back.push(1) };
   const loading = ReplayWait(base);
   assert.equal(find(loading, (x) => x.type?.name === 'Spinner').length, 1, 'a spinner while the version loads');
-  assert.ok(textOf(loading).includes('正在载入「第一期下半」的数据…'), textOf(loading));
+  assert.ok(textOf(loading).includes(`正在载入「${OLD_LABEL}」的数据…`), textOf(loading));
   assert.equal(byId(loading, 'stats-replay-retry').length, 0);
   byId(loading, 'stats-replay-back')[0].props.onClick();
   assert.deepEqual(back, [1], '返回统计');
   const unoffered = ReplayWait({ ...base, offered: false });
-  assert.ok(textOf(unoffered).includes('这台服务器没有提供「第一期下半」，不能回看该局结算'));
+  assert.ok(textOf(unoffered).includes(`这台服务器没有提供「${OLD_LABEL}」，不能回看该局结算`));
   assert.equal(find(unoffered, (x) => x.type?.name === 'Spinner').length, 0);
   assert.equal(byId(unoffered, 'stats-replay-back').length, 1);
   const failed = ReplayWait({ ...base, failed: true });
@@ -669,14 +675,18 @@ test('统计数据 replay wait (screens/stats.js ReplayWait): 返回统计 alway
   assert.equal(byId(failed, 'stats-replay-retry').length, 1, '重试 outside a room');
   assert.equal(byId(ReplayWait({ ...base, failed: true, inRoom: true }), 'stats-replay-retry').length, 0, 'no 重试 in a room (the room decides)');
   const room = ReplayWait({ ...base, otherInRoom: true, inRoom: true });
-  assert.ok(textOf(room).includes('同盟中的数据由房间的版本决定，离开同盟后才能回看「第一期下半」的结算'));
+  assert.ok(textOf(room).includes(`同盟中的数据由房间的版本决定，离开同盟后才能回看「${OLD_LABEL}」的结算`));
   assert.equal(byId(room, 'stats-replay-back').length, 1);
 });
 
 test('卫戍成就 (screens/stats.js BondAchievement): a peak of another version shows its alliance, never its lineup drawn with the data on screen', () => {
-  // 第一期下半's chess_char_1_02_a is 讯使; on 第二期下半's data the same id is 角峰 (and its items are other items)
+  // 第二期上半's chess_char_1_02_a is 讯使; on 第二期下半's data the same id is 角峰 (and its items are other items)。
+  // ★ 这里原来挂 act1autochess（第一期下半）—— 第一期已从注册表删除，versionLabel 会退回 id 本身。
+  //   改用**现存**的另一版本 第二期上半：两版数据确实不同，断言仍然是「不拿屏上的数据画别人那一局」。
+  const OTHER = 'act2autochess@V2_1';
+  const OTHER_LABEL = '第二期上半';
   const peak = {
-    record: { id: 'r1', version: 'act1autochess' },
+    record: { id: 'r1', version: OTHER },
     player: { lineup: [{ id: 'chess_char_1_02_a', tier: 1, items: ['chess_item_1_02_e_a'] }], bonds: [{ bondId: 'yanShip', active: true, layers: 12 }] },
     bond: { bondId: 'yanShip', layers: 12 },
   };
@@ -687,10 +697,10 @@ test('卫戍成就 (screens/stats.js BondAchievement): a peak of another version
   assert.equal(ops(other).length, 0, 'no operator of the lineup is drawn');
   const line = find(other, (x) => x.props?.['data-testid'] === 'achievement-other-version');
   assert.equal(line.length, 1);
-  assert.ok(textOf(line).includes('切换到「第一期下半」查看'), textOf(line));
+  assert.ok(textOf(line).includes(`切换到「${OTHER_LABEL}」查看`), textOf(line));
   assert.ok(find(other, (x) => x.type?.name === 'BondGlyph' && x.props.bondId === 'yanShip').length >= 1, 'the alliance stays');
   // the same version: the lineup is drawn (and nothing of another version's line)
-  const firstData = { ...gd, config: { version: { id: 'act1autochess' } } };
+  const firstData = { ...gd, config: { version: { id: OTHER } } };
   const same = BondAchievement({ peak, gd: firstData });
   assert.equal(ops(same).length, 1);
   assert.equal(find(same, (x) => x.props?.['data-testid'] === 'achievement-other-version').length, 0);

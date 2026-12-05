@@ -106,15 +106,15 @@ test('a mode with an empty inactive set returns null, and those bonds stay in co
   assert.equal(bondList(open, bonds).some((x) => x.off), false);
 });
 
-// Pins the shipped value, not the mechanism: the owner's 2026-11-25 ruling set the 标准模拟 records'
-// inactiveBondIds to [] (the 本局禁用 list moved into the in-match 「确认本局信息」 screen), so a future edit that
-// puts the v024 ten back into data/config.json is a regression this test must catch. The tests above cover the
-// mechanism itself through an explicit fixture that does not depend on this value.
-test('标准模拟 ships inactiveBondIds: [] (the 2026-11-25 ruling) — the ban list is not read from the mode record', () => {
+// Pins the shipped value aligned with upstream: 标准模拟 records ship the ten inactiveBondIds.
+test('标准模拟 ships upstream inactiveBondIds', () => {
+  const expected = ['lateranoShip', 'egirShip', 'kazimierzShip', 'skillfulShip', 'arcaneShip', 'miraShip', 'investShip', 'raidShip', 'soloShip', 'suntShip'];
   for (const modeId of ['mode_single_funny', 'mode_multi_funny']) {
-    assert.deepEqual(DATA.config.modes[modeId].inactiveBondIds, [], modeId);
+    assert.deepEqual(DATA.config.modes[modeId].inactiveBondIds, expected, modeId);
     const gd = new GameData(DATA, modeId);
-    assert.equal(gd.modeInactiveBonds.size, 0, `${modeId}: nothing is switched off`);
-    assert.equal(offBondCounts(gd, state({ board: [piece(RAIDER[0])], hand: [piece(INVESTOR[0])] })), null);
+    assert.equal(gd.modeInactiveBonds.size, expected.length, `${modeId}: ten bonds switched off`);
+    const counts = offBondCounts(gd, state({ board: [piece(RAIDER[0])], hand: [piece(INVESTOR[0])] }));
+    assert.equal(counts.raidShip.count, 1);
+    assert.equal(counts.investShip.count, 1);
   }
 });

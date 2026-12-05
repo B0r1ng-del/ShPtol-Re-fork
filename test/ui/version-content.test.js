@@ -66,47 +66,47 @@ function serve(sets, { flip = null } = {}) {
   return { fetchFn, seen };
 }
 
-const V1 = versionServed('act1autochess', 'act1autochess');
+const V1 = versionServed('act3autochess@V3_1', 'act3autochess-v3_1');
 const V21 = versionServed('act2autochess@V2_1', 'act2autochess-v2_1');
 
 describe('loadVersionSet (protocol §3)', () => {
   test('a version set: every file and the bounds by their bytes, the manifest against the cs and the version', async () => {
     const { fetchFn, seen } = serve([V1]);
     const progress = [];
-    const set = await loadVersionSet(V1.cs, 'act1autochess', { fetch: fetchFn, wait: noWait, onProgress: (a, b) => progress.push([a, b]) });
-    assert.equal(set.version, 'act1autochess');
-    assert.equal(set.values.get('config').version.id, 'act1autochess');
+    const set = await loadVersionSet(V1.cs, 'act3autochess@V3_1', { fetch: fetchFn, wait: noWait, onProgress: (a, b) => progress.push([a, b]) });
+    assert.equal(set.version, 'act3autochess@V3_1');
+    assert.equal(set.values.get('config').version.id, 'act3autochess@V3_1');
     assert.equal(set.bounds.v, 1);
     assert.deepEqual([set.scripts, set.canSim, set.nativeVerified], [[], true, false]);
-    assert.ok(seen.every((u) => u.startsWith('/data/versions/act1autochess/') || u.startsWith(`/cs/${V1.cs.slice(0, 16)}/`)), seen.join(' '));
+    assert.ok(seen.every((u) => u.startsWith('/data/versions/act3autochess-v3_1/') || u.startsWith(`/cs/${V1.cs.slice(0, 16)}/`)), seen.join(' '));
     const [loaded, total] = progress[progress.length - 1];
     assert.ok(total > 1000 && loaded === total);
   });
 
   test('refused: a changed byte, an address outside the version, another version or cs, plugins, a bounds address elsewhere', async () => {
     const chessUrl = [...V1.bodies.keys()].find((u) => u.includes('/chess.json'));
-    await assert.rejects(loadVersionSet(V1.cs, 'act1autochess', { fetch: serve([V1], { flip: chessUrl }).fetchFn, wait: noWait }), /do not hash/);
-    await assert.rejects(loadVersionSet(V1.cs, 'act1autochess', { fetch: serve([V1], { flip: `/cs/${V1.cs.slice(0, 16)}/bounds/official.json` }).fetchFn, wait: noWait }), /do not hash/);
+    await assert.rejects(loadVersionSet(V1.cs, 'act3autochess@V3_1', { fetch: serve([V1], { flip: chessUrl }).fetchFn, wait: noWait }), /do not hash/);
+    await assert.rejects(loadVersionSet(V1.cs, 'act3autochess@V3_1', { fetch: serve([V1], { flip: `/cs/${V1.cs.slice(0, 16)}/bounds/official.json` }).fetchFn, wait: noWait }), /do not hash/);
     // the manifest of another version (the same cs asked as V1_1): refused before any data file
-    await assert.rejects(loadVersionSet(V1.cs, 'act1autochess@V1_1', { fetch: serve([V1]).fetchFn, wait: noWait }), /not that version/);
+    await assert.rejects(loadVersionSet(V1.cs, 'act2autochess@V2_1', { fetch: serve([V1]).fetchFn, wait: noWait }), /not that version/);
     await assert.rejects(loadVersionSet(V1.cs, 'act2autochess', { fetch: serve([V1]).fetchFn, wait: noWait }), /not another official version/);
     // a manifest that names another cs
-    const otherCs = versionServed('act1autochess', 'act1autochess', { edit: (i) => ({ ...i, cs: 'ab'.repeat(32) }) });
-    await assert.rejects(loadVersionSet(otherCs.cs, 'act1autochess', { fetch: serve([otherCs]).fetchFn, wait: noWait }), /not that version/);
+    const otherCs = versionServed('act3autochess@V3_1', 'act3autochess-v3_1', { edit: (i) => ({ ...i, cs: 'ab'.repeat(32) }) });
+    await assert.rejects(loadVersionSet(otherCs.cs, 'act3autochess@V3_1', { fetch: serve([otherCs]).fetchFn, wait: noWait }), /not that version/);
     // a data file of the default data (or another version's folder): outside the version's own
-    const moved = versionServed('act1autochess', 'act1autochess', { edit: (i) => ({ ...i, data: { ...i.data, chess: { ...i.data.chess, url: '/data/chess.json' } } }) });
-    await assert.rejects(loadVersionSet(moved.cs, 'act1autochess', { fetch: serve([moved]).fetchFn, wait: noWait }), /outside the version/);
-    const sibling = versionServed('act1autochess', 'act1autochess', { edit: (i) => ({ ...i, data: { ...i.data, chess: { ...i.data.chess, url: '/data/versions/act1autochess-v1_1/chess.json' } } }) });
-    await assert.rejects(loadVersionSet(sibling.cs, 'act1autochess', { fetch: serve([sibling]).fetchFn, wait: noWait }), /outside the version/);
-    const dots = versionServed('act1autochess', 'act1autochess', { edit: (i) => ({ ...i, data: { ...i.data, chess: { ...i.data.chess, url: '/data/versions/act1autochess/../chess.json' } } }) });
-    await assert.rejects(loadVersionSet(dots.cs, 'act1autochess', { fetch: serve([dots]).fetchFn, wait: noWait }), /outside the version/);
-    const plugged = versionServed('act1autochess', 'act1autochess', { edit: (i) => ({ ...i, plugins: [{ id: 'x', version: '1.0.0', files: {} }] }) });
-    await assert.rejects(loadVersionSet(plugged.cs, 'act1autochess', { fetch: serve([plugged]).fetchFn, wait: noWait }), /plugins or settings/);
-    const bounds = versionServed('act1autochess', 'act1autochess', { edit: (i) => ({ ...i, bounds: { official: { ...i.bounds.official, url: '/data/bounds.json' } } }) });
-    await assert.rejects(loadVersionSet(bounds.cs, 'act1autochess', { fetch: serve([bounds]).fetchFn, wait: noWait }), /bounds/);
+    const moved = versionServed('act3autochess@V3_1', 'act3autochess-v3_1', { edit: (i) => ({ ...i, data: { ...i.data, chess: { ...i.data.chess, url: '/data/chess.json' } } }) });
+    await assert.rejects(loadVersionSet(moved.cs, 'act3autochess@V3_1', { fetch: serve([moved]).fetchFn, wait: noWait }), /outside the version/);
+    const sibling = versionServed('act3autochess@V3_1', 'act3autochess-v3_1', { edit: (i) => ({ ...i, data: { ...i.data, chess: { ...i.data.chess, url: '/data/versions/act2autochess-v2_1/chess.json' } } }) });
+    await assert.rejects(loadVersionSet(sibling.cs, 'act3autochess@V3_1', { fetch: serve([sibling]).fetchFn, wait: noWait }), /outside the version/);
+    const dots = versionServed('act3autochess@V3_1', 'act3autochess-v3_1', { edit: (i) => ({ ...i, data: { ...i.data, chess: { ...i.data.chess, url: '/data/versions/act3autochess-v3_1/../chess.json' } } }) });
+    await assert.rejects(loadVersionSet(dots.cs, 'act3autochess@V3_1', { fetch: serve([dots]).fetchFn, wait: noWait }), /outside the version/);
+    const plugged = versionServed('act3autochess@V3_1', 'act3autochess-v3_1', { edit: (i) => ({ ...i, plugins: [{ id: 'x', version: '1.0.0', files: {} }] }) });
+    await assert.rejects(loadVersionSet(plugged.cs, 'act3autochess@V3_1', { fetch: serve([plugged]).fetchFn, wait: noWait }), /plugins or settings/);
+    const bounds = versionServed('act3autochess@V3_1', 'act3autochess-v3_1', { edit: (i) => ({ ...i, bounds: { official: { ...i.bounds.official, url: '/data/bounds.json' } } }) });
+    await assert.rejects(loadVersionSet(bounds.cs, 'act3autochess@V3_1', { fetch: serve([bounds]).fetchFn, wait: noWait }), /bounds/);
     // a composition that does not hash to the cs (a file entry's hash rewritten)
-    const rehashed = versionServed('act1autochess', 'act1autochess', { edit: (i) => ({ ...i, data: { ...i.data, bonds: { ...i.data.bonds, sha256: 'cd'.repeat(32) } } }) });
-    await assert.rejects(loadVersionSet(rehashed.cs, 'act1autochess', { fetch: serve([rehashed]).fetchFn, wait: noWait }), /does not hash/);
+    const rehashed = versionServed('act3autochess@V3_1', 'act3autochess-v3_1', { edit: (i) => ({ ...i, data: { ...i.data, bonds: { ...i.data.bonds, sha256: 'cd'.repeat(32) } } }) });
+    await assert.rejects(loadVersionSet(rehashed.cs, 'act3autochess@V3_1', { fetch: serve([rehashed]).fetchFn, wait: noWait }), /does not hash/);
   });
 });
 
@@ -129,16 +129,16 @@ describe('installContentSet with official versions', () => {
       await tick();
       assert.equal(contentSet.get().status, 'idle', 'the server\'s default: nothing to load');
       // the lobby switch: this browser's choice
-      store.set({ lobbyVersion: 'act1autochess' });
-      assert.deepEqual([contentSet.get().kind, contentSet.get().version, contentSet.get().status], ['version', 'act1autochess', 'loading']);
+      store.set({ lobbyVersion: 'act3autochess@V3_1' });
+      assert.deepEqual([contentSet.get().kind, contentSet.get().version, contentSet.get().status], ['version', 'act3autochess@V3_1', 'loading']);
       await until(() => contentSet.get().status === 'ready', 'V1 loaded');
-      assert.equal(data.get('config').version.id, 'act1autochess', 'every screen reads 第一期下半');
-      assert.equal(pageVersion(), 'act1autochess');
+      assert.equal(data.get('config').version.id, 'act3autochess@V3_1', 'every screen reads 第一期下半');
+      assert.equal(pageVersion(), 'act3autochess@V3_1');
       assert.equal(requests.length, 0, 'the lobby tells no room');
       // join a room of 第二期上半: V1 stays on screen until V2_1 is checked
       store.set({ room: versionRoom(V21) });
       assert.equal(contentSet.get().status, 'loading');
-      assert.equal(data.get('config').version.id, 'act1autochess', 'no 第二期下半 in between');
+      assert.equal(data.get('config').version.id, 'act3autochess@V3_1', 'no 第二期下半 in between');
       await until(() => contentSet.get().status === 'ready', 'V2_1 loaded');
       assert.equal(data.get('config').version.id, 'act2autochess@V2_1');
       await until(() => requests.length === 1, 'told');
@@ -156,7 +156,7 @@ describe('installContentSet with official versions', () => {
       const before = seen.length;
       store.set({ room: null });
       assert.equal(contentSet.get().status, 'ready');
-      assert.equal(data.get('config').version.id, 'act1autochess');
+      assert.equal(data.get('config').version.id, 'act3autochess@V3_1');
       assert.equal(seen.length, before, 'nothing downloaded again');
       assert.equal(requests.length, 2, 'nothing told from the lobby');
       // back to the default: the server's files
@@ -182,7 +182,7 @@ describe('installContentSet with official versions', () => {
     const net = { request: async (t, fields) => { requests.push({ t, ...fields }); return { t: 'ok' }; } };
     const stop = installContentSet({ store, data, net, fetch: serve([V1, set]).fetchFn, toast: () => {}, wait: noWait });
     try {
-      store.set({ me: { playerId: 'p1', name: 'A', token: null }, versions: sanitizeVersions([{ ...V1.entry }]), lobbyVersion: 'act1autochess' });
+      store.set({ me: { playerId: 'p1', name: 'A', token: null }, versions: sanitizeVersions([{ ...V1.entry }]), lobbyVersion: 'act3autochess@V3_1' });
       await until(() => contentSet.get().status === 'ready' && contentSet.get().kind === 'version', 'V1 loaded');
       store.set({ room: { code: 'WXYZ', mode: 'coop', hostId: 'p1', seats: [{ seat: 0, playerId: 'p1', content: 'loading' }], content: { cs, vanilla: false, plugins: [{ id: 'demo', version: '1.0.0', class: 'content' }] } } });
       assert.equal(contentSet.get().kind, 'plugins');
@@ -194,7 +194,7 @@ describe('installContentSet with official versions', () => {
       assert.deepEqual(requests[0], { t: 'room.contentReady', cs });
       store.set({ room: null });
       assert.deepEqual([contentSet.get().kind, contentSet.get().status], ['version', 'ready'], 'the lobby\'s version again (kept)');
-      assert.equal(data.get('config').version.id, 'act1autochess');
+      assert.equal(data.get('config').version.id, 'act3autochess@V3_1');
     } finally { stop(); }
   });
 
@@ -221,7 +221,7 @@ describe('installContentSet with official versions', () => {
     const requests = [];
     const toasts = [];
     const net = { request: async (t, fields) => { requests.push({ t, ...fields }); return { t: 'ok' }; } };
-    const bad = versionServed('act1autochess@V1_1', 'act1autochess-v1_1');
+    const bad = versionServed('act2autochess@V2_1', 'act2autochess-v2_1', { app: '0.3.2-fail-test' });
     const chessUrl = [...bad.bodies.keys()].find((u) => u.includes('/chess.json'));
     let broken = true;
     const fetchFn = async (url) => (broken ? serve([bad], { flip: chessUrl }) : serve([bad])).fetchFn(url);
@@ -241,7 +241,7 @@ describe('installContentSet with official versions', () => {
       broken = false;
       retryContentSet();
       await until(() => contentSet.get().status === 'ready', 'loaded on retry');
-      assert.equal(data.get('config').version.id, 'act1autochess@V1_1');
+      assert.equal(data.get('config').version.id, 'act2autochess@V2_1');
     } finally { stop(); }
   });
 
@@ -252,7 +252,7 @@ describe('installContentSet with official versions', () => {
     const stop = installContentSet({ store, data, net: null, fetch: serve([V1]).fetchFn, toast: () => {}, wait: noWait });
     try {
       await data.setLocale('en');
-      store.set({ versions: sanitizeVersions([{ ...V1.entry }]), lobbyVersion: 'act1autochess' });
+      store.set({ versions: sanitizeVersions([{ ...V1.entry }]), lobbyVersion: 'act3autochess@V3_1' });
       await until(() => contentSet.get().status === 'ready', 'V1 loaded');
       const raw = data.getRaw('chess');
       assert.equal(data.get('chess'), raw, 'no overlay of the language folder over another version\'s records');

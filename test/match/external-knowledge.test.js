@@ -38,10 +38,10 @@ test('knowledge is immutable, cached, content-addressed, language-aware and inde
 test('another official version\'s data names it (gameVersion, DESIGN §35.23); the default pack has no such key', () => {
   const a = knowledgePack(DATA, opts);
   assert.equal(Object.hasOwn(a, 'gameVersion'), false);
-  const v = knowledgePack(getVersionData('act1autochess'), opts);
-  assert.equal(v.gameVersion, 'act1autochess');
+  const v = knowledgePack(getVersionData('act3autochess@V3_1'), opts);
+  assert.equal(v.gameVersion, 'act3autochess@V3_1');
   assert.notEqual(v.version, a.version);
-  assert.ok(v.bonds.length === 18, '第一期\'s 18 bonds');
+  assert.ok(v.bonds.length === 26, '规程的 26 个盟约');
 });
 
 test('active plugin records and offer cards are included; stale translations cannot mask plugin edits', () => {

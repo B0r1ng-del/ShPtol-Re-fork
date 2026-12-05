@@ -447,9 +447,8 @@
   position: absolute;
   z-index: -1;
   inset: min(-2px, calc(-4 * var(--sw-pc))) 0 min(-6px, calc(-10 * var(--sw-pc)));
-  border: 0 solid transparent;
-  border-width: 0 clamp(9px, calc(21 * var(--sw-pc)), 21px);
-  border-image: url('/assets/ui/native-reports/img_tab_selected.png') 0 18 fill;
+  background: rgba(16, 20, 19, .92);
+  border: 1px solid rgba(255, 255, 255, .2);
   filter: drop-shadow(0 clamp(4px, calc(11 * var(--sw-pc)), 11px) clamp(5px, calc(13 * var(--sw-pc)), 13px) #0d1c20a8);
   content: '';
   pointer-events: none;

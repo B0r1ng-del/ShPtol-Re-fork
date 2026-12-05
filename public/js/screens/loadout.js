@@ -65,7 +65,8 @@ import { cultivationCharIds } from '../../../shared/protocol.js';
 import { setOwned, notOwnedCount, serializeOwnership, parseOwnershipImport, OWNERSHIP_IMPORT_MAX_BYTES } from '../ui/ownershipModel.js';
 import { OwnershipPanel, useOwnershipRoster } from './ownership.js';
 import { DiyCandidatesPanel, diyData } from './diy.js';
-import { DIY_DRAFT_TIERS, diyDraftSlots, normalizeDiyCandidates } from '../../../shared/diyDraft.js';
+import { DIY_DRAFT_TIERS, normalizeDiyCandidates } from '../../../shared/diyDraft.js';
+import { diySlot, diySlotIds } from '../../../shared/diy.js';
 import { PresetPanel } from '../ui/presetPanel.js';
 import { CodexButton } from '../ui/codex.js';
 import { readPresets } from '../ui/presets.js';
@@ -1044,7 +1045,7 @@ function LoadoutScreen({ st, leaving }) {
   const diyRows = useMemo(() => {
     const d = diyData();
     const candidates = st.diyCandidates ?? Object.fromEntries(DIY_DRAFT_TIERS.map(tier => [
-      tier, diyDraftSlots(d, tier).map(id => st.diy[id]).filter(Boolean),
+      tier, diySlotIds(d).filter(id => diySlot(id, d)?.tier === tier).map(id => st.diy[id]).filter(Boolean),
     ]));
     return normalizeDiyCandidates(candidates, d, st.diyKitted);
   }, [chessData, data.get('backups'), st.diyCandidates, st.diy, st.diyKitted]);

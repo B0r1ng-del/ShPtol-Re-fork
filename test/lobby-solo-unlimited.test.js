@@ -14,16 +14,26 @@ import { validateC2S } from '../shared/protocol.js';
 import { DEFAULT_VERSION, VERSIONS, versionById } from '../shared/versions.js';
 
 const VANILLA = 'a0'.repeat(32);
-const CS = { 'act2autochess@V2_1': 'b1'.repeat(32), act1autochess: 'c1'.repeat(32), 'act1autochess@V1_1': 'd1'.repeat(32) };
+const CS = { 'act2autochess@V2_1': 'b1'.repeat(32), 'act3autochess@V3_1': 'c1'.repeat(32) };
 const ALL = VERSIONS.map((v) => v.id);
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };
-const V1 = 'act1autochess';
-const V1_1 = 'act1autochess@V1_1';
+const V_TIMED = 'act3autochess@V3_1';
 const V2_1 = 'act2autochess@V2_1';
 
 function versionStub() {
   const ids = ALL;
-  const data = (id) => (id === DEFAULT_VERSION ? getData() : getVersionData(id));
+  const timedCache = new Map();
+  const data = (id) => {
+    if (id === DEFAULT_VERSION) return getData();
+    const base = getVersionData(id);
+    if (id !== V_TIMED) return base;
+    if (!timedCache.has(id)) {
+      const cfg = structuredClone(base.config);
+      cfg.version = { ...(cfg.version || {}), rules: { ...(cfg.version?.rules || {}), soloTimed: true } };
+      timedCache.set(id, { ...base, config: cfg });
+    }
+    return timedCache.get(id);
+  };
   return {
     ids, defaultId: DEFAULT_VERSION, nonDefault: ids.filter((id) => id !== DEFAULT_VERSION),
     isEnabled: (id) => ids.includes(id),
@@ -84,13 +94,13 @@ test('protocol: room.create may carry soloUnlimited, room.setSoloUnlimited takes
 test('create stores soloUnlimited only for a timed solo, and room.state omits it otherwise', () => {
   const h = harness();
   const host = h.player('Host');
-  ok(h.lobby.create(host, { mode: 'solo', version: V1, soloUnlimited: true }));
+  ok(h.lobby.create(host, { mode: 'solo', version: V_TIMED, soloUnlimited: true }));
   assert.equal(h.state(host).soloUnlimited, true);
-  assert.equal(h.state(host).version, V1);
+  assert.equal(h.state(host).version, V_TIMED);
 
-  ok(h.lobby.create(host, { mode: 'solo', version: V1 }));
+  ok(h.lobby.create(host, { mode: 'solo', version: V_TIMED }));
   assert.equal(h.state(host).soloUnlimited, undefined);
-  ok(h.lobby.create(host, { mode: 'solo', version: V1, soloUnlimited: false }));
+  ok(h.lobby.create(host, { mode: 'solo', version: V_TIMED, soloUnlimited: false }));
   assert.equal(h.state(host).soloUnlimited, undefined);
 
   ok(h.lobby.create(host, { mode: 'solo', soloUnlimited: true }));
@@ -99,7 +109,7 @@ test('create stores soloUnlimited only for a timed solo, and room.state omits it
   ok(h.lobby.create(host, { mode: 'solo', version: V2_1, soloUnlimited: true }));
   assert.equal(h.state(host).version, V2_1);
   assert.equal(h.state(host).soloUnlimited, undefined);
-  ok(h.lobby.create(host, { mode: 'coop', version: V1, soloUnlimited: true }));
+  ok(h.lobby.create(host, { mode: 'coop', version: V_TIMED, soloUnlimited: true }));
   assert.equal(h.state(host).mode, 'coop');
   assert.equal(h.state(host).soloUnlimited, undefined);
 });
@@ -108,7 +118,7 @@ test('setSoloUnlimited: host of a timed solo only; false drops the key; a starte
   const h = harness();
   const host = h.player('Host');
   const guest = h.player('Guest');
-  ok(h.lobby.create(host, { mode: 'coop', version: V1 }));
+  ok(h.lobby.create(host, { mode: 'coop', version: V_TIMED }));
   refused(h.lobby.setSoloUnlimited(guest, { on: true }), ERR.NOT_IN_ROOM);
   ok(h.lobby.spectate(guest, { code: h.state(host).code }));
   refused(h.lobby.setSoloUnlimited(guest, { on: true }), ERR.SPECTATOR);
@@ -119,7 +129,7 @@ test('setSoloUnlimited: host of a timed solo only; false drops the key; a starte
   ok(h.lobby.create(host, { mode: 'solo' }));
   refused(h.lobby.setSoloUnlimited(host, { on: true }), ERR.BAD_TARGET);
 
-  ok(h.lobby.create(host, { mode: 'solo', version: V1 }));
+  ok(h.lobby.create(host, { mode: 'solo', version: V_TIMED }));
   ok(h.lobby.setSoloUnlimited(host, { on: true }));
   assert.equal(h.state(host).soloUnlimited, true);
   ok(h.lobby.setSoloUnlimited(host, { on: true }));
@@ -135,14 +145,12 @@ test('setSoloUnlimited: host of a timed solo only; false drops the key; a starte
   refused(h.lobby.setSoloUnlimited(host, { on: false }), ERR.ROOM_STARTED);
 });
 
-test('a version switch clears the flag off a timed solo and keeps it between the two 第一期 versions', () => {
+test('a version switch clears the flag off a timed solo when switching to an untimed version', () => {
   const h = harness();
   const host = h.player('Host');
-  ok(h.lobby.create(host, { mode: 'solo', version: V1, soloUnlimited: true }));
-  ok(h.lobby.proposeVersion(host, { version: V1_1 }));
-  assert.equal(h.state(host).version, V1_1);
+  ok(h.lobby.create(host, { mode: 'solo', version: V_TIMED, soloUnlimited: true }));
   assert.equal(h.state(host).soloUnlimited, true);
-  h.clock.t += 300; // versionProposeGapMs: the second proposal in the same instant is RATE
+  h.clock.t += 300;
   ok(h.lobby.proposeVersion(host, { version: V2_1 }));
   assert.equal(h.state(host).version, V2_1);
   assert.equal(h.state(host).soloUnlimited, undefined);
@@ -155,11 +163,11 @@ test('a version switch clears the flag off a timed solo and keeps it between the
 test('startMatch and wireOptions omit soloUnlimited unless the flag is on', () => {
   const h = harness();
   const host = h.player('Host');
-  ok(h.lobby.create(host, { mode: 'solo', version: V1 }));
+  ok(h.lobby.create(host, { mode: 'solo', version: V_TIMED }));
   const room = h.lobby.getRoom(host.roomCode);
   ok(h.lobby.contentReady(host, { cs: room.content.cs }));
   ok(h.lobby.start(host));
-  assert.equal(Rec.last.version, V1);
+  assert.equal(Rec.last.version, V_TIMED);
   assert.equal(Rec.last.soloUnlimited, undefined);
   assert.equal(wireOptions(Rec.last).soloUnlimited, undefined);
   assert.equal(wireOptions({ roomCode: 'ABCD', mode: 'solo', hostId: 'p', test: false, soloUnlimited: true }).soloUnlimited, true);

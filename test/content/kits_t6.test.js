@@ -314,7 +314,7 @@ test('余: S3 fire wall adds burn to allied arts damage crossing it and clears c
   assert.ok(blocked.length > 0, 'some enemy bullets cleared');
 });
 
-test('浊心斯卡蒂: heals as a bard, S3 = true damage in her + 海嗣 ranges, 鼓舞 +65 % of her ATK, no death from drain', () => {
+test('浊心斯卡蒂: heals as a bard, S3 = true damage in her + 海嗣 ranges, 鼓舞 +65 % of her ATK, S3 drain is lethal', () => {
   const h = battle({
     units: [
       { chessId: 'chess_char_6_04_a', row: 11, col: 4, carryState: { sp: 38 } },
@@ -339,11 +339,8 @@ test('浊心斯卡蒂: heals as a bard, S3 = true damage in her + 海嗣 ranges,
   const e1 = enemyAt(h, 'enemy_dummy'), e2 = enemyAt(h, 'enemy_dummy2');
   assert.ok(tide.some((d) => d.tgt === e1.id) && tide.some((d) => d.tgt === e2.id), 'her range + seaborn range');
   assert.ok(near(tide[0].amount, u.s.atk * u.def.skill.bb.atk_scale, 1e-3));
-  h.runUntil(() => !u.skill.active, 30);
-  assert.ok(u.alive && u.hp >= 1, 'drain is not lethal');
-  const hp0 = g.hp;
-  h.run(2);
-  assert.ok(g.hp > hp0, 'bard heal resumes after the skill');
+  h.runUntil(() => !u.skill.active, 45);
+  assert.ok(!u.alive, 'S3 drain is lethal (issue #975)');
   checkInvariants(h.b);
 });
 
@@ -354,6 +351,7 @@ test('浊心斯卡蒂: 海嗣 expires after its duration (25 s) and comes back a
   });
   const find = () => h.b.allyUnits.filter((x) => x.defId === 'token_10017_skadi2_dedant' && x.alive);
   h.step();
+  h.unit('chess_char_6_04_a').skill.sp = -1000; // keep S3 off so lethal drain does not kill her before t = 55 s
   assert.equal(find().length, 1);
   h.run(25.5);
   assert.equal(find().length, 0, 'expired');

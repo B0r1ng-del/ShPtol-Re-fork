@@ -11,7 +11,7 @@ import { applyDuckPicks } from '../../server/sim/content/bands/meta.js';
 const REG = createRegistry({ log: { warn() {}, error() {}, info() {} } });
 const BOUNTY = DATA.choices.cards.bounty.filter((c) => c.payout === 'kill' && c.enemyKey && DATA.enemies[c.enemyKey]?.stats?.motion !== 'FLY');
 
-const swapsOf = (spawns) => spawns.filter((s) => s.tag === 'duck').map((s) => `${s.actionIndex}:${s.enemyKey}:${s.routeIndex}`).sort();
+const swapsOf = (spawns) => spawns.filter((s) => s.tag === 'duck').map((s) => `${s.actionIndex}:${s.routeIndex}`).sort();
 const ownCount = (spawns) => spawns.filter((s) => s.tag !== 'bounty').reduce((n, s) => n + (s.count || 1), 0);
 
 test('#839 同盟: the four players get the same 鸭爵 swaps each round (count, units, enemies), with different bounties', () => {
@@ -34,6 +34,10 @@ test('#839 同盟: the four players get the same 鸭爵 swaps each round (count,
     hist[want.length]++;
     swapped += want.length;
     for (let i = 1; i < 4; i++) assert.deepEqual(swapsOf(lists[i]), want, `player ${i} draw ${k}`);
+    for (const l of lists) {
+      const keys = new Set(l.filter((s) => s.tag === 'duck').map((s) => s.enemyKey));
+      assert.ok(keys.size <= 1, 'a player swaps into one enemy kind');
+    }
     for (const l of lists) assert.equal(ownCount(l), ownCount(lists[0]), 'same own enemy count');
     for (const l of lists) for (const d of l.filter((s) => s.tag === 'duck')) assert.deepEqual(d.bounty, { coins: 1, ownerPlayerId: l[0].ownerPlayerId });
     // the preview (stats preview / bot rehearsal path) sees the same swaps and consumes no match stream

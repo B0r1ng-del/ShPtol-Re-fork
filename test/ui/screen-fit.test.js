@@ -62,7 +62,9 @@ describe('applyFit on <html>', () => {
 
 test('the stylesheet: the inset box and its layout root only under [data-fit]', () => {
   const css = readFileSync(path.join(ROOT, 'public/css/devices.css'), 'utf8');
-  const sec = css.slice(css.indexOf('/* ---- 5. 异形屏适配'));
+  const start = css.indexOf('/* ---- 5. 异形屏适配');
+  const end = css.indexOf('/* ---- 6.', start);
+  const sec = css.slice(start, end > start ? end : undefined);
   assert.ok(sec.length > 0 && sec.length < css.length);
   const root = sec.match(/html\[data-fit\] \{([^}]*)\}/)?.[1] || '';
   assert.match(root, /font-size: calc\(clamp\(40px, min\(calc\(\(100vw - var\(--fit-l, 0px\) - var\(--fit-r, 0px\)\) \/ 19\.2\), calc\(\(100vh - var\(--fit-t, 0px\) - var\(--fit-b, 0px\)\) \/ 10\.8\)\), 240px\) \* var\(--sp-ui, 1\)\);/);

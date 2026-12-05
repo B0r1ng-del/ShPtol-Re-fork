@@ -203,6 +203,7 @@ function onWelcome(msg) {
     testMode: msg.testMode === true,
     // the official versions the server enables (protocol §2; absent: the switch is off — versions.js)
     versions: sanitizeVersions(msg.versions),
+    maxSpectators: Number.isSafeInteger(msg.maxSpectators) ? msg.maxSpectators : null,
   });
   welcomeAt = Date.now();
 
@@ -303,7 +304,22 @@ function wireNet() {
     const known = Object.hasOwn(CLOSE_REASON, String(msg.reason)) ? CLOSE_REASON[msg.reason] : null;
     toast(known ? t(known) : typeof msg.reason === 'string' && msg.reason.length < 60 ? t('同盟已关闭：{reason}', { reason: msg.reason }) : t('同盟已关闭'), 'warn');
   });
-  net.on('m.public', (msg) => { matchAt = Date.now(); store.patch('match', { public: payload(msg) }); maybeFinishRestore(); });
+  net.on('m.public', (msg) => {
+    matchAt = Date.now();
+    const prev = store.get().match.public;
+    const pub = payload(msg);
+    const rollover = prev && (prev.round !== pub.round || prev.phase !== pub.phase);
+    store.patch('match', { public: pub, ...(rollover ? { peek: null } : {}) });
+    maybeFinishRestore();
+  });
+  net.on('m.peek', (msg) => {
+    const prev = store.get().match.peek || {};
+    if (msg.seat == null) {
+      store.patch('match', { peek: (msg.ops && typeof msg.ops === 'object') ? msg.ops : {} });
+    } else {
+      store.patch('match', { peek: { ...prev, [msg.seat]: Array.isArray(msg.ops) ? msg.ops : [] } });
+    }
+  });
   net.on('m.private', (msg) => { matchAt = Date.now(); store.patch('match', { private: payload(msg) }); });
   net.on('m.layer', (msg) => {
     const s = store.get();
@@ -675,6 +691,18 @@ async function boot() {
   const root = document.getElementById('app');
   appRoot = root;
   render(html`<${App} />`, root);
+
+  // Track genuine keyboard navigation (Tab / Arrow keys) so focus brackets never leak on mouse/touch clicks
+  // or programmatic focus restoration (e.g. closing a modal).
+  const docEl = document.documentElement;
+  const setKbd = (on) => docEl.classList.toggle('is-kbd', on);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' || (e.key && e.key.startsWith('Arrow'))) setKbd(true);
+  }, true);
+  for (const ev of ['pointerdown', 'mousedown', 'touchstart']) {
+    window.addEventListener(ev, () => setKbd(false), true);
+  }
+  window.addEventListener('blur', () => setKbd(false));
 
   const splash = document.getElementById('boot');
   if (splash) {

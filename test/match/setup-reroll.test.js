@@ -54,6 +54,7 @@ test('four humans must agree; rerolls the entire official setup and stock, prese
   const rngs = [m.rngSetup, m.rngShop, m.rngDraft, m.rngWaves, m.rngBots, m.rngMeta].map((r) => [r, r.state()]);
   const p0 = h.ps('p_0');
   assert.equal(p0.setDiy({ chess_char_5_diy1_a: { charId: 'char_017_huang', skillIndex: 0 } }), true);
+  p0.diyBring = ['chess_char_5_diy1_a'];
   p0.initDiyStock(new Set([...m.disabledBonds, ...m.staticInactiveBonds]));
   const settings = [p0.loadout, p0.standIns, p0.diy];
   const stock = p0.diyStock;

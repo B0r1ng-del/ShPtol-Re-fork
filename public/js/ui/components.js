@@ -2,7 +2,7 @@
 //
 // Exports: html (bound htm), Icon, Button, Panel, MicroLabel, Chevrons, HexBadge, TierChip,
 // BondDisc, SevenSeg, Countdown, Modal, confirmDialog/alertDialog + DialogHost, Tooltip +
-// TooltipLayer, ProgressBar, Tabs, Spinner, AvatarFrame, PhaseBanner, ResultDialog, PingPill, DifficultyTag,
+// TooltipLayer, ProgressBar, Tabs, Spinner, AvatarFrame, ResultDialog, PingPill, DifficultyTag,
 // DifficultyIcon, TextField, UiHosts (mount once: dialogs + tooltips), useTicker, secondsLeft/hasDeadline,
 // roman(), doctorNo().
 //
@@ -713,6 +713,20 @@ export function Modal({ open, title, micro, tone = 'mint', onClose, actions, wid
     const host = el.closest('.screen') || document.body;
     if (el.parentNode !== host) host.appendChild(el);
   };
+  // ★★ 2026-12-03（用户报「点击准备就绪后关不掉」）：搬走之后必须自己回收。
+  //
+  //   mountVeil 把浮层 appendChild 到了 .screen / body —— 那一刻它已经不在 preact 的
+  //   宿主子树里了。DialogHost 清空队列返回 null 时，preact 只删自己建的那层包装 div，
+  //   body 上的 .modal 成了孤魂：队列空了、DOM 还在，于是「点准备就绪」关不掉，
+  //   取消 / Escape 一样关不掉（实测点 4 次、按 Escape 都不消失）。
+  //
+  //   这里在卸载清理里把它移走 —— 只移「还连着的自己那一个」，不碰别人。
+  useLayoutEffect(() => {
+    const el = veilRef.current;
+    return () => {
+      if (el && el.isConnected && el.parentNode) el.parentNode.removeChild(el);
+    };
+  }, []);
   return html`<div ref=${mountVeil} class=${cx('modal', veilClass, leaving && 'is-leaving')} role="presentation"
       onMouseDown=${(e) => { if (closeOnBackdrop && e.target === e.currentTarget && onClose) onClose(); }}>
     <div ref=${boxRef} class=${cx('modal__box', 'brackets', `modal__box--${tone}`, cls, leaving && 'is-leaving')} role="dialog" aria-modal="true" tabindex="-1"
@@ -1144,70 +1158,9 @@ export function AvatarFrame({ name = '', src, size = 'md', seat = 0, host, bot, 
   </div>`;
 }
 
-// ---- PhaseBanner -------------------------------------------------------------------------------
-
-/**
- * Chevron phase banner (full-width strip that wipes in horizontally).
- * @param {{ title: any, sub?: any, micro?: string, tone?: 'mint'|'orange'|'red'|'gold'|'ice', mode?: 'overlay'|'inline',
- *   duration?: number, onDone?: Function, class?: string }} props
- *   mode 'overlay' = fixed over the screen; duration (ms) > 0 auto-hides then calls onDone. Re-key to replay.
- */
-export function PhaseBanner({ title, sub, micro, tone = 'mint', mode = 'inline', duration = 0, onDone, class: cls }) {
-  const [leaving, setLeaving] = useState(false);
-  const [gone, setGone] = useState(false);
-  useEffect(() => {
-    if (!(duration > 0)) return undefined;
-    const t1 = setTimeout(() => setLeaving(true), duration);
-    const t2 = setTimeout(() => { setGone(true); onDone?.(); }, duration + 260);
-    return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, [duration]);
-  if (gone) return null;
-  return html`<div class=${cx('pbanner', `pbanner--${tone}`, `pbanner--${mode}`, leaving && 'is-leaving', cls)} role="status" aria-live="polite">
-    <div class="pbanner__band">
-      <${Chevrons} count=${4} tone=${tone} class="pbanner__chev pbanner__chev--l" />
-      <div class="pbanner__text">
-        ${micro ? html`<span class="pbanner__micro">${micro}</span>` : null}
-        <span class="pbanner__title">${title}</span>
-        ${sub ? html`<span class="pbanner__sub">${sub}</span>` : null}
-      </div>
-      <${Chevrons} count=${4} tone=${tone} dir="left" class="pbanner__chev pbanner__chev--r" />
-    </div>
-  </div>`;
-}
-
-/**
- * The round's result box (the official round result dialog, shown at settlement; GitHub #235, PR #112 by @Convey123):
- * a centred framed plate — tone-coloured frame and corner ticks, chevrons either side of the title — that opens, holds
- * `duration` ms and closes by itself. Purely presentational: ui/gameLogic/phases.js (roundResultBox / uniteResultBox /
- * battleResultBox) picks the words, screens/game.js the moment (SETTLE). `pointer-events: none`: it never takes a click.
- * @param {{ title: any, sub?: any, micro?: string, tone?: 'mint'|'orange'|'red', duration?: number, onDone?: Function }} props
- *   duration (ms) > 0 auto-hides then calls onDone. Re-key to replay.
- */
-export function ResultDialog({ title, sub, micro, tone = 'mint', duration = 2800, onDone }) {
-  const [leaving, setLeaving] = useState(false);
-  const [gone, setGone] = useState(false);
-  useEffect(() => {
-    if (!(duration > 0)) return undefined;
-    const t1 = setTimeout(() => setLeaving(true), duration);
-    const t2 = setTimeout(() => { setGone(true); onDone?.(); }, duration + 300);
-    return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, [duration]);
-  if (gone) return null;
-  return html`<div class=${cx('rdialog', `rdialog--${tone}`, leaving && 'is-leaving')} role="status" aria-live="polite">
-    <div class="rdialog__box">
-      <span class="rdialog__tick rdialog__tick--tl"></span><span class="rdialog__tick rdialog__tick--tr"></span>
-      <span class="rdialog__tick rdialog__tick--bl"></span><span class="rdialog__tick rdialog__tick--br"></span>
-      ${micro ? html`<span class="rdialog__micro">${micro}</span>` : null}
-      <div class="rdialog__row">
-        <${Chevrons} count=${3} tone=${tone} class="rdialog__chev" />
-        <span class="rdialog__bot" aria-hidden="true"><i class="rdialog__boteye"></i></span>
-        <span class="rdialog__title">${title}</span>
-        <${Chevrons} count=${3} tone=${tone} dir="left" class="rdialog__chev" />
-      </div>
-      ${sub ? html`<span class="rdialog__sub">${sub}</span>` : null}
-    </div>
-  </div>`;
-}
+// ★ 第 183 轮：作战结束框 ResultDialog 已删除（用户：「把所有阶段交接动画都删除」）。
+//   样式在 components.css 的 .rdialog 块（一并删）。
+//   ★ Chevrons 保留：public/dev/uikit.js 的组件展示页还在用它，不是局内交接动画的一部分。
 
 // ---- domain helpers ----------------------------------------------------------------------------
 

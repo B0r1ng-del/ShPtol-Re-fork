@@ -104,6 +104,102 @@ export function nativeRectStyle(rect){
  const a=rect.m_AnchorMin,b=rect.m_AnchorMax,p=rect.m_Pivot,d=rect.m_SizeDelta,v=rect.m_AnchoredPosition,s=rect.m_LocalScale,q=rect.m_LocalRotation;
  return {position:'absolute',left:`calc(${a.x*100}% + ${v.x-p.x*d.x}px)`,top:`calc(${(1-b.y)*100}% + ${-v.y-(1-p.y)*d.y}px)`,width:`calc(${(b.x-a.x)*100}% + ${d.x}px)`,height:`calc(${(b.y-a.y)*100}% + ${d.y}px)`,transformOrigin:`${p.x*100}% ${(1-p.y)*100}%`,transform:`rotate(${-2*Math.atan2(q.z,q.w)*180/Math.PI}deg) scale(${s.x},${s.y})`};
 }
+/**
+ * 官方素材第二批（用户 2026-12-03：「shopPanel 对应收起卡升级卡刷新冻结这类，shopCard 对应能购买的
+ * 道具卡和干员卡，bondBoardIcon 对应盟约圆盘，effectChoose 对应机变阶段的界面，统一替换掉我项目里的
+ * 素材，注意大小位置」）。
+ *
+ * layouts.json 的 sprites 表把每个 image.key 指向 native-autochess/ 那批提取；这四组是同一套美术的
+ * 另一次提取（文件名 = 去掉 Unity 附加的 `_<hash>` 后缀，hash 可能是负数）。
+ *
+ * ★ 为什么是显式 key 表而不是按基名推断：
+ *   同名不同图有 11 处 —— bg_lock(181×183 vs 149×77) · level(39×9 vs 75×73) ·
+ *   repeat_line / plus / bg_black / bg_empty / frame / white_sprite 也各有尺寸冲突的条目。
+ *   按基名推断会把它们一起换掉，撑破九宫格。所以逐 key 白名单，尺寸对不上的那些根本不进来。
+ *
+ * ★ 只换 url，size 与 border 一律保留 sprites 原值 —— 布局与切片完全不动。
+ */
+const ALT_ART = {
+  "bg_black_7169025638887318277": '/assets/ui/shopCard/bg_black.png',
+  "bg_circle_6095875096763908434": '/assets/ui/effectChoose/bg_circle.png',
+  "bg_close_3075811415134508186": '/assets/ui/shopPanel/bg_close.png',
+  "bg_common_-3706588800319111545": '/assets/ui/shopCard/bg_common.png',
+  "bg_doublecheck1_4765453035718838708": '/assets/ui/shopCard/bg_doublecheck1.png',
+  "bg_doublecheck2_-1043339430800592563": '/assets/ui/shopCard/bg_doublecheck2.png',
+  "bg_empty_-2290038564038911165": '/assets/ui/shopCard/bg_empty.png',
+  "bg_grad_-3064096742525189426": '/assets/ui/effectChoose/bg_grad.png',
+  "bg_lock_-5198827683801703392": '/assets/ui/shopPanel/bg_lock.png',
+  "bg_money_2334312149433887725": '/assets/ui/shopPanel/bg_money.png',
+  "bg_open 1_3991975629902236395": '/assets/ui/shopPanel/bg_open_1.png',
+  "bg_open_shadow_1243319221607171342": '/assets/ui/shopPanel/bg_open_shadow.png',
+  "bottom_-4530005103214649747": '/assets/ui/effectChoose/bottom.png',
+  "check_arrow_9042176280085619958": '/assets/ui/shopPanel/check_arrow.png',
+  "check_frame_7745700505212455493": '/assets/ui/shopPanel/check_frame.png',
+  "check_frame_fill_-8879480233590377215": '/assets/ui/shopPanel/check_frame_fill.png',
+  "check_grad_-3060223936105715131": '/assets/ui/shopPanel/check_grad.png',
+  "close_text_shadow_1520980202863885754": '/assets/ui/shopPanel/close_text_shadow.png',
+  "cost_free_7389688761954859374": '/assets/ui/shopPanel/cost_free.png',
+  "deco_down_5017509487471858943": '/assets/ui/shopPanel/deco_down.png',
+  "deco_glow_top_2436328048106021930": '/assets/ui/effectChoose/deco_glow_top.png',
+  "deco_item_-6663946419346014424": '/assets/ui/shopCard/deco_item.png',
+  "deco_up_4366383094050272903": '/assets/ui/shopPanel/deco_up.png',
+  "frame_3666277889868928589": '/assets/ui/shopPanel/frame.png',
+  "frame_glow_-6480660521380850621": '/assets/ui/shopPanel/frame_glow.png',
+  "frame_lv1_-292340696283252949": '/assets/ui/shopCard/frame_lv1.png',
+  "frame_lv2_-5192611844669800299": '/assets/ui/shopCard/frame_lv2.png',
+  "frame_lv3_5248442197385827787": '/assets/ui/shopCard/frame_lv3.png',
+  "frame_outline_-5616513675940140610": '/assets/ui/shopCard/frame_outline.png',
+  "frozen_bg_normal_3734419271898112407": '/assets/ui/shopPanel/frozen_bg_normal.png',
+  "frozen_bg_unselect_-2254240281166818324": '/assets/ui/shopPanel/frozen_bg_unselect.png',
+  "frozen_icon2_-4877267111914090300": '/assets/ui/shopPanel/frozen_icon2.png',
+  "frozen_icon_-5805615069115059278": '/assets/ui/shopPanel/frozen_icon.png',
+  "frozen_icon_lock_1357389780045858770": '/assets/ui/shopPanel/frozen_icon_lock.png',
+  "fx_arrow_-3578520742547816582": '/assets/ui/shopPanel/fx_arrow.png',
+  "ice_matte_-8189450449652625826": '/assets/ui/shopCard/ice_matte.png',
+  "icon_6864080570263043833": '/assets/ui/shopPanel/icon.png',
+  "icon_dialog_-6150463061884829724": '/assets/ui/shopPanel/icon_dialog.png',
+  "icon_ice_1680483895993163825": '/assets/ui/shopCard/icon_ice.png',
+  "icon_item_-5424613332510878692": '/assets/ui/shopCard/icon_item.png',
+  "icon_x_5436870939738880493": '/assets/ui/shopPanel/icon_x.png',
+  "img_chess_level_1_7526199175345096522": '/assets/ui/shopCard/img_chess_level_1.png',
+  "level_-5961988705126706829": '/assets/ui/shopPanel/level.png',
+  "plus_996011750862182146": '/assets/ui/effectChoose/plus.png',
+  "refresh_bg_normal_1768902060211212910": '/assets/ui/shopPanel/refresh_bg_normal.png',
+  "refresh_icon_-6166951027225611873": '/assets/ui/shopPanel/refresh_icon.png',
+  "refresh_icon_lock_-9193139898020243441": '/assets/ui/shopPanel/refresh_icon_lock.png',
+  "shadow_2651921780413581286": '/assets/ui/shopCard/shadow.png',
+  "shadow_right_8748637217858148320": '/assets/ui/shopPanel/shadow_right.png',
+  "shadow_total_-3351850024818274914": '/assets/ui/shopPanel/shadow_total.png',
+  "spine_matte_4515269240182344148": '/assets/ui/shopPanel/spine_matte.png',
+  "square_1_-6129992598959914161": '/assets/ui/effectChoose/square_1.png',
+  "square_2_-6264217719614730101": '/assets/ui/effectChoose/square_2.png',
+  "square_fill_1_-2161335493899391943": '/assets/ui/effectChoose/square_fill_1.png',
+  "square_fill_2_8007267464237174096": '/assets/ui/effectChoose/square_fill_2.png',
+  "square_fx_1_-3964367416075115582": '/assets/ui/shopCard/square_fx_1.png',
+  "stripe_line_5184510912919292693": '/assets/ui/shopPanel/stripe_line.png',
+  "tip_glow_-3847841772279779168": '/assets/ui/effectChoose/tip_glow.png',
+  "tip_wait_8056497439599684363": '/assets/ui/effectChoose/tip_wait.png',
+  "title_8643355849715214951": '/assets/ui/effectChoose/title.png',
+  "upgrade_disable_471695275562259107": '/assets/ui/shopPanel/upgrade_disable.png',
+  "upgrade_max_-1129986631095555855": '/assets/ui/shopPanel/upgrade_max.png',
+  "white_sprite_-1625030174590121542": '/assets/ui/shopPanel/white_sprite.png',
+  "white_sprite_-419180809956115850": '/assets/ui/shopPanel/white_sprite.png',
+  "white_sprite_-6066984574354852417": '/assets/ui/shopPanel/white_sprite.png',
+  "white_sprite_2717250041795620415": '/assets/ui/shopPanel/white_sprite.png',
+  "white_sprite_3118357888061227976": '/assets/ui/shopPanel/white_sprite.png',
+};
+/**
+ * 把 sprites 条目重定向到官方第二批素材。未登记的 key 原样返回 —— 不猜、不推断。
+ * @param {{url?:string,size?:number[],border?:number[]}|null|undefined} sp
+ * @returns {object|null}
+ */
+function altArtSprite(sp){
+  const url=sp?.url;if(typeof url!=='string'||!url)return sp||null;
+  const file=url.slice(url.lastIndexOf('/')+1).replace(/\.png$/i,'');
+  // sprites 的 key 就是带 hash 的文件名去掉扩展名，直接查表。
+  const next=ALT_ART[file];
+  return next?{...sp,url:next}:sp;
+}
 /** Overrides bind live state to original node paths; all other geometry comes from the prefab. */
 export function NativeNode({node:original,m,bind=()=>null,root=false,animations}){
  if(!original)return null;
@@ -111,7 +207,7 @@ export function NativeNode({node:original,m,bind=()=>null,root=false,animations}
  const o=bind(node)||{};if(o.show===false||o.show!==true&&!node.active)return null;
  const st=root?{position:'relative',width:'100%',height:'100%'}:nativeRectStyle(node.rect);
  if(node.alpha!=null)st.opacity=node.alpha;if(node.mask)st.overflow='hidden';
- const image=node.image,sp=image&&m.sprites[image.key];
+ const image=node.image,sp=image&&altArtSprite(m.sprites[image.key]);
  let visual=null;
  if(sp&&node.maskGraphic!==false&&!o.hideImage){const color=image.color,material=image.material;const imgStyle={position:'absolute',inset:0,opacity:color?.a??1,pointerEvents:'none'};
   if(material?.imageControl){
@@ -133,6 +229,15 @@ export function NativeNode({node:original,m,bind=()=>null,root=false,animations}
    const[l,b,r,top]=sp.border;Object.assign(imgStyle,{borderStyle:'solid',borderColor:'transparent',borderWidth:`${top}px ${r}px ${b}px ${l}px`,borderImageSource:`url("${url}")`,borderImageSlice:`${top} ${r} ${b} ${l} fill`,borderImageRepeat:image.type===2?'repeat':'stretch',boxSizing:'border-box'});
   }else Object.assign(imgStyle,{backgroundImage:`url("${url}")`,backgroundSize:image.type===2?`${sp.size[0]}px ${sp.size[1]}px`:'100% 100%',backgroundRepeat:image.type===2?'repeat':'no-repeat'});
   if(o.tint){delete imgStyle.backgroundImage;Object.assign(imgStyle,{backgroundColor:o.tint,maskImage:`url("${sp.url}")`,maskSize:'100% 100%',maskRepeat:'no-repeat'});}
+  else if(color&&(color.r!==1||color.g!==1||color.b!==1)){
+   // Unity 的 Image.m_Color 是**顶点色乘算**：把贴图当遮罩、颜色走 background-color 才等价。
+   // 原先这里只取了 color.a，RGB 被直接丢弃 ⇒ 所有「纯白模板 + 染色」的件（self_dead 的全屏压暗层、
+   // 各种 UIFX 光晕、num_text 数字、队伍血条线 …）都被画成白色原图。实测全库 725 张图带非白 color。
+   // 乘算用 background-blend-mode: multiply，白底贴图 × 任意色 = 该色，与顶点色一致。
+   const hex='#'+[color.r,color.g,color.b].map(v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0')).join('');
+   delete imgStyle.backgroundImage;delete imgStyle.borderStyle;
+   Object.assign(imgStyle,{backgroundColor:hex,backgroundBlendMode:'multiply',maskImage:`url("${url}")`,maskSize:'100% 100%',maskRepeat:'no-repeat',maskPosition:'center'});
+  }
   visual=h('span',{class:'native-ui-image',style:imgStyle,'aria-hidden':'true'});
  }
  if(node.maskGraphic===false&&sp){st.maskImage=`url("${sp.url}")`;st.maskSize='100% 100%';st.maskRepeat='no-repeat';}
@@ -449,10 +554,14 @@ export function NativeShopFoldIcon({fallback=null}) {
 }
 
 /** Full unfolded 111x175 card. Keep the complete normal hierarchy visible even when funds are insufficient. */
-export function NativeShopUpgrade({level,max=false,armed=false}){
+export function NativeShopUpgrade({level,max=false,armed=false,reason=null}){
  const m=useNativeUi(),host=useRef(null),[scale,setScale]=useState(1);
  useLayoutEffect(()=>{const el=host.current;if(!el)return;const update=()=>setScale(el.clientHeight/175);const observer=new ResizeObserver(update);observer.observe(el);update();return()=>observer.disconnect();},[]);
- const source=m&&nativeFind(m.layouts.autochess_shop,'/group_upgrade/group_normal');
+ // The original prefab carries three complete states under group_upgrade. Show the one the shop is actually in:
+ // group_max (已满级), group_disable (资金不足 / 其它禁买), or group_normal (可升级 + 二次确认). Rendering
+ // group_normal plus a greyed CSS filter was the imitation; upgrade_max / upgrade_disable is the real art.
+ const sourceKey=max?'group_max':reason?'group_disable':'group_normal';
+ const source=m&&nativeFind(m.layouts.autochess_shop,'/group_upgrade/'+sourceKey);
  const label=max?t('已满级'):armed?t('确认升级'):t('升级');
  const roman=['I','II','III','IV','V','VI'];
  const numeral=roman[level-1]??String(level);
@@ -462,6 +571,20 @@ export function NativeShopUpgrade({level,max=false,armed=false}){
   h('span',{class:'lvcard__digit-current'},numeral),
   !max&&h('span',{class:'lvcard__digit-next'},next));
  const bind=n=>{
+  // group_max / group_disable ship with active=false in the prefab (the original flips them at runtime), so the
+  // root has to be shown explicitly — otherwise NativeNode returns null and the whole state renders as nothing.
+  const lift=n===source?{show:true}:null;
+  // group_max / group_disable carry their own art and their own tip colour; only their numerals and tip need text.
+  if(sourceKey==='group_max'){
+   if(n.name==='text_num')return{content:digits};
+   if(n.name==='text_tip')return{text:label};
+   return lift;
+  }
+  if(sourceKey==='group_disable'){
+   if(n.name==='text_level')return{content:digits};
+   if(n.name==='text_tip')return{text:label};
+   return lift;
+  }
   if(['root_fx','hotspot_normal','text_num_after','icon'].includes(n.name))return{show:false};
   if(n.name==='root_double_check')return{show:armed&&!max};
   if(n.name==='inner_bg'||n.name==='mask_loop_line')return{class:'lvcard__inner-plate'};
@@ -475,7 +598,189 @@ export function NativeShopUpgrade({level,max=false,armed=false}){
   h('span',{class:'lvcard__fallback'},h('small',null,'LEVEL'),h('b',null,digits),h('span',null,label)));
 }
 
-/** Centre the numeral ink inside the original money capsule, independently of CSS font leading. */
+/** 协议已失效 (self_dead_dialog): the whole official panel — the dim layer, the decorative 1000x520 mask board,
+ * the 552x203 cross, the operator icon stack and the two 250x86 buttons. The project drew this with a Modal plus
+ * a hand-painted CSS plate and an inline-SVG pixel face, which was the imitation.
+ * The original's own btn_continue / btn_end art carries the button faces; the labels go into their text_desc. */
+export function NativeDownedPlate({watch='',leave='',dead='',onWatch,onLeave}){
+ const m=useNativeUi();
+ if(!m)return null;
+ const root=m.layouts.self_dead_dialog;
+ if(!root)return null;
+ const bind=n=>{
+  // icon_2 is a spare icon the original fades in; icon_1_mask + icon_text are the live pair.
+  if(n.name==='icon_2')return {show:false};
+  if(n.name==='img_add')return {show:false};
+  if(n.name==='hotspot')return {show:false};
+  // ★ 文字框保持 prefab 原尺寸（100×45，pivot 居中、x=+16）：那个 +16 正是给美术图标让位的位移。
+  //   用 width:max-content 会把它撑破，文字压到图标上并溢出版面（实测过）。
+  if(n.path.indexOf('/btn_continue/')>=0&&n.name==='text_desc')return {text:watch};
+  if(n.path.indexOf('/btn_end/')>=0&&n.name==='text_desc')return {text:leave};
+  // icon_text 是一块 74×21 的灰底占位（原版把它当前景遮罩用），sprite_01/02 是它下面两个空节点：一起隐掉。
+  if(n.name==='icon_text')return {show:false};
+  // group_main/text_desc：46px 红字，原版运行时才填「协议已失效」（美术里没有写死文字）。
+  if(n.name==='text_desc')return {text:dead||''};
+  // 命中区在 btn_* 自己身上：hotspot 在 prefab 里是 0×0 的占位，隐藏它、把点击挂到父节点才点得到。
+  if(n.name==='btn_continue')return {onClick:onWatch,role:'button',label:watch||undefined,class:'ndp-btn'};
+  if(n.name==='btn_end')return {onClick:onLeave,role:'button',label:leave||undefined,class:'ndp-btn'};
+  return null;
+ };
+ // Every child of this prefab is anchored to the centre of a 1280x720 stage, so pin that canvas explicitly —
+ // nativeRectStyle would otherwise resolve calc(50% …) against whatever box the caller happens to give us.
+ // ★ 几何必须自包含：outer .downm-root 只是页面侧的层叠容器，组件不能依赖它给尺寸。
+ //   实测缺这一层时根 div 高度为 0（宽度撑满 1280，子节点全 absolute ⇒ 内容高 0），整块面板消失。
+ const scale=useNativeScale();
+ return h('div',{class:'native-downed','data-testid':'downed-plate',
+  style:{position:'fixed',inset:0,display:'block',overflow:'hidden',background:'rgba(3, 5, 4, .62)'}},
+  h('div',{class:'native-downed__stage',
+   style:{position:'absolute',left:'50%',top:'50%',width:'1280px',height:'720px',transform:'translate(-50%, -50%) scale(' + scale + ')',transformOrigin:'50% 50%'}},
+   h(NativeNode,{node:root,m,bind,root:true})));
+}
+/** 等待队友 (battle_waiting_dialog): 584×284 官方底板 + 沙漏/机器人循环动画 + 双行文本。 */
+export function NativeBattleWaiting({title='',subtitle=''}){
+ const m=useNativeUi(),motion=useNativeAnimation('waiting','battle_waiting_loop_anim',true);
+ if(!m)return null;
+ const root=m.layouts.battle_waiting_dialog;
+ if(!root)return null;
+ const animations=motion.clips?.battle_waiting_loop_anim?[{clip:motion.clips.battle_waiting_loop_anim,time:motion.time,root:root.path}]:undefined;
+ const bind=n=>{
+  if(n.name==='text_continue')return{text:title};
+  if(n.name==='text_waiting')return{text:subtitle};
+  return null;
+ };
+ const scale=useNativeScale(),W=584,H=284,BOX_H=140;
+ // banner_back 584×284 含四周大范围柔光留白，实体底板高约 140px；外盒只占 140×scale 高度、overflow:visible，
+ // 避免下方队友进度条（ProgressList）被透明留白顶出过大间距。
+ return h('div',{class:'native-waiting','data-testid':'battle-waiting',style:{position:'relative',width:W*scale+'px',height:BOX_H*scale+'px',overflow:'visible',pointerEvents:'none'}},
+  h('div',{class:'native-waiting__stage',style:{position:'absolute',left:'50%',top:'50%',width:W+'px',height:H+'px',transform:`translate(-50%,-50%) scale(${scale})`,transformOrigin:'50% 50%'}},
+   h(NativeNode,{node:root,m,bind,root:true,animations})));
+}
+/** 替换装备 (equip_replace_dialog): 593×528 右侧停靠面板 + 干员头像 + 两枚装备选项卡（选中态 root_select 含确认按钮）。 */
+export function NativeEquipReplace({title='',desc=null,avatar=null,options=[],selectedUid=null,busy=false,onSelect,onConfirm,onCancel,renderIcon,renderDesc}){
+ const m=useNativeUi(),scale=useNativeScale();
+ if(!m)return null;
+ const root=m.layouts.equip_replace_dialog;
+ if(!root)return null;
+ const optFor=p=>p.includes('/btn_opiton_01')?options[0]:p.includes('/btn_opiton_02')?options[1]:null;
+ const bind=n=>{
+  const p=n.path;
+  if(p==='/equip_replace_dialog/panel_back/back_1'||p==='/equip_replace_dialog/panel_back/back_2')return{onClick:onCancel,role:'button',label:t('取消'),style:{background:'transparent',border:0}};
+  if(p==='/equip_replace_dialog/container/panel_container/group_fx_holder')return{style:{pointerEvents:'none'}};
+  if(p==='/equip_replace_dialog/container/panel_container/group_doc')return{style:{pointerEvents:'none'}};
+  if(p==='/equip_replace_dialog/container/panel_container/btn_close')return{onClick:onCancel,role:'button',label:t('关闭')};
+  if(p==='/equip_replace_dialog/container/panel_container/btn_close/hotspot')return{show:false};
+  if(p==='/equip_replace_dialog/container/panel_container/group_title/text_title')return{text:title};
+  if(p==='/equip_replace_dialog/container/panel_container/group_title/text_desc')return{content:h('span',null,desc),style:{display:'block',whiteSpace:'normal',lineHeight:1.3}};
+  if(p==='/equip_replace_dialog/container/panel_container/group_title/group_avatar/image_avatar')return{content:avatar,style:{display:'grid',placeItems:'center'}};
+  if(p.includes('/btn_opiton_01')||p.includes('/btn_opiton_02')){
+   const opt=optFor(p);
+   if(!opt)return{show:false};
+   const isSel=opt.uid===selectedUid;
+   if(n.name==='btn_opiton_01'||n.name==='btn_opiton_02')return{testid:`eqr-opt-${opt.uid}`};
+   if(n.name==='image_icon')return{content:renderIcon?renderIcon(opt):null,style:{display:'grid',placeItems:'center'}};
+   if(n.name==='text_title')return{text:opt.name||opt.id,style:{whiteSpace:'normal',lineHeight:1.15}};
+   if(n.name==='text_desc')return{content:renderDesc?renderDesc(opt):'',style:{whiteSpace:'normal',height:'auto',alignItems:'flex-start',justifyContent:'flex-start',lineHeight:1.35}};
+   if(n.name==='group_select')return{show:!isSel,style:{zIndex:2}};
+   if(n.name==='root_select')return{show:isSel,style:{opacity:1,zIndex:2}};
+   if(n.name==='text_select')return liveNativeText(n,p.includes('/root_select/')?t('确认替换'):t('替换'));
+   if(n.name==='hotspot'){
+    if(p.includes('/root_select/'))return{onClick:()=>!busy&&onConfirm?.(opt.uid),role:'button',label:t('确认替换'),disabled:busy,class:'neqr-hit'};
+    return{onClick:()=>onSelect?.(opt.uid),role:'radio',selected:isSel,label:opt.name||opt.id,class:'neqr-hit'};
+   }
+  }
+  return null;
+ };
+ return h('div',{class:'native-eqr','data-testid':'equip-replace',role:'dialog','aria-modal':'true','aria-label':title,
+  style:{position:'fixed',inset:0,display:'block',overflow:'hidden',background:'rgba(3,5,4,.45)',zIndex:60}},
+  h('div',{class:'native-eqr__stage',
+   style:{position:'absolute',left:'50%',top:'50%',width:'1280px',height:'720px',transform:`translate(-50%,-50%) scale(${scale})`,transformOrigin:'50% 50%'}},
+   h(NativeNode,{node:root,m,bind,root:true})));
+}
+/** 头像框 (card_avatar_item): 49×49 官方底板 + 圆形裁剪 + 描边。未加载时透传 children，保证同步单测不空。 */
+export function NativeCardAvatar({children,dim=false}){
+ const m=useNativeUi();
+ const root=m?.layouts?.card_avatar_item;
+ if(!root)return children;
+ const bind=n=>{
+  if(n.name==='avatar')return{content:children,style:{display:'grid',placeItems:'center',opacity:dim?.45:1}};
+  return null;
+ };
+ return h('span',{class:'native-card-avatar','data-testid':'card-avatar',style:{position:'relative',display:'inline-block',width:'49px',height:'49px',flex:'none'}},
+  h(NativeNode,{node:root,m,bind,root:true}));
+}
+/** 盟约详情底板 (autochess_hud_bond_detail_dialog): 584×379 官方 detail_bg，作 .bpop 背景层。 */
+export function NativeBondDetailBackdrop(){
+ const m=useNativeUi(),root=m?.layouts?.autochess_hud_bond_detail_dialog,bg=root&&nativeFind(root,'/detail_panel/bg'),sp=bg?.image&&altArtSprite(m?.sprites?.[bg.image.key]);
+ if(!sp)return null;
+ return h('span',{class:'bpop__native-bg','aria-hidden':'true',style:{position:'absolute',inset:0,pointerEvents:'none',zIndex:0,backgroundImage:`url("${sp.url}")`,backgroundSize:'100% 100%',backgroundRepeat:'no-repeat',opacity:.92}});
+}
+/** 底部提示条底板 (panel_bottom_tips): 官方 9-slice img_bg_-71593996761926686，作 .shopbar__remain 背景层。 */
+export function NativeBottomTipsBg(){
+ const m=useNativeUi(),root=m?.layouts?.panel_bottom_tips,bkg=root&&nativeFind(root,'/bkg'),sp=bkg?.image&&altArtSprite(m?.sprites?.[bkg.image.key]);
+ if(!sp)return null;
+ const[l,b,r,top]=sp.border||[26,0,30,0];
+ return h('span',{class:'shopbar__remain-native','aria-hidden':'true',style:{position:'absolute',inset:0,pointerEvents:'none',zIndex:0,borderStyle:'solid',borderColor:'transparent',borderWidth:`${top}px ${r}px ${b}px ${l}px`,borderImageSource:`url("${sp.url}")`,borderImageSlice:`${top} ${r} ${b} ${l} fill`,borderImageRepeat:'stretch',boxSizing:'border-box'}});
+}
+/** 商店干员卡盟约条目 (autochess_shop_bond_item): 154×18 布局契约（22×22 图标 + 14px 名称）。 */
+export function NativeShopBondItem({icon,name,off=false}){
+ const m=useNativeUi(),root=m?.layouts?.autochess_shop_bond_item;
+ if(!root)return h('span',{class:'scard__bond-inner'},icon,h('span',null,name));
+ const bind=n=>{
+  if(n.name==='icon')return{content:icon,style:{display:'grid',placeItems:'center'}};
+  if(n.name==='txt')return{text:name,style:{fontSize:'14px',textDecoration:off?'line-through':undefined,opacity:off?.65:1}};
+  return null;
+ };
+ return h('span',{class:'scard__bond--native','data-testid':'shop-bond-item',style:{position:'relative',display:'inline-block',width:'154px',height:'18px'}},
+  h(NativeNode,{node:root,m,bind,root:true}));
+}
+export function NativePrepReady({ready=false,multi=false,label=null}){
+ const m=useNativeUi(),scale=useNativeScale(),source=m&&nativeFind(m.layouts.panel_prep_ready,ready?'/btn_ready/group_cancel':'/btn_ready/group_ready');
+ if(!source)return null;
+ const text=label??(ready?t('取消准备'):t('准备就绪'));
+ // ★ 三个锚点全是 (1,1) 的固定点锚：nativeRectStyle 会算成 calc(100% + …)，所以 stage 必须显式给
+ //   prefab 的真实画布尺寸（195.44×68.23），否则父级 0 尺寸会让整颗按钮塌成一条细线。
+ const W=195.44,H=68.23;
+ const bind=n=>{
+  // group_cancel ships alpha=0 (the original cross-fades it in), so showing it without lifting opacity renders nothing.
+  if(n===source)return{show:true,style:{opacity:1}};
+  if(n.name==='pc_key_holder')return{show:false};
+  if(n.name==='frame')return{show:false};
+  if(n.name==='bg'&&n.path.includes('/panel_btn/'))return{style:{borderImage:'none',borderWidth:0,background:ready?'#9f9f9f':'#19bd99',boxShadow:'none'}};
+  // The shared refs duplicate the two live states behind the button; they are never shown at the same time.
+  if(n.name==='single_ref'||n.name==='multi_ref')return{show:false};
+  // text_title ships sizeDelta.x = 0 (BestFit, centred by the pivot); without a width the box collapses to the
+  // label's natural width and the 18px ink spills below the plate.
+  // text_title ships sizeDelta.x = 0 (BestFit, centred by the pivot) and a 41px-tall box; nailing the box to the
+  // plate centre is what puts the 18px label on the art instead of below it.
+  // text_title sits LEFT of the icon inside panel_content (the icon is pinned at x = -19.7 of a 0-wide box, i.e.
+  // hard against its right edge), so the label box stops short of it instead of overlapping the glyph.
+  // text_title sits LEFT of the icon inside panel_content (the icon is pinned at x = -19.7 of a 0-wide box, i.e.
+  // hard against its right edge). panel_content is 0 wide, so the label is sized to the WORDS and hung off that
+  // right edge — a fixed px width clipped 准备就绪 / 取消准备 on a four-character row.
+  // panel_content ships sizeDelta.x = 0 because a HorizontalLayoutGroup sizes it at runtime — the extraction keeps
+  // the pre-layout box, so text_title (x=0) and icon (x=-19.7) collapse onto the same point and overlap.
+  // Restore the layout group instead of nudging pixels: a centred flex row — glyph first (it sits at -19.7, i.e.
+  // left), a 4px gap, then the label. Both children drop their absolute rects and become flex items.
+  // ★ 不再叠加 prefab 的 +17.6px：那个 x 是「0 宽盒 + 布局组居中」时的落点，换成真 flex 居中后再加就偏 22px。
+  if(n.name==='panel_content')return{style:{position:'absolute',left:'50%',top:'50%',width:'auto',height:'49px',translate:'-50% -50%',display:'flex',flexDirection:'row',alignItems:'center',justifyContent:'center',gap:'4px'}};
+  if(n.name==='text_title')return{text,style:{position:'static',order:2,inset:'auto',width:'max-content',translate:'none',lineHeight:'20px',whiteSpace:'nowrap'}};
+  if(n.name==='icon')return{style:{position:'static',order:1,inset:'auto',width:'25px',height:'25px',flex:'none',translate:'none'}};
+  // panel_player is the ready-count row (multi only); the original fills its avatars at runtime.
+  // ★ 实测（headless Edge）：这一行只有 bg + frame_l/frame_r 三块空美术，container_player 里没有头像可填
+  //   ⇒ 屏幕上留一个空括号框，纯噪声。原版的空行不会这样露出来（它总会填人）。
+  //   文字去掉之后剩下的空框一并隐掉；成员就绪人数由 .readywrap__count 在外面显示。
+  if(n.name==='panel_player')return{show:false};
+  // ★ 用户 2026-12-03 报「下面取消准备也多余了」：这里曾把 label 塞进 container_player，
+ //   而 container_player 是 panel_player（已就绪人数头像行）的内容格子 —— 于是按钮下方
+ //   多出一行同样的「取消准备」。头像行只放头像，不写字。
+ if(n.name==='container_player')return null;
+  // panel_content stays where the prefab puts it (a 0-wide centring box); only the label is nudged.
+  return null;
+ };
+ return h('span',{class:'native-prep-ready','aria-hidden':true,style:{display:'block',position:'absolute',inset:0}},
+  h('span',{style:{position:'absolute',left:0,top:0,width:W+'px',height:H+'px',transform:`scale(${scale})`,transformOrigin:'0 0'}},
+   h(NativeNode,{node:source,m,bind,root:true})));
+}
 export function NativeShopFunds({value}){
  const host=useRef(null),[scale,setScale]=useState(1),text=String(value);
  useLayoutEffect(()=>{const el=host.current;if(!el)return;const update=()=>setScale(el.clientWidth/58);const observer=new ResizeObserver(update);observer.observe(el);update();return()=>observer.disconnect();},[]);
@@ -740,6 +1045,17 @@ function bondTierMark(tier,active,disabled,maxTier){
  if((maxTier|0)<2)return null;
  return BOND_TIER_ROMAN[n]||String(n);
 }
+/**
+ * 盟约圆盘底图（用户 2026-12-03：「bondBoardIcon 对应的是盟约圆盘」）。
+ *
+ * layout 的 /root_icon/bg 是 80×80 空节点，底图由这里给。原先走 native-autochess/bond_<n>_<m>.png
+ * （统一 77×77 画布，环外留 5~6px 透明边），改用 bondBoardIcon 那批：
+ *   · 满格态 1_1 / 2_2 / 3_3 / 4_4 = 77×77，内容盒 66×65 @(5,6) —— 与 native 版逐像素差异仅 4.9%，同一张图
+ *   · 非满格 1_0 / 2_1 / … / 4_3 = 65×65，内容盒 ≈54×52 @(5,7) —— 即 77×77 版中心裁掉外围透明边
+ * 所以两者「环」的大小与中心完全一致，只是画布留白不同；直接换会因画布变小而让环放大 18%。
+ * 这里统一按 77×77 的画布比例缩放非满格图：中心不动，视觉直径不变。
+ * ★ 文件缺失时回退 native 那批，不出现空圆盘。
+ */
 export function NativeBondDisc({name='',icon,layers,tier=0,maxTier=3,active=false,disabled=false,onClick,title,selected=false,members=0,required=1}){
  const m=useNativeUi(),nativeScale=useNativeScale(),scale=nativeScale*.85;if(!m)return null;
  const mark=bondTierMark(tier,active,disabled,maxTier);
@@ -749,7 +1065,7 @@ export function NativeBondDisc({name='',icon,layers,tier=0,maxTier=3,active=fals
   if(node.name==='group_select')return {show:selected};
   if(node.path.endsWith('/root_icon/bg'))return {content:h('span',{class:'native-bond-disc__theme-art',
    'data-state':active?'active':'inactive',style:{'--bond-fill':active?'100%':need>1?`${partial/need*100}%`:'0%'}},
-   h('img',{src:`/assets/ui/native-autochess/bond_${board}.png`,alt:''}))};
+   h('img',{src:'/assets/ui/native-autochess/bond_'+board+'.png',alt:''}))};
   if(node.path.endsWith('/root_icon/icon'))return {content:icon?h('i',{style:{display:'block',width:'100%',height:'100%',maskImage:`url("${icon}")`,maskSize:'contain',maskPosition:'center',maskRepeat:'no-repeat',background:active?'#031712':'rgba(184,184,184,.8)'}}):null};
   if(node.name==='stack_grp')return {show:layers!=null&&!disabled};
   if(node.name==='text_num')return {text:layers??0,style:{color:active?'#fff':'#b2b2b2'}};
@@ -770,7 +1086,7 @@ export function NativeRoundStartPlate({round,gain,left,watching=false,outAt=1.66
  const source=nativeFind(m.layouts.round_start_dialog,'/container');
  const bind=n=>{
   if(n.path.endsWith('/stencil_emoji/book_mask'))return {class:'native-round-book-mask'};
-  if(n.path.endsWith('/stencil_emoji/hand'))return {class:'native-round-report-hand',style:{'--report-hand-mask':`url("${m.sprites[n.image.key].url}")`}};
+  if(n.path.endsWith('/stencil_emoji/hand'))return {class:'native-round-report-hand',style:{'--report-hand-mask':`url("${altArtSprite(m.sprites[n.image.key])?.url}")`}};
   if(n.name==='panel_sources')return {show:!watching};
   if(n.path.endsWith('/panel_round/text_title'))return {text:t('回合')};
   if(n.name==='text_round_before')return {show:true,content:h(NativeNumber,{parts:[String(Math.max(0,round-1)).padStart(2,'0')],width:100,height:49.19,size:40,color:rgba(n.text?.color)})};

@@ -197,3 +197,29 @@ html[data-fit] :is(.app-root, .st, .lo, .guide) {
 .set-fit__step { flex: none; width: .4rem; min-width: 28px; height: .34rem; min-height: 26px; padding: 0; border: 1px solid var(--line-2); background: rgba(0, 0, 0, .3);
   color: var(--text-hi); font-size: calc(.2 * var(--t)); line-height: 1; cursor: pointer; }
 .set-fit__step:disabled { opacity: .35; cursor: default; }
+/* ---- 6. 滚动条：全项目彻底隐藏（第 171 轮）-------------------------------------------------------------
+   ★ 用户当轮原话：「排查整个项目还有没有类似图二的竖向滚动条，统一隐藏到最深，不能让任何一个显示出来」
+
+   ★ 为什么 theme.css:187 那套「全局隐藏」压不住：
+       theme.css 的 `* { scrollbar-width: none }` + `::-webkit-scrollbar{width:0}` 是**零 specificity**（* = 0,0,0），
+       而项目里几十条按类名的规则（.sw-right{scrollbar-width:thin}、.ctrscreen__list::-webkit-scrollbar{width:.06rem}、
+       .draft-order__list::-webkit-scrollbar{width:6px}、.settings-modal ::-webkit-scrollbar{width:8px!important} …）
+       都带类选择器 ⇒ 一律胜出，滚动条照样画出来。这就是图二那条灰圆角竖条的真身。
+   ★ 本文件是 index.html 里**最后一张** stylesheet（第 121 行），这里的规则天然晚于全部对手；
+     再加 !important + 通用 * ⇒ 任何模块都改不回来，除非改这里。
+
+   ★ 用 scrollbar-width:none（标准，Firefox/Chromium 121+）与 ::-webkit-scrollbar{display:none}（Chromium/Safari）双写；
+     滚动**能力本身不变**（滚轮 / 触屏 / 拖拽照样能滚），只是不再绘制轨道与滑块。
+   ★★ 若某个界面「必须看得见滚动条才能操作」，不要在这里放开 —— 给那个滚动容器加 .show-scrollbar 类（下面留了回退口）。 */
+* { scrollbar-width: none !important; scrollbar-color: auto !important; }
+*::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; background: transparent !important; }
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-corner,
+*::-webkit-scrollbar-button { display: none !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+/* 回退口：谁真的需要可见滚动条，就给那个滚动容器加这个类（不要改上面的全局规则） */
+.show-scrollbar { scrollbar-width: thin !important; }
+.show-scrollbar::-webkit-scrollbar { width: 8px !important; height: 8px !important; display: block !important; }
+.show-scrollbar::-webkit-scrollbar-thumb { display: block !important; background: rgba(255, 255, 255, .28) !important; border-radius: 4px !important; }
+
+

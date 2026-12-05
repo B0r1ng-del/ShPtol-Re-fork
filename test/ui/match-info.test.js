@@ -349,44 +349,49 @@ test('#484: missing enemy data stays readable and UI labels follow the language'
   } finally { setLang('zh'); setMessages('en', {}); }
 });
 
-test('a real 标准 match (solo and co-op): nothing is statically off, the drawn bonds and banned operators are the server\'s, by tier', () => {
+test('a real 标准 match (solo and co-op): the greyed bonds are the drawn plus the mode\'s static list, the banned operators are the server\'s, by tier', () => {
   for (const [mode, modeId] of [['solo', 'mode_single_funny'], ['coop', 'mode_multi_funny']]) {
     const h = makeMatch({ mode, difficulty: 'FUNNY', humans: 1, seed: 11 }).start();
     const pub = h.m.publicView();
     assert.equal(pub.modeId, modeId);
     const m = matchInfoModel(pub, SRC(pub.modeId));
-    // No mode carries a static inactive list any more (the official rule draws its exclusions instead — 10443's own
-    // data is `inactiveBondIds: []`), so `off` is empty and EVERY greyed disc is a drawn one.
-    assert.deepEqual([...m.sets.off], [], `${modeId}: no statically inactive bond`);
-    // ★ 主盟约是「保留 5 个」，与座位数无关：底图 8 个核心 ⇒ 禁 3 个；附加盟约禁 5 个；
-    // 合计 8 个被禁盟约。（旧的 11 = 「低于十二座禁 6 个核心 + 5 个附加」，是把推算值当常量的时代。）
-    // 可用核心数必须按「本局启用的内容包」算（`DATA.bonds` 是全内容包合并的 13 个）；
-    // 底图下只有 8 个可用核心 ⇒ 禁 3 个、留 5 个，与 5 个附加盟约合计 8 个灰盘。
-    const bannedCores = [...m.sets.drawn].filter((b) => DATA.bonds[b].isCore).length;
-    assert.equal(bannedCores, 3, '标准：8 个可用主盟约禁 3 个（保留 5）');
-    assert.equal(m.sets.drawn.size, 8, '标准：3 个主盟约 + 5 个附加盟约');
+    // ★ 本模式**确实**带静态禁用表：趣味模拟（mode_single_funny / mode_multi_funny）在 data/config.json 里
+    //   有十个「XX舰队」类盟约不参与抽签（lateranoShip … suntShip）；标准以外的其余各档是 `[]`（与上游 10443 同口径）。
+    //   所以这里不硬写「必须为空」，而是对着配置断言 —— 多一个少一个都算错。
+    const staticOff = new Set(getMode(modeId)?.inactiveBondIds ?? []);
+    assert.deepEqual([...m.sets.off].sort(), [...staticOff].sort(), `${modeId}: off = 本模式的静态禁用表`);
+    // 抽签禁掉的盟约：既不重复静态表，也不含任何主盟约（本档只禁附加盟约）
+    const drawnOff = [...m.sets.drawn].filter((b) => !staticOff.has(b));
+    assert.deepEqual([...m.sets.drawn].sort(), drawnOff.sort(), `${modeId}: 抽签结果不重复静态禁用的`);
+    assert.equal([...m.sets.drawn].filter((b) => DATA.bonds[b].isCore).length, 0, `${modeId}: 本档不抽主盟约`);
     assert.ok([...m.sets.drawn].every((b) => DATA.bonds[b] && DATA.bonds[b].weight > 0), 'every drawn bond is a real, weighted one');
+    // 灰盘 = 抽签禁的 ∪ 本模式静态禁的，按两行分别核对（模型不再自己算第三套规则）
+    const greyOf = (rows) => rows.filter((b) => m.stateOf(b.bondId)).map((b) => b.bondId).sort();
+    const expectGrey = (rows) => rows.map((b) => b.bondId).filter((id) => m.sets.drawn.has(id) || staticOff.has(id)).sort();
+    assert.deepEqual(greyOf(m.core), expectGrey(m.core), `${modeId}: 灰掉的主盟约 = 抽签禁的 ∪ 静态禁的`);
+    assert.deepEqual(greyOf(m.addon), expectGrey(m.addon), `${modeId}: 灰掉的附加盟约 = 抽签禁的 ∪ 静态禁的`);
     assert.deepEqual([...m.banned].sort(), [...pub.bannedChess].sort(), 'every banned operator is known');
     assert.deepEqual(m.banned.map((id) => DATA.chess[id].tier), [...m.banned.map((id) => DATA.chess[id].tier)].sort((a, b) => a - b));
     // The ban rule (config.bans.rule) has THREE separations: every bond gone, a core member with no surviving core, or
     // an `extraChess` pick — and the third one is invisible in the bond rows by design (those pieces keep a live bond).
     // The model's job is therefore to report the SERVER's list unchanged (asserted above), which it does. Keeping this
     // note instead of a per-piece assertion is deliberate: the old every-bond assertion was exactly the bug.
-    // 新机制下这一局实测 40 名（主盟约保留 5 个 + 附加盟约禁 5 个 + extraChess 额外禁用），
-    // 断言的是「远远多于一个定数」（旧机制下恒为 42 且与种子无关）。
+    // 实测 55 名（灰掉的 3 主 + 12 附加盟约的干员 + extraChess 额外禁用），断言「远远多于一个定数」。
     assert.ok(m.banned.length > 30, `标准模拟 bans far more than a fixed handful (${m.banned.length})`);
-    // every drawn bond shows up greyed in one of the two rows (6 core + 5 add-on)
-    assert.equal(m.addon.filter((b) => m.stateOf(b.bondId)).length + m.core.filter((b) => m.stateOf(b.bondId)).length, 8, '灰盘数 = 被禁主盟约 3 + 附加盟约 5');
-    // the legend only mentions 「或本模式禁用」 when the MODE switches bonds off, which no mode does now
-    assert.doesNotMatch(textOf(MatchLegend({ model: m })), /或本模式禁用/);
+    // 图例只在「本模式静态禁用了盟约」时才补「或本模式禁用」—— 趣味模拟有，标准以外的档没有
+    assert.match(textOf(MatchLegend({ model: m })), /或本模式禁用/);
     h.m.dispose();
   }
-  // 绝境：主盟约保留 5 个（底图 8 核心 ⇒ 禁 3）+ 附加盟约禁 5 个，与座位数无关
+  // 绝境：静态表为空 —— 灰盘全部来自抽签（3 主 + 5 附加），图例不带「或本模式禁用」
   const h = makeMatch({ mode: 'coop', difficulty: 'HARD', humans: 1, bots: 1, seed: 4 }).start();
   const m = matchInfoModel(h.m.publicView(), SRC('mode_multi_hard'));
   assert.equal(m.sets.off.size, 0);
-  assert.deepEqual([m.core.filter((b) => m.stateOf(b.bondId)).length, m.addon.filter((b) => m.stateOf(b.bondId)).length], [3, 5]);
+  const hardGrey = (rows) => rows.filter((b) => m.stateOf(b.bondId)).map((b) => b.bondId).sort();
+  const drawnOf = (rows) => rows.map((b) => b.bondId).filter((id) => m.sets.drawn.has(id)).sort();
+  assert.deepEqual(hardGrey(m.core), drawnOf(m.core));
+  assert.deepEqual(hardGrey(m.addon), drawnOf(m.addon));
   assert.deepEqual([...m.banned].sort(), [...h.m.bannedChess].sort());
+  assert.doesNotMatch(textOf(MatchLegend({ model: m })), /或本模式禁用/);
   h.m.dispose();
 });
 
@@ -403,38 +408,42 @@ test('draftInfoStatus: the dialog repeats the turn and its seconds (warning at �
 
 test('the briefing, the strategy draft and the in-game 本局信息 tab all read ui/matchInfo.js (no second copy to drift)', () => {
   const brief = read('public/js/screens/briefing.js');
-  // (PR #643: the blocks one by one, each in its own section of the one column)
-  assert.match(brief, /import \{ MatchBondRow, MatchLegend, BannedOperators, matchInfoModel \} from '\.\.\/ui\/matchInfo\.js';/);
-  assert.match(brief, /<\$\{MatchBondRow\} title=\$\{t\('核心盟约'\)\} micro="CORE BONDS" bonds=\$\{info\.core\} model=\$\{info\} \/>/);
-  assert.match(brief, /<\$\{MatchBondRow\} title=\$\{t\('附加盟约'\)\} micro="ADD-ON BONDS" bonds=\$\{info\.addon\} model=\$\{info\} \/>\s*<\$\{MatchLegend\} model=\$\{info\} \/>/);
-  assert.match(brief, /<\$\{BannedOperators\} model=\$\{info\} \/>/);
+  // 简报页现在画的是原生化那一套（prep-si-sec / prep-si-bond / prep-si-ban-row），
+  // 但它**不自己算**任何盟约状态：只从 ui/matchInfo.js 取 matchInfoModel 与 groupBannedByBond，
+  // 禁用判定一律走模型（model.stateOf / model.perBond）。这正是本测试要守的「没有第二份实现」。
+  assert.match(brief, /import \{ groupBannedByBond, matchInfoModel \} from '\.\.\/ui\/matchInfo\.js';/);
   // (+ the viewer's 自选 pieces out of the shop: priv / diyData, 0.2.0 WE2)
   assert.match(brief, /const info = matchInfoModel\(pub, \{ bonds: gd\.list\('bonds'\), chess: gd\.chess, mode, priv, diyData: \{ chess: data\.get\('chess'\), backups: data\.get\('backups'\) \} \}\);/);
-  assert.doesNotMatch(brief, /brief-legend|brief-banned|function BondRow|bannedPerBond|disabledBondSets/, 'no own copy of the blocks');
-  // (#484 / §35.6: the 本局遭遇敌方 section is ui/matchEnemies.js, also the draft dialog's enemy column)
-  assert.match(brief, /<section class="brief__right">\s*<section class="brief-sec brief-sec--enemy" style="--i:4">[\s\S]*?<\$\{MatchEnemies\} pub=\$\{pub\} gd=\$\{gd\} \/>\s*<\/section>/);
-  assert.doesNotMatch(brief, /enemyIconUrl|factionIconUrl|brief-boss|brief-faction/, 'no own copy of the enemy section');
+  // 两行盟约 + 禁用干员，三块都吃同一个 info
+  assert.match(brief, /<\$\{NativeBondSection\} title=\$\{t\('核心盟约'\)\} iconName="img_title_icon_perm_bond" bonds=\$\{info\.core\} model=\$\{info\}/);
+  assert.match(brief, /<\$\{NativeBondSection\} title=\$\{t\('附加盟约'\)\} iconName="img_title_icon_temp_bond" bonds=\$\{info\.addon\} model=\$\{info\}/);
+  assert.match(brief, /<\$\{NativeBannedSection\} model=\$\{info\}/);
+  // 灰盘的判定只来自模型，没有本地第二套规则
+  assert.match(brief, /const state = model\.stateOf\(b\.bondId\);/);
+  assert.match(brief, /const bannedN = model\.perBond\.get\(b\.bondId\) \|\| 0;/);
+  assert.match(brief, /const groups = banned\.length \? groupBannedByBond\(model\) : \[\];/);
+  assert.doesNotMatch(brief, /function BondRow|bannedPerBond|disabledBondSets|brief-legend/, 'no own copy of the blocks');
+  // (#484 / §35.6) 本局遭遇敌方在简报页是原生的 NativeStageEnemies；ui/matchEnemies.js 的 MatchEnemies
+  // 专门给策略阶段那个对话框（idScope="minfo"）用 —— 两条渲染路径共用 assetUrls，不共用布局。
+  assert.match(brief, /<\$\{NativeStageEnemies\} pub=\$\{pub\} gd=\$\{gd\} nativeUi=\$\{nativeUi\} \/>/);
+  assert.match(brief, /function NativeStageEnemies\(\{ pub, gd, nativeUi \}\)/);
+  assert.doesNotMatch(brief, /MatchEnemies/, 'the briefing has its own native enemy column, not the dialog\'s');
   const draft = read('public/js/screens/bandDraft.js');
   assert.match(draft, /import \{ MatchInfoDialog, matchInfoModel \} from '\.\.\/ui\/matchInfo\.js';/);
   assert.match(draft, /const info = infoOpen \? matchInfoModel\(pub, \{ bonds: gd\.list\('bonds'\), chess: gd\.chess, mode, priv, diyData: \{ chess: data\.get\('chess'\), backups: data\.get\('backups'\) \} \}\) : null;/);
-  // (PR #643: 本局信息 in the step header, beside the difficulty)
-  // 本局信息的入口就是 step 标题栏那颗（bandDraft.js:452 `.stephead__info`）。
-  // ★ 曾被改成钉 `.draft-order__matchinfo`（注释还写「已搬到决策顺序列底部，bandDraft.js:491」）——
-  //   那是不存在的类：全仓 grep 零命中，bandDraft.js:491 实际是策略网格的 <section>。
-  //   钉一个从未存在的选择器 = 永久红，不是更强的守卫；已按真实代码改回，仍验证三件事：
-  //   本局信息入口、data-testid="match-info-open"、aria-haspopup="dialog" 且点击打开对话框。
-  assert.match(draft, /class="stephead__info" data-testid="match-info-open" aria-haspopup="dialog"/);
-  assert.match(draft, /aria-haspopup="dialog" onClick=/);
-  // ★ 原写法要求 handler 后紧跟 '>' —— 实际 bandDraft.js:452 后面还有 title=/<Icon/>/<span>，
-  //   所以那条断言在真实代码上恒假。改为直接钉 handler 本身（不限定后随字符），语义相同且不会因属性顺序漂移。
-  assert.ok(draft.indexOf('onClick=${() => setInfoOpen(true)}') > 0, '点击打开本局信息对话框');
+  // 本局信息的入口现在挂在原生顶栏（ui/nativePrepareShell.js 的 prep-top__info-btn；bandDraft.js:477 传 onInfo）。
+  // ★ 这里曾钉 `.stephead__info`（旧 CSS 类），策略页改原生化后该类名已不存在 —— 钉一个消失的选择器
+  //   就是永久红，不是更强的守卫。改为验证真实链路：入口按钮存在、data-testid="match-info-open"、
+  //   点击 handler 打开对话框。
+  assert.match(draft, /onInfo=\$\{held \? null : \(\) => setInfoOpen\(true\)\}/);
+  const shellSrc = read('public/js/ui/nativePrepareShell.js');
+  assert.match(shellSrc, /class="prep-top__info-btn" data-testid="match-info-open" onClick=\$\{onInfo\}/);
+  assert.match(shellSrc, /<span>\$\{t\('本局信息'\)\}<\/span>/);
   assert.match(draft, /<\$\{MatchInfoDialog\} open=\$\{infoOpen\} onClose=\$\{\(\) => setInfoOpen\(false\)\} model=\$\{info\}/);
-  // ★ 策略对话框**确实传入** enemies（bandDraft.js:525 `<${MatchEnemies} pub gd idScope="minfo" />`）。
-  //   曾有一条 assert.doesNotMatch(draft, /MatchEnemies/) 声称「已无 MatchEnemies 引用」—— 与代码相反，
-  //   钉的是从未存在过的状态。改为正向校验：仍由 ui/matchEnemies.js 提供（不产生第二份实现），
-  //   且只在对话框打开时构造（enemies=${infoOpen ? … : null}）。
-  assert.match(draft, /import \{[^}]*MatchEnemies[^}]*\} from '\.\.\/ui\/matchEnemies\.js'/, 'enemies still come from ui/matchEnemies.js');
-  assert.match(draft, /<\$\{MatchInfoDialog\}[^`]*?enemies=\$\{infoOpen \? html`<\$\{MatchEnemies\} pub=\$\{pub\} gd=\$\{gd\} idScope="minfo" \/>` : null\}/s, 'the dialog passes the enemy block, built only while open');
+  // 策略对话框**确实传入** enemies（bandDraft.js 的 `<${MatchEnemies} pub gd idScope="minfo" />`）：
+  // 仍由 ui/matchEnemies.js 提供（不产生第二份实现），且只在对话框打开时构造。
+  assert.match(draft, /import \{ MatchEnemies \} from '\.\.\/ui\/matchEnemies\.js'/, 'enemies still come from ui/matchEnemies.js');
+  assert.match(draft, /enemies=\$\{infoOpen \? html`<\$\{MatchEnemies\} pub=\$\{pub\} gd=\$\{gd\} idScope="minfo" \/>` : null\}/, 'the dialog passes the enemy block, built only while open');
   // a turn change or my pick closes it; the draft's end unmounts the screen
   assert.match(draft, /const turnKey = `\$\{draft\.turnPid \|\| ''\}\|\$\{myPick \|\| ''\}`;\n\s*useEffect\(\(\) => \{ setInfoOpen\(false\); \}, \[turnKey\]\);/);
   const drawer = read('public/js/ui/enemyDrawer.js');

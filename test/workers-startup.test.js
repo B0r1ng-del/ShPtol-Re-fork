@@ -27,6 +27,8 @@ test('startServer submits real bot prep to its public pool and accepts the worke
     const draft = await client.waitFor('m.public', (p) => p.phase === 'BAND_DRAFT' && p.draft.turn === welcome.playerId, 10000);
     const taken = new Set(Object.values(draft.draft.picks));
     await request({ t: 'g.band', bandId: match.gd.bandIds().find((id) => !taken.has(id)) });
+    await client.waitFor('m.public', (p) => p.phase === 'CUSTOM_CHECK', 10000);
+    await request({ t: 'g.diyBring', slots: [] });
     await client.waitFor('m.public', (p) => p.phase === 'PREP' && p.players.filter((ps) => ps.isBot).every((ps) => ps.ready), 15000);
     assert.ok(srv.simPool.stats().submitted > 0);
     assert.ok(srv.simPool.stats().completed > 0);

@@ -21,7 +21,7 @@ const FORMS = BACKUPS.units[POCA].forms;
 const SLOT = { 5: 'chess_char_5_diy1_a', 6: 'chess_char_6_diy1_a' };
 const SIEX = 'uniequip_002_poca', SIEY = 'uniequip_003_poca';
 const S1 = 'skcom_atk_up[3]', S2 = 'skchr_poca_2', S3 = 'skchr_poca_3';
-const formOf = (_tier, elite) => FORMS[elite ? '2/60/7/3' : '2/1/4/0'];
+const formOf = (tier, elite) => FORMS[elite ? (tier === 6 ? '2/60/7/3' : '2/60/7/1') : '2/1/4/0'];
 const skillOf = (tier, elite, id) => formOf(tier, elite).skills.find((s) => s.skillId === id);
 const modOf = (tier, mod) => (mod ? formOf(tier, true).modules.find((m) => m.uniEquipId === mod) : null);
 const approx = (a, b, msg, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps * Math.max(1, Math.abs(b)), `${msg}: ${a} vs ${b}`);
@@ -53,7 +53,7 @@ function field({ tier = T, elite = false, mod = null, skill = 0, row = 10, col =
     data: diyPoolSource(POCA, { bonds: ['emptyShip'], raw: { enemies: ENEMIES } }),
     timeLimit: 600, autoFinish: false, seed,
     flags: { dpPerSec: 0, dpMax: 999 }, hooks: ['damaged', 'skillStart', 'skillEnd', 'statusApplied'], captureNoisy: true,
-    units: [{ uid: 1, diy: { slot: SLOT[T], charId: POCA, skillIndex: skill, uniEquipId: mod }, elite, row, col }, ...others],
+    units: [{ uid: 1, diy: { slot: SLOT[tier], charId: POCA, skillIndex: skill, uniEquipId: mod }, elite, row, col }, ...others],
   });
   h.step();
   return { h, u: h.unit(1) };
@@ -87,11 +87,11 @@ test('早露 in every 自选 form: her operator kit (all three skills authored),
   // the numbers of the forms (zh_CN): E2 Lv1 1351 / 890 / 100, E2 Lv60 1619 / 1007 / 115; SIE-X +60 / +30 → +90 / +45,
   // SIE-Y +70 / +20 → +100 / +30 ATK / DEF
   assert.deepEqual([FORMS['2/1/4/0'].stats.maxHp, FORMS['2/1/4/0'].stats.atk, FORMS[ELITE_KEY].stats.maxHp, FORMS[ELITE_KEY].stats.atk], [1351, 890, 1619, 1007]);
-  assert.deepEqual(TIERS.flatMap((t) => [modOf(t, SIEX).attr, modOf(t, SIEY).attr]), [{ atk: 90, def: 45 }, { atk: 100, def: 30 }]);
+  assert.deepEqual([modOf(6, SIEX).attr, modOf(6, SIEY).attr], [{ atk: 90, def: 45 }, { atk: 100, def: 30 }]);
 });
 
 test('a 自选 pick: 早露 is offered at tiers 5 and 6 (she has a kit) and a roster with her passes validateDiyPicks', () => {
-  assert.equal(shippedPool.includes(POCA), false, 'the shipped pool does not offer him (he is a chess piece)');
+  assert.equal(shippedPool.includes(POCA), false, 'fork backups.json omits from ownedPool');
   const data = diyPoolSource(POCA, { bonds: ['emptyShip'] });
   assert.ok(KITTED_CHARS.includes(POCA));
   for (const t of TIERS) assert.ok(diyPool(t, { data, kitted: KITTED_CHARS }).includes(POCA), `tier ${t}`);
@@ -277,7 +277,7 @@ test('T2 学生楷模: every 【乌萨斯学生自治团】 operator of her team
     { uid: 4, chessId: 'chess_char_6_98_a', skillIndex: 0, row: 11, col: 8 },   // 怒潮凛冬: a student, fielded as the chess piece (she left the 自选 pool with the others)
     { uid: 5, chessId: 'chess_char_1_02_a', row: 12, col: 7 },
   ];
-  const { h, u } = field({ tier: T, elite: true, mod: SIEY, skill: 0, others });
+  const { h, u } = field({ tier: 6, elite: true, mod: SIEY, skill: 0, others });
   const team = [u, h.unit(2), h.unit(3), h.unit(4)];
   assert.ok(team.every((a) => a && a.deployed), 'four students on the field');
   const drive = (a) => a.findBuff('talent:poca:studentSkills')?.mods.atkPct ?? 0;
@@ -329,7 +329,7 @@ test('SIE-X 攻城器械训练装置: ×1.15 on her attacks against 重量等级
     }
   }
   // the extra hit gets 深入骨髓's 物理穿透 too: weight 3, DEF 600
-  const { h, u } = field({ tier: T, elite: true, mod: SIEX, skill: 0 });
+  const { h, u } = field({ tier: 6, elite: true, mod: SIEX, skill: 0 });
   const armor = h.spawn('enemy_armor', { pos: [10, 6] });
   h.run(6);
   const ex = hitsBy(h, u).filter((c) => c.target === armor && c.dmg.tags?.includes('poca:extra'));

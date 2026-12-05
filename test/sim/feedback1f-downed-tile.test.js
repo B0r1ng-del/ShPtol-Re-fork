@@ -232,7 +232,7 @@ test('F5 rule 3: a body on the home of a summon that has expired or been killed 
     const yan = h.unit(3);
     assert.ok(sum.alive && sum.tileR === 10 && sum.tileC === 5, `the ${name} on its placed tile`);
     if (how === 'killed') kill(b, sum);
-    else h.runUntil(() => !sum.alive, 120);
+    else { b.addBuff(h.unit(1), { key: 't:nosp', mods: { spRegenMul: 0 } }); h.unit(1).skill.sp = 0; h.runUntil(() => !sum.alive, 120); }
     assert.ok(!sum.alive && sum.removed, `${how}: the ${name} is gone`);
     assert.equal(b.isReservedTile(10, 5), false, 'its home is free for an automatic placement');
     b.retreat(yan, { reason: 'raid' });                 // the 突袭 landing (raidRedeploy: retreat + redeploy on a free tile)

@@ -644,10 +644,27 @@
 }
 
 /* Incomplete/disabled badge using img_bond_banned.png while preserving text in DOM */
+/* ★ 第 173 轮（用户原话：「右上角ban人标识往下挪，刚好斜切在圆盘右上角，ban人数删除」）
+
+   ① 「往下挪，刚好斜切在圆盘右上角」：原来 top:-10p 把角标整个悬在圆盘**上方之外**（实测角标 y=-12.7，
+      圆盘顶 y=+6），看起来是浮在格子外面。现在下移到与圆盘上沿相切，让楔形的斜边正好压在圆的右上方。
+   ② 「ban人数删除」：`img_bond_banned.png` 之后紧跟着一个 **文本节点** `${bannedN}`（matchInfo.js:127
+      `<span class="brief-bond__ban num"><Icon/>${bannedN}</span>`）。下面那条 `> *` 只选**元素**，
+      选不到文本节点 ⇒ icon 被压成透明、数字却照常显示。这就是右上角漏出「9」的原因。
+      修法：`font-size: 0` 让文本节点没有可绘制的字体盒子（元素尺寸已由 width/height 固定，不受影响），
+      这样即使将来再往 span 里塞文本也不会漏出来，比 `color: transparent` 更彻底。
+
+   圆盘实测：`.bond__disc` 宽高 56*--p、`transform: scale(.84)` ⇒ 视觉直径 47.04*--p，
+   格子 `.brief-bond` 宽 82*--p、居中 ⇒ 圆的右缘在 (82+47.04)/2 = 64.52*--p，上缘在 6.48*--p。
+   角标 28*--p、楔形斜边在左上：要让斜边压在圆的右上，right 取 82−64.52+6 ≈ 23*--p、top 取 6*--p 附近。 */
 .screen.brief.brief--split .brief-bond__ban {
   position: absolute !important;
-  top: calc(-10 * var(--p)) !important;
-  right: calc(8 * var(--p)) !important;
+  /* ★ 第 174 轮：「右上角的角标往右移35px」—— 用 - 35px 直接表达位移，与 --p 缩放解耦（任何视口都正好右移 35px）。
+     ★ 第 175 轮：「往左移10px，往上移5px」—— 在本轮累计位移上继续叠加：
+        right 的 px 项 -35 → -25（左移 10px），top 的 px 项新增 -5px（上移 5px）。
+        px 项始终独立于 --p，位移量在任何视口都恒定。 */
+  top: calc(5 * var(--p) - 5px) !important;
+  right: calc(18 * var(--p) - 25px) !important;
   width: calc(28 * var(--p)) !important;
   height: calc(28 * var(--p)) !important;
   padding: 0 !important;
@@ -659,6 +676,8 @@
   overflow: hidden !important;
   z-index: 3 !important;
   pointer-events: none !important;
+  font-size: 0 !important;   /* ★ 删掉 ban 人数（文本节点，`> *` 选不到它） */
+  line-height: 0 !important;
 }
 
 .screen.brief.brief--split .brief-bond__ban > * {
@@ -1115,6 +1134,29 @@
   border-radius: 4px;
 }
 
+.brief-map__grid {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  background: #101514;
+  align-content: center;
+}
+
+.brief-map__grid--full {
+  height: auto;
+  padding: 8px;
+  border-radius: 4px;
+}
+
+.brief-map__cell {
+  aspect-ratio: 1;
+  min-width: 0;
+  border-radius: 1px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
 /* ---------- Bottom-Right Floating Footer (.brief__foot) ---------- */
 .screen.brief.brief--split .brief__foot {
   position: absolute !important;
@@ -1493,4 +1535,104 @@
   font-size: calc(14 * var(--p));
   line-height: 1.6;
   color: #b7c3bf;
+}
+
+/* ---------- Match Info Dialog (.minfo-dlg) — align active/disabled bond discs with official v024 discs ---------- */
+.minfo-dlg .brief-bonds__row {
+  padding: 12px 6px 10px !important;
+  gap: 14px 8px !important;
+  align-items: flex-start !important;
+}
+
+.minfo-dlg .brief-bond {
+  position: relative !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  width: 66px !important;
+  min-width: 66px !important;
+  overflow: visible !important;
+}
+
+.minfo-dlg .brief-bond .bond {
+  --disc: 48px;
+  gap: 8px !important;
+  width: 100% !important;
+}
+
+.minfo-dlg .brief-bond .bond__disc {
+  position: relative !important;
+  width: 48px !important;
+  height: 48px !important;
+  overflow: visible !important;
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.minfo-dlg .brief-bond .bond__disc::before {
+  content: "" !important;
+  position: absolute !important;
+  left: 50% !important;
+  top: 50% !important;
+  width: 82px !important;
+  height: 82px !important;
+  transform: translate(-50%, -50%) !important;
+  pointer-events: none !important;
+  opacity: 1 !important;
+  border: 0 !important;
+  background-color: transparent !important;
+}
+
+.minfo-dlg .brief-bond .bond.is-active .bond__disc::before {
+  background: url("/assets/briefing/outer/img_bond_bkg.png") center / contain no-repeat !important;
+}
+
+.minfo-dlg .brief-bond .bond:not(.is-active) .bond__disc::before {
+  background: url("/assets/briefing/outer/img_bond_banned_bkg.png") center / contain no-repeat !important;
+}
+
+.minfo-dlg .brief-bond .bond__ring,
+.minfo-dlg .brief-bond .bond__ban {
+  display: none !important;
+}
+
+.minfo-dlg .brief-bond .bond__core {
+  position: relative !important;
+  z-index: 1 !important;
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+.minfo-dlg .brief-bond .bond.is-active .bond__icon {
+  filter: brightness(0) !important;
+}
+
+.minfo-dlg .brief-bond .bond:not(.is-active) .bond__icon {
+  filter: brightness(0) invert(0.78) !important;
+}
+
+.minfo-dlg .brief-bond__ban {
+  position: absolute !important;
+  top: -2px !important;
+  right: 0 !important;
+  width: 22px !important;
+  height: 22px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: url("/assets/briefing/outer/img_bond_banned.png") center / contain no-repeat !important;
+  overflow: hidden !important;
+  z-index: 3 !important;
+  pointer-events: none !important;
+  font-size: 0 !important;
+  line-height: 0 !important;
+}
+
+.minfo-dlg .brief-bond__ban > * {
+  opacity: 0 !important;
 }

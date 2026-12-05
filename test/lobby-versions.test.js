@@ -27,7 +27,7 @@ import { checkNotOwned, validateC2S } from '../shared/protocol.js';
 import { DEFAULT_VERSION, VERSIONS, versionById } from '../shared/versions.js';
 
 const VANILLA = 'a0'.repeat(32);
-const CS = { 'act2autochess@V2_1': 'b1'.repeat(32), act1autochess: 'c1'.repeat(32), 'act1autochess@V1_1': 'd1'.repeat(32) };
+const CS = { 'act2autochess@V2_1': 'b1'.repeat(32), 'act3autochess@V3_1': 'c1'.repeat(32) };
 const ALL = VERSIONS.map((v) => v.id);
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };
 
@@ -134,11 +134,11 @@ function coop(h, n, extra = {}) {
 }
 
 test('protocol: room.create version and the three vote messages', () => {
-  assert.equal(validateC2S({ t: 'room.create', mode: 'coop', version: 'act1autochess@V1_1' }), null);
+  assert.equal(validateC2S({ t: 'room.create', mode: 'coop', version: 'act3autochess@V3_1' }), null);
   assert.equal(validateC2S({ t: 'room.create', mode: 'coop' }), null);
   assert.notEqual(validateC2S({ t: 'room.create', mode: 'coop', version: 'ACT1' }), null);
   assert.notEqual(validateC2S({ t: 'room.create', mode: 'coop', version: '../x' }), null);
-  assert.equal(validateC2S({ t: 'room.proposeVersion', version: 'act1autochess' }), null);
+  assert.equal(validateC2S({ t: 'room.proposeVersion', version: 'act3autochess@V3_1' }), null);
   assert.notEqual(validateC2S({ t: 'room.proposeVersion' }), null);
   assert.equal(validateC2S({ t: 'room.versionVote', voteId: 3, agree: false }), null);
   assert.notEqual(validateC2S({ t: 'room.versionVote', voteId: 0, agree: true }), null);
@@ -156,13 +156,13 @@ test('a lone human switches at once — solo, and co-op with AI teammates: versi
     if (mode === 'coop') { ok(h.lobby.addBot(p)); ok(h.lobby.addBot(p)); }
     room.replay = { publicFrame: null, frames: new Map([[p.playerId, '{}']]), pending: new Set([p.playerId]) };
     h.clear();
-    ok(h.lobby.proposeVersion(p, { version: 'act1autochess' }));
-    assert.equal(room.version, 'act1autochess');
+    ok(h.lobby.proposeVersion(p, { version: 'act3autochess@V3_1' }));
+    assert.equal(room.version, 'act3autochess@V3_1');
     assert.equal(room.versionVote, null);
     assert.equal(room.replay, null);
     const st = h.last(p);
-    assert.equal(st.version, 'act1autochess');
-    assert.deepEqual(st.content, { cs: CS.act1autochess, vanilla: true, version: 'act1autochess', plugins: [] });
+    assert.equal(st.version, 'act3autochess@V3_1');
+    assert.deepEqual(st.content, { cs: CS['act3autochess@V3_1'], vanilla: true, version: 'act3autochess@V3_1', plugins: [] });
     assert.equal(st.seats[0].content, 'loading');
     assert.equal(st.versionVote, undefined);
     for (const s of st.seats.filter((x) => x && x.isBot)) assert.equal(s.content, undefined, 'AI seats load nothing');
@@ -186,7 +186,7 @@ test('unanimous agreement switches; one decline cancels with a toast to all, the
   const v = h.last(c).versionVote;
   assert.deepEqual(v, { id: 1, proposerId: a.playerId, version: 'act2autochess@V2_1', voters: [a.playerId, b.playerId, c.playerId], agreed: [a.playerId], remainingMs: 60_000 });
   assert.equal(room.version, DEFAULT_VERSION, 'nothing switched yet');
-  refused(h.lobby.proposeVersion(a, { version: 'act1autochess' }), ERR.VERSION_VOTE);
+  refused(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }), ERR.VERSION_VOTE);
   h.clock.t += 1500;
   ok(h.lobby.versionVote(b, { voteId: 1, agree: true }));
   assert.deepEqual(h.last(a).versionVote.agreed, [a.playerId, b.playerId]);
@@ -199,7 +199,7 @@ test('unanimous agreement switches; one decline cancels with a toast to all, the
 
   // a decline: cancelled, every member told, 5 s before the next proposal
   h.clock.t += 1000;
-  ok(h.lobby.proposeVersion(a, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }));
   assert.equal(room.versionVote.id, 2);
   h.clear();
   ok(h.lobby.versionVote(c, { voteId: 2, agree: false }));
@@ -212,9 +212,9 @@ test('unanimous agreement switches; one decline cancels with a toast to all, the
     assert.deepEqual(toast.params, { name: 'P2' });
   }
   h.clock.t += 4000;
-  refused(h.lobby.proposeVersion(a, { version: 'act1autochess' }), ERR.RATE);
+  refused(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }), ERR.RATE);
   h.clock.t += 1001;
-  ok(h.lobby.proposeVersion(a, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }));
   assert.equal(room.versionVote.id, 3);
   h.lobby.shutdown();
 });
@@ -224,7 +224,7 @@ test('the host cancels (told to the others); a stale or foreign vote id is BAD_T
   const { people: [a, b], room } = coop(h, 2);
   const spy = h.player('Spy');
   ok(h.lobby.spectate(spy, { code: room.code }));
-  ok(h.lobby.proposeVersion(a, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }));
   refused(h.lobby.versionVote(b, { voteId: 99, agree: true }), ERR.BAD_TARGET, 'vote changed');
   refused(h.lobby.versionVote(spy, { voteId: 1, agree: true }), ERR.SPECTATOR);
   refused(h.lobby.cancelVersionVote(b, { voteId: 1 }), ERR.NOT_HOST);
@@ -240,28 +240,28 @@ test('the host cancels (told to the others); a stale or foreign vote id is BAD_T
   refused(h.lobby.versionVote(b, { voteId: 1, agree: true }), ERR.WRONG_PHASE);
   refused(h.lobby.cancelVersionVote(a, { voteId: 1 }), ERR.WRONG_PHASE);
   // no guard after a cancel; but the 300 ms debounce holds
-  refused(h.lobby.proposeVersion(a, { version: 'act1autochess' }), ERR.RATE);
+  refused(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }), ERR.RATE);
   h.clock.t += 300;
-  ok(h.lobby.proposeVersion(a, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }));
   // a voter that joined later is not one
   ok(h.lobby.cancelVersionVote(a, { voteId: 2 }));
   h.lobby.shutdown();
 });
 
 test('a version whose data failed to load is refused by room.create and room.proposeVersion (VERSION_UNSUPPORTED)', () => {
-  const stub = versionStub({ enabled: ['act2autochess', 'act1autochess'] });
-  stub.available = (id) => id === DEFAULT_VERSION; // server/versions.js available after act1autochess's load failed
+  const stub = versionStub({ enabled: ['act2autochess', 'act3autochess@V3_1'] });
+  stub.available = (id) => id === DEFAULT_VERSION; // server/versions.js available after act3autochess@V3_1's load failed
   const h = harness({ versions: stub });
-  refused(h.lobby.create(h.player('Solo'), { mode: 'solo', version: 'act1autochess' }), ERR.VERSION_UNSUPPORTED, 'the data of this version is not available');
+  refused(h.lobby.create(h.player('Solo'), { mode: 'solo', version: 'act3autochess@V3_1' }), ERR.VERSION_UNSUPPORTED, 'the data of this version is not available');
   const { people: [a], room } = coop(h, 2);
-  refused(h.lobby.proposeVersion(a, { version: 'act1autochess' }), ERR.VERSION_UNSUPPORTED, 'the data of this version is not available');
+  refused(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }), ERR.VERSION_UNSUPPORTED, 'the data of this version is not available');
   assert.equal(room.versionVote, null, 'no vote opened');
   assert.equal(room.version, DEFAULT_VERSION);
   h.lobby.shutdown();
 });
 
 test('a configured default whose data failed to load: rooms and settings fall back (第二期下半, else the first that loads)', () => {
-  const stub = versionStub({ enabled: ['act2autochess', 'act1autochess'], defaultId: 'act1autochess' });
+  const stub = versionStub({ enabled: ['act2autochess', 'act3autochess@V3_1'], defaultId: 'act3autochess@V3_1' });
   stub.available = (id) => id === DEFAULT_VERSION;
   const h = harness({ versions: stub });
   const solo = h.player('Solo');
@@ -270,7 +270,7 @@ test('a configured default whose data failed to load: rooms and settings fall ba
   assert.equal(h.lobby.csOf(null), VANILLA);
   assert.equal(h.lobby.dataFor(null), getData());
   h.lobby.shutdown();
-  const other = versionStub({ enabled: ['act1autochess', 'act2autochess@V2_1'], defaultId: 'act1autochess' });
+  const other = versionStub({ enabled: ['act3autochess@V3_1', 'act2autochess@V2_1'], defaultId: 'act3autochess@V3_1' });
   other.available = (id) => id === 'act2autochess@V2_1';
   const h2 = harness({ versions: other });
   const p = h2.player('Solo');
@@ -280,26 +280,26 @@ test('a configured default whose data failed to load: rooms and settings fall ba
 });
 
 test('refusals of room.proposeVersion, in their order', () => {
-  const h = harness({ versions: versionStub({ enabled: ['act2autochess', 'act1autochess', 'act2autochess@V2_1'], roomModes: { 'act2autochess@V2_1': ['solo'] } }) });
+  const h = harness({ versions: versionStub({ enabled: ['act2autochess', 'act3autochess@V3_1', 'act2autochess@V2_1'], roomModes: { 'act2autochess@V2_1': ['solo'] } }) });
   const outsider = h.player('Out');
-  refused(h.lobby.proposeVersion(outsider, { version: 'act1autochess' }), ERR.NOT_IN_ROOM);
+  refused(h.lobby.proposeVersion(outsider, { version: 'act3autochess@V3_1' }), ERR.NOT_IN_ROOM);
   const { people: [a, b], room } = coop(h, 2);
   const spy = h.player('Spy');
   ok(h.lobby.spectate(spy, { code: room.code }));
-  refused(h.lobby.proposeVersion(spy, { version: 'act1autochess' }), ERR.SPECTATOR);
-  refused(h.lobby.proposeVersion(b, { version: 'act1autochess' }), ERR.NOT_HOST);
+  refused(h.lobby.proposeVersion(spy, { version: 'act3autochess@V3_1' }), ERR.SPECTATOR);
+  refused(h.lobby.proposeVersion(b, { version: 'act3autochess@V3_1' }), ERR.NOT_HOST);
   room.match = { start() {} };
-  refused(h.lobby.proposeVersion(a, { version: 'act1autochess' }), ERR.ROOM_STARTED);
+  refused(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }), ERR.ROOM_STARTED);
   room.match = null;
-  refused(h.lobby.proposeVersion(a, { version: 'act1autochess@V1_1' }), ERR.VERSION_UNKNOWN, undefined);
+  refused(h.lobby.proposeVersion(a, { version: 'act2autochess@V9_9' }), ERR.VERSION_UNKNOWN, undefined);
   refused(h.lobby.proposeVersion(a, { version: 'act9autochess' }), ERR.VERSION_UNKNOWN);
   refused(h.lobby.proposeVersion(a, { version: 'act2autochess@V2_1' }), ERR.VERSION_UNSUPPORTED);
   refused(h.lobby.proposeVersion(a, { version: DEFAULT_VERSION }), ERR.ALREADY);
   const bs = room.seatOf(b.playerId);
   bs.connected = false;
-  refused(h.lobby.proposeVersion(a, { version: 'act1autochess' }), ERR.NOT_READY);
+  refused(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }), ERR.NOT_READY);
   bs.connected = true;
-  ok(h.lobby.proposeVersion(a, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }));
   h.lobby.shutdown();
 });
 
@@ -319,7 +319,7 @@ test('what voids a vote (toast to every member): a join, a spectator sitting dow
     const ctx = coop(h, 3);
     ctx.spy = h.player('Spy');
     ok(h.lobby.spectate(ctx.spy, { code: ctx.room.code }));
-    ok(h.lobby.proposeVersion(ctx.people[0], { version: 'act1autochess' }));
+    ok(h.lobby.proposeVersion(ctx.people[0], { version: 'act3autochess@V3_1' }));
     h.clear();
     act(h, ctx);
     assert.equal(ctx.room.versionVote, null, name);
@@ -337,7 +337,7 @@ test('what voids a vote (toast to every member): a join, a spectator sitting dow
 test('what does not void a vote: spectators coming and going (a spectator\'s socket dropping too), AI seats added and removed', () => {
   const h = harness();
   const { people: [a], room } = coop(h, 2);
-  ok(h.lobby.proposeVersion(a, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }));
   const spy = h.player('Spy');
   ok(h.lobby.spectate(spy, { code: room.code }));
   ok(h.lobby.removeSpectator(a, { playerId: spy.playerId }));
@@ -357,34 +357,34 @@ test('what does not void a vote: spectators coming and going (a spectator\'s soc
 test('during a vote room.start, room.setPlugins and room.setMode answer VERSION_VOTE; room.setDifficulty still works', () => {
   const h = harness();
   const { people: [a, b], room } = coop(h, 2);
-  ok(h.lobby.proposeVersion(a, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }));
   refused(h.lobby.start(a), ERR.VERSION_VOTE);
   refused(h.lobby.setPlugins(a, { plugins: [] }), ERR.VERSION_VOTE);
   refused(h.lobby.setMode(a, { modeId: 'mode_multi_hard' }), ERR.VERSION_VOTE);
   ok(h.lobby.setDifficulty(a, { difficulty: 'HARD' }));
   assert.equal(room.difficulty, 'HARD');
   ok(h.lobby.versionVote(b, { voteId: 1, agree: true }));
-  assert.equal(room.version, 'act1autochess');
+  assert.equal(room.version, 'act3autochess@V3_1');
   h.lobby.shutdown();
 });
 
 test('the vote expires after versionVoteMs (toast, the 5 s guard); the 300 ms debounce', async () => {
   const h = harness({ options: { versionVoteMs: 40 } });
   const { people: [a, b], room } = coop(h, 2);
-  ok(h.lobby.proposeVersion(a, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }));
   h.clear();
   await new Promise((r) => setTimeout(r, 120));
   assert.equal(room.versionVote, null);
   assert.equal(h.toasts(b)[0].msgid, '切换版本投票已超时，房间版本未改变');
   assert.equal(h.toasts(a)[0].msgid, '切换版本投票已超时，房间版本未改变');
-  refused(h.lobby.proposeVersion(a, { version: 'act1autochess' }), ERR.RATE);
+  refused(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }), ERR.RATE);
   h.clock.t += 5000;
-  ok(h.lobby.proposeVersion(a, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }));
   ok(h.lobby.cancelVersionVote(a, { voteId: 2 }));
   h.clock.t += 299;
-  refused(h.lobby.proposeVersion(a, { version: 'act1autochess' }), ERR.RATE);
+  refused(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }), ERR.RATE);
   h.clock.t += 1;
-  ok(h.lobby.proposeVersion(a, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(a, { version: 'act3autochess@V3_1' }));
   h.lobby.shutdown();
   assert.equal(room.versionVote, null, 'disposed with the room');
 });
@@ -394,7 +394,7 @@ test('ABYSS → HARD on a switch and on create; a version room refuses its missi
   const p = h.player('A');
   ok(h.lobby.create(p, { mode: 'coop', difficulty: 'ABYSS' }));
   const room = h.lobby.getRoom(p.roomCode);
-  ok(h.lobby.proposeVersion(p, { version: 'act1autochess@V1_1' }));
+  ok(h.lobby.proposeVersion(p, { version: 'act2autochess@V2_1' }));
   assert.equal(room.difficulty, 'HARD');
   refused(h.lobby.setDifficulty(p, { difficulty: 'ABYSS' }), ERR.BAD_TARGET, 'not a mode of this version');
   refused(h.lobby.setMode(p, { modeId: 'mode_multi_abyss' }), ERR.BAD_TARGET, 'not a mode of this version');
@@ -403,42 +403,42 @@ test('ABYSS → HARD on a switch and on create; a version room refuses its missi
   const q = h.player('B');
   ok(h.lobby.create(q, { mode: 'solo', difficulty: 'ABYSS', version: 'act2autochess@V2_1' }));
   assert.equal(h.lobby.getRoom(q.roomCode).difficulty, 'HARD');
-  assert.equal(h.lobby.fallbackDifficulty('act1autochess', 'coop', 'NORMAL'), 'NORMAL');
+  assert.equal(h.lobby.fallbackDifficulty('act3autochess@V3_1', 'coop', 'NORMAL'), 'NORMAL');
   h.lobby.shutdown();
 });
 
 test('room.create: unknown or disabled → VERSION_UNKNOWN; a version without the room mode → VERSION_UNSUPPORTED', () => {
-  const h = harness({ versions: versionStub({ enabled: ['act2autochess', 'act1autochess'], roomModes: { act1autochess: ['solo'] } }) });
+  const h = harness({ versions: versionStub({ enabled: ['act2autochess', 'act3autochess@V3_1'], roomModes: { 'act3autochess@V3_1': ['solo'] } }) });
   const p = h.player('A');
-  refused(h.lobby.create(p, { mode: 'coop', version: 'act1autochess@V1_1' }), ERR.VERSION_UNKNOWN);
+  refused(h.lobby.create(p, { mode: 'coop', version: 'act2autochess@V2_1' }), ERR.VERSION_UNKNOWN);
   refused(h.lobby.create(p, { mode: 'coop', version: 'zzz' }), ERR.VERSION_UNKNOWN);
-  refused(h.lobby.create(p, { mode: 'coop', version: 'act1autochess' }), ERR.VERSION_UNSUPPORTED);
-  ok(h.lobby.create(p, { mode: 'solo', version: 'act1autochess' }));
-  assert.equal(h.last(p).version, 'act1autochess');
+  refused(h.lobby.create(p, { mode: 'coop', version: 'act3autochess@V3_1' }), ERR.VERSION_UNSUPPORTED);
+  ok(h.lobby.create(p, { mode: 'solo', version: 'act3autochess@V3_1' }));
+  assert.equal(h.last(p).version, 'act3autochess@V3_1');
   // a lobby without the service knows 第二期下半 alone
   const bare = new Lobby({ registry: new SessionRegistry(), log: quiet, MatchClass: Rec, getData });
   const s = bare.registry.create('X');
   s.connected = true;
-  refused(bare.create(s, { mode: 'solo', version: 'act1autochess' }), ERR.VERSION_UNKNOWN);
+  refused(bare.create(s, { mode: 'solo', version: 'act3autochess@V3_1' }), ERR.VERSION_UNKNOWN);
   ok(bare.create(s, { mode: 'solo', version: DEFAULT_VERSION }));
   bare.shutdown();
   h.lobby.shutdown();
 });
 
 test('room.create without a version: the server default; a server default ≠ act2autochess writes room.state.version', () => {
-  const h = harness({ versions: versionStub({ defaultId: 'act1autochess' }) });
+  const h = harness({ versions: versionStub({ defaultId: 'act3autochess@V3_1' }) });
   const p = h.player('A');
   ok(h.lobby.create(p, { mode: 'coop', difficulty: 'NORMAL' }));
-  assert.equal(h.last(p).version, 'act1autochess');
-  assert.equal(h.last(p).content.cs, CS.act1autochess);
+  assert.equal(h.last(p).version, 'act3autochess@V3_1');
+  assert.equal(h.last(p).content.cs, CS['act3autochess@V3_1']);
   const q = h.player('B');
   ok(h.lobby.create(q, { mode: 'coop', difficulty: 'NORMAL', version: DEFAULT_VERSION }));
   assert.equal(Object.hasOwn(h.last(q), 'version'), false);
   // settings outside a room are checked against (and stamped with) the server's default version
   const r = h.player('C');
   ok(h.lobby.loadout(r, { entries: { chess_char_1_02_a: { skill: 0 } } }));
-  assert.equal(r.loadoutCs, CS.act1autochess);
-  assert.equal(h.lobby.dataFor(null), getVersionData('act1autochess'));
+  assert.equal(r.loadoutCs, CS['act3autochess@V3_1']);
+  assert.equal(h.lobby.dataFor(null), getVersionData('act3autochess@V3_1'));
   h.lobby.shutdown();
 });
 
@@ -479,13 +479,13 @@ test('gameplay plugins: refused in a version room and for a proposal while on; c
   const room = h.lobby.getRoom(p.roomCode);
   ok(h.lobby.setPlugins(p, { plugins: [{ id: 'rules' }] }));
   assert.equal(room.modded, true);
-  refused(h.lobby.proposeVersion(p, { version: 'act1autochess' }), ERR.VERSION_UNSUPPORTED);
+  refused(h.lobby.proposeVersion(p, { version: 'act3autochess@V3_1' }), ERR.VERSION_UNSUPPORTED);
   ok(h.lobby.setPlugins(p, { plugins: [{ id: 'skin' }] }));
-  ok(h.lobby.proposeVersion(p, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(p, { version: 'act3autochess@V3_1' }));
   const st = h.last(p);
   assert.equal(st.content.vs, 'ff'.repeat(32), 'the cosmetic set comes along');
-  assert.equal(st.content.cs, CS.act1autochess);
-  assert.equal(st.content.version, 'act1autochess');
+  assert.equal(st.content.cs, CS['act3autochess@V3_1']);
+  assert.equal(st.content.version, 'act3autochess@V3_1');
   assert.deepEqual(st.content.plugins.map((x) => x.id), ['skin']);
   assert.equal(resolved.at(-1)[1], false, 'resolved without gameplay plugins');
   refused(h.lobby.setPlugins(p, { plugins: [{ id: 'rules' }] }), ERR.VERSION_UNSUPPORTED);
@@ -496,7 +496,7 @@ test('gameplay plugins: refused in a version room and for a proposal while on; c
   const resolve = plugins.resolve;
   plugins.resolve = (ids, opts) => (ids.includes('old-skin') && opts.gameplay === false ? { error: ERR.PLUGIN_BLOCKED, detail: 'not here' } : resolve(ids, opts));
   h.clock.t += 1000;
-  refused(h.lobby.proposeVersion(p, { version: 'act1autochess' }), ERR.VERSION_UNSUPPORTED);
+  refused(h.lobby.proposeVersion(p, { version: 'act3autochess@V3_1' }), ERR.VERSION_UNSUPPORTED);
   assert.equal(room.version, DEFAULT_VERSION);
   // …and when they stop resolving between a vote and its end, the switch keeps the version's base without them
   plugins.resolve = resolve;
@@ -509,16 +509,16 @@ test('gameplay plugins: refused in a version room and for a proposal while on; c
   room.seats = new Array(roomSeatCap('coop')).fill(null);
   room.seats[0] = h.lobby.humanSeat(0, p, room);
   ok(h.lobby.join(g, { code: room.code }));
-  ok(h.lobby.proposeVersion(p, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(p, { version: 'act3autochess@V3_1' }));
   plugins.resolve = (ids, opts) => (opts.gameplay === false ? { error: ERR.PLUGIN_BLOCKED } : resolve(ids, opts));
   ok(h.lobby.versionVote(g, { voteId: room.versionVote.id, agree: true }));
-  assert.equal(room.version, 'act1autochess');
-  assert.deepEqual(room.content, { cs: CS.act1autochess, vanilla: true, version: 'act1autochess', plugins: [] });
+  assert.equal(room.version, 'act3autochess@V3_1');
+  assert.deepEqual(room.content, { cs: CS['act3autochess@V3_1'], vanilla: true, version: 'act3autochess@V3_1', plugins: [] });
   plugins.resolve = resolve;
   // a room-sets object that ignores the option still cannot slip a gameplay set into a version room
   const lax = harness({ plugins: { ...plugins, resolve: (ids) => plugins.resolve(ids, { gameplay: true }) } });
   const q = lax.player('B');
-  ok(lax.lobby.create(q, { mode: 'solo', version: 'act1autochess' }));
+  ok(lax.lobby.create(q, { mode: 'solo', version: 'act3autochess@V3_1' }));
   refused(lax.lobby.setPlugins(q, { plugins: [{ id: 'rules' }] }), ERR.VERSION_UNSUPPORTED);
   lax.lobby.shutdown();
   h.lobby.shutdown();
@@ -526,7 +526,7 @@ test('gameplay plugins: refused in a version room and for a proposal while on; c
 
 test('the content gate: contentReady flips the seat, ready / start wait for it; spectators show theirs', () => {
   const h = harness();
-  const { people: [a, b], room } = coop(h, 2, { version: 'act1autochess' });
+  const { people: [a, b], room } = coop(h, 2, { version: 'act3autochess@V3_1' });
   const spy = h.player('Spy');
   ok(h.lobby.spectate(spy, { code: room.code }));
   const st = h.last(a);
@@ -535,14 +535,14 @@ test('the content gate: contentReady flips the seat, ready / start wait for it; 
   refused(h.lobby.ready(b, { ready: true }), ERR.CONTENT_NOT_READY);
   ok(h.lobby.contentReady(b, { cs: VANILLA }), 'another cs: answered, nothing written');
   assert.equal(room.seatOf(b.playerId).content ?? null, null);
-  ok(h.lobby.contentReady(b, { cs: CS.act1autochess }));
-  ok(h.lobby.contentReady(spy, { cs: CS.act1autochess }));
+  ok(h.lobby.contentReady(b, { cs: CS['act3autochess@V3_1'] }));
+  ok(h.lobby.contentReady(spy, { cs: CS['act3autochess@V3_1'] }));
   assert.equal(h.last(a).spectators[0].content, 'ready');
   ok(h.lobby.ready(b, { ready: true }));
   refused(h.lobby.start(a), ERR.CONTENT_NOT_READY);
-  ok(h.lobby.contentReady(a, { cs: CS.act1autochess, ok: false }));
+  ok(h.lobby.contentReady(a, { cs: CS['act3autochess@V3_1'], ok: false }));
   assert.equal(h.last(b).seats[0].content, 'failed');
-  ok(h.lobby.contentReady(a, { cs: CS.act1autochess }));
+  ok(h.lobby.contentReady(a, { cs: CS['act3autochess@V3_1'] }));
   ok(h.lobby.start(a));
   h.lobby.shutdown();
 });
@@ -555,19 +555,19 @@ test('a switch: others un-readied, settings cleared, a card the version lacks dr
   // the last match's replay, still owed to everyone — a spectator too (buildReplay): the old version's chess ids, so the
   // WHOLE replay goes with the switch, not only the proposer's (proposeVersion drops that one itself)
   room.replay = { publicFrame: null, frames: new Map([[a.playerId, '{}'], [b.playerId, '{}'], [spy.playerId, '{}']]), pending: new Set([a.playerId, b.playerId, spy.playerId]) };
-  ok(h.lobby.card(b, { charId: 'char_494_vendla' }));
+  ok(h.lobby.card(b, { charId: 'char_107_liskam' }));
   ok(h.lobby.card(a, { charId: 'char_102_texas' }));
   ok(h.lobby.loadout(b, { entries: { chess_char_1_02_a: { skill: 0 } } }));
   ok(h.lobby.ownership(b, { notOwned: ['chess_char_1_02_a'] }));
   ok(h.lobby.ready(b, { ready: true }));
-  ok(h.lobby.proposeVersion(a, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(a, { version: 'act2autochess@V2_1' }));
   ok(h.lobby.versionVote(b, { voteId: 1, agree: true }));
   const seat = room.seatOf(b.playerId);
   assert.equal(seat.ready, false);
   assert.equal(seat.loadout, null);
   assert.equal(seat.notOwned, null);
   assert.equal(seat.loadoutCs, null);
-  assert.equal(seat.card, null, '本 version has no 温蒂 (char_494_vendla)');
+  assert.equal(seat.card, null, '本 version has no 雷蛇 (char_107_liskam)');
   // seats[].card is the whole 名片 plate since 名片底图 2026-11-01 (server/lobby.js card); the operator is its charId
   assert.equal(room.seatOf(a.playerId).card?.charId, 'char_102_texas');
   assert.equal(b.loadout?.chess_char_1_02_a?.skill, 0, 'the session keeps its own copy (the page sends again)');
@@ -582,28 +582,28 @@ test('settings sent before the seat\'s page reported the new content are unverif
   const p = h.player('A');
   ok(h.lobby.create(p, { mode: 'solo', difficulty: 'NORMAL' }));
   const room = h.lobby.getRoom(p.roomCode);
-  ok(h.lobby.proposeVersion(p, { version: 'act1autochess' }));
+  ok(h.lobby.proposeVersion(p, { version: 'act2autochess@V2_1' }));
   // the page built this against 第二期's data (角峰 at chess_char_1_02), and it lands after the switch
   ok(h.lobby.loadout(p, { entries: { chess_char_1_02_a: { skill: 0 } } }));
   ok(h.lobby.ownership(p, { notOwned: ['chess_char_1_02_a'] }));
   assert.equal(room.seatOf(p.playerId).loadoutCs, 'unverified');
   assert.equal(Object.keys(room.seatOf(p.playerId).loadout).length, 1);
-  ok(h.lobby.contentReady(p, { cs: CS.act1autochess }));
+  ok(h.lobby.contentReady(p, { cs: CS['act2autochess@V2_1'] }));
   Rec.last = null;
   ok(h.lobby.start(p));
   const seat = Rec.last.seats[0];
   assert.deepEqual(seat.loadout, {}, 'dropped, never applied to 讯使');
   assert.equal(seat.notOwned, null);
-  assert.equal(Rec.last.version, 'act1autochess');
+  assert.equal(Rec.last.version, 'act2autochess@V2_1');
   // after the page reported the content ready, a setting is the room's
   const h2 = harness();
   const q = h2.player('B');
-  ok(h2.lobby.create(q, { mode: 'solo', difficulty: 'NORMAL', version: 'act1autochess' }));
-  ok(h2.lobby.contentReady(q, { cs: CS.act1autochess }));
+  ok(h2.lobby.create(q, { mode: 'solo', difficulty: 'NORMAL', version: 'act2autochess@V2_1' }));
+  ok(h2.lobby.contentReady(q, { cs: CS['act2autochess@V2_1'] }));
   ok(h2.lobby.loadout(q, { entries: { chess_char_1_02_a: { skill: 0 } } }));
-  assert.equal(h2.lobby.getRoom(q.roomCode).seatOf(q.playerId).loadoutCs, CS.act1autochess);
+  assert.equal(h2.lobby.getRoom(q.roomCode).seatOf(q.playerId).loadoutCs, CS['act2autochess@V2_1']);
   ok(h2.lobby.start(q));
-  assert.deepEqual(Rec.last.seats[0].loadout.chess_char_1_02_a, { skill: 0, module: 'uniequip_002_blackd' }, '讯使\'s own module');
+  assert.deepEqual(Rec.last.seats[0].loadout.chess_char_1_02_a, { skill: 0, module: 'uniequip_002_yak' }, '角峰\'s own module');
   h.lobby.shutdown();
   h2.lobby.shutdown();
 });
@@ -613,7 +613,7 @@ test('seatSettings: a setting checked for another version keeps only the chess i
   const p = h.player('A');
   // checked outside a room against 第二期 (the vanilla cs): chess_char_1_02 = 角峰 there, 讯使 in 第一期; `same` (a
   // droppable chess both versions give one operator) and `diff` (a droppable one whose operator differs) for 干员持有
-  const v2 = getData(), v1 = getVersionData('act1autochess');
+  const v2 = getData(), v1 = getVersionData('act3autochess@V3_1');
   const a2 = v2.chess, a1 = v1.chess;
   const keeps = (data, id) => checkNotOwned([id], (x) => lookup('chess', x, data)).notOwned?.length === 1;
   const both = (id) => /_a$/.test(id) && !!a1[id] && keeps(v2, id) && keeps(v1, id);
@@ -624,8 +624,8 @@ test('seatSettings: a setting checked for another version keeps only the chess i
   ok(h.lobby.loadout(p, { entries: { chess_char_1_02_a: { skill: 0 }, [same]: { skill: 0 } } }));
   ok(h.lobby.ownership(p, { notOwned: [diff, same] }));
   assert.equal(p.loadoutCs, VANILLA);
-  ok(h.lobby.create(p, { mode: 'solo', difficulty: 'NORMAL', version: 'act1autochess' }));
-  ok(h.lobby.contentReady(p, { cs: CS.act1autochess }));
+  ok(h.lobby.create(p, { mode: 'solo', difficulty: 'NORMAL', version: 'act3autochess@V3_1' }));
+  ok(h.lobby.contentReady(p, { cs: CS['act3autochess@V3_1'] }));
   ok(h.lobby.start(p));
   const seat = Rec.last.seats[0];
   assert.deepEqual(Object.keys(seat.loadout), [same]);
@@ -633,8 +633,8 @@ test('seatSettings: a setting checked for another version keeps only the chess i
   // and the other way: checked for 第一期, played on 第二期
   const h2 = harness();
   const q = h2.player('B');
-  ok(h2.lobby.create(q, { mode: 'solo', version: 'act1autochess' }));
-  ok(h2.lobby.contentReady(q, { cs: CS.act1autochess }));
+  ok(h2.lobby.create(q, { mode: 'solo', version: 'act3autochess@V3_1' }));
+  ok(h2.lobby.contentReady(q, { cs: CS['act3autochess@V3_1'] }));
   ok(h2.lobby.loadout(q, { entries: { chess_char_1_02_a: { skill: 0 }, [same]: { skill: 0 } } }));
   ok(h2.lobby.create(q, { mode: 'solo' }));
   ok(h2.lobby.start(q));
@@ -679,8 +679,8 @@ test('startMatch: a version room plays in its version host (version + requireCs)
   const lone = new Lobby({ registry: new SessionRegistry(), log: quiet, content: { cs: VANILLA }, getData, versions: versionStub() });
   const s = lone.registry.create('C');
   s.connected = true;
-  ok(lone.create(s, { mode: 'solo', version: 'act1autochess' }));
-  ok(lone.contentReady(s, { cs: CS.act1autochess }));
+  ok(lone.create(s, { mode: 'solo', version: 'act3autochess@V3_1' }));
+  ok(lone.contentReady(s, { cs: CS['act3autochess@V3_1'] }));
   refused(lone.start(s), ERR.INTERNAL, 'no match host for this version');
   assert.equal(lone.getRoom(s.roomCode).match, null);
   lone.shutdown();
@@ -689,21 +689,21 @@ test('startMatch: a version room plays in its version host (version + requireCs)
 
 test('the real version service: a room of 第一期上半 names its real cs and data, its match its version', () => {
   const vanilla = computeVanillaContent({ simDir: path.join(ROOT, 'server', 'sim'), sharedDir: path.join(ROOT, 'shared'), dataDir: DATA_DIR, shim: DATA_SHIM_JS });
-  const versions = createVersionSets({ enabled: ['act2autochess', 'act1autochess@V1_1'], vanilla, defaultData: getData(), log: quiet });
+  const versions = createVersionSets({ enabled: ['act2autochess', 'act2autochess@V2_1', 'act3autochess@V3_1'], vanilla, defaultData: getData(), log: quiet });
   const registry = new SessionRegistry();
   const lobby = new Lobby({ registry, log: quiet, MatchClass: Rec, content: { cs: vanilla.cs }, getData, versions });
   const s = registry.create('A');
   s.connected = true;
-  ok(lobby.create(s, { mode: 'coop', difficulty: 'ABYSS', version: 'act1autochess@V1_1' }));
+  ok(lobby.create(s, { mode: 'coop', difficulty: 'ABYSS', version: 'act2autochess@V2_1' }));
   const room = lobby.getRoom(s.roomCode);
   assert.equal(room.difficulty, 'HARD');
-  assert.equal(room.content.cs, versions.csOf('act1autochess@V1_1'));
-  assert.equal(lobby.dataFor(room).config.version.id, 'act1autochess@V1_1');
-  assert.deepEqual(lobby.welcomeInfo().versions.map((v) => [v.id, !!v.default]), [['act2autochess', true], ['act1autochess@V1_1', false]]);
+  assert.equal(room.content.cs, versions.csOf('act2autochess@V2_1'));
+  assert.equal(lobby.dataFor(room).config.version.id, 'act2autochess@V2_1');
+  assert.deepEqual(lobby.welcomeInfo().versions.map((v) => [v.id, !!v.default]), [['act2autochess', true], ['act2autochess@V2_1', false], ['act3autochess@V3_1', false]]);
   ok(lobby.contentReady(s, { cs: room.content.cs }));
   ok(lobby.addBot(s));
   ok(lobby.start(s));
-  assert.equal(Rec.last.version, 'act1autochess@V1_1');
+  assert.equal(Rec.last.version, 'act2autochess@V2_1');
   assert.equal(Rec.last.modeId, 'mode_multi_hard');
   lobby.shutdown();
 });

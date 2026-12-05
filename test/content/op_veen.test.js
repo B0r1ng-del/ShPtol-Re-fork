@@ -21,7 +21,7 @@ const FORMS = BACKUPS.units[VEEN].forms;
 const SLOT = { 5: 'chess_char_5_diy1_a', 6: 'chess_char_6_diy1_a' };
 const MSCY = 'uniequip_002_veen';
 const S1 = 'skchr_veen_1', S2 = 'skchr_veen_2', S3 = 'skchr_veen_3';
-const formOf = (_tier, elite) => FORMS[elite ? '2/60/7/1' : '2/1/4/0'];
+const formOf = (tier, elite) => FORMS[elite ? (tier === 6 ? '2/60/7/3' : '2/60/7/1') : '2/1/4/0'];
 const skillOf = (tier, elite, id) => formOf(tier, elite).skills.find((s) => s.skillId === id);
 const modOf = (tier, mod) => (mod ? formOf(tier, true).modules.find((m) => m.uniEquipId === mod) : null);
 const talentOf = (tier, elite, mod, i) => {
@@ -48,7 +48,7 @@ function field({ tier = T, elite = false, mod = null, skill = 0, row = 10, col =
     data: diyPoolSource(VEEN, { bonds: ['emptyShip'], raw: { enemies: ENEMIES } }),
     timeLimit: 900, autoFinish: false, seed,
     flags: { dpPerSec: 0 }, hooks: ['damaged', 'skillStart', 'skillEnd', 'attack', 'ammoUsed'], captureNoisy: true,
-    units: [{ uid: 1, diy: { slot: SLOT[T], charId: VEEN, skillIndex: skill, uniEquipId: mod }, elite, row, col }, ...others],
+    units: [{ uid: 1, diy: { slot: SLOT[tier], charId: VEEN, skillIndex: skill, uniEquipId: mod }, elite, row, col }, ...others],
   });
   h.step();
   return { h, u: h.unit(1) };
@@ -82,11 +82,11 @@ test('维伊 in every 自选 form: her operator kit (all three skills authored),
     }
   }
   assert.deepEqual([FORMS['2/1/4/0'].stats.atk, FORMS['2/60/7/1'].stats.atk, FORMS['2/60/7/1'].trait.bb], [1142, 1320, { times: 9, merge_cnt: 3 }]);
-  assert.deepEqual(TIERS.flatMap((t) => [modOf(t, MSCY).attr]), [{ maxHp: 80, atk: 85 }]);
+  assert.deepEqual([modOf(5, MSCY).attr], [{ maxHp: 80, atk: 85 }]);
 });
 
 test('a 自选 pick: 维伊 is offered at tiers 5 and 6 (she has a kit) and a roster with her passes validateDiyPicks', () => {
-  assert.equal(shippedPool.includes(VEEN), false, 'the shipped pool does not offer him (he is a chess piece)');
+  assert.equal(shippedPool.includes(VEEN), false, 'fork backups.json omits from ownedPool');
   const data = diyPoolSource(VEEN, { bonds: ['emptyShip'] });
   assert.ok(KITTED_CHARS.includes(VEEN));
   for (const t of TIERS) assert.ok(diyPool(t, { data, kitted: KITTED_CHARS }).includes(VEEN), `tier ${t}`);
@@ -175,8 +175,8 @@ test('T2 战争技艺: each hit adds a stack (a 转置能量 3) of 90 arts / s f
     done(h);
   }
   // a 转置能量 gives 3 stacks; the cap
-  for (const [tier, mod] of [[T, null], [T, MSCY]]) {
-    const cap = talentOf(T, true, mod, 1)['attack@max_stack_cnt'];
+  for (const [tier, mod] of [[6, null], [6, MSCY]]) {
+    const cap = talentOf(6, true, mod, 1)['attack@max_stack_cnt'];
     const { h, u } = field({ tier, elite: true, mod, skill: 0 });
     u.skill.sp = 0;
     storeUp(h, u, 2, 0);

@@ -37,19 +37,21 @@ function fullRoster() {
   };
 }
 
-test('the data carries 10 slots — 5 per tier — and DIY_LIMITS.slots matches', () => {
+test('the data carries 10 slots — 5 per tier — and DIY_LIMITS.slots admits up to 12 (规程 6+6)', () => {
   assert.equal(SLOTS.length, 10);
   assert.equal(T5.length, 5);
   assert.equal(T6.length, 5);
-  assert.equal(DIY_LIMITS.slots, 10, 'the wire limit must admit a full roster');
+  assert.equal(DIY_LIMITS.slots, 12, 'the wire limit must admit a full 规程 6+6 roster');
   for (const id of SLOTS) assert.ok(diyRecord(id, { charId: SHARP }, { data: DATA }), `${id}: composes a record`);
 });
 
-test('the wire check admits 10 slot entries and refuses 11', () => {
+test('the wire check admits up to 12 slot entries and refuses 13', () => {
   const ten = Object.fromEntries(SLOTS.map((id) => [id, null]));
   assert.equal(validateC2S({ t: 'room.diy', picks: ten }), null, '10 entries are fine');
-  const eleven = { ...ten, chess_char_5_diy6_a: null };
-  assert.match(validateC2S({ t: 'room.diy', picks: eleven }) || '', /bad field picks/);
+  const twelve = { ...ten, chess_char_5_diy6_a: null, chess_char_6_diy6_a: null };
+  assert.equal(validateC2S({ t: 'room.diy', picks: twelve }), null, '12 entries (规程 6+6) are fine');
+  const thirteen = { ...twelve, chess_char_5_diy7_a: null };
+  assert.match(validateC2S({ t: 'room.diy', picks: thirteen }) || '', /bad field picks/);
 });
 
 test('a full 10-slot roster validates and keeps every pick', () => {
@@ -96,7 +98,10 @@ test('the real match takes all 10 picks, gives each slot its own stock and sells
   // like the shared pool (the maintainer's decision of 2026-10-15, GitHub #650, DESIGN §32.14.31; gamedata.poolCopies
   // no longer exempts a 自选 slot, so this co-op match gets 16 / 10, as test/match/diy-shop.test.js and docs/PLAYING.md
   // state). This test used to pin the single-player 8 / 5, which the 0.3.0 merge superseded.
-  assert.deepEqual(p0.diyStock.snapshot(), Object.fromEntries(SLOTS.map((id) => [id, DATA.backups.diy.slots[id].tier === 5 ? 16 : 10])));
+  const broughtT5 = T5.slice(0, 2);
+  const broughtT6 = T6.slice(0, 2);
+  const brought = [...broughtT5, ...broughtT6].sort();
+  assert.deepEqual(p0.diyStock.snapshot(), Object.fromEntries(brought.map((id) => [id, DATA.backups.diy.slots[id].tier === 5 ? 16 : 10])));
   for (const id of SLOTS) assert.ok(!m.pool.has(id), `${id}: never in the shared pool`);
   // the shop lists them from the slot's own 调度中心 level
   const seen = (level, n = 400) => {
@@ -106,8 +111,8 @@ test('the real match takes all 10 picks, gives each slot its own stock and sells
     return [...ids].sort();
   };
   assert.deepEqual(seen(4), [], 'level 4: no 自选 slot yet');
-  assert.deepEqual(seen(5), [...T5].sort(), 'level 5: the five tier-5 slots');
-  assert.deepEqual(seen(6, 800), [...SLOTS].sort(), 'level 6: all ten');
+  assert.deepEqual(seen(5), [...broughtT5].sort(), 'level 5: the brought tier-5 slots');
+  assert.deepEqual(seen(6, 800), brought, 'level 6: all brought slots');
   h.invariants();
   m.dispose();
 });

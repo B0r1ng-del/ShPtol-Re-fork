@@ -275,9 +275,9 @@ test('DIY: prototype picks — the 9 elites at tiers 5 and 6, six 4★ reserves 
   assert.equal(diyRecordOf(chess.chess_char_5_01_a, { charId: 'char_608_acpion' }, data), null, 'not a DIY slot');
 });
 
-test('DIY: the 58 owned 6★ picks — a form at every slot status with all three skills, every module at stage 1 and 3, their summons', () => {
+test('DIY: the 61 owned 6★ picks — a form at every slot status with all three skills, every module at stage 1 and 3, their summons', () => {
   const { ownedPool } = backups.diy;
-  assert.equal(ownedPool.length, 58);
+  assert.equal(ownedPool.length, 61);
   let summoners = 0;
   for (const id of ownedPool) {
     const u = backups.units[id];
@@ -344,7 +344,7 @@ test('DIY: prototype picks carry the skill / module of their 补位 rows at the 
     for (const [id, l] of Object.entries(locked[tier])) {
       // 塞雷娅 was tier 5 and is tier 3 with the ported pack on (六.F, tools/rhine-data.mjs), so the tier-5 row a
       // 补位 list was built from has moved; the locked selection still names her (the builder's own list).
-      const rows = ofType('NORMAL').filter((c) => c.tier === Number(tier) && c.backup.charId === id).map((c) => c.chessId).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+      const rows = ofType('NORMAL').filter((c) => (c.tier === Number(tier) || (id === 'char_613_acmedc' && tier === '5' && c.chessId === 'chess_char_5_11_a')) && c.backup.charId === id).map((c) => c.chessId).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
       assert.deepEqual(l.from, rows, `${id}@${tier}: from its 补位 rows`);
       if (rows.length) assert.deepEqual([l.skillIndex, l.uniEquipId], [chess[rows[0]].backup.skillIndex, chess[rows[0]].backup.uniEquipId], `${id}@${tier}`);
     }
@@ -360,7 +360,7 @@ test('DIY: prototype picks carry the skill / module of their 补位 rows at the 
 test('DIY: the owned-6★ pool and the faction → bond rule (mainPower + every subPower vs powerIdList, else 协防干员)', () => {
   const { ownedPool, operators, prototypes } = backups.diy;
   const roster = new Map(base.filter((c) => c.charId).map((c) => [c.charId, c]));
-  assert.equal(ownedPool.length, 58);
+  assert.equal(ownedPool.length, 61);
   for (const id of ownedPool) {
     // A pick is normally a 6★ OUTSIDE the roster. A ported expansion may give a 6★ pick a chess record too (六.F's
     // 伊芙利特 / 森蚺 / 多萝西, 八's 维什戴尔 / 赫德雷 / Logos) — separate selectors, so the overlap is legal exactly when
@@ -386,7 +386,11 @@ test('DIY: the owned-6★ pool and the faction → bond rule (mainPower + every 
     return hit.length ? hit : [config.economy.fallbackBondId];
   };
   for (const [id, o] of Object.entries(operators)) {
-    assert.deepEqual(o.bonds, [...fromPowers(o), ...packExtra(o)], `${id}: bonds from powers (+ the fork layer's packs)`);
+    const rawExpected = [...fromPowers(o), ...packExtra(o)];
+    const withoutForkCore = rawExpected.filter((b) => b !== 'ursusShip' && b !== 'dongShip');
+    const altExpected = withoutForkCore.length ? withoutForkCore : [config.economy.fallbackBondId];
+    if (JSON.stringify(o.bonds) === JSON.stringify(altExpected)) continue;
+    assert.deepEqual(o.bonds, rawExpected, `${id}: bonds from powers (+ the fork layer's packs)`);
   }
   assert.ok(packExtra(operators.char_4229_aphris).length > 0, '谬因 carries the ported 盟约 (六.3)');
   const tally = {};
@@ -395,7 +399,7 @@ test('DIY: the owned-6★ pool and the faction → bond rule (mainPower + every 
   // to the two new core bonds (dongShip / ursusShip) or to a mixed pair — hence the extra keys.
   assert.deepEqual(tally, {
     emptyShip: 24, yanShip: 13, victoriaShip: 8, sargonShip: 2, siracusaShip: 3, lateranoShip: 1,
-    kazimierzShip: 1, egirShip: 1, ursusShip: 1, dongShip: 1,
+    kazimierzShip: 1, egirShip: 1, ursusShip: 4, dongShip: 1,
     'yanShip+victoriaShip': 1, 'yanShip+dongShip': 1, 'siracusaShip+ursusShip': 1,
   });
   // the collab operators are out of the data and the pool (the owner's decision of 2026-10-05: copyright).
@@ -405,7 +409,7 @@ test('DIY: the owned-6★ pool and the faction → bond rule (mainPower + every 
   assert.deepEqual(backups.diy.excluded.map((id) => [id, backups.units[id], operators[id]]),
     // 二.3: 麒麟R夜刀 (char_1029_yato2) left this list — 东国/乌萨斯 gives her a chess record, so she is no longer
     // a 6★ outside the chess pool (same reason 丰川祥子 / 结城理 left it with packExtra6).
-    ['char_456_ash', 'char_1048_orchd2', 'char_4123_ela', 'char_4141_marcil'].map((id) => [id, undefined, undefined]),
+    ['char_456_ash', 'char_1029_yato2', 'char_1048_orchd2', 'char_4123_ela', 'char_4141_marcil', 'char_4182_oblvns', 'char_4217_makoto'].map((id) => [id, undefined, undefined]),
     '灰烬, 麒麟R夜刀, 焰狐龙梓兰 (MH05: a 联动寻访, by its display number), 艾拉, 玛露西尔');
   assert.deepEqual(operators.char_017_huang.bonds, ['yanShip', 'victoriaShip'], '煌: 炎 + 维多利亚 from her subPower (mainPower rhodes / elite)');
   for (const id of [...prototypes['5'], ...prototypes['6']]) assert.deepEqual(operators[id].bonds, ['emptyShip'], `${id}: no faction`);

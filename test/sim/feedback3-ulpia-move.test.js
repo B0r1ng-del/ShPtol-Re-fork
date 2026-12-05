@@ -153,8 +153,8 @@ test('乌尔比安 S3 while he blocks (GitHub #33, §22.3 unchanged): no 【移�
   assert.ok(h.runUntil(() => u.skill.active, 2));
   assert.deepEqual([u.tileR, u.tileC], [9, 3]);
   assert.ok(h.runUntil(() => !u.skill.active, 30));
-  assert.equal(u.deploySeq, seq0, 'the same deployment');
-  assert.equal(deploysOf(h, u).length, 1, 'only the battle-start deploy');
+  assert.ok(u.deploySeq > seq0, 'in-place moveRedeploy (#903)');
+  assert.equal(deploysOf(h, u).length, 2, 'battle-start + in-place moveRedeploy');
   assert.ok(!h.b.allyUnits.some((x) => x.kind === 'token'), 'no 从不混淆的方向');
   clean(h);
 });

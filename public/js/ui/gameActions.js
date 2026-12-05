@@ -12,7 +12,7 @@ const SUCCESS_SFX = {
   'g.move': 'drop', 'g.equip': 'equip', 'g.art': 'artPlace', 'g.reward': 'pick', 'g.choice': 'pick',
   'g.relic': 'pick',
   'g.choiceRandom': 'confirm',
-  'g.band': 'confirm', 'g.bandSkip': 'back', 'g.infoReady': 'ready', 'g.emote': 'emote', 'g.emoteBurst': 'emote', 'g.destroy': 'back',
+  'g.band': 'confirm', 'g.diyBring': 'confirm', 'g.bandSkip': 'back', 'g.infoReady': 'ready', 'g.emote': 'emote', 'g.emoteBurst': 'emote', 'g.destroy': 'back',
   'g.unequip': 'back',
 };
 
@@ -83,6 +83,10 @@ export const actions = {
   rerollVote: (voteId, agree) => act('g.rerollVote', { voteId, agree }, { sfx: agree ? 'confirm' : 'back' }),
   cancelReroll: (voteId) => act('room.cancelReroll', { voteId }, { sfx: 'back' }),
   band: (bandId) => act('g.band', { bandId }),
+  diyBring: (slots) => act('g.diyBring', { slots }),
+  command: (effectId, target) => act('g.command', { effectId, target }, { sfx: 'confirm' }),
+  commandChoice: (choiceId, idx) => act('g.commandChoice', { choiceId, idx }, { sfx: 'pick' }),
+  peek: (open) => act('g.peek', { open: !!open }, { sfx: false, quiet: true }),
   bandSkip: () => act('g.bandSkip'),
   buy: (slot) => act('g.buy', { slot }),
   // a tap while the previous g.refresh is still on the wire is dropped (GitHub #501) — see onRefreshBusy above

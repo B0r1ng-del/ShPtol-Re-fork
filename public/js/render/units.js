@@ -82,6 +82,7 @@
 // ground point, i.e. on the pointer (render/app.js).
 
 import { MoteRing } from './motes.js';
+import { createFacingIndicator, updateFacingIndicator } from './facingIndicator.js';
 import { UF, ANIM } from '../../../shared/constants.js';
 import { rhineDevice } from '../../../shared/rhineResearch.js';
 import { SpineActor } from './spine.js';
@@ -1962,29 +1963,17 @@ export class UnitView {
 
     // facing chevron on the ground, like the original's orange › (research 09 §1.2: prep and combat): own prep pieces
     // on the board (app.js sets _showFacing; bench pieces have none); battle / scouting allies whose dir is known
-    const wedge = !this.researchDevice && (this._showFacing !== undefined ? this._showFacing && this.prep : this.hasDir && this.info.kind !== 'device');
+    const facingPreview = this.ctx.isFacing?.(this);
+    const wedge = !this.researchDevice && !this.isEnemy && !this.isToken && this.info.kind !== 'device'
+      && (facingPreview || (this._showFacing !== undefined ? this._showFacing && this.prep : this.hasDir));
     if (wedge && this.alive) {
       if (!this.facingArrow) {
-        this.facingArrow = new P.Sprite(fxAtlas().tex.chevron);
-        this.facingArrow.anchor.set(0.5);
-        this.facingArrow.tint = 0xff9c33;
+        this.facingArrow = createFacingIndicator(this.ctx);
         this.ctx.layers.groundFx.addChild(this.facingArrow);
       }
       placeOnGround(this.ctx, this.facingArrow, this.ctx.layers.groundFx, this.y, this.z);
-      // on the ground ring, 0.36 tile out along the deploy direction; rotated to the projected direction and
-      // foreshortened along it (the chevron texture points right: local x = the pointing axis)
-      const [sx, sy] = DIR_STEP[this.dir] || DIR_STEP.RIGHT;
-      const c0 = cam.project(this.x, this.y, this.z + 0.01, FA_C);
-      const fa = cam.project(this.x + 0.36 * sx, this.y + 0.36 * sy, this.z + 0.01, FA_P);
-      const vx = fa.x - c0.x, vy = fa.y - c0.y;
-      const len = Math.hypot(vx, vy) || 1;
-      this.facingArrow.visible = this.lift <= 0;
-      this.facingArrow.position.set(fa.x, fa.y);
-      this.facingArrow.rotation = Math.atan2(vy, vx);
-      const fs = (s * 0.22) / 64;
-      const along = clamp(len / (s * 0.36 || 1), 0.35, 1.2);
-      this.facingArrow.scale.set(fs * along, fs * (sy ? 1 : 0.8));
-      this.facingArrow.alpha = 0.9 * alpha;
+      updateFacingIndicator(this.facingArrow, cam, this.x, this.y, this.z,
+        DIR_STEP[this.dir] || DIR_STEP.RIGHT, alpha, this.lift <= 0 || facingPreview);
     } else if (this.facingArrow) this.facingArrow.visible = false;
 
     // elite aura
@@ -2648,7 +2637,7 @@ export class UnitView {
     this._dropActor();
     this.shadow.destroy();
     this.blockIcon.destroy();
-    if (this.facingArrow) this.facingArrow.destroy();
+    if (this.facingArrow) this.facingArrow.destroy({ children: true });
     this.hud.destroy({ children: true });
     this.root.destroy({ children: true });
   }

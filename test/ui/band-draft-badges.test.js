@@ -48,27 +48,30 @@ test('draftRecords: one win counts (已通过模拟 1 次) but gives no badge; t
 test('the wall gates the badge on draftRecords().badges with the official sprite; the records are read after mount', () => {
   const src = read('public/js/screens/bandDraft.js');
   assert.match(src, /const badged = local\.badges\.has\(b\.bandId\);/);
-  assert.match(src, /\$\{badged \? html`<span class="dband__badge" data-testid="band-badge"/);
-  assert.match(src, /<\$\{Sprite\} k="statistics\/strategyBadge" class="dband__badge-art"/);
-  assert.doesNotMatch(src, /\$\{wins \? html`<span class="dband__medal"/, 'no badge after one win');
+  assert.match(src, /\$\{badged \? html`<span class="prep-band-tile__badge" data-testid="band-badge"/);
+  assert.match(src, /<\$\{Sprite\} k="statistics\/strategyBadge" class="prep-band-tile__badge-art"/);
+  assert.doesNotMatch(src, /dband__medal/, 'no badge after one win');
   // the detail pane's count stays plain text
-  assert.match(src, /local\.won\[shownBand\.bandId\] \? html`<span class="draft-detail__medal">\$\{t\('已通过模拟\{n\}次'/);
+  assert.match(src, /local\.won\[band\.bandId\] \? html`<p class="prep-band-detail__clear">\$\{t\('已通过模拟\{n\}次'/);
   // not parsed while the screen mounts (the stats store can be large): an idle callback after it is up
   assert.match(src, /const \[local, setLocal\] = useState\(NO_RECORDS\);/);
   assert.match(src, /setLocal\(draftRecords\(peekStatsRecords\(\), data\.get\('bands'\)\)\)/);
   assert.ok(JSON.parse(read('data/assets.json')).ui['statistics/strategyBadge'], 'the official badge sprite is in the asset list');
-  const css = read('public/css/screens/draft.css');
-  assert.match(css, /\.dband__badge \{ position: absolute; top: -10\.8%; right: -10\.8%; width: 82\.35%; height: 84\.8%; pointer-events: none; \}/);
-  // the PR's dead rules are gone
-  assert.doesNotMatch(css, /\.acct-tag|\.dorder__n \{|\.dband__who|\.draft-order__info/);
+  const css = read('public/css/screens/prepare-native.css');
+  assert.match(css, /\.prep-band-tile__badge \{/, 'the corner badge is placed by the native sheet');
+  assert.match(css, /\.prep-band-detail__clear \{/, 'the count is styled there too');
+  // the old non-native classes are gone from both sides
+  assert.doesNotMatch(css, /\.dband__badge/, 'no leftover of the old wall');
 });
 
-test('the order rows\' name cards wear the doctor\'s outfit (B6, docs/SKINS.md): the seat cards\' seatCardSkin, then chessPortraitUrl', () => {
+test('the order rows\' name cards wear the doctor\'s outfit (B6, docs/SKINS.md): ui/namecards.js NameCardLayer on one\'s own row', () => {
   const src = read('public/js/screens/bandDraft.js');
-  // the rule itself is unit-tested in seat-art.test.js (one's own choice at once, a teammate's public map, the switch)
-  // (§35.51: the outfit's picture, then the default one should the outfit's file fail to load, as on the seat cards)
-  assert.match(src, /const skin = op \? seatCardSkin\(p, op\.chess\.charId, \{ myId, localSkins, players, otherSkins \}\) : null;\n\s+return op \? \[chessPortraitUrl\(data\.get\('assets'\), op\.chess, \{ skin \}\), skin \? chessPortraitUrl\(data\.get\('assets'\), op\.chess\) : null\] : null;/);
-  assert.match(src, /const art = seatArtSrc\(arts, badArt\);/);
-  assert.match(src, /<img key=\$\{art\} class="dorder__art" src=\$\{art\}[^>]*onError=\$\{\(\) => setBadArt\(/);
+  // 决策顺序改成原生 prep-pcard 后，头像由 <PlayerAvatar> 画，名片底图由 NameCardLayer 铺在卡片底层：
+  // seatArtSrc / chessPortraitUrl 那套只属于房间座位卡与旧的 .dorder 列表，这里改钉当前的挂载点。
+  assert.match(src, /import \{ NameCardLayer, namecardOf \} from '\.\.\/ui\/namecards\.js';/);
+  assert.match(src, /const myBg = useStore\(\(s\) => s\.bg, Object\.is, cardStore\);/);
+  assert.match(src, /const myHasCard = !!namecardOf\(myBg\);/);
+  assert.match(src, /myHasCard && isSelf \? html`<\$\{NameCardLayer\} card=\$\{myBg\} y=\$\{myBgY\} \/>` : null/);
+  assert.match(src, /class=\$\{cx\('prep-pcard', myHasCard && isSelf && 'has-nc'/);
   assert.match(read('docs/SKINS.md'), /strategy draft's name cards/);
 });

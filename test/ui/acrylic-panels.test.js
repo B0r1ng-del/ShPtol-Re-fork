@@ -67,39 +67,17 @@ test('no opaque plate is left behind on either surface', () => {
   }
 });
 
-// 需求方 2026-10-17（追加）：「给这些 UI 最底层的背景改为 Acrylic」—— 截图里的相位横幅（休整期 / 作战开始 / 第 N 回合）、
-// 作战结束结果框，以及 HUD 的三块底板（等待胶囊 / 队友进度 / 费用框 / ‹ › 切换条）。
-//
-// 这四处都在 `.dpanel` 之外，所以它们此前还是各自的不透明底板；配方与上面两块**同一条**（css/chat.css 的
-// blur(.12rem) saturate(1.6)），回退色同样走 `@supports`。
-
-test('the phase banner is acrylic, and its blur fades with the plate', () => {
-  const band = block(COMPONENTS, '.pbanner__band {');
-  assert.match(band, /background:\n {4}repeating-linear-gradient\(0deg, rgba\(255, 255, 255, \.025\) 0 1px, transparent 1px 3px\),\n {4}linear-gradient\(90deg, transparent, rgba\(7, 10, 9, \.62\) 16%, rgba\(7, 10, 9, \.62\) 84%, transparent\)/, 'translucent band');
-  assert.match(band, FILTER);
-  // the blur must be masked to the same stops as the fill: unmasked it fogs a full-width stripe of the board, including
-  // the two ends where the plate is invisible
-  assert.match(band, /-webkit-mask-image: linear-gradient\(90deg, transparent, #000 16%, #000 84%, transparent\)/);
-  assert.match(band, /mask-image: linear-gradient\(90deg, transparent, #000 16%, #000 84%, transparent\)/);
-  // the opaque band is the fallback, not the default
-  assert.match(COMPONENTS, /@supports not \(backdrop-filter: blur\(1px\)\) \{\n {2}\.pbanner__band \{/, 'a fallback exists');
-  const fallback = COMPONENTS.slice(COMPONENTS.indexOf('@supports not (backdrop-filter: blur(1px)) {\n  .pbanner__band'));
-  assert.match(fallback, /rgba\(7, 10, 9, \.93\) 16%/, 'and it is the near-opaque band it shipped with');
-  // the frame, the glow and the animation are untouched — only the plate's material moved
-  assert.match(COMPONENTS, /\.pbanner__band::before \{ top: 0; \}/);
-  assert.match(COMPONENTS, /animation: pb-open var\(--t-med\) var\(--ease-out\) backwards;/);
+// ★ 第 181 轮：相位横幅（PhaseBanner）已按用户要求删除（阶段交接改由 ui/matchPopups.js 的拼装板承担），
+//   所以它的 Acrylic 配方也一并移除。这里只留一条守卫：删掉的东西不许长回来。
+test('the phase banner is gone (its acrylic recipe went with it)', () => {
+  assert.doesNotMatch(COMPONENTS, /\.pbanner/, 'no .pbanner rules left');
+  assert.doesNotMatch(COMPONENTS, /@keyframes pb-/, 'no pb-* keyframes left');
 });
 
-test('the 作战结束 result box is the same material, keeping the tone frame and glow', () => {
-  const box = block(COMPONENTS, '.rdialog__box {');
-  assert.match(box, /linear-gradient\(180deg, rgba\(9, 13, 12, \.62\), rgba\(6, 9, 8, \.66\)\)/, 'translucent plate');
-  assert.match(box, FILTER);
-  assert.match(box, /border: 1px solid var\(--rd\)/, 'the tone frame is kept');
-  assert.match(box, /box-shadow: 0 0 \.5rem var\(--rd-glow\), inset 0 0 \.7rem rgba\(0, 0, 0, \.8\)/, 'and so is its glow');
-  assert.match(COMPONENTS, /@supports not \(backdrop-filter: blur\(1px\)\) \{\n {2}\.rdialog__box \{ background: linear-gradient\(180deg, rgba\(9, 13, 12, \.96\), rgba\(6, 9, 8, \.97\)\); \}/);
-  // a plate is not a banner: the corner ticks and the tone variants stay exactly as they were
-  assert.match(COMPONENTS, /\.rdialog__tick--tl \{ top: 8px; left: 8px; border-right: 0; border-bottom: 0; \}/);
-  assert.match(COMPONENTS, /\.rdialog--red \{ --rd: var\(--red-premium\); --rd-glow: rgba\(255, 84, 84, \.38\); \}/);
+// ★ 第 183 轮：作战结束框 ResultDialog 已按用户要求删除（「把所有阶段交接动画都删除」），它的 .rdialog 配方随之移除。
+test('the 作战结束 result box is gone (its acrylic recipe went with it)', () => {
+  assert.doesNotMatch(COMPONENTS, /\.rdialog/, 'no .rdialog rules left');
+  assert.doesNotMatch(COMPONENTS, /@keyframes rd-/, 'no rd-* keyframes left');
 });
 
 test('the HUD plates (等待胶囊 / 队友进度 / 费用框 / ‹ › 切换条) share the material', () => {

@@ -61,7 +61,7 @@ test('band draft (co-op): random order, one pick per turn, NOT_YOUR_TURN, one sk
   assert.deepEqual(m.handle(first, { t: 'g.band', bandId: 'band_lisa' }), { ok: true });
   assert.equal(h.ps(first).lp, 20);
   h.sched.advance(1);
-  assert.equal(m.phase, PHASE.BATTLE_CHECK);
+  assert.equal(m.phase, PHASE.CUSTOM_CHECK);
   m.dispose();
 });
 
@@ -77,7 +77,7 @@ test('band draft timers (user playtest #4 item 4): one countdown of BAND_TURN_SE
   const seen = [];
   h.onBroadcast.push((msg) => { if (msg.t === 'm.public' && msg.phase === PHASE.BAND_DRAFT && msg.draft) seen.push(msg); });
   h.run(() => m.phase !== PHASE.BAND_DRAFT, { maxTime: 10 * TURN_MS });
-  assert.equal(m.phase, PHASE.BATTLE_CHECK);
+  assert.equal(m.phase, PHASE.CUSTOM_CHECK);
   const took = h.sched.now() - t0;
   assert.ok(took >= 2 * TURN_MS - 5 && took <= 2 * TURN_MS + 50, `two human turns of ${BAND_TURN_SECONDS} s each (${took} ms)`);
   // every published draft view: the step's deadline IS the current turn's

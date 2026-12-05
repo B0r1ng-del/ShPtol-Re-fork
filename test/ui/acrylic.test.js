@@ -27,13 +27,17 @@ const fallbacks = (src) => src.slice(src.indexOf('@supports not (backdrop-filter
 
 const ACRYLIC = /-webkit-backdrop-filter: blur\(\.12rem\) saturate\(1\.6\); backdrop-filter: blur\(\.12rem\) saturate\(1\.6\);/;
 
-test('图二 准备就绪: the ready pill is a frosted plate, with its opaque fallback', () => {
+test('图二 准备就绪: the button face is the original prefab now, the refusal line still frosted', () => {
+  // 第 184 轮批次 1：这块毛玻璃底板是「照着原版描的仿件」，已换成原版 panel_prep_ready 的
+  // group_ready / group_cancel 两套完整美术（ui/nativeAutocheUi.js NativePrepReady）。
+  // 外观不再是 CSS 的事 ⇒ 这里改成反向守卫：手绘底板不许长回来。
   const b = rule(GAME, '.readybtn');
-  assert.ok(b, 'the rule exists');
-  assert.match(b, ACRYLIC, 'blur + saturation');
-  assert.match(b, /background: rgba\(10, 14, 12, \.55\);/, 'a translucent fill (was .9)');
-  assert.match(fallbacks(GAME), /\.readybtn \{ background: rgba\(10, 14, 12, \.9\); \}/, 'the opaque fallback survives');
-  // the refusal line above it is a plate of its own
+  assert.ok(b, 'the rule exists — it still owns the hit area and the size box');
+  assert.doesNotMatch(b, ACRYLIC, 'the hand-drawn frosted plate is gone');
+  assert.doesNotMatch(b, /background: rgba\(10, 14, 12/, 'and so is its translucent fill');
+  assert.match(b, /background: none;/, 'the button itself paints nothing; the prefab draws the face');
+  assert.doesNotMatch(fallbacks(GAME), /\.readybtn \{ background: rgba\(10, 14, 12/, 'nor does it keep an opaque fallback face');
+  // the refusal line above it is a plate of its own — that one is a real UI element we still draw
   assert.match(rule(GAME, '.readywrap__why'), ACRYLIC);
   assert.match(fallbacks(GAME), /\.readywrap__why \{ background: rgba\(40, 6, 6, \.88\); \}/);
 });
@@ -46,7 +50,8 @@ test('图三 商店栏: the bar that WRAPS the cards is frosted — the cards th
   assert.match(fallbacks(SHOP), /\.shopbar__row \{ background: linear-gradient\(180deg, rgba\(14, 19, 17, \.94\), rgba\(8, 11, 10, \.97\)\); \}/);
   // 需求方: 「干员卡牌本身不要改动」 — the cards keep their own opaque faces
   assert.match(rule(SHOP, '.scard'), /background: #151a18;/, 'the operator card keeps its own background');
-  assert.match(rule(SHOP, '.lvcard'), /background: linear-gradient\(180deg, #5fe0b9, #36b690\);/, 'the LEVEL card keeps its own');
+  // 第 184 轮：LEVEL 卡的手绘薄荷底已删 —— 卡面是原版 prefab（upgrade_normal / _max / _disable）
+  assert.doesNotMatch(rule(SHOP, '.lvcard'), /background: linear-gradient/, 'the LEVEL card paints no face of its own any more');
   assert.ok(!/\.scard[^,{]*\{[^}]*backdrop-filter/.test(SHOP), 'no card blurs anything');
 });
 

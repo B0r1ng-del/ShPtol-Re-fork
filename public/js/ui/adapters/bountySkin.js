@@ -33,9 +33,11 @@ const CSS = `
 .spov, .gm > .spov, .gm.has-sp > .spov {
   left: 0; right: 0; top: 0; bottom: 0; inset: 0;
 }
+/* 遮罩顶部叠加官方 effectChoose/bg_grad 渐变 */
 .spov__veil {
   position: absolute; inset: 0;
   background:
+    url('/assets/ui/effectChoose/bg_grad.png') top center / 100% 52% no-repeat,
     linear-gradient(90deg, rgba(6, 8, 8, .82) 0, rgba(6, 8, 8, .84) .5rem, rgba(6, 8, 8, .86));
   border-left: 0;
   -webkit-backdrop-filter: blur(3px) saturate(.75);
@@ -131,67 +133,90 @@ const CSS = `
 }
 
 /* ============================================================
-   3. 卡片：纸张质感 + 3px 实线边框 + 右下错位叠层
+   3. 卡片：改用官方 effectChoose 贴图（card_bg_normal / card_bg_selected / card_select_frame / card_btn_bg）
    ============================================================ */
 .spov .spcard {
-  --sp-paper: #2b2d2c;
   position: relative;
-  /* 关键：建立层叠上下文，否则 ::after 的 z-index:-1 会跑到 .spov__inner / .spov__veil 之下被整片盖住，
-     叠层就完全看不见（这是上一版没出现第二层纸的真正原因）。 */
   isolation: isolate;
-  /* 纸面材质：参考图纵向剖面实测（x 430-750 逐带均值）：
-       y440 → 33.7, y476 → 37.9, y512 → 39.7, y548 → 43.7, y584 → 44.8, y620 → 44.5
-     即**顶部暗、底部亮的纵向渐变**（33.7 → 44.5），底区块内 std≈4（有细微不均匀）。
-     这解释了为什么平色总显得死板 —— 原版不是纯色，是有方向性的纸质。
-     实现：纵向渐变打底 + 极轻的细颗粒（只做 1px 级、低不透明度，不压文字）。 */
-  /* 与参考图逐像素对齐（1px 采样，避开文字区）：
-       参考纯纸面 mean 43.8-44.3 / std 4.5-5.2 / min 26 / max 69
-       上一版实测 mean 52.85 / std 13.58 / max 124 —— 偏亮 9、颗粒强 2.7 倍、且出现高亮噪点（会污染文字）。
-     本轮把渐变锚点整体下调（顶 26 → 底 44，对应参考图实测剖面 33.7→44.5 的暗端），
-     并把细纹不透明度降到 1/5，使 std 落在 4.5-5.2、max 不超 70。 */
-  background:
-    repeating-linear-gradient(0deg, rgba(255,255,255,.022) 0 1px, rgba(0,0,0,.022) 1px 2px),
-    repeating-linear-gradient(90deg, rgba(255,255,255,.018) 0 1px, rgba(0,0,0,.018) 1px 2px),
-    linear-gradient(180deg, #131514 0%, #191b1a 55%, #1f2120 100%);
-  
-  /* 参考图边框是**双层**（左上角放大可见）：
-     外层 3px 亮白线 → 中间 ~2px 暗缝 → 内层 1px 细线，然后才是纸面。
-     用 border(外) + box-shadow 内嵌线(内) 实现，避免加额外 DOM。 */
-  border: 3px solid rgba(232, 235, 233, .9);
-  box-shadow: inset 0 0 0 2px rgba(12, 14, 14, .85), inset 0 0 0 3px rgba(196, 200, 198, .55);
+  background: url('/assets/ui/effectChoose/card_bg_normal.png') center / 100% 100% no-repeat;
+  border: 0;
+  box-shadow: none;
   outline: none;
 }
-/* 第二层纸：右下错位、底边斜切、向下渐隐
-   参考图量测：右侧露出 ~10px、下方露出 ~20px、底边约 7° 斜切（y=636 x≤622 → y=648 x≤460） */
+.spov .spcard::before,
 .spov .spcard::after {
-  content: '';
-  position: absolute;
-  /* 实测：右侧外露 ~22px = .26rem；下方外露 ~10px = .12rem；
-     斜切从卡片右侧 y≈532（即 55% 高度处）开始向右下张开，形成参考图那种"纸没对齐"的角。 */
-  left: .04rem; right: -22px; top: .1rem; bottom: -10px;
-  z-index: -1;
-  background: linear-gradient(180deg, rgba(158, 162, 160, .42), rgba(74, 77, 76, .12));
-  border: 1px solid rgba(206, 210, 208, .38);
-  clip-path: polygon(0 0, 100% 0, 100% 55%, 100% 100%, 0 100%);
-  pointer-events: none;
+  content: none;
 }
 .spov .spcard.is-pickable { cursor: pointer; }
 .spov .spcard.is-pickable:hover {
-  border-color: #fff;
-  box-shadow: 0 0 .2rem rgba(255, 255, 255, .16);
+  transform: translateY(-4px);
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .55)) drop-shadow(0 0 10px rgba(255, 255, 255, .25));
 }
-/* 已被选走：整块压平变灰，文字仍可读 */
+/* 已被选走：官方中灰竖纹底 card_bg_selected */
 .spov .spcard.is-taken {
-  background: #232524;
-  border-color: rgba(178, 182, 180, .5);
+  background: url('/assets/ui/effectChoose/card_bg_selected.png') center / 100% 100% no-repeat;
+  border: 0;
 }
-.spov .spcard.is-taken > :not(.spcard__taker) { opacity: .62; filter: grayscale(.6); }
+.spov .spcard.is-taken > :not(.spcard__taker) { opacity: .68; filter: grayscale(.5); }
 .spov .spcard.is-mine > :not(.spcard__taker) { opacity: 1; filter: none; }
-/* 选中：白框更亮 */
-.spov .spcard.is-armed {
-  border-color: #fff;
-  box-shadow: 0 0 .3rem rgba(255, 255, 255, .4);
+/* 选中：官方选中边框 card_select_frame + 光晕 */
+.spov .spcard.is-armed,
+.spov .spcard.is-armed:hover {
+  background: url('/assets/ui/effectChoose/card_bg_normal.png') center / 100% 100% no-repeat;
+  border: 0;
+  transform: translateY(-6px) scale(1.02);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .6);
+  filter: none;
 }
+.spov .spcard.is-armed::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  z-index: 2;
+  pointer-events: none;
+  border: 7px solid transparent;
+  border-image: url('/assets/ui/effectChoose/card_select_frame.png') 7 / 7px stretch;
+}
+.spov .spcard.is-armed::after {
+  content: '';
+  position: absolute;
+  inset: -14px;
+  z-index: -1;
+  pointer-events: none;
+  background: url('/assets/ui/effectChoose/card_select_glow.png') center / 100% 100% no-repeat;
+  opacity: .85;
+}
+.spov .spcard__confirm {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: -6%;
+  z-index: 4;
+  padding: .11rem 0 .13rem;
+  background: url('/assets/ui/effectChoose/card_btn_bg.png') center / 100% 100% no-repeat;
+  color: #1b1e1e;
+}
+.spov .spcard__cbox {
+  border: 0;
+  border-radius: 0;
+  width: clamp(16px, 1.8vh, 26px);
+  height: clamp(16px, 1.8vh, 26px);
+  background: url('/assets/ui/effectChoose/card_btn_icon.png') center / contain no-repeat;
+}
+.spov .spcard__cbox .icon { display: none; }
+.spov .spcard__taker {
+  padding: 2px;
+  background: url('/assets/ui/effectChoose/avatar_head_bg.png') center / 100% 100% no-repeat;
+  box-shadow: none;
+}
+.spov .spcard__taker::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  pointer-events: none;
+  background: url('/assets/ui/effectChoose/avatar_head_outline.png') center / 100% 100% no-repeat;
+}
+.spov .spcard__taker .pavatar { border: 0; }
 
 /* ============================================================
    3. 卡片内布局（逐像素量测参考图 card1，原卡 369×308）
@@ -241,14 +266,15 @@ const CSS = `
   box-sizing: border-box;
 }
 .spov .spov__titles { position: relative; padding-left: clamp(12px, 1.7vw, 40px); }
-/* 装饰框：参考图 left 9.0% / top 1.5%（相对整屏），头区已让位 9vw，这里贴回左缘 */
+/* 标题装饰：官方 effectChoose/title.png（斜纹圆+左括号） */
 .spov .spov__deco {
-  left: 0; top: 0; bottom: auto;
-  width: clamp(140px, 12.0vw, 300px);
-  height: clamp(56px, 9.6vh, 120px);
-  border: 2px solid rgba(23, 249, 183, .18);
-  border-right: 0;
+  left: 0; top: -8%; bottom: auto;
+  width: clamp(140px, 12.5vw, 241px);
+  height: clamp(68px, 12.2vh, 145px);
+  border: 0;
+  background: url('/assets/ui/effectChoose/title.png') left center / contain no-repeat;
 }
+.spov .spov__deco::after { display: none; }
 /* 标题字：参考图字高 48/941 = 5.1vh */
 .spov .spov__title { font-size: clamp(28px, 5.1vh, 64px); }
 .spov .spov__name { letter-spacing: .02em; line-height: 1; }
@@ -265,6 +291,14 @@ const CSS = `
   gap: clamp(8px, 1.2vw, 24px);
 }
 .spov .spov__turntxt { font-size: calc(.26 * var(--t)); }
+.spov .spov__turntxt.is-mine {
+  padding: clamp(6px, .8vh, 12px) clamp(20px, 2.2vw, 44px);
+  background: url('/assets/ui/effectChoose/tip_glow.png') center / 100% 100% no-repeat;
+}
+.spov .spov__turntxt.is-other .icon {
+  background: url('/assets/ui/effectChoose/tip_wait.png') center / contain no-repeat;
+}
+.spov .spov__turntxt.is-other .icon > * { opacity: 0; }
 `;
 
 const STYLE_ID = 'bounty-skin-style';

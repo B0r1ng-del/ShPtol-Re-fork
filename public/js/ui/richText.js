@@ -48,6 +48,21 @@ const TAG_OPEN = /^<([@$])([A-Za-z0-9_.\-]{1,48})>/;
 const TAG_CLOSE = '</>';
 
 /**
+ * 策略描述里的「盟约阈值」段落（例如 `<在场6名不同【叙拉古】干员>…`）会改写盟约效果，
+ * 渲染成小红字提醒玩家这是盟约机制改动。纯文本输入，返回带官方 markup 的文本。
+ * @param {any} src
+ */
+export function highlightBondRows(src) {
+  if (src == null) return src;
+  const lines = String(src).replace(/\\n/g, '\n').split(/\r?\n/);
+  return lines.map((line) => {
+    if (!/<在场\s*\d+\s*名不同【[^】]+】干员>/.test(line)) return line;
+    if (line.startsWith('<@autochess.red>')) return line;
+    return `<@autochess.red>${line}</>`;
+  }).join('\n');
+}
+
+/**
  * Parse official rich text into flat styled segments.
  * @param {any} src
  * @returns {Array<{ text: string, cls: string[], term: boolean } | { br: true }>}

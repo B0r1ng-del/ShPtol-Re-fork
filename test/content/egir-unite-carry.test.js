@@ -54,15 +54,15 @@ test('a previous full-health survivor cannot be newly killed by opening devour d
   close(next.unit(1).findBuff('bond:egir:devour').mods.atkFinal, 100);
 });
 
-test('forced-down carry still contributes devour attributes without consuming any of the three later revives', () => {
+test('forced-down carry still contributes devour attributes and revives on the 阿戈尔 5 scan (spending 1 slot)', () => {
   const lineup = units.map(u => ({ ...u, carryState: u.uid === 2 ? { down: true } : { hpPct: 0.4, sp: 17 } }));
   const next = makeBattle({ kind: 'unite', defs, players: [{ playerId: 'p1', units: lineup, bonds: { egirShip: egir() } }], autoFinish: false });
   next.b.start();
-  assert.equal(next.unit(2).alive, false); assert.equal(next.unit(2).removeReason, FORCED_EXIT);
+  assert.equal(next.unit(2).alive, true);
   close(next.unit(1).findBuff('bond:egir:devour').mods.atkFinal, 200);
   const survived = [];
   for (const uid of [4, 5, 1, 3]) { next.b.loseHp(next.unit(uid), 1e9); survived.push(next.unit(uid).alive); }
-  assert.deepEqual(survived, [true, true, true, false]);
+  assert.deepEqual(survived, [true, true, false, false]);
   checkInvariants(next.b);
 });
 

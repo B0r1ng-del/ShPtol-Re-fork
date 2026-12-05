@@ -307,6 +307,7 @@
   .bpop { background: rgba(11, 15, 13, .97); }
 }
 .bpop::-webkit-scrollbar { width: 0; height: 0; }
+
 /* placement (gameLogic bondPopupPlace / BPOP — keep in sync): beside the left-docked detail card, left of the
    right-docked one, against the right edge, or over the card it was opened from — never over the selected unit's
    underframe when a place is free */
@@ -660,41 +661,6 @@ button.bpop__harmony:hover { border-style: solid; color: #fff; }
   .spcard__desc { font-size: .19rem; }
   .spov__grid--3 .spcard__desc { -webkit-line-clamp: 10; }
 }
-/* 「轮到你选」 (ui/turnPopup.js): the official effectChoose/* sprites around the middle of the screen, in design px of the
-   1920×1080 footage (--px, fitted to the viewport; offsets from the centre). Pops in, holds, fades: 1.2 s. */
-.sptp {
-  --px: min(.01rem, calc(100vw / 1920), calc(100vh / 1080));
-  position: fixed; left: 50%; top: 50%; z-index: var(--z-banner); width: 0; height: 0; pointer-events: none;
-  animation: sptp-out 1200ms linear both;
-}
-.sptp img { position: absolute; display: block; max-width: none; }
-.sptp__disc { position: absolute; left: calc(-265 * var(--px)); top: calc(-295 * var(--px)); width: calc(540 * var(--px)); height: calc(500 * var(--px));
-  animation: sptp-disc 220ms cubic-bezier(.2, .8, .3, 1) both; }
-.sptp__bg { inset: 0; width: 100%; height: 100%; }
-.sptp__ring { position: absolute; left: calc(43 * var(--px)); top: calc(23 * var(--px)); width: calc(454 * var(--px)); height: calc(454 * var(--px)); border-radius: 50%;
-  background: radial-gradient(closest-side, transparent 63%, rgba(31, 230, 190, .3) 64%, rgba(31, 230, 190, .3) 70%, transparent 71%,
-    transparent 83%, rgba(31, 230, 190, .26) 84%, rgba(31, 230, 190, .18) 99%, transparent 100%); }
-.sptp__cube { left: calc(-62 * var(--px)); top: calc(-146 * var(--px)); width: calc(131 * var(--px)); height: calc(134 * var(--px));
-  animation: sptp-pop 260ms ease-out both; }
-.sptp__spark { left: calc(-111 * var(--px)); top: calc(-174 * var(--px)); width: calc(64 * var(--px)); height: calc(64 * var(--px));
-  animation: sptp-pop 260ms 40ms ease-out both; }
-.sptp__text { position: absolute; left: calc(-200 * var(--px)); top: calc(9 * var(--px)); width: calc(408 * var(--px)); text-align: center; white-space: nowrap;
-  color: #2ee6c0; font-size: calc(72 * var(--px)); font-weight: 900; line-height: 1; letter-spacing: .02em;
-  text-shadow: 0 0 calc(16 * var(--px)) rgba(31, 230, 190, .55); animation: sptp-pop 200ms 60ms ease-out both; }
-.sptp__bar { left: calc(-134 * var(--px)); top: calc(99 * var(--px)); width: calc(279 * var(--px)); height: calc(17 * var(--px));
-  animation: sptp-in 200ms 120ms ease-out both; }
-.sptp__x { width: calc(30 * var(--px)); height: calc(31 * var(--px)); opacity: .8; animation: sptp-in 200ms 120ms ease-out both; }
-.sptp__x--tl { left: calc(-195 * var(--px)); top: calc(-144 * var(--px)); }
-.sptp__x--tr { left: calc(176 * var(--px)); top: calc(-144 * var(--px)); }
-.sptp__x--bl { left: calc(-195 * var(--px)); top: calc(84 * var(--px)); }
-.sptp__x--br { left: calc(176 * var(--px)); top: calc(84 * var(--px)); }
-@keyframes sptp-out { 0%, 87.5% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes sptp-disc { from { opacity: 0; transform: scale(.72); } }
-@keyframes sptp-pop { from { opacity: 0; transform: scale(1.25); filter: brightness(1.8); } }
-@keyframes sptp-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .sptp { display: none; }
-}
 /* The narrowest of them (640×360): with Noto Sans SC — the page's web font and Android's CJK font — the longest text
    (海沟实验体) wraps to 8 lines in a 162 px card, one more than the clamp; a slightly tighter line height gives the 8th
    line room (QA, playtest #6). */
@@ -818,79 +784,14 @@ button.bpop__harmony:hover { border-style: solid; color: #fff; }
 .uframe__btn--sell .uframe__label { color: #ffd98a; }
 .uframe__price { position: absolute; right: -.12rem; top: -.06rem; --hex-h: .24rem; }
 
-/* ---- equip-replace dialog (js/ui/equipReplace.js; official equip_replace_* sprites via --eqr-* when installed) ---- */
+/* ---- equip-replace dialog (ui/equipReplace.js —— 第 184 轮批次 1 改用原版 equip_replace_dialog prefab) ---- */
 .eqr-host { display: contents; }
-.modal__box.eqr {
-  --bk-c: var(--red-premium);
-  background: rgba(14, 14, 18, .98);
-  background: var(--eqr-bg, none) center / cover no-repeat, repeating-linear-gradient(0deg, rgba(255, 255, 255, .015) 0 1px, transparent 1px 3px), linear-gradient(180deg, #17171c, #0d0d11);
-  border-color: rgba(255, 84, 84, .35);
-}
-.eqr .modal__body { display: flex; flex-direction: column; align-items: stretch; gap: .1rem; padding-bottom: .16rem; }
-.eqr__lead { font-size: calc(.17 * var(--t)); line-height: 1.6; color: var(--text-md); }
-.eqr__lead b { color: var(--text-hi); }
-.eqr__lead .t-red { color: var(--red-premium); }
-.eqr__top { display: flex; align-items: center; justify-content: center; gap: .22rem; margin-top: .06rem; }
-.eqr__op { display: flex; flex-direction: column; align-items: center; gap: .05rem; flex: none; width: 1.1rem; }
-.eqr__ava {
-  position: relative; display: grid; place-items: center; width: .96rem; height: .96rem;
-  background: var(--eqr-ava, linear-gradient(160deg, #26262c, #111114)) center / 100% 100% no-repeat;
-}
-.eqr__ava::after { content: ''; position: absolute; inset: .1rem; background: var(--eqr-avaf, none) center / 100% 100% no-repeat; pointer-events: none; }
-.eqr__ava .uthumb { --ut: .72rem; }
-.eqr__opname { font-size: calc(.15 * var(--t)); font-weight: 700; color: var(--text-hi); max-width: 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.eqr__swap { display: grid; place-items: center; width: .4rem; height: .32rem; color: var(--mint-400); flex: none; }
-.eqr__swap img, .eqr__swap .icon { width: 100%; height: 100%; object-fit: contain; }
-.eqr__incoming { display: flex; flex-direction: column; gap: .04rem; min-width: 0; flex: 0 1 4.2rem; }
-.eqr__card { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: .12rem; row-gap: .04rem; align-items: center; text-align: left; }
-.eqr__card--new {
-  padding: .1rem .14rem; border: 1px solid rgba(89, 244, 202, .45);
-  background: linear-gradient(90deg, rgba(78, 216, 175, .14), rgba(78, 216, 175, .03));
-}
-.eqr__icon { grid-row: 1; grid-column: 1; position: relative; display: grid; place-items: center; }
-.eqr__card--new .eqr__icon { width: .74rem; height: .74rem; background: var(--eqr-round, none) center / 100% 100% no-repeat; }
-.eqr__card--new .eqr__icon .uthumb { --ut: .56rem; }
-.eqr__meta { grid-row: 1; grid-column: 2; display: flex; flex-direction: column; gap: .03rem; min-width: 0; }
-.eqr__chips { display: flex; align-items: center; gap: .06rem; min-height: .2rem; }
-.eqr__elite { font-size: calc(.12 * var(--t)); padding: 0 .06rem; background: var(--gold); color: #1b1300; font-weight: 700; }
-.eqr__name { font-size: calc(.19 * var(--t)); color: var(--text-hi); line-height: 1.2; }
-.eqr__desc { grid-row: 2; grid-column: 1 / -1; margin: 0; font-size: calc(.145 * var(--t)); line-height: 1.55; color: var(--text-md); max-height: 1.12rem; overflow: auto; }
-.eqr__arrow { position: relative; height: .5rem; margin: 0 auto; width: 50%; }
-.eqr__aline { position: absolute; left: 0; right: 0; top: .2rem; height: .2rem; border: .045rem solid rgba(242, 242, 242, .82); border-bottom: 0; }
-.eqr__aline::before { content: ''; position: absolute; left: 50%; top: -.25rem; width: .045rem; height: .21rem; margin-left: -.0225rem; background: rgba(242, 242, 242, .82); }
-.eqr__ahead { position: absolute; top: .34rem; width: .3rem; height: .2rem; margin-left: -.15rem; background: var(--eqr-ahead, none) center / 100% 100% no-repeat; }
-.eqr__ahead--l { left: calc(0% + .0225rem); } .eqr__ahead--r { left: calc(100% - .0225rem); }
-.eqr-host:not([style*="--eqr-ahead"]) .eqr__ahead { width: .16rem; height: .16rem; margin-left: -.08rem; top: .3rem; border-right: .045rem solid rgba(242, 242, 242, .82); border-bottom: .045rem solid rgba(242, 242, 242, .82); transform: rotate(45deg); background: none; }
-.eqr__opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; }
-.eqr__opt {
-  position: relative; display: flex; flex-direction: column; align-items: center; gap: .08rem; min-height: 2.5rem; padding: .18rem .16rem .5rem;
-  text-align: center; color: inherit; cursor: pointer; overflow: hidden;
-  background: var(--eqr-opt, none) center / 100% 100% no-repeat, linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .02));
-  border: 2px solid rgba(255, 255, 255, .16);
-  transition: border-color var(--t-fast), transform var(--t-fast), box-shadow var(--t-fast);
-}
-.eqr__opt .eqr__icon { width: .86rem; height: .86rem; }
-.eqr__opt .eqr__icon .uthumb { --ut: .8rem; }
-.eqr__opt .eqr__meta { align-items: center; }
-.eqr__opt .eqr__desc { text-align: left; max-height: 1rem; }
-.eqr__opt:hover { border-color: rgba(255, 255, 255, .42); }
-.eqr__opt:focus-visible { outline: 2px solid var(--mint-400); outline-offset: 2px; }
-.eqr__opt.is-sel { border-color: #e2262a; box-shadow: 0 0 .2rem rgba(226, 38, 42, .45); }
-.eqr__opt.is-sel::after {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: var(--eqr-sel, linear-gradient(225deg, rgba(226, 38, 42, .55), transparent 38%)) center / 100% 100% no-repeat;
-}
-.eqr__flag {
-  position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: .44rem; display: flex; align-items: center; justify-content: center; gap: .08rem;
-  font-size: calc(.17 * var(--t)); font-weight: 700; letter-spacing: .12em; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
-  background: var(--eqr-selbar, linear-gradient(90deg, #a3141a, #d42a2a)) center / 100% 100% no-repeat;
-  opacity: 0; transform: translateY(100%); transition: opacity var(--t-fast), transform var(--t-med) var(--ease-out);
-}
-.eqr__flag-icon { width: .2rem; height: .2rem; }
-.eqr__opt.is-sel .eqr__flag { opacity: 1; transform: none; }
-.eqr__hint { margin: .04rem 0 0; text-align: center; font-size: calc(.15 * var(--t)); color: var(--text-lo); min-height: .24rem; }
-.eqr__hint b { color: var(--text-hi); }
-.eqr__ok-icon { width: .2rem; height: .2rem; margin-right: .06rem; vertical-align: -.03rem; filter: brightness(0) invert(1); }
+.neqr-hit { background: transparent; border: 0; padding: 0; cursor: pointer; }
+.native-eqr [data-native-path$="btn_close"],
+.native-eqr [data-native-path*="/panel_back/"] { background: transparent; border: 0; padding: 0; cursor: pointer; }
+.native-eqr .t-red { color: #ff5454; }
+.native-eqr [data-native-path$="image_avatar"] .uthumb { --ut: 70px; }
+.native-eqr [data-native-path$="image_icon"] .uthumb { --ut: 73px; }
 
 /* ---- 作弊菜单 (the floating cheat ball) ---------------------------------------------------------
    A device-local aid (ui/cheats.js): it only renders when 设置 turned it on, so it costs a normal player nothing.
@@ -1107,12 +1008,14 @@ button.bpop__harmony:hover { border-style: solid; color: #fff; }
      没长按前必须完全不拦指针，否则 .dpanel__scroll 的滚动、面板里的按钮点击会先被吃掉。
    · is-hold      —— 长按计时已满，给一圈高亮提示「可以拖了」
    · is-dragging  —— 真正拖起来：禁掉面板内的文本选择与过渡，避免跟手发飘 */
-.dpanel.is-hold{
+.dpanel.is-hold,
+.bpop.is-hold{
   outline:1px solid rgba(120, 220, 200, .75);
   outline-offset:-1px;
   cursor:grab;
 }
-.dpanel.is-dragging{
+.dpanel.is-dragging,
+.bpop.is-dragging{
   cursor:grabbing;
   user-select:none;
   -webkit-user-select:none;
@@ -1121,4 +1024,5 @@ button.bpop__harmony:hover { border-style: solid; color: #fff; }
   animation:none;
   z-index:12;
 }
-.dpanel.is-dragging *{ cursor:grabbing !important; }
+.dpanel.is-dragging *,
+.bpop.is-dragging *{ cursor:grabbing !important; }

@@ -21,7 +21,7 @@ const FORMS = BACKUPS.units[HELAGE].forms;
 const SLOT = { 5: 'chess_char_5_diy1_a', 6: 'chess_char_6_diy1_a' };
 const SBLX = 'uniequip_002_helage', SBLY = 'uniequip_003_helage';
 const S1 = 'skchr_helage_1', S2 = 'skchr_helage_2', S3 = 'skchr_helage_3';
-const formOf = (_tier, elite) => FORMS[elite ? '2/60/7/1' : '2/1/4/0'];
+const formOf = (tier, elite) => FORMS[elite ? (tier === 6 ? '2/60/7/3' : '2/60/7/1') : '2/1/4/0'];
 const skillOf = (tier, elite, id) => formOf(tier, elite).skills.find((s) => s.skillId === id);
 const modOf = (tier, mod) => (mod ? formOf(tier, true).modules.find((m) => m.uniEquipId === mod) : null);
 const approx = (a, b, msg, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps * Math.max(1, Math.abs(b)), `${msg}: ${a} vs ${b}`);
@@ -50,7 +50,7 @@ function field({ tier = T, elite = false, mod = null, skill = 0, row = 10, col =
     timeLimit: 600, autoFinish: false, seed,
     flags: { dpPerSec: 0, dpMax: 999 },
     hooks: ['damaged', 'skillStart', 'skillEnd', 'heal', 'attack'], captureNoisy: true,
-    units: [{ uid: 1, diy: { slot: SLOT[T], charId: HELAGE, skillIndex: skill, uniEquipId: mod }, elite, row, col }, ...others],
+    units: [{ uid: 1, diy: { slot: SLOT[tier], charId: HELAGE, skillIndex: skill, uniEquipId: mod }, elite, row, col }, ...others],
   });
   h.step();
   return { h, u: h.unit(1) };
@@ -82,11 +82,11 @@ test('赫拉格 in every 自选 form: his operator kit (all three skills authore
   // the numbers of the forms (zh_CN): E2 Lv1 2868 / 658 / 283, E2 Lv60 3502 / 744 / 317; SBL-X +230 HP +55 ATK → +350 / +90,
   // SBL-Y +55 ATK +50 DEF → +90 / +60
   assert.deepEqual([FORMS['2/1/4/0'].stats.maxHp, FORMS['2/1/4/0'].stats.atk, FORMS['2/60/7/1'].stats.maxHp, FORMS['2/60/7/1'].stats.atk], [2868, 658, 3502, 744]);
-  assert.deepEqual(TIERS.flatMap((t) => [modOf(t, SBLX).attr, modOf(t, SBLY).attr]), [{ maxHp: 230, atk: 55 }, { atk: 55, def: 50 }]);
+  assert.deepEqual([modOf(5, SBLX).attr, modOf(5, SBLY).attr], [{ maxHp: 230, atk: 55 }, { atk: 55, def: 50 }]);
 });
 
 test('a 自选 pick: 赫拉格 is offered at tiers 5 and 6 (he has a kit) and a roster with him passes validateDiyPicks', () => {
-  assert.equal(shippedPool.includes(HELAGE), false, 'the shipped pool does not offer him (he is a chess piece)');
+  assert.equal(shippedPool.includes(HELAGE), false, 'fork backups.json omits from ownedPool');
   const data = diyPoolSource(HELAGE, { bonds: ['emptyShip'] });
   assert.ok(KITTED_CHARS.includes(HELAGE));
   for (const t of TIERS) assert.ok(diyPool(t, { data, kitted: KITTED_CHARS }).includes(HELAGE), `tier ${t}`);

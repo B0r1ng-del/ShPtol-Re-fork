@@ -33,10 +33,10 @@ import { html, Icon, TierChip, Tooltip, MicroLabel } from './components.js';
 import { OperatorImage, Img, BondGlyph, GIcon, RichText } from './gameComponents.js';
 import { priceTone, mergeProgress, mergeTarget, shopBlockReason, chessLoadout, offerHeader, briefingBondTip, ownStandIn, standInLoadout, standInLabel, standInTip, standInForText, ownDiyRecord, diyGetter } from './gameLogic.js';
 import { itemIconUrl, profIconUrl, profGlyphUrl, subProfIconUrl, uiUrl, skillIconUrl, skillRecordIconUrl, moduleTypeIconUrl } from './assetUrls.js';
-import { NativeShopPrice, NativeShopCardBackground, NativeShopUpgrade, NativeShopFunds, NativeShopFoldedFrame, NativeShopEmpty } from './nativeAutocheUi.js';
+import { NativeShopPrice, NativeShopCardBackground, NativeShopUpgrade, NativeShopFunds, NativeShopFoldedFrame, NativeShopEmpty, NativeBottomTipsBg, NativeShopBondItem } from './nativeAutocheUi.js';
 import { observeBattleShop } from './battleShopLayout.js';
 import { data, localAsset } from '../data.js';
-import { ShopPortrait, ProcurementAssistant } from './shopPresentation.js';
+import { ProcurementAssistant } from './shopPresentation.js';
 import { portraitUrlOf, currentAppearanceLookup } from './portraitChain.js';
 import { hotkeyLabelOf } from './settings.js';
 import { t } from '../../../shared/i18n.js';
@@ -113,8 +113,9 @@ function ChessCardImpl({ slot, idx, priv, frozen = false, reason = null, free = 
   const lo = si ? standInLoadout(si, LOOKUPS.getChess, data.get('backups')) : c ? chessLoadout(c, priv?.loadout, dr ? diyGetter(LOOKUPS.getChess, priv, diyData) : LOOKUPS.getChess, { ops: priv?.ops ?? null, effects: data.get('effects') }) : null;
   const tap = () => { if (onTap) onTap(idx); else if (!disabled) onBuy(idx); else onDetail(slot.id, 'chess', hint); };
   const name = `${c?.name || t('干员')}${si ? t('（{note}）', { note: standInForText(c0.name) }) : ''}`;
+  const frameLv = tier >= 6 ? 3 : (tier === 5 || c?.isGolden) ? 2 : 1;
   const card = html`<button type="button" class=${cx('scard', `scard--t${tier}`, frozen && 'is-frozen', disabled && 'is-disabled', willMerge && 'is-merge', armed && 'is-armed', si && 'is-standin')}
-      style=${{'--native-card-frame': artwork(localAsset('ui/battle', c?.isGolden ? 'frame_lv2' : 'frame_lv1'))}} data-shop-tier=${tier}
+      style=${{'--native-card-frame': artwork(`/assets/ui/shopCard/frame_lv${frameLv}.png`)}} data-shop-tier=${tier}
       data-shop-slot=${free ? undefined : idx} aria-keyshortcuts=${free ? undefined : hotkeyLabelOf('buy')}
       title=${free || reason ? undefined : t('购买鼠标指向的商品 · {key}', { key: hotkeyLabelOf('buy') })}
       onClick=${tap} onContextMenu=${(e) => { e.preventDefault(); onDetail(slot.id, 'chess', hint); }}
@@ -122,9 +123,8 @@ function ChessCardImpl({ slot, idx, priv, frozen = false, reason = null, free = 
     <span class="scard__bg" aria-hidden="true"></span>
     <${NativeShopCardBackground} item=${false} />
     <span class="scard__native-frame" aria-hidden="true"></span>
-    <${FrostOverlay} seed=${c?.chessId || slot.id || idx} active=${!!frozen} />
     <span class="scard__water" aria-hidden="true">${bonds[0] ? html`<${BondGlyph} bondId=${bonds[0]} />` : null}</span>
-    <span class="scard__portrait-window"><${ShopPortrait} m=${m} chess=${c} ownerId=${priv?.playerId}><${OperatorImage} m=${m} chess=${c} portrait ownerId=${priv?.playerId} class="scard__art shop-operator-portrait" /><//><${PortraitGlow} art=${artUrl} /></span>
+    <span class="scard__portrait-window"><${OperatorImage} m=${m} chess=${c} portrait ownerId=${priv?.playerId} class="scard__art scard__art--opinfo" /><${PortraitGlow} art=${artUrl} /></span>
     <span class="scard__top">
       <${TierChip} tier=${tier} size="md" />
       <${PriceHex} slot=${slot} free=${free} poor=${reason === t('资金不足')} />
@@ -152,7 +152,7 @@ function ChessCardImpl({ slot, idx, priv, frozen = false, reason = null, free = 
         ${bonds.slice(0, 3).map((b) => {
           const name = data.lookup('bonds', b)?.name || b;
           const off = !!(offBonds && offBonds.has(b)); // a bond this mode never activates (gameLogic modeOffBonds)
-          return html`<span key=${b} class=${cx('scard__bond', off && 'is-off')} title=${off ? briefingBondTip(name, 'off') : undefined}><${BondGlyph} bondId=${b} /><span>${name}</span></span>`;
+          return html`<span key=${b} class=${cx('scard__bond', off && 'is-off')} title=${off ? briefingBondTip(name, 'off') : undefined}><${NativeShopBondItem} icon=${html`<${BondGlyph} bondId=${b} />`} name=${name} off=${off} /></span>`;
         })}
       </span>
 
@@ -267,8 +267,9 @@ export function ItemCard({ slot, idx, frozen = false, reason = null, free = fals
   const m = data.get('assets');
   const disabled = !!reason;
   const tap = () => { if (onTap) onTap(idx); else if (!disabled) onBuy(idx); else onDetail(slot.id, 'item'); };
+  const itemFrameLv = (it?.tier ?? 1) >= 6 ? 3 : (it?.tier ?? 1) === 5 ? 2 : 1;
   const card = html`<button type="button" class=${cx('scard', 'scard--item', frozen && 'is-frozen', disabled && 'is-disabled', armed && 'is-armed')}
-      style=${{'--native-card-frame': artwork(localAsset('ui/battle', 'frame_lv1'))}}
+      style=${{'--native-card-frame': artwork(`/assets/ui/shopCard/frame_lv${itemFrameLv}.png`)}}
       data-shop-slot=${free ? undefined : idx} aria-keyshortcuts=${free ? undefined : hotkeyLabelOf('buy')}
       title=${free || reason ? undefined : t('购买鼠标指向的商品 · {key}', { key: hotkeyLabelOf('buy') })}
       onClick=${tap} onContextMenu=${(e) => { e.preventDefault(); onDetail(slot.id, 'item'); }}
@@ -277,7 +278,6 @@ export function ItemCard({ slot, idx, frozen = false, reason = null, free = fals
     <span class="scard__bg" aria-hidden="true"></span>
     <${NativeShopCardBackground} item=${true} />
     <span class="scard__native-frame" aria-hidden="true"></span>
-    <${FrostOverlay} seed=${slot.id || idx} active=${!!frozen} />
     <span class="scard__top">
       <${TierChip} tier=${it?.tier ?? 1} size="md" />
       <${PriceHex} slot=${slot} free=${free} poor=${reason === t('资金不足')} />
@@ -320,7 +320,7 @@ function LevelCard({ shop, reason, armed = false, onTap, onDisarm }) {
       title=${reason || (armed ? t('再次点击确认升级（{price} 资金）', { price }) : t('升级调度中心（{price} 资金） · {key}', { price, key: hotkeyLabelOf('levelUp') }))} aria-disabled=${reason ? 'true' : 'false'}
       aria-pressed=${String(!!armed)}>
     ${!max ? html`<${NativeShopPrice} value=${price} poor=${!!reason && reason !== t('调度中心已达最高等级')} tone="gold" class="lvcard__price" />` : null}
-    <${NativeShopUpgrade} level=${lv} max=${max} armed=${armed} />
+    <${NativeShopUpgrade} level=${lv} max=${max} armed=${armed} reason=${reason} />
     <kbd class="lvcard__key">${hotkeyLabelOf('levelUp')}</kbd>
   </button>`;
 }
@@ -603,7 +603,7 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
   const rhine = !!rhineDock;
   return html`<section class=${cx('shopbar', frozen && 'is-frozen', 'shopbar--live-port', collapsed && 'is-collapsed', !editable && 'is-locked', showReward && 'has-reward', armed && 'has-armed', rhine && rhineOpen && 'has-rhine')} ref=${barRef} aria-label=${t('调度中心')}>
     <div class="shopbar__tools" inert=${collapsed} aria-hidden=${collapsed ? 'true' : undefined}>
-      <span class="shopbar__remain">${t('剩余可放置角色：')}<b class=${cx('num', remaining === 0 && 't-orange')}>${remaining}</b></span>
+      <span class="shopbar__remain"><${NativeBottomTipsBg} /><span>${t('剩余可放置角色：')}<b class=${cx('num', remaining === 0 && 't-orange')}>${remaining}</b></span></span>
       ${rhine ? html`<button type="button" class=${cx('toolbtn', 'toolbtn--rhine', rhineOpen && 'is-on')} onClick=${() => onRhineToggle?.(!rhineOpen)}
         aria-pressed=${rhineOpen ? 'true' : 'false'} data-testid="rhine-toggle"
         title=${rhineOpen ? t('返回商店干员表') : t('查看莱茵生命科研装置')}>
@@ -654,7 +654,7 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
         <button type="button" class="funds__collapse" aria-expanded=${!collapsed}
           aria-label=${collapsed ? t('展开商店') : t('收起')} onClick=${() => onCollapse(!collapsed)}
           onKeyDown=${(e) => { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) onCollapse(!collapsed); }}>
-          <span class="funds__toggle-prompt" aria-hidden="true"><span class="funds__toggle-label">${collapsed ? t('展开商店') : t('收起')}</span><${Icon} name=${collapsed ? 'chevronLeft' : 'close'} /></span>
+          <span class="funds__toggle-prompt" aria-hidden="true">${collapsed ? html`<span class="funds__fold-chevrons">«</span>` : null}<span class="funds__toggle-label">${collapsed ? t('展开') : t('收起')}</span>${collapsed ? null : html`<${Icon} name="close" />`}</span>
         </button>
       </div>
     </div>

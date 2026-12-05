@@ -857,15 +857,15 @@ describe('local stats: recordToResult (history row → settlement re-view)', () 
 describe('local stats: official versions (DESIGN §35.23, format v3)', () => {
   test('a record names another version (only a non-default one); its id does not include it; an unknown id is dropped', () => {
     const plain = buildRecord(baseResult(), { myId: 'p1', now: 1 });
-    const v1 = buildRecord(baseResult(), { myId: 'p1', now: 1, version: 'act1autochess' });
+    const v21 = buildRecord(baseResult(), { myId: 'p1', now: 1, version: 'act2autochess@V2_1' });
     assert.equal('version' in plain, false, '第二期下半: no field');
-    assert.equal(v1.version, 'act1autochess');
-    assert.equal(v1.id, plain.id, 'the id stays what it was');
+    assert.equal(v21.version, 'act2autochess@V2_1');
+    assert.equal(v21.id, plain.id, 'the id stays what it was');
     assert.equal('version' in buildRecord(baseResult(), { myId: 'p1', now: 1, version: 'act2autochess' }), false);
-    assert.equal('version' in normalizeRecord({ ...v1, version: 'act9autochess' }), false, 'not a registry id');
-    assert.equal(compactRecord(v1).version, 'act1autochess', 'kept in the compact form');
+    assert.equal('version' in normalizeRecord({ ...v21, version: 'act9autochess' }), false, 'not a registry id');
+    assert.equal(compactRecord(v21).version, 'act2autochess@V2_1', 'kept in the compact form');
     // an id-less record's content id leaves the version out too
-    const { id, ...anon } = v1;
+    const { id, ...anon } = v21;
     assert.equal(normalizeRecord(anon).id, normalizeRecord({ ...anon, version: undefined }).id);
   });
 
@@ -878,27 +878,27 @@ describe('local stats: official versions (DESIGN §35.23, format v3)', () => {
     assert.equal(stats.v, 3);
     assert.equal('version' in stats.records[0], false);
     const live = createLiveMatch();
-    const state = { me: { playerId: 'p1' }, room: { code: 'A', mode: 'solo', version: 'act1autochess@V1_1' },
+    const state = { me: { playerId: 'p1' }, room: { code: 'A', mode: 'solo', version: 'act2autochess@V2_1' },
       match: { ...emptyMatch(), public: { phase: PHASE.PREP, round: 3, modeId: 'mode_single_funny', players: [{ playerId: 'p1', seat: 0, alive: true }] } } };
     observeMatch(live, state, 10);
-    assert.equal(buildQuitRecord(state, { live, now: 20 }).version, 'act1autochess@V1_1');
+    assert.equal(buildQuitRecord(state, { live, now: 20 }).version, 'act2autochess@V2_1');
   });
 
   test('per version and per season: recordsOfVersion / recordsOfSeason; the levels count one season', async () => {
     const { recordsOfVersion, recordsOfSeason, recordVersion } = await import('../../public/js/ui/stats.js');
     const { levelProgress } = await import('../../public/js/screens/settle.js');
     const mk = (t, version) => buildRecord(baseResult({ players: [{ ...baseResult().players[0], reward: 100 }] }), { myId: 'p1', now: t, version });
-    const recs = [mk(1, null), mk(2, 'act1autochess'), mk(3, 'act1autochess@V1_1'), mk(4, 'act2autochess@V2_1')].map((r, i) => ({ ...r, id: `r${i}` }));
-    assert.deepEqual(recs.map(recordVersion), ['act2autochess', 'act1autochess', 'act1autochess@V1_1', 'act2autochess@V2_1']);
-    assert.deepEqual(recordsOfVersion(recs, 'act1autochess').map((r) => r.id), ['r1']);
+    const recs = [mk(1, null), mk(2, 'act2autochess@V2_1'), mk(3, 'act3autochess@V3_1')].map((r, i) => ({ ...r, id: `r${i}` }));
+    assert.deepEqual(recs.map(recordVersion), ['act2autochess', 'act2autochess@V2_1', 'act3autochess@V3_1']);
+    assert.deepEqual(recordsOfVersion(recs, 'act2autochess@V2_1').map((r) => r.id), ['r1']);
     assert.deepEqual(recordsOfVersion(recs, 'act2autochess').map((r) => r.id), ['r0']);
-    assert.equal(recordsOfVersion(recs, 'all').length, 4);
-    assert.deepEqual(recordsOfSeason(recs, 'act1autochess').map((r) => r.id), ['r1', 'r2'], '第一期: both sub-versions');
-    assert.deepEqual(recordsOfSeason(recs, 'act2autochess').map((r) => r.id), ['r0', 'r3']);
-    assert.equal(aggregateStats(recordsOfVersion(recs, 'act1autochess')).count, 1);
+    assert.equal(recordsOfVersion(recs, 'all').length, 3);
+    assert.deepEqual(recordsOfSeason(recs, 'act3autochess').map((r) => r.id), ['r2'], '第三期: act3autochess@V3_1');
+    assert.deepEqual(recordsOfSeason(recs, 'act2autochess').map((r) => r.id), ['r0', 'r1']);
+    assert.equal(aggregateStats(recordsOfVersion(recs, 'act2autochess@V2_1')).count, 1);
     const at = 10;
-    assert.equal(levelProgress(recs, { counted: false, at }).before, 400, 'no season: every record');
-    assert.equal(levelProgress(recs, { counted: false, at, season: 'act1autochess' }).before, 200, '第一期\'s levels');
+    assert.equal(levelProgress(recs, { counted: false, at }).before, 300, 'no season: every record');
+    assert.equal(levelProgress(recs, { counted: false, at, season: 'act3autochess' }).before, 100, '第三期\'s levels');
     assert.equal(levelProgress(recs, { counted: false, at, season: 'act2autochess' }).before, 200);
   });
 });

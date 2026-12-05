@@ -130,8 +130,8 @@ describe('§21.26 3 — strategies tied to a bond the mode switches off', () => 
     }
     // the three 标准 switches off (fixture: the v024 record); a bracketed item (<寻呼模块>, <画卷>) is no bond; unknown bands: []
     assert.deepEqual(funnyOff.bandIds().filter((id) => funnyOff.bandBondIds(id).some((b) => funnyOff.modeInactiveBonds.has(b))), ['band_paganini', 'band_clementia', 'band_mlynar']);
-    // and with the shipped record (nothing off) the same filter selects nothing — the derivation itself is unchanged
-    assert.deepEqual(funny.bandIds().filter((id) => funny.bandBondIds(id).some((b) => funny.modeInactiveBonds.has(b))), []);
+    // and with the shipped record (aligned with upstream) the same filter selects the three tied bands
+    assert.deepEqual(funny.bandIds().filter((id) => funny.bandBondIds(id).some((b) => funny.modeInactiveBonds.has(b))), ['band_paganini', 'band_clementia', 'band_mlynar']);
     assert.deepEqual(funny.bandBondIds('band_jesica'), []);
     assert.deepEqual(funny.bandBondIds('band_dusk'), []);
     assert.deepEqual(funny.bandBondIds('nope'), []);
@@ -165,7 +165,7 @@ describe('§21.26 3 — strategies tied to a bond the mode switches off', () => 
       s.m.dispose();
       const c = makeMatch({ mode: 'coop', difficulty, data, humans: 0, bots: 4, seed, fake: true }).start();
       c.run(() => c.m.phase !== PHASE.INFO_CHECK && c.m.phase !== PHASE.BAND_DRAFT, { maxSteps: 1e5 });
-      assert.equal(c.m.phase, PHASE.BATTLE_CHECK, `seed ${seed}: the draft ended`);
+      assert.equal(c.m.phase, PHASE.CUSTOM_CHECK, `seed ${seed}: the draft ended`);
       for (const ps of c.m.order) coop.push(ps.bandId);
       assert.equal(new Set(c.m.order.map((ps) => ps.bandId)).size, 4, 'no strategy twice');
       c.m.dispose();
@@ -197,7 +197,7 @@ describe('§21.26 3 — strategies tied to a bond the mode switches off', () => 
       for (const [id, w] of pairs) { r -= w; if (r < 0) return id; }
       return pairs[pairs.length - 1][0];
     };
-    for (const difficulty of ['NORMAL', 'HARD', 'ABYSS']) {
+    for (const difficulty of ['NORMAL', 'HARD']) {
       for (let seed = 1; seed <= 200; seed++) {
         const seats = [{ seat: 0, playerId: 'ai_0', name: 'AI', isBot: true, connected: true }];
         const a = makeMatch({ mode: 'solo', difficulty, seats, seed, fake: true });
@@ -235,15 +235,13 @@ describe('§21.26 3 — strategies tied to a bond the mode switches off', () => 
     for (const r of [0, 0.5, 0.9999999]) assert.equal(botPickBand(fake(one, r), null), 'band_amiya');
   });
 
-  // Pins the shipped value, not the mechanism (the tests above drive it through the fixture): the owner's 2026-11-25
-  // ruling set the 标准模拟 records' inactiveBondIds to [] — the first-round 「确认本局信息」 screen owns the ban list,
-  // so every strategy is offered to the draft again. Putting the v024 ten back into data/config.json is a regression.
-  test('标准 ships nothing switched off: inactiveBondIds [] on both records, every tied strategy offered again', () => {
+  // Pins the shipped value aligned with upstream: 标准模拟 records ship the ten inactiveBondIds.
+  test('标准 ships the upstream inactiveBondIds on both records, tying those strategies off', () => {
     for (const modeId of STANDARD_MODES) {
-      assert.deepEqual(DATA.config.modes[modeId].inactiveBondIds, [], modeId);
+      assert.deepEqual(DATA.config.modes[modeId].inactiveBondIds, OFFICIAL_OFF, modeId);
       const gd = new GameData(DATA, modeId);
-      assert.equal(gd.modeInactiveBonds.size, 0, modeId);
-      assert.deepEqual(gd.bandIds().filter((id) => gd.bandBondIds(id).some((b) => gd.modeInactiveBonds.has(b))), [], modeId);
+      assert.equal(gd.modeInactiveBonds.size, OFFICIAL_OFF.length, modeId);
+      assert.deepEqual(gd.bandIds().filter((id) => gd.bandBondIds(id).some((b) => gd.modeInactiveBonds.has(b))), ['band_paganini', 'band_clementia', 'band_mlynar'], modeId);
       assert.deepEqual(gd.bandIds().filter((id) => TIED.has(id)), ['band_paganini', 'band_clementia', 'band_mlynar'], modeId);
     }
   });

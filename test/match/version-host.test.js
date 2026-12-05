@@ -77,12 +77,12 @@ function journalLog() {
   return { entries, lines, log: { info: take, warn: take, error: (...a) => lines.push(a.map(String).join(' ')), debug() {} } };
 }
 
-test('(a) an all-AI co-op 绝境 match of 第一期下半 ends in its version host: no engine error, its version and cs', { timeout: 240_000 }, async () => {
-  const cs = versions.csOf('act1autochess');
+test('(a) an all-AI co-op 绝境 match of 规程·序列Ⅰ ends in its version host: no engine error, its version and cs', { timeout: 240_000 }, async () => {
+  const cs = versions.csOf('act3autochess@V3_1');
   const hosts = createMatchHosts({ contents: versions, log: quiet, options: { kind: 'version', virtualTime: true, matchOptions: { botRehearsal: 0 } } });
   try {
     const out = frames();
-    const m = hosts.create(cs, matchOpts(cs, 'act1autochess', bots(4), out));
+    const m = hosts.create(cs, matchOpts(cs, 'act3autochess@V3_1', bots(4), out));
     assert.equal(m.hosted, true);
     m.start();
     const summary = await Promise.race([out.end, giveUp(220_000)]);
@@ -92,7 +92,7 @@ test('(a) an all-AI co-op 绝境 match of 第一期下半 ends in its version ho
     assert.equal(summary.modeId, 'mode_multi_hard');
     const d = await m.diag();
     assert.equal(d.errorCount, 0, `engine errors: ${JSON.stringify(d.errors)}`);
-    assert.equal(d.version, 'act1autochess');
+    assert.equal(d.version, 'act3autochess@V3_1');
     assert.equal(d.cs, cs);
     assert.equal(hosts._host(cs).kind, 'version');
     m.dispose();
@@ -116,12 +116,12 @@ test('(b) a two-seat co-op 险境 match of 第二期上半 ends', { timeout: 240
 });
 
 test('(c) data bytes that do not hash to the version\'s cs: \'version-start\', the version msgid; another version\'s match is refused', { timeout: 60_000 }, async () => {
-  const cs = versions.csOf('act1autochess@V1_1');
+  const cs = versions.csOf('act2autochess@V2_1');
   const tampered = { ...versions, get: (x) => versions.get(x), dataBytes: (x) => ({ ...versions.dataBytes(x), chess: Buffer.from('{}') }) };
   const hosts = createMatchHosts({ contents: tampered, log: quiet, options: { kind: 'version', virtualTime: true } });
   try {
     const out = frames();
-    const m = hosts.create(cs, matchOpts(cs, 'act1autochess@V1_1', bots(1), out));
+    const m = hosts.create(cs, matchOpts(cs, 'act2autochess@V2_1', bots(1), out));
     m.start();
     const summary = await Promise.race([out.end, giveUp(50_000)]);
     assert.equal(summary?.reason, 'version-start');
@@ -132,7 +132,7 @@ test('(c) data bytes that do not hash to the version\'s cs: \'version-start\', t
   assert.deepEqual(['version-hang', 'version-start', 'version-crash', 'plugin-start'].map((r) => crashMessage(r).msgid),
     ['本局模拟长时间无响应，已结束', '该版本的模拟无法启动', '本局模拟出错，已结束', '房间的插件内容无法启动模拟']);
   // a match that names another version than its host's data: 'failed' → version-start
-  const cs2 = versions.csOf('act1autochess');
+  const cs2 = versions.csOf('act3autochess@V3_1');
   const hosts2 = createMatchHosts({ contents: versions, log: quiet, options: { kind: 'version', virtualTime: true } });
   try {
     const out = frames();
@@ -145,45 +145,41 @@ test('(c) data bytes that do not hash to the version\'s cs: \'version-start\', t
   // a full version pool: INTERNAL 'version hosts busy'
   const hosts3 = createMatchHosts({ contents: versions, log: quiet, options: { kind: 'version', maxWorkers: 1, transport: 'worker', matchModule: fileURLToPath(new URL('./fixtures/hostMatch.js', import.meta.url)) } });
   try {
-    const one = hosts3.create(cs2, matchOpts(cs2, 'act1autochess', [{ seat: 0, playerId: 'p', name: 'P', isBot: false, connected: true }], frames()));
+    const one = hosts3.create(cs2, matchOpts(cs2, 'act3autochess@V3_1', [{ seat: 0, playerId: 'p', name: 'P', isBot: false, connected: true }], frames()));
     one.start();
-    assert.throws(() => hosts3.create(cs, matchOpts(cs, 'act1autochess@V1_1', bots(1), frames())), (e) => e instanceof HostError && e.code === ERR.INTERNAL && e.message === 'version hosts busy');
+    assert.throws(() => hosts3.create(cs, matchOpts(cs, 'act2autochess@V2_1', bots(1), frames())), (e) => e instanceof HostError && e.code === ERR.INTERNAL && e.message === 'version hosts busy');
   } finally { hosts3.close(); }
 });
 
 test('(d) a test match\'s journal from the host log carries its version and replays in that version\'s process to the same result', { timeout: 300_000 }, async () => {
-  const cs = versions.csOf('act1autochess');
+  const cs = versions.csOf('act2autochess@V2_1');
   const j = journalLog();
   const hosts = createMatchHosts({ contents: versions, log: j.log, options: { kind: 'version', virtualTime: true, matchOptions: { botRehearsal: 0 } } });
   let summary;
   try {
     const out = frames();
-    const m = hosts.create(cs, matchOpts(cs, 'act1autochess', bots(1), out, { test: true, difficulty: 'FUNNY', modeId: 'mode_multi_funny' }));
+    const m = hosts.create(cs, matchOpts(cs, 'act2autochess@V2_1', bots(1), out, { test: true, difficulty: 'FUNNY', modeId: 'mode_multi_funny' }));
     m.start();
     summary = await Promise.race([out.end, giveUp(250_000)]);
     assert.ok(summary, 'the match ended');
-    // the journal logs the timer that ended the match after its callback ran (testTrace records its steps), so that last
-    // line reaches this process after 'end': wait until the log is quiet before the host goes — a harness race only
-    // (a production host outlives its match by minutes, and its later lines still reach the log)
     await logQuiet(j.entries, 300, 10_000);
     m.dispose();
   } finally { hosts.close(); }
-  assert.ok(j.lines.some((l) => l.startsWith('[act1autochess] [test-input ')), 'the host labels its lines with the version');
+  assert.ok(j.lines.some((l) => l.startsWith('[act2autochess@V2_1] [test-input ')), 'the host labels its lines with the version');
   assert.ok(j.entries.length > 1, 'journal lines were captured');
   const init = decodeTestTrace(j.entries)[0];
   assert.equal(init.kind, 'init');
-  assert.equal(init.options.version, 'act1autochess');
+  assert.equal(init.options.version, 'act2autochess@V2_1');
   assert.equal(init.options.cs, cs);
   const file = path.join(tmp, 'journal.json');
   fs.writeFileSync(file, JSON.stringify(j.entries));
-  const r = spawnSync(process.execPath, [HELPER, 'act1autochess', file], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, [HELPER, 'act2autochess@V2_1', file], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   assert.equal(r.status, 0, r.stderr);
   const replay = JSON.parse(r.stdout);
-  assert.equal(replay.version, 'act1autochess');
+  assert.equal(replay.version, 'act2autochess@V2_1');
   assert.deepEqual(replay.summary, summary, 'the same final m.result');
-  // this process's singleton is 第二期下半's: the journal is refused with either data, never re-simulated on other kits
-  for (const d of [getData(), getVersionData('act1autochess', { log: quiet })]) {
-    assert.throws(() => replayTestMatch(d, j.entries), /journal of act1autochess needs that version's data/);
+  for (const d of [getData(), getVersionData('act2autochess@V2_1', { log: quiet })]) {
+    assert.throws(() => replayTestMatch(d, j.entries), /journal of act2autochess@V2_1 needs that version's data/);
   }
 });
 
@@ -238,17 +234,17 @@ test('a test room of a version plays in its host: test commands through the prox
     s.connected = true;
     s.disconnectedAt = null;
     s.ws = { readyState: 1, bufferedAmount: 0, send() {}, terminate() {} };
-    assert.deepEqual(lobby.create(s, { mode: 'solo', difficulty: 'NORMAL', test: true, version: 'act1autochess' }), { ok: true });
+    assert.deepEqual(lobby.create(s, { mode: 'solo', difficulty: 'NORMAL', test: true, version: 'act3autochess@V3_1' }), { ok: true });
     const room = lobby.getRoom(s.roomCode);
     assert.deepEqual(lobby.contentReady(s, { cs: room.content.cs }), { ok: true });
     assert.deepEqual(lobby.start(s), { ok: true });
     assert.equal(room.match.hosted, true);
-    assert.equal(room.match.opts.version, 'act1autochess');
-    assert.deepEqual(Object.fromEntries(['test', 'hostId', 'version'].map((k) => [k, wireOptions(room.match.opts)[k]])), { test: true, hostId: s.playerId, version: 'act1autochess' });
-    // 第一期-only equipment (chess_item_2_08_e_a) is granted; 第二期-only equipment (chess_item_3_07_e_a) is unknown here
-    const yes = await lobby.onMessage(s, { t: 'g.test', cmd: 'item', args: { id: 'chess_item_2_08_e_a' } });
+    assert.equal(room.match.opts.version, 'act3autochess@V3_1');
+    assert.deepEqual(Object.fromEntries(['test', 'hostId', 'version'].map((k) => [k, wireOptions(room.match.opts)[k]])), { test: true, hostId: s.playerId, version: 'act3autochess@V3_1' });
+    // V3_1-only equipment (chess_item_1_06_e_a) is granted; V2_2-only equipment (chess_item_4_01_e_b) is unknown here
+    const yes = await lobby.onMessage(s, { t: 'g.test', cmd: 'item', args: { id: 'chess_item_1_06_e_a' } });
     assert.deepEqual(yes, { ok: true });
-    const no = await lobby.onMessage(s, { t: 'g.test', cmd: 'item', args: { id: 'chess_item_3_07_e_a' } });
+    const no = await lobby.onMessage(s, { t: 'g.test', cmd: 'item', args: { id: 'chess_item_4_01_e_b' } });
     assert.equal(no.error, ERR.BAD_TARGET, JSON.stringify(no));
   } finally {
     lobby.shutdown();

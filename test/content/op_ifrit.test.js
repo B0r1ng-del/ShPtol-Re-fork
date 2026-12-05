@@ -75,7 +75,7 @@ test('伊芙利特 in every 自选 form: her operator kit (all three skills auth
 });
 
 test('a 自选 pick: 伊芙利特 is offered at tiers 5 and 6 (she has a kit) and a roster with her passes validateDiyPicks', () => {
-  assert.equal(shippedPool.includes(IFRIT), false, 'the shipped pool does not offer him (he is a chess piece)');
+  assert.equal(shippedPool.includes(IFRIT), false, 'fork backups.json omits from ownedPool');
   const data = diyPoolSource(IFRIT, { bonds: ['emptyShip'] });
   assert.ok(KITTED_CHARS.includes(IFRIT));
   for (const t of [5, 6]) assert.ok(diyPool(t, { data, kitted: KITTED_CHARS }).includes(IFRIT), `tier ${t}`);

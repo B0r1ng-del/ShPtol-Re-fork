@@ -32,6 +32,8 @@
 
 import { cloneElement } from '../../vendor/preact.module.js';
 import { useRef } from '../../vendor/hooks.module.js';
+// 长按 2 秒解锁拖动（用户要求 2026-12-03「让局内这类面板可以长按拖动」）—— 与干员详情面板同一套手势
+import { useLongPressDrag } from './useLongPressDrag.js';
 import { html, Icon, MicroLabel, Tooltip } from './components.js';
 // 盟约圆盘改用原版预制体（离线演示版 js/ui/bondStrip.js:40 同款接法）。
 // components.js 的 BondDisc 是旧的自绘 SVG 圆环（尺寸/字形/描边都靠手算，视觉上是拼凑的），
@@ -39,7 +41,8 @@ import { html, Icon, MicroLabel, Tooltip } from './components.js';
 // 尺寸/层数进度/禁用态/主题皮都由 assets 里的 layout 决定。
 import { NativeLayersDisabled, NativeBondDisc as BondDisc } from './nativeAutocheUi.js';
 import { RichText, UnitThumb, BondGlyph, GIcon } from './gameComponents.js';
-import { sortBonds, bondMembers, nextThreshold, bondTier, harmonyMembers, HARMONY_BOND, memberHeadCount, briefingBondTip, diyGetter, diyRecordFor, memberStandIn, standInForText } from './gameLogic.js';
+import { sortBonds, bondMembers, nextThreshold, bondTier, bondPhased, bondStage, harmonyMembers, HARMONY_BOND, memberHeadCount, briefingBondTip, diyGetter, diyRecordFor, memberStandIn, standInForText } from './gameLogic.js';
+import { bondEffectRecord } from './bondEffect.js';
 import { formatBondEffect } from './richText.js';
 import { bondIconUrl } from './assetUrls.js';
 import { data } from '../data.js';
@@ -47,6 +50,22 @@ import { t, tc, tParts, tName } from '../../../shared/i18n.js';
 import { modComponent } from './modComponents.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
+
+export function bondDisplay(bondId, entry) {
+  const base = data.lookup('bonds', bondId);
+  const count = entry?.count ?? 0;
+  const layers = entry?.layers ?? 0;
+  const tempLayers = entry?.tempLayers ?? 0;
+  const total = layers + tempLayers;
+  const effectId = entry?.effectId;
+  const record = bondEffectRecord(base, data.lookup('effects', effectId || base?.effectId), total);
+  const thresholds = !effectId && Array.isArray(entry?.thresholds) && entry.thresholds.length
+    ? entry.thresholds : record?.thresholds || [];
+  const tier = !effectId && entry?.tier != null ? entry.tier : bondTier(count, thresholds, record?.maxCount);
+  const phased = bondPhased(data.get('config'));
+  const stage = bondStage({ active: entry ? !!entry.active : tier > 0, tier, count, layers, tempLayers }, record, phased);
+  return { record, count, thresholds, tier, stage, phased, layers, tempLayers, total };
+}
 
 /** The "👁 name" tag of a teammate's strip (DESIGN §20.15). */
 function OwnerTag({ owner }) {
@@ -135,6 +154,13 @@ function BondStripImpl({ bonds, layersDisabled = false, onOpen, openId = null, o
  *   `entry.harmony` (the server's bond views: the +1 调和 added to `count`): 在场 n（含调和 +1） and the 调和 row
  */
 export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember, place = null, over = false, beside = null, owner = null, ownerId, off = false, morphMode = 'official' }) {
+  // ★ hook 必须在任何 return 之前调用（BondPopup 有 if (!b) return null 的提前返回），
+  //   否则「有 bond / 没 bond」两次渲染的 hook 数量不一致，preact 会直接抛错。
+  let popRef = null;
+  try {
+    popRef = useRef(null);
+    useLongPressDrag(popRef, !!bondId);
+  } catch { /* direct VNode call in unit tests without Preact render context */ }
   const b = data.lookup('bonds', bondId);
   if (!b) return null;
   const count = entry?.count ?? 0;
@@ -163,7 +189,7 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
   const harmonyName = data.lookup('bonds', HARMONY_BOND)?.name || tName('调和');
   const harmonyText = harmonyBy.length ? t('{names} 在场：核心盟约激活人数 +{harmony}', { names: harmonyBy.map((x) => x.name), harmony })
     : t('{harmonyName}已激活：核心盟约激活人数 +{harmony}', { harmonyName, harmony });
-  return html`<div class=${cx('bpop', 'brackets', `bpop--${at}`, over && 'is-over', owner && 'is-other')} data-place=${at} data-owner=${owner || null}
+  return html`<div ref=${popRef} class=${cx('bpop', 'brackets', `bpop--${at}`, over && 'is-over', owner && 'is-other')} data-place=${at} data-owner=${owner || null}
       role="dialog" aria-label=${owner ? t('{owner} 的盟约：{name}', { owner, name: b.name }) : t('盟约：{name}', { name: b.name })}>
     <button type="button" class="bpop__close" aria-label=${t('关闭')} onClick=${onClose}><${Icon} name="close" /></button>
     <header class="bpop__head">

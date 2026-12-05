@@ -8,8 +8,11 @@ import { makeBattle, chessRec, enemyRec } from './helpers/battleHarness.js';
 import { makeMatch, give, giveItem } from './match/harness.js';
 import { buildBattleSpec, createBattleFromSpec } from '../server/sim/spec.js';
 
+import { VERSIONS } from '../shared/versions.js';
+
 const current = getData();
-const ids = ['act1autochess@V1_1', 'act1autochess', 'act2autochess@V2_1'];
+const ids = ['act1autochess@V1_1', 'act1autochess', 'act2autochess@V2_1'].filter((id) => VERSIONS.some((v) => v.id === id));
+const hasAct1 = ids.includes('act1autochess');
 const bond = (tier, layers = 0) => ({ active: true, tier, layers, count: 6 });
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, `${a} != ${b}`);
 
@@ -68,7 +71,7 @@ for (const id of ids) {
   }));
 }
 
-for (const id of ids.slice(0, 2)) {
+for (const id of ids.filter((v) => v.startsWith('act1'))) {
   test(`${id}: historical solo timers, unlimited opt-in and co-op convenience`, () => inVersion(id, (data) => {
     const h = makeMatch({ data, mode: 'solo', registry: createRegistry(), fake: true }).start().toPrep();
     assert.equal(h.m.soloUntimed, false);
@@ -151,7 +154,7 @@ function prep(data) {
   return { h, ps, end: () => h.m.dispatch(ps, 'onPrepEnd', {}) };
 }
 
-test('historical prep traits: 煌 transforms, 蜜莓 repeats, 坚守 needs three in its row, 伊芙利特 follows facing', () => inVersion('act1autochess', (data) => {
+if (hasAct1) test('historical prep traits: 煌 transforms, 蜜莓 repeats, 坚守 needs three in its row, 伊芙利特 follows facing', () => inVersion('act1autochess', (data) => {
   const { h, ps, end } = prep(data);
   const grants = [];
   const acquire = ps.acquireChess.bind(ps);
@@ -188,7 +191,7 @@ test('historical prep traits: 煌 transforms, 蜜莓 repeats, 坚守 needs three
   h.m.dispose();
 }));
 
-test('historical shop handlers: first refresh equipment costs one; packaging grants the carrier; pager keeps its bonds', () => inVersion('act1autochess', (data) => {
+if (hasAct1) test('historical shop handlers: first refresh equipment costs one; packaging grants the carrier; pager keeps its bonds', () => inVersion('act1autochess', (data) => {
   const { h, ps } = prep(data);
   const byEffect = (eff) => Object.values(data.items).find((r) => r.effectId === eff).id;
   const carrierId = h.m.gd.visibleChess.find((id) => h.m.pool.left(id) > 0);
@@ -218,7 +221,7 @@ test('historical shop handlers: first refresh equipment costs one; packaging gra
   h.m.dispose();
 }));
 
-test('historical battle traits grant front skills, heal on freeze and never emit the later 坚守 retaliation', () => inVersion('act1autochess', (data) => {
+if (hasAct1) test('historical battle traits grant front skills, heal on freeze and never emit the later 坚守 retaliation', () => inVersion('act1autochess', (data) => {
   const fixture = { ...data, chess: { ...data.chess,
     t_grant: { ...chessRec({ id: 't_grant' }), garrisonIds: ['garrison_72_a'] },
     t_heal: { ...chessRec({ id: 't_heal', bonds: ['steadShip'], skill: null }), garrisonIds: ['garrison_27_a'] },

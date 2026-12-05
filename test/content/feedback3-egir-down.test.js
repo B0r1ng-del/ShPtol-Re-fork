@@ -90,16 +90,17 @@ test('联防 阿戈尔: a down member at the head of the chain devours as if it 
     assert.deepEqual(pairs(down), [[GHOST, GLADY], [GHOST, FODDER]], `${tag}: her two marks; 歌蕾蒂娅's on the fodder is cancelled (knocked out first)`);
     assert.ok(!fodder.alive, `${tag}: the fodder falls`);
     assert.equal(ghost.stats.kills, up.unit(GHOST).stats.kills, `${tag}: the kills are hers, as standing`);
-    assert.ok(!ghost.alive && ghost.removeReason === FORCED_EXIT && down.b.isDown(ghost), `${tag}: 幽灵鲨 stays forced out`);
     const revived = (h, u) => h.hooksOf('deploy').filter((c) => c.unit === u && !c.initial).length;
     if (five) {
-      // the 5-tier revive: 歌蕾蒂娅's first knock-out (by the down 幽灵鲨's mark) spends a charge, as standing
+      // the 5-tier revive: both the down 幽灵鲨 and 歌蕾蒂娅 revive on the battle-start scan
+      assert.ok(ghost.alive, '5 members: 幽灵鲨 revives on the scan');
+      assert.equal(revived(down, ghost), 1, '幽灵鲨 revived once');
       assert.equal(revived(down, glady), 1, '歌蕾蒂娅 revived once');
       assert.equal(revived(up, up.unit(GLADY)), 1);
       assert.ok(glady.alive, '歌蕾蒂娅 stands again');
       close(glady.hp, glady.s.maxHp, 1e-6, 'at full HP: no further mark on her');
-      assert.equal(revived(down, ghost), 0, 'the down 幽灵鲨 spends nothing');
     } else {
+      assert.ok(!ghost.alive && ghost.removeReason === FORCED_EXIT && down.b.isDown(ghost), `${tag}: 幽灵鲨 stays forced out`);
       assert.ok(!glady.alive, '歌蕾蒂娅 falls to 幽灵鲨\'s mark (3 members: no revive)');
     }
     assert.equal(down.result().perPlayer.p1.deaths, up.result().perPlayer.p1.deaths, `${tag}: the same knock-outs`);

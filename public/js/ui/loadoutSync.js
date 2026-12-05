@@ -49,6 +49,7 @@ import { ruleOption } from '../../../shared/plugins/rules.js';
 import { OWNERSHIP_PREF, parseStoredOwnership, parseStoredOwnershipChars, toStoredOwnership, toStoredOwnershipV1, cleanIds, sanitizeNotOwned,
   notOwnedView, rebaseChars } from './ownershipModel.js';
 import { parseStoredDiy, toStoredDiy, cleanPicks, sanitizeDiyPicks, diyPrefKey } from './diyModel.js';
+import { diySlot, diySlotIds } from '../../../shared/diy.js';
 import { skinsStore, SKINS_KEY, SKINS_SYNC_KEY, parseStoredSkins } from './skins.js';
 import { cardStore, CARD_KEY, CARD_SYNC_KEY, cardOperators, cardMessage } from './seatArt.js';
 import { needsContent, serverDefaultVersion } from '../versions.js';
@@ -107,9 +108,43 @@ const legacyNotOwned = (() => { if (storedOwnership?.v === 2) return null; const
 function readStoredOps() {
   try { return parseStoredOps(storedLoadout); } catch { return {}; }
 }
+const DIY_CANDIDATES_PREF = 'diyCandidates';
+export function parseDiyCandidates(value) {
+  if (!value || !Array.isArray(value[5]) || !Array.isArray(value[6])) return null;
+  return Object.fromEntries([5, 6].map(tier => [tier, value[tier].slice(0, 6).flatMap(pick => Object.values(cleanPicks({ pick })))]));
+}
+function readStoredDiyCandidates() {
+  try {
+    const raw = loadPref(DIY_CANDIDATES_PREF, null);
+    return raw && typeof raw === 'object' ? parseDiyCandidates(raw.candidates ?? raw) : null;
+  } catch { return null; }
+}
+/**
+ * Map the 6+6 DIY candidates pool `{ 5: Pick[], 6: Pick[] }` onto the active version's slot ids
+ * (`chess_char_5_diy1_a..diy6_a`, `chess_char_6_diy1_a..diy6_a`), so `room.diy { picks }` carries
+ * every candidate into the match's `CUSTOM_CHECK` (6-choose-2) phase.
+ */
+function candidatesToDiyPicks(candidates, d = { chess: data.get('chess'), backups: data.get('backups') }) {
+  const parsed = parseDiyCandidates(candidates);
+  if (!parsed) return {};
+  const allSlots = d?.backups ? diySlotIds(d) : [];
+  const out = {};
+  for (const tier of [5, 6]) {
+    const tierSlots = allSlots.length
+      ? allSlots.filter((id) => diySlot(id, d)?.tier === tier)
+      : Array.from({ length: 6 }, (_, i) => `chess_char_${tier}_diy${i + 1}_a`);
+    const list = parsed[tier] || [];
+    for (let i = 0; i < tierSlots.length && i < list.length; i++) {
+      if (list[i]) out[tierSlots[i]] = list[i];
+    }
+  }
+  return cleanPicks(out);
+}
 function readStoredDiy(version = DEFAULT_VERSION) {
   try { return parseStoredDiy(loadPref(diyPrefKey(version), null)); } catch { return {}; }
 }
+const storedDiyCandidates = readStoredDiyCandidates();
+const initialStoredDiy = readStoredDiy();
 
 /**
  * Loadout + ownership + screen state (separate from the app store: it must survive room / match resets). By operator
@@ -123,7 +158,8 @@ export const loadoutStore = createStore({
   ops: readStoredOps(), // 0.2.2 潜能 / 练度: { [charId]: { potential?, cultivate? } } ({} = every operator 潜能 6, 精英2 Lv.60)
   notOwned: legacyNotOwned || [], // 干员持有: base chess ids marked 未持有 (sorted; [] = every operator owned) — the view
   notOwnedChars: legacyNotOwned ? null : parseStoredOwnershipChars(storedOwnership),
-  diy: readStoredDiy(), // 自选编队: { [slotBaseId]: { charId, skillIndex?, uniEquipId? } } ({} = every slot empty)
+  diy: Object.keys(initialStoredDiy).length ? initialStoredDiy : (storedDiyCandidates ? candidatesToDiyPicks(storedDiyCandidates) : {}), // 自选编队: { [slotBaseId]: { charId, skillIndex?, uniEquipId? } } ({} = every slot empty)
+  diyCandidates: storedDiyCandidates, // 自选编队 6+6 候选池（与 diy 槽位表联动同步）
   diyVersion: DEFAULT_VERSION,
   diyKitted: null,     // the operators a DIY slot may field (welcome.diyKitted; null before the first welcome)
   open: false,
@@ -170,7 +206,14 @@ export function refreshViews({ target = loadoutStore } = {}) {
     viewMaps.set(patch.notOwned || s.notOwned, map);
   }
   const version = pageVersion();
-  if (version !== s.diyVersion) { patch.diy = readStoredDiy(version); patch.diyVersion = version; }
+  if (version !== s.diyVersion) {
+    const stored = readStoredDiy(version);
+    patch.diy = s.diyCandidates ? candidatesToDiyPicks(s.diyCandidates) : stored;
+    patch.diyVersion = version;
+  } else if (s.diyCandidates && data.get('backups')) {
+    const mapped = candidatesToDiyPicks(s.diyCandidates);
+    if (!same(mapped, s.diy)) patch.diy = mapped;
+  }
   if (Object.keys(patch).length) target.set(patch);
 }
 
@@ -257,7 +300,7 @@ export function migrateSettings({ fetch: doFetch, target = loadoutStore } = {}) 
  * version set, a gameplay plugin room's set, the server's files again). Returns the uninstall.
  */
 export function installSettingsViews() {
-  const off = data.subscribe((name) => { if (name === 'chess' || name === 'config') refreshViews(); });
+  const off = data.subscribe((name) => { if (name === 'chess' || name === 'config' || name === 'backups') refreshViews(); });
   void migrateSettings();
   refreshViews();
   return off;
@@ -810,7 +853,14 @@ export function installDiySync({ net, timers, target = loadoutStore, notify, con
     net, timers, target, notify, content, app, gate, key: 'diy', stateKey: 'diySync', msgType: 'room.diy', field: 'picks', tag: 'diy',
     lockedText: N_('自选编队是局外设置，修改将在下一局生效'),
     async prepare() {
-      if (target === loadoutStore) refreshViews(); // the picks of the version on screen
+      if (target === loadoutStore) {
+        const s = target.get();
+        if (s.diyCandidates) {
+          if (!data.get('backups')) await data.load('backups').catch(() => null);
+          return candidatesToDiyPicks(s.diyCandidates);
+        }
+        refreshViews(); // the picks of the version on screen
+      }
       return cleanPicks(target.get().diy);
     },
   });
@@ -824,15 +874,15 @@ export const setOps = (ops) => setOpsMap(ops);
 /* installOpsSync: 演示版里的空实现占位（多端同步预留），保持签名一致即可。 */
 export const installOpsSync = () => ({ flush: async () => {}, dispose() {} });
 
-/* 自选编队的候选池（演示版 shared/diyDraft.js 的读写口）。 */
-const DIY_CANDIDATES_PREF = 'diyCandidates';
-
-export function parseDiyCandidates(value) {
-  if (!value || !Array.isArray(value[5]) || !Array.isArray(value[6])) return null;
-  return Object.fromEntries([5, 6].map(tier => [tier, value[tier].slice(0, 6).flatMap(pick => Object.values(cleanPicks({ pick })))]));
-}
-
+/* 自选编队的候选池（演示版 shared/diyDraft.js 的读写口；同时映射进 diy 槽位表以触发 room.diy 同步）。 */
 export function setDiyCandidates(candidates) {
-  savePref(DIY_CANDIDATES_PREF, { v: 1, candidates });
-  loadoutStore.set({ diyCandidates: candidates });
+  const parsed = candidates == null ? null : parseDiyCandidates(candidates);
+  try { savePref(DIY_CANDIDATES_PREF, parsed ? { v: 1, candidates: parsed } : null); } catch { /* private mode */ }
+  if (parsed) {
+    const nextDiy = candidatesToDiyPicks(parsed);
+    try { savePref(diyPrefKey(loadoutStore.get().diyVersion), toStoredDiy(nextDiy)); } catch { /* private mode */ }
+    loadoutStore.set({ diyCandidates: parsed, diy: nextDiy });
+  } else {
+    loadoutStore.set({ diyCandidates: null });
+  }
 }

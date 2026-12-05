@@ -161,8 +161,8 @@ describe('room.diy (lobby + real match)', () => {
     const priv = await a.waitFor('m.private', (p) => p.diy && typeof p.diy === 'object', 3000);
     assert.deepEqual(Object.keys(priv.diy).sort(), slots.slice().sort(), 'all ten slots kept and handed to the match');
     assert.deepEqual(priv.diyBanned, []);
-    // 11 entries exceed the wire limit
-    await err(a, { t: 'room.diy', picks: { ...picks, chess_char_5_diy6_a: null } }, ERR.BAD_MSG);
+    // 13 entries exceed the wire limit (DIY_LIMITS.slots === 12 for 规程 6+6)
+    await err(a, { t: 'room.diy', picks: { ...picks, chess_char_5_diy6_a: null, chess_char_6_diy6_a: null, chess_char_5_diy7_a: null } }, ERR.BAD_MSG);
     assert.deepEqual(cap.errors, []);
   });
 

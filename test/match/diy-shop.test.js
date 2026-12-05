@@ -134,7 +134,7 @@ test('per-player stock: 8 at tier 5, 5 at tier 6 doubled in co-op (16 / 10, #650
   assert.deepEqual(seen(p0, 4), [], 'level 4: no tier-5 slot yet');
   assert.deepEqual(seen(p0, 5), [T5A, T5B], 'level 5: the tier-5 slots');
   assert.deepEqual(seen(p0, 6, 600), [T5A, T5B, T6A], 'level 6: both tiers');
-  assert.deepEqual(seen(h.ps('ai_0'), 6), [], 'the bot\'s shop never sells another player\'s 自选 piece');
+  assert.deepEqual(seen(p1, 6), [T5A], 'another player\'s shop only sells their own 自选 piece, never p0\'s');
   // the price of any chess of the tier
   const slot = p0.shop.slots.find((s) => s && s.id === T6A) || { kind: 'chess', id: T6A, basePrice: m.gd.chessPrice(T6A), frozen: false, sold: false };
   assert.equal(slot.basePrice, 4);
@@ -253,6 +253,7 @@ test('bans: a 自选 piece whose every bond is off this match has no stock (out 
   }
   assert.ok(h, 'a seed banning 维多利亚');
   h.start();
+  h.toPrep(1);
   const p0 = h.ps('p_0');
   assert.deepEqual([...p0.diyBanned], [T5A]);
   assert.ok(!p0.diyStock.has(T5A));
@@ -265,7 +266,6 @@ test('bans: a 自选 piece whose every bond is off this match has no stock (out 
     t.m.dispose();
   }
   assert.ok(!h.m.disabledBonds.includes('emptyShip'), '协防 is never in this match\'s disabled set either');
-  h.toPrep(1);
   p0.shop.level = 5;
   for (let i = 0; i < 300; i++) { p0.rollShop(); assert.ok(!p0.shop.slots.some((s) => s && s.id === T5A)); }
   p0.shop.level = 4;

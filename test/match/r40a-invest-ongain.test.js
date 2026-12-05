@@ -83,7 +83,7 @@ test('投资人 on a real purchase: ×2 while three different members are active
   for (const [difficulty, distinct, layers] of cases) {
     const h = prep(difficulty);
     const modeOff = h.m.gd.modeInactiveBonds.has('investShip');
-    assert.equal(modeOff, false, `${difficulty}: the mode data no longer disables 投资人 (owner 2026-11-25)`);
+    assert.equal(modeOff, difficulty === 'FUNNY', `${difficulty}: FUNNY disables 投资人 per upstream`);
     const ps = light(h, { distinct, layers });
     const active = !!ps.bonds.investShip?.active;
     const equiv = !active ? 1 : layers >= 100 ? 3 : distinct ? 2 : 1;

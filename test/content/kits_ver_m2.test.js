@@ -2,6 +2,7 @@
 // 异客's V2_1 module. The default data keeps the by-id kits (棋子 1_02 stays 角峰).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadData } from '../../server/data.js';
@@ -14,7 +15,8 @@ import { makeBattle } from '../helpers/battleHarness.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const QUIET = Object.freeze({ warn() {}, error() {}, info() {} });
 const load = (rel) => loadData(path.join(ROOT, rel), { log: QUIET });
-const ACT1 = load('data/versions/act1autochess');
+const hasDir = (rel) => fs.existsSync(path.join(ROOT, rel, 'config.json'));
+const ACT1 = hasDir('data/versions/act1autochess') ? load('data/versions/act1autochess') : null;
 const V21 = load('data/versions/act2autochess-v2_1');
 const TODAY = load('data');
 
@@ -44,7 +46,7 @@ function poolHas(data, charId) {
 
 /** First official version whose 自选 pool contains `charId` (银灰 is 第二期上半 only). */
 function diyHome(charId) {
-  if (poolHas(ACT1, charId)) return ACT1;
+  if (ACT1 && poolHas(ACT1, charId)) return ACT1;
   if (poolHas(V21, charId)) return V21;
   return null;
 }
@@ -91,13 +93,14 @@ test('default data still runs 角峰 at chess_char_1_02; 第一期 runs 讯使',
   const today = new DataSource(TODAY).getChess('chess_char_1_02_a');
   assert.equal(today.charId, 'char_199_yak');
   assert.equal(officialKitKey(today), 'chess_char_1_02_a');
+  if (!ACT1) return;
   setGameData(ACT1);
   const ver = new DataSource(ACT1).getChess('chess_char_1_02_a');
   assert.equal(ver.charId, 'char_198_blackd');
   assert.equal(officialKitKey(ver), 'char_198_blackd');
 });
 
-for (const charId of Object.keys(VERSION_KITS)) {
+if (ACT1) for (const charId of Object.keys(VERSION_KITS)) {
   test(`第一期 ${charId}: both forms author every skill from the blackboard, and the shop skill casts`, (t) => {
     use(t, ACT1);
     const ds = new DataSource(ACT1);
@@ -138,6 +141,7 @@ for (const charId of Object.keys(VERSION_KITS)) {
 }
 
 for (const charId of DIY_BORROW_CHARS) {
+  if (!diyHome(charId)) continue;
   test(`自选 ${charId}: every skill matches its tier kit, and skill 0 casts`, (t) => {
     const data = diyHome(charId);
     assert.ok(data, `${charId}: in a version 自选 pool`);
@@ -198,7 +202,7 @@ for (const charId of DIY_BORROW_CHARS) {
   });
 }
 
-test('versioned today keeps shop 星熊 on the tier kit; a 第一期 自选 piece uses the charId kit', (t) => {
+if (ACT1) test('versioned today keeps shop 星熊 on the tier kit; a 第一期 自选 piece uses the charId kit', (t) => {
   const versioned = { ...TODAY, config: { ...TODAY.config, version: ACT1.config.version } };
   use(t, versioned);
   const shop = new DataSource(versioned).getChess('chess_char_4_17_a');
@@ -228,7 +232,7 @@ test('泥岩: a broken 沃土予身 layer returns 1 SP on 第一期 elite and no
     return after - before;
   };
   t.after(() => setGameData(null));
-  assert.equal(talentSp(ACT1, 'chess_char_6_16_b'), 1);
+  if (ACT1) assert.equal(talentSp(ACT1, 'chess_char_6_16_b'), 1);
   assert.equal(talentSp(TODAY, 'chess_char_4_18_b'), 0);
 });
 

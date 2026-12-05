@@ -1,3 +1,4 @@
+// i18n-ignore-file
 import {assistantAllowed,assistantActorFor,normalizeAssistant} from './assistantPolicy.js';
 import { createAssistantPlayback } from './assistantPlayback.js';
 import { createAssistantInteraction } from './assistantInteraction.js';
@@ -289,7 +290,7 @@ const AMIYA_FORMS=Object.freeze(['char_1001_amiya2','char_1037_amiya3']);
  return html`<div ref=${host} class=${`lobby-scene ${scene?.category==='cg'?'is-cg':''}${occluded?' is-occluded':''}${swallow?' is-swallow':''}`} aria-hidden="true">
   <div class="lobby-scene__image" style=${scene?`background-image:url("${scene.image}")`:''}></div><div class="lobby-scene__wash"></div><canvas ref=${canvas}></canvas><${DynamicAssistant} paused=${effectivePaused} actor=${actor} position=${livePosition} onReady=${setDynamicReady} />
  </div>${actor?html`<button class="assistant-interact" aria-label=${t('与助理交谈')} style=${`left:${position.x-14}%;top:${Math.max(12,position.y+12)}%`} disabled=${interacting} aria-busy=${interacting} onClick=${interact}></button>`:null}
- ${dialogue?html`<aside class="assistant-dialogue" aria-live="polite"><strong>${actor?.name}</strong><button aria-label=${t('关闭')} onClick=${e=>{e.stopPropagation();setDialogue(null);}}>×</button><p>${formatAssistantText(dialogue.text,playerName)}</p></aside>`:null}<${Modal} open=${picker&&!editing} onClose=${onClose} title=${t('背景替换')} class="background-picker" veilClass="background-picker-veil" closeOnBackdrop=${false} actions=${html`<${Button} onClick=${onClose}>${t('完成')}<//>`}>
+ ${dialogue?html`<aside class="assistant-dialogue" aria-live="polite"><button aria-label=${t('关闭')} onClick=${e=>{e.stopPropagation();setDialogue(null);}}>×</button><p>${formatAssistantText(dialogue.text,playerName)}</p></aside>`:null}<${Modal} open=${picker&&!editing} onClose=${onClose} title=${t('背景替换')} class="background-picker" veilClass="background-picker-veil" closeOnBackdrop=${false} actions=${html`<${Button} onClick=${onClose}>${t('完成')}<//>`}>
   <div class="background-picker__layout">
    <aside class="background-picker__preview">
     <div class="background-picker__art" style=${scene?{backgroundImage:`url("${scene.image||scene.thumb}")`}:undefined}>

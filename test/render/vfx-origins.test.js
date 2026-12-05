@@ -463,7 +463,7 @@ describe('UnitView.boneOffset (render/units.js)', () => {
 // runtime closed. Skipped without them.
 const IDX = path.join(ROOT, 'public/assets/local/fx/index.json');
 const SKEL = (id) => path.join(ROOT, `public/assets/spine/op/${id}/front/${id}.skel`);
-const local = existsSync(IDX) && existsSync(SKEL('char_431_ashlok')) && existsSync(SKEL('char_291_aglina'));
+const local = existsSync(IDX) && existsSync(SKEL('char_431_ashlok')) && existsSync(SKEL('char_291_aglina')) && !!JSON.parse(readFileSync(IDX, 'utf8')).skins?.char_431_ashlok?.points?.Muzzle;
 test('the local client: 灰毫\'s and 安洁莉娜\'s static Muzzle is the Default pose; the strike frame raises it', { skip: !local && 'local art / extraction absent' }, () => {
   const require = createRequire(path.join(ROOT, 'package.json'));
   const r = require('@pixi-spine/runtime-3.8'), B = require('@pixi-spine/base');

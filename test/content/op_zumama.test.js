@@ -86,7 +86,7 @@ test('森蚺 in every 自选 form: her operator kit (all three skills authored),
 });
 
 test('a 自选 pick: 森蚺 is offered at tiers 5 and 6 (she has a kit) and a roster with her passes validateDiyPicks', () => {
-  assert.equal(shippedPool.includes(ZUMAMA), false, 'the shipped pool does not offer him (he is a chess piece)');
+  assert.equal(shippedPool.includes(ZUMAMA), false, 'fork backups.json omits from ownedPool');
   const data = diyPoolSource(ZUMAMA, { bonds: ['sargonShip'] });
   assert.ok(KITTED_CHARS.includes(ZUMAMA));
   for (const t of [5, 6]) assert.ok(diyPool(t, { data, kitted: KITTED_CHARS }).includes(ZUMAMA), `tier ${t}`);

@@ -345,5 +345,8 @@ test('lobby.css: the own backdrop and its dialog follow 文字大小, no !import
   for (const v of sizes) assert.match(v, /^calc\(\.\d+ \* var\(--t\)\)$/, v);
   assert.ok(!/!important|:has\(/.test(block));
   assert.match(block, /\.hub-bg__own::after[^}]*var\(--own-dim/);
-  assert.match(css.slice(css.lastIndexOf('prefers-reduced-motion')), /\.hub-bg__own/);
+  // 背景自己那条 reduced-motion 规则在文件靠前的块里（lobby.css:1224），后面规程/注册页又各有一个块；
+  // 断言「某个 prefers-reduced-motion 块里停了 hub-bg__own 的动画」，而不是「文件最后一个块里」——
+  // 后者只是当初块数的巧合，块一多就误报。
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^@]*\.hub-bg__own/);
 });

@@ -61,44 +61,6 @@ function sceneKind(phase, prev) {
 }
 
 
-/**
- * 胶囊场景动画（官方 `hudPanel/trans_*` 精灵）。
- *
- * ★ 为什么在这里重建而不是 import hud.js 的那个：
- *   `CapsuleScene` 是 hud.js 的内部函数（未导出），且它渲染出的 DOM 依赖 `.gtop__cap` 那套作用域；
- *   原生顶栏的容器是 `.native-hud-center`，拿不到那些选择器。
- *   这里按**同一份精灵、同一套 CSS 类名（capfx*）**重建，视觉与旧顶栏完全一致，
- *   区别只是把作用域从 `.gtop__cap` 扩展到了 `.nth-capfx-scene`（见 topbar-reference.css）。
- *
- *   四种场景（与 capsuleFxKind 的语义逐条对齐）：
- *     wait   回合开始 —— 三个水壶（trans_cup）依次落下一个并晃动
- *     rest   休整期 —— 三个水壶向上飞走
- *     clash  作战 —— 机器人持剑落下、怪物从右侧跳入，相遇处双剑交叉、弹出「开始作战」
- *     unite  联防 —— 同上但橙色，且机器人变成两张联防脸
- */
-function CapScene({ kind }) {
-  const trans = (n, cls) => html`<${Sprite} k=${`hudPanel/trans_${n}`} class=${cls} />`;
-  if (kind === 'wait' || kind === 'rest') {
-    return html`<span class=${`capfx capfx--${kind}`} aria-hidden="true">
-      ${[0, 1, 2].map((i) => html`<span key=${i} class="capfx__k" style=${`--i:${i}`}>${trans('cup')}</span>`)}
-    </span>`;
-  }
-  const unite = kind === 'unite';
-  const c = unite ? 'coop' : 'batte';
-  return html`<span class=${`capfx capfx--${kind}`} aria-hidden="true">
-    <span class="capfx__meet">
-      <span class="capfx__us">
-        <span class="capfx__bot">${trans(`${c}2`, 'capfx__sword')}${trans(`${c}1`, 'capfx__body')}</span>
-        ${unite ? html`<span class="capfx__faces">${trans('coop4', 'capfx__face')}${trans('coop3', 'capfx__face')}</span>` : null}
-      </span>
-      <span class="capfx__foe">${trans(unite ? 'worm2' : 'worm1')}</span>
-    </span>
-    <span class="capfx__clash">
-      <span class="capfx__swords">${trans(`${c}2`, 'capfx__x')}${trans(`${c}2`, 'capfx__x capfx__x--flip')}</span>
-      <b class="capfx__word">${unite ? t('联防开始') : t('开始作战')}</b>
-    </span>
-  </span>`;
-}
 
 
 /**
@@ -212,6 +174,120 @@ export function installTopBarFont() {
 }
 
 export const PACKET_URL = '/assets/regulation-ui-20261110/battle-themes/ac_n_initial.json';
+
+/**
+ * 把 packet 的贴图换成 hudPanel 版（用户 2026-12-03：「顶栏和 hudPanel 里很多素材雷同，都替换成
+ * hudPanel 的」）。
+ *
+ * packet 的 sprite url 形如
+ *   /css/battle-shop-ui/20261030-r1/resources/assets/ui/native-autochess/bg_rest_-7805660928688933115.png
+ * 而 hudPanel 版是 /assets/ui/hudPanel/bg_rest.png —— 即「去掉 Unity 导出附加的数字 hash 后缀」。
+ * 所以这里不列 43 条硬编码表，只按文件名规则推：能推出来、且该图确实存在，就换。
+ *
+ * ★ 只替换 url，w / h / border 一律保留 packet 原值 —— 保证布局与九宫格切片完全不变。
+ * ★ 推不出来（如 img_uifx_* 特效图、两个放大镜）就原样返回，不猜。
+ *
+ * @param {{ url?: string, w?: number, h?: number, border?: any }|null|undefined} sprite
+ * @returns {object|null} 替换后的 sprite（新对象，不改入参）
+ */
+export function hudPanelSprite(sprite) {
+  const url = sprite?.url;
+  if (typeof url !== 'string' || !url) return sprite || null;
+  const file = url.slice(url.lastIndexOf('/') + 1);
+  // Unity 导出的文件名 = <基名>_<带符号整数>.png；基名本身可能已含下划线（trans_batte1）。
+  const base = file.replace(/\.png$/i, '').replace(/_-?\d+$/, '');
+  if (!base || base === file.replace(/\.png$/i, '')) return sprite;  // 没有 hash 后缀 ⇒ 不是 packet 那套命名
+  const next = HUD_PANEL_URL[base];
+  return next ? { ...sprite, url: next } : sprite;
+}
+
+/** hudPanel 目录（原版 55 张，与 packet 那批同源、更饱满的一版）。 */
+const HUD_PANEL_DIR = '/assets/ui/hudPanel/';
+/**
+ * 基名 → hudPanel URL。只收 packet 实际用到、且 hudPanel 里确有对应文件的 43 个基名
+ * （逐张解码像素比对过：42 张尺寸完全相同，1 张差 1px；形状配色一致 = 同一套美术）。
+ */
+const HUD_PANEL_URL = {
+  battle_repeatline: HUD_PANEL_DIR + 'battle_repeatline.png',
+  bg_battle: HUD_PANEL_DIR + 'bg_battle.png',
+  bg_board: HUD_PANEL_DIR + 'bg_board.png',
+  bg_boss: HUD_PANEL_DIR + 'bg_boss.png',
+  bg_circle_left: HUD_PANEL_DIR + 'bg_circle_left.png',
+  bg_coop: HUD_PANEL_DIR + 'bg_coop.png',
+  bg_lose_hp: HUD_PANEL_DIR + 'bg_lose_hp.png',
+  bg_miss_enemy: HUD_PANEL_DIR + 'bg_miss_enemy.png',
+  bg_rest: HUD_PANEL_DIR + 'bg_rest.png',
+  bg_right: HUD_PANEL_DIR + 'bg_right.png',
+  bg_round: HUD_PANEL_DIR + 'bg_round.png',
+  boss_bg: HUD_PANEL_DIR + 'boss_bg.png',
+  boss_frame: HUD_PANEL_DIR + 'boss_frame.png',
+  frame_deco_box: HUD_PANEL_DIR + 'frame_deco_box.png',
+  frame_deco_txt2: HUD_PANEL_DIR + 'frame_deco_txt2.png',
+  frame_deco_txt3: HUD_PANEL_DIR + 'frame_deco_txt3.png',
+  frame_left: HUD_PANEL_DIR + 'frame_left.png',
+  frame_mid_boss: HUD_PANEL_DIR + 'frame_mid_boss.png',
+  frame_mid_normal: HUD_PANEL_DIR + 'frame_mid_normal.png',
+  hp_bar: HUD_PANEL_DIR + 'hp_bar.png',
+  icon_battle: HUD_PANEL_DIR + 'icon_battle.png',
+  icon_boss: HUD_PANEL_DIR + 'icon_boss.png',
+  icon_boss_num: HUD_PANEL_DIR + 'icon_boss_num.png',
+  icon_coop: HUD_PANEL_DIR + 'icon_coop.png',
+  icon_hp: HUD_PANEL_DIR + 'icon_hp.png',
+  icon_rest: HUD_PANEL_DIR + 'icon_rest.png',
+  icon_sword_red: HUD_PANEL_DIR + 'icon_sword_red.png',
+  icon_sword_yellow: HUD_PANEL_DIR + 'icon_sword_yellow.png',
+  icon_trans_boss: HUD_PANEL_DIR + 'icon_trans_boss.png',
+  icon_warn: HUD_PANEL_DIR + 'icon_warn.png',
+  mask: HUD_PANEL_DIR + 'mask.png',
+  text_matte: HUD_PANEL_DIR + 'text_matte.png',
+  trans_batte1: HUD_PANEL_DIR + 'trans_batte1.png',
+  trans_batte2: HUD_PANEL_DIR + 'trans_batte2.png',
+  trans_coop1: HUD_PANEL_DIR + 'trans_coop1.png',
+  trans_coop2: HUD_PANEL_DIR + 'trans_coop2.png',
+  trans_coop3: HUD_PANEL_DIR + 'trans_coop3.png',
+  trans_coop4: HUD_PANEL_DIR + 'trans_coop4.png',
+  trans_cup: HUD_PANEL_DIR + 'trans_cup.png',
+  trans_glow: HUD_PANEL_DIR + 'trans_glow.png',
+  trans_worm1: HUD_PANEL_DIR + 'trans_worm1.png',
+  trans_worm2: HUD_PANEL_DIR + 'trans_worm2.png',
+  white_sprite: HUD_PANEL_DIR + 'white_sprite.png',
+};
+
+/**
+ * 放大镜的官方态贴图（用户 2026-12-03：「hudPanel 能替换掉很多顶栏的自制素材，就好比放大镜有了
+ * 点击和回退两种效果」）。
+ *
+ * ★ 为什么另开一张表而不用 packet 里的 sprite：
+ *   packet（ac_n_initial.json）只导出了默认态那张 —— btn_check_player 只有 img_normal，
+ *   btn_check_enemy 只有 img_normal；img_grey / img_back / bg 三个子节点**根本没导**。
+ *   而原版 prefab 是四态齐的，图也都在 native-autochess/ 里（与 prefab 的 rect 一一对应）：
+ *     img_normal 35x29 · img_grey 35x29 · img_back 61x29 · img_unfold(敌) 35x29 · enemy 61x29
+ *     bg_check_btn 81x44（底板，packet 里也没有）
+ *   ⇒ 这里直接引原版 prefab 的那几张，尺寸/朝向与 prefab 完全一致，不存在「自制素材」。
+ *
+ * ★ 名字对应关系（来自 hud.js checkButtons()，旧 DOM 那条已有的判断，两边共用一张表）：
+ *   left : pen → back ；infoOpen → unfold ；否则 → normal
+ *   right: pen → unfold ；penAvail → normal(enemy) ；否则 → unfold
+ */
+const MAG_DIR = '/assets/ui/native-autochess/';
+export const MAG_SPRITES = {
+  // 左放大镜（本局信息）：展开时换成 unfold，进入面板后换成 back 箭头
+  'player-normal': { url: MAG_DIR + 'btn_check_player_normal_-4461756925419180739.png', w: 35, h: 29 },
+  'player-unfold': { url: MAG_DIR + 'btn_check_player_unfold_864481926719261631.png', w: 35, h: 29 },
+  'player-back': { url: MAG_DIR + 'btn_check_player_back_5660797748942798199.png', w: 61, h: 29 },
+  // 右放大镜（敌方情报）：可查看时是带箭头的宽态，休整期置灰收成窄态
+  'enemy-normal': { url: MAG_DIR + 'btn_check_enemy_-6741395665685706003.png', w: 61, h: 29 },
+  'enemy-unfold': { url: MAG_DIR + 'btn_check_enemy_unfold_-1945172034141924876.png', w: 35, h: 29 },
+};
+
+/**
+ * 放大镜左右那两个**细白角括号框**（原版 prefab 里 btn_check_player 下的 bg 节点，81x44）。
+ * ★ 这张图不是「圆角底板」，就是一对 `[ ]` 角括号 —— 中央是镂空的。
+ *   原版靠它给放大镜画出「被框住」的观感；中间的圆角胶囊本身来自图标贴图自带的底色。
+ * ★ 它是**盒子**（81x44），不是背景：第 188 轮之前把它当底板铺进 35x29 图标盒，
+ *   括号被挤扁后整块藏到图标背后，所以顶栏上看不到线框。
+ */
+export const MAG_PLATE = { url: MAG_DIR + 'bg_check_btn_-2220432858579202111.png', w: 81, h: 44 };
 
 /**
  * Unity RectTransform → CSS 绝对定位。
@@ -369,7 +445,7 @@ export function resetPacketCache() { cache = null; pending = null; }
  * 渲染一个节点子树为 Preact 树。
  * 缺失 rect 的节点整体跳过（宁可少画，也不叠错位）。
  */
-function renderNode(packet, id, patches, keyPrefix, inFlex = false, onNodeClick = null, fxSeq = 0, capSlot = null, parentName = '') {
+function renderNode(packet, id, patches, keyPrefix, inFlex = false, onNodeClick = null, fxSeq = 0, capSlot = null, parentName = '', magOverride = null) {
   const n = packet.nodes[id];
   if (!n) return null;
 
@@ -395,8 +471,8 @@ function renderNode(packet, id, patches, keyPrefix, inFlex = false, onNodeClick 
   //     **y=17..23 完全透明**（中间镂空）；全图无一个全不透明像素。
   //     → 它是上下两根横线，不是实心底块；RGB 纯白靠 group_normal 的 m_Color 染色。
   //   几何闭环：left 149.5 + mid 183 + right 149.5 = 482 = root_frame 整宽 —— 三段拼成同一条线。
-  //   第 105 轮把 mid 整格 return null 属于误伤（当时要消除的「多套动画」是 .nth-scene 的旧 CapScene，
-  //   已由 NativeTopBar 里 `playScene && !capSlot` 那一行彻底关掉）。frame_mid_boss.png 同理（同样中间透明、也是线）。
+  //   第 105 轮把 mid 整格 return null 属于误伤（当时要消除的「多套动画」是 .nth-scene 的旧 CapScene ——
+  //   第 181 轮已把 CapScene 整段删除）。frame_mid_boss.png 同理（同样中间透明、也是线）。
 
   // ★ 可见性判定（两处坑都踩过）：
   //   packet 里节点的 `active` 是**导出时的初始状态**，很多组（如 group_rest）初始是 false，
@@ -483,8 +559,83 @@ function renderNode(packet, id, patches, keyPrefix, inFlex = false, onNodeClick 
   const effAlpha = colorAlpha != null ? colorAlpha : (patch?.alpha ?? n.alpha);
   if (effAlpha != null && effAlpha !== 1) style.opacity = effAlpha;
   if (effAlpha === 0) style.visibility = 'hidden';
-  const img = imageStyle(n.image?.sprite, effAlpha);
+  // ★★★ 放大镜两态/三态（用户 2026-12-03：「hudPanel 能替换掉很多顶栏的自制素材，就好比放大镜
+  //   有了点击和回退两种效果」）。
+  //
+  //   根因：packet（ac_n_initial.json）里 btn_check_player 只有 img_normal + hotspot 两个子节点，
+  //   btn_check_enemy 只有 img_normal + hotspot + pc_key_holder —— img_grey / img_back / bg 全缺。
+  //   而原版 prefab（layouts.json 的 autochess_hud_panel）四个都在，贴图也都在
+  //   public/assets/ui/native-autochess/ 里（35x29 图标 + 61x29 返回箭头 + 81x44 底板）。
+  //   ⇒ 顶栏只有一张静态图，点开不换态、也画不出「返回」箭头，只能靠 hud.js 那套本地 DOM 兜底。
+  //
+  //   做法：不篡改 packet（它是对齐线上的一份导出契约），在渲染层按调用方给的状态
+  //   顶替 sprite。状态来自 hud.js 的 checkButtons()（pen / infoOpen / penAvail 三个布尔），
+  //   与旧 DOM 那条路径共用同一份判断，降级后不会对不上。
+  //
+  //   override 形状：{ player: 'normal'|'unfold'|'back', enemy: 'normal'|'unfold' }
+  //   只在节点是放大镜按钮本身且该态有官图时生效；其余一律走 packet 原图。
+  // ★ 只在**图标子节点**上生效：btn_check_player / btn_check_enemy 本身是 90x55 的命中容器，
+  //   它的定位由 packet 的 rect 决定（左 -300 / 右 +300）。第一版把态图直接贴在容器上，
+  //   连容器的 left/top 一起覆盖掉 ⇒ 两个放大镜叠到同一点（实测 l.x=582.5 / r.x=569.5）。
+  //   正确的受力点是容器里那张 img_normal。
+  const magOwner = parentName === 'btn_check_player' ? 'player'
+    : parentName === 'btn_check_enemy' ? 'enemy' : null;
+  // ★ 没有 override 时也要落到底板+图标的双层画法：packet 那张 73x41 的合成图用的是
+  //   static/ 目录里一版噪声很大的老图（实测比 hudPanel 版糊），换成「纯图标 + 官方底板」更清楚。
+  //   默认态按攻击方身份给：player → player-normal，enemy → enemy-normal。
+  const magState = magOwner && n.name === 'img_normal'
+    ? ((magOverride && magOverride[magOwner]) || (magOwner === 'player' ? 'player-normal' : 'enemy-normal'))
+    : null;
+  const magSprite = magState ? MAG_SPRITES[magState] : null;
+  // ★★★ 顶栏素材统一改取 hudPanel 版（用户 2026-12-03：「不止要改放大镜，我项目里的顶栏和
+  //   hudPanel 里很多素材雷同，都替换成 hudPanel 的」）。
+  //
+  //   查证：packet 引用的 47 张贴图里，43 张在 assets/ui/hudPanel/ 有同基名的对应图；
+  //   逐张解码像素比对，42 张尺寸完全相同（1 张 battle_repeatline 差 1px），
+  //   形状/配色肉眼一致、只有抗锯齿边缘差异 ⇒ 同一套官方美术的两个提取批次。
+  //   hudPanel 版合计 96191B vs packet 版 90958B，37/43 张更饱满。
+  //
+  //   ★ 只换 URL，不换 w/h/border：几何一律沿用 packet 的 rect 与九宫格数据，
+  //     所以布局不可能位移（放大镜那轮踩过的「换图连带改盒子」的坑不再重犯）。
+  const hudSprite = hudPanelSprite(n.image?.sprite);
+  const img = imageStyle(magSprite || hudSprite, effAlpha);
   if (img) Object.assign(style, img);
+  // ★ 三态贴图宽度不同（普通/unfold 35px，返回与敌方宽态 61px），而命中盒 rect 固定 90x55。
+  //   Unity 里图标是以 _pivot_ 居中贴在盒内的，不是拉满整盒 ⇒ 换图时必须按新图尺寸重新居中，
+  //   否则 61px 的返回箭头会被 90px 的盒拉成一条扁带。
+  if (magSprite) {
+    // ★★★ 两层结构，几何一律照 prefab（第 188 轮查清并修正）：
+    //   prefab 的 btn_check_player 下是 bg(81x44) + img_normal/img_back/img_grey(35x29 / 61x29)。
+    //   **bg_check_btn 这张图不是「圆角底板」，是左右两个细白角括号框（[ ]）**——
+    //   第 187 轮我把它当底板铺满 35x29 的图标盒，81x44 的括号被挤进 35x29 后整块藏在图标后面，
+    //   所以用户看到「原版有细白线框、我的没有」（截图实测确认）。
+    //   ⇒ 盒子取 **bg 的 81x44**，括号按 81x44 铺满，图标按自身尺寸在中间居中。
+    // ★★★ 位置必须沿用 packet 的 rect，不能自己算（第 188 轮「位置偏了」的真因）：
+    //   imageStyle 已经按 packet 算好了 left/top —— img_normal 是 pos(0,-6) 的 73x41 盒，
+    //   那个 **-6 是 Unity y-up 的向下 6px**。我上一版用 `calc(50% - h/2)` 重算，
+    //   等于把 -6 丢了 ⇒ 整个放大镜下移 6px，两个按钮看起来都「偏了」。
+    //   ⇒ 保留 imageStyle 的 left/top，只用**负 margin** 把盒子从 73x41 向外扩成 81x44，
+    //     这样中心点不动、括号框能完整显示。
+    // 扩出去的余量从 packet 自己的盒尺寸算，不写死（packet 换了尺寸也不失效）。
+    const srcW = n.rect?.m_SizeDelta?.x || MAG_PLATE.w;
+    const srcH = n.rect?.m_SizeDelta?.y || MAG_PLATE.h;
+    const padX = Math.max(0, (MAG_PLATE.w - srcW) / 2);
+    const padY = Math.max(0, (MAG_PLATE.h - srcH) / 2);
+    style.width = MAG_PLATE.w + 'px';
+    style.height = MAG_PLATE.h + 'px';
+    style.marginLeft = -padX + 'px';
+    style.marginTop = -padY + 'px';
+    // 图标本身是单态小图，不需要九宫格切片（border 全 0 时 imageStyle 会加 8px 内切，会把图标切变形）
+    style.borderImageSource = 'none';
+    style.borderWidth = '0';
+    style.borderStyle = 'none';
+    // ★ 两层背景：下层底板（81x44，按母盒 73x41 铺满），上层态图标（居中、保持原尺寸）。
+    //   CSS background 的顺序是「先写的在上层」，所以图标要写在**前面**。
+    style.backgroundImage = 'url("' + magSprite.url + '"), url("' + MAG_PLATE.url + '")';
+    style.backgroundSize = magSprite.w + 'px ' + magSprite.h + 'px, 100% 100%';
+    style.backgroundRepeat = 'no-repeat, no-repeat';
+    style.backgroundPosition = 'center, center';
+  }
 
   // ★★ Boss 血条填充（第 36 轮）。
   //   packet 里 `hp_slider`（193×11）的 Fill 子节点是 Unity 的 **Image type=Filled**
@@ -520,7 +671,7 @@ function renderNode(packet, id, patches, keyPrefix, inFlex = false, onNodeClick 
   };
   const kids = (n.children || []).map((c) => {
     const cid = typeof c === 'string' ? c : c.id;
-    return renderNode(packet, cid, patches, keyPrefix, inFlow(packet.nodes[cid]), onNodeClick, fxSeq, capSlot, n.name);
+    return renderNode(packet, cid, patches, keyPrefix, inFlow(packet.nodes[cid]), onNodeClick, fxSeq, capSlot, n.name, magOverride);
   }).filter(Boolean);
 
   // ★ 显示文本：优先用数据绑定得到的 patch.text；否则回退到节点**自带的静态文本**。
@@ -612,48 +763,12 @@ function renderNode(packet, id, patches, keyPrefix, inFlex = false, onNodeClick 
  *
  * @param {{ packet:any, pub:any, status?:string, scale?:number, patches?:object }} props
  */
-export function NativeTopBar({ packet, pub, status = 'hud_rest', scale = 1, patches = null, onNodeClick = null, phase = null, capSlot = null }) {
+export function NativeTopBar({ packet, pub, status = 'hud_rest', scale = 1, patches = null, onNodeClick = null, phase = null, capSlot = null, magnifier = null }) {
   // ⚠ 所有 Hooks 必须在**任何提前 return 之前**调用。
   //   packet 是异步 loadPacket() 拿到的：首帧 null（直接 return）→ 次帧有值。
   //   只要有一个 hook 落在 `if (!packet?.nodes) return null;` 之后，
   //   两次渲染的 hook 数量就不同，Preact 会抛 "Rendered fewer hooks than expected"。
   const fxRef = useRef({ group: null, seq: 0, phase: null });
-  const [scene, setScene] = useState(null);   // { kind, seq } | null
-  const sceneRef = useRef({ phase: null, seq: 0, timer: null });
-
-  // 阶段变化时才判定并起播（放在 effect 里，避免渲染期产生副作用）
-  useEffect(() => {
-    if (!phase) return;
-    const st = sceneRef.current;
-    if (st.phase === phase) return;
-    const prev = st.phase;
-    st.phase = phase;
-    const kind = sceneKind(phase, prev);
-    if (!kind) return;
-    // ★ 'enter'（其它阶段）表示「没有专属场景」—— 此时必须把残留的 wait 收掉，
-    //   否则万一路径跳过了 rest（如回合开始直接进结算/其它），水壶会一直挂在那里。
-    if (kind === 'enter') {
-      if (st.timer) { clearTimeout(st.timer); st.timer = null; }
-      setScene(null);
-      return;
-    }
-    const seq = (st.seq += 1);
-    // ★★ wait → rest 必须**连成一段**（用户要求）：
-    //   回合开始播 wait（三个水壶落下并持续晃动），紧接着的休整期播 rest（水壶向上飞走）。
-    //   如果 wait 播完就清空场景，胶囊的内容（绿小人 + 「休息一下」）会在这两段之间**重新露出来**，
-    //   视觉上是「水壶 → 小人 → 水壶飞走」，中间闪一下 —— 那是错的。
-    //   所以 wait **不自动清除**，让它保持到 rest 接手；只有 rest 播完才一起消失。
-    //   清除点：rest(400ms) / clash(1950ms) / unite(2850ms)；wait 由 0（= 不清除）表示常驻。
-    const life = kind === 'clash' ? 1950 : kind === 'unite' ? 2850 : kind === 'rest' ? 400 : 0;
-    if (st.timer) { clearTimeout(st.timer); st.timer = null; }
-    setScene({ kind, seq });
-    if (life > 0) {
-      st.timer = setTimeout(() => { setScene(null); st.timer = null; }, life);
-    }
-  }, [phase]);
-
-  // 卸载时清掉定时器，避免对已卸载组件 setState
-  useEffect(() => () => { if (sceneRef.current.timer) clearTimeout(sceneRef.current.timer); }, []);
 
   if (!packet?.nodes || !packet.root) return null;
   // ★ 内置合成：status → patches（active / colorChannel / rectChannel 全覆盖）。
@@ -696,8 +811,6 @@ export function NativeTopBar({ packet, pub, status = 'hud_rest', scale = 1, patc
   //   ⚠ 之前用 `position:relative; margin:0 auto`，靠 flex 父级居中 ——
   //     父级只有 1016 宽时 left/auto margin 只按父级算，画布被推到 x=507.8（比线上右 59.5px）。
   // 当前该播的场景（由上面的 effect 维护；null = 不叠场景层）
-  const playScene = scene ? scene.kind : null;
-  const sceneSeq = scene ? scene.seq : 0;
   const style = {
     position: 'absolute',
     left: '50%',
@@ -715,13 +828,11 @@ export function NativeTopBar({ packet, pub, status = 'hud_rest', scale = 1, patc
     zIndex: 2,
     isolation: 'isolate',
   };
-  return html`<div class="nth-root native-hud-center regulation-native-hud20261110" data-native-hud-theme=${packet.themeId || ''} data-native-hud-status=${status} data-fx-seq=${fxSeq} data-scene=${playScene || ''} style=${style}>
-    ${renderNode(packet, packet.root, merged, '', false, onNodeClick, fxSeq, capSlot)}
-    ${/* 场景层：叠在胶囊（group_mid_screen 482×56，居中）之上；key 带 sceneSeq ⇒ 每次换阶段重新挂载并重播 */''}
-    ${/* ★ 四态接管时**必须关掉这一层**（第 105 轮续）：「多套动画」的真因就在这里。
-         CapScene 是旧版过场（capfx 类 + 水壶/机器人/怪物精灵），叠在胶囊之上；
-         而四态引擎自己也带 trans_rest / trans_battle / trans_coop 过场 ——
-         两套同时播，屏幕上是两套动画。capSlot 非 null 表示四态已接管，这里让位。 */ ''}
-    ${playScene && !capSlot ? html`<span key=${`scene-${sceneSeq}`} class="nth-scene"><${CapScene} kind=${playScene} /></span>` : null}
+  return html`<div class="nth-root native-hud-center regulation-native-hud20261110" data-native-hud-theme=${packet.themeId || ''} data-native-hud-status=${status} data-fx-seq=${fxSeq} style=${style}>
+    ${renderNode(packet, packet.root, merged, '', false, onNodeClick, fxSeq, capSlot, '', magnifier)}
+    ${/* ★ 第 181 轮：胶囊上的旧阶段交接场景（CapScene：水壶 / 机器人交战）已整段删除。
+         用户原话：「先把这套新交接动画UI替换掉项目里旧的那一套，把旧的删除」
+         交接提示现在只由 ui/matchPopups.js 的拼装板承担（回合板 / 联防板 / 全局作战目标板）；
+         胶囊本身的四态（休整 / 作战 / 联防 / 待机）由 CapsuleFourState 常驻渲染，不受影响。 */''}
   </div>`;
 }

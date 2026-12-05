@@ -50,7 +50,7 @@ export function HomeMusicMenu() {
   return html`<div class="home-music-menu" ref=${host}>
     <button ref=${trigger} type="button" class="home-tool home-music-toggle" title=${current?.title || t('主界面音乐')}
       aria-label=${t('主界面音乐')} aria-expanded=${open} aria-controls="home-music-popover" onClick=${() => setOpen(v => !v)}>
-      <span class="home-music-toggle__state" aria-hidden="true">${silent ? 'Ⅱ' : '♫'}</span>
+      <span class="home-music-toggle__state" aria-hidden="true"><${Icon} name=${silent ? 'volumeOff' : 'music'} /></span>
       <span class="home-music-toggle__name">${current?.title || t('主界面音乐')}</span>
       <span class="home-music-toggle__arrow" aria-hidden="true">${open ? '⌃' : '⌄'}</span>
     </button>

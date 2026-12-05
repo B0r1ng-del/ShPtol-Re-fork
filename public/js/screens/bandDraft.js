@@ -1,74 +1,78 @@
-// Band draft — BAND_DRAFT "2/2 选择策略" (research 06 §4.2, D1). Left = the draft order as name cards (OrderRow: the
-// doctor's 名片干员 art, avatar, name, state 等待中 / 决策中 / the picked strategy, the strategy box and ✓), the current
-// picker framed; centre = the wall of every strategy allowed for the mode type (portrait and name); one a teammate already
-// picked reads 已被选择 and cannot be chosen again (research 09 §5, guidebook 策略与轮选; the server refuses it too);
-// right = the detail pane once a portrait is tapped (icon, 初始生命值, name, effect name + rich description) with
-// 确认选择. 跳过选择 / 无法跳过 (co-op, once) sits in the step header's turn line on the player's own turn.
+import {StrategyBoostInfo} from '../ui/strategyBoostInfo.js';
+// Band draft — BAND_DRAFT "2/2 选择策略" (research 06 §4.2, D1): left = draft order (avatar, name, state:
+// … waiting / ⌛ 决策中 / chosen band ✓), current picker highlighted; centre = grid of every band allowed
+// for the mode type (icon, name, LP); a band a teammate already picked carries the picker's avatar and is marked
+// 队友已选 — it cannot be chosen again (research 09 §5, guidebook 策略与轮选; the server refuses it too); right =
+// detail pane (icon, 初始生命值, name, effect name + rich description) with 跳过 (co-op, once) and 确认选择.
 // One countdown (user playtest #4 item 4): every turn has the same clock (Match BAND_TURN_SECONDS, m.public.draft
-// turnSeconds) and the step header counts it down — m.public.deadline IS the turn's end; the order rows carry no
-// seconds of their own. The highlighted band (the detail pane's) is what a turn that runs out takes: every change of it
+// turnSeconds) and the step header counts it down — m.public.deadline IS the turn's end, the same number as the
+// current picker's row. The highlighted band (the detail pane's) is what a turn that runs out takes: every change of it
 // is reported (g.bandFocus) and the server assigns it while it is free, else 「华法琳」, else the first free strategy
 // (timeoutBand). It starts on that default, so the tip under the order list always names what a timeout gives.
 // Solo, and a co-op match with a single human (the server's soloUntimed: draft.untimed): no clock at all.
 // A strategy built around a bond the mode switches off (bands.json bondIds ∩ the mode's inactive bonds — 标准: 潘格尼尼
 // 拉特兰, 克莱门莎 阿戈尔, 玛恩纳 卡西米尔; the bot never picks one) reads 本局禁用 on its card and in the detail pane
 // (BandOffTag / BandOffNote, DESIGN §21.26, §21.7's look); it stays selectable — information only.
-// 本局信息 (GitHub #8 item 1 and #484): the step header's entry beside the difficulty opens the briefing's leader, battlefield,
-// special enemies (ui/matchEnemies.js), bond rows, legend and 本局禁用干员 again, read-only (MatchInfoDialog).
-// The draft runs on underneath: its status line repeats the current turn and the countdown (draftInfoStatus),
+// 本局信息 (GitHub issue #8 item 1, "选策略时没法返回查看禁用的干员和盟约"): 查看禁用盟约与干员 under the order list opens the
+// briefing's bond rows, legend and 本局禁用干员 again, read-only (ui/matchInfo.js MatchInfoDialog — the very blocks of the
+// briefing). The draft runs on underneath: its status line repeats the current turn and the countdown (draftInfoStatus),
 // a turn change (a pick, a skip, a turn that runs out, an AI pick) closes it, the end of the draft unmounts it, and it
 // never touches the highlighted band or the buttons.
-// The event's layout and motion (PR #643, video 6:29–7:51): the step header says whose turn it is (👆 请选择策略 with
-// 跳过选择 / 无法跳过, X 正在选择策略…, 策略选择完成 · 正在进入模拟…) and carries 本局信息 beside the difficulty; the order rows
-// are name cards (the doctor's 名片干员 art — ui/seatArt.js, as on the room's seat cards — avatar, name, state) with the
-// strategy box beside them (⌛ 决策中, •••, or the picked strategy with 🔍 — it opens that strategy read-only) and ✓
-// outside; the grid is a 4-wide wall of portraits (已被选择 across a teammate's; the official orange corner badge,
-// statistics/strategyBadge, on a strategy that has earned it — the official bands victorCount, 3 for all 40, counted
-// over this browser's records by ui/stats.js strategyBadgeIds, the stats page's own rule); the detail pane slides in
-// only once a portrait is tapped (the order list narrows) and says 已通过模拟 N 次 for a strategy won with here;
-// after the pick the wall gives way to 已选定策略, and a beam runs along a row when its pick lands. When the pick becomes
-// the player's, the 轮到你 sound and the official 请选择策略 band (ui/turnBanner.js) play — in 独立模拟 too, the same as
-// co-op (the maintainer's decision of 2026-10-21; [ASSUMED] the official solo draft does so: the footage shows co-op
-// turns only). After the draft screens/game.js keeps this screen on 已选定策略 for a moment (`held`, DRAFT_HOLD_MS),
-// inert, before 协议启动！.
-// [ASSUMED] the corner badge, the count and the name card's trophy medal read this browser's records (ui/stats.js,
-// read once after the screen is up) in place of the event's account data — there are no accounts here.
 
 import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
-import { html, Button, Icon, useTicker, secondsLeft } from '../ui/components.js';
-import { useGameData, BandIcon, RichText, PlayerAvatar, Sprite, Img } from '../ui/gameComponents.js';
-import { StepHeader, ExitModal } from '../ui/matchChrome.js';
+import { html, Icon, MicroLabel, doctorNo, useTicker, secondsLeft } from '../ui/components.js';
+import { useGameData, BandIcon, RichText, PlayerAvatar, LpTower, Sprite } from '../ui/gameComponents.js';
+import { highlightBondRows } from '../ui/richText.js';
+import { ExitModal } from '../ui/matchChrome.js';
+import { NativeDecisionHourglass } from '../ui/nativeAutocheUi.js';
+import {
+  NativePrepareBackground,
+  NativePrepareTopBar,
+  NativeConfirmButton,
+  NativeTacticalConnector,
+  NineSliceBg,
+  usePrepareNativeUi,
+  prepareSprite,
+} from '../ui/nativePrepareShell.js';
+import {bandIconUrl} from '../ui/assetUrls.js';
 import { MatchInfoDialog, matchInfoModel } from '../ui/matchInfo.js';
 import { MatchEnemies } from '../ui/matchEnemies.js';
+import { aggregateStats, peekStatsRecords, strategyBadgeIds } from '../ui/stats.js';
 import { actions, act } from '../ui/gameActions.js';
-import { normalizeDraft, sortedPlayers } from '../ui/gameLogic.js';
+import { normalizeDraft, sortedPlayers, modeOffBonds, bandOffBonds, bandOffLine, pregameStepCount, pregameStepIndex } from '../ui/gameLogic.js';
 import { useStore } from '../store.js';
+import { NameCardLayer, namecardOf } from '../ui/namecards.js';
+import { cardStore } from '../ui/seatArt.js';
 import { data } from '../data.js';
 import { audio } from '../audio.js';
 import { TurnBanner, TURN_BANNER_LATE_MS } from '../ui/turnBanner.js';
 import { onBootArt, preloadBootArt } from '../ui/protocolBoot.js';
 import { reducedMotion } from '../ui/device.js';
-import { useRise } from '../ui/transitions.js';
-import { CARD_KEY, cardStore, cardOperators, cardContext, seatOperator, seatCardSkin, seatArtSrc } from '../ui/seatArt.js';
-import { NameCardLayer } from '../ui/namecards.js';
-import { skinsStore, SKINS_KEY } from '../ui/skins.js';
-import { settingsStore } from '../ui/settingsStore.js';
-import { chessPortraitUrl, uiUrl } from '../ui/assetUrls.js';
-import { aggregateStats, loadStats, peekStatsRecords, strategyBadgeIds, trophyMedalOf } from '../ui/stats.js';
-import { modeOffBonds, bandOffBonds, bandOffLine } from '../ui/gameLogic.js';
+
 import { t, tParts, tName } from '../../../shared/i18n.js';
+import { crisisActive } from '../../../shared/contracts.js';
+import { SQUAD_NAMES } from '../../../shared/constants.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
+/** Nothing known yet (before the records are read, or none). */
+const NO_RECORDS = Object.freeze({ won: Object.freeze({}), badges: new Set(), trophies: 0 });
+
 /**
- * 已通过模拟 N 次 (上游 dband__medal): 本机战绩里这个策略赢过几次 —— bandId → wins。本地没有账号体系，读的是
- * ui/stats.js 的本地记录（localStorage），与 设置 → 统计 页同一份数据；读不到就当作 0。
+ * What the wall shows from this browser's records (ui/stats.js): `won` bandId → runs won with it (the detail pane's
+ * 已通过模拟 N 次), `badges` the strategies with the official corner badge — strategyBadgeIds, the stats page's rule: the
+ * band's own victorCount (3 for all 45 in activity_table / data/bands.json) of clears, quit, test and 入门协议 runs left
+ * out — and `trophies` for the name card's medal.
+ * @param {any[]} records peekStatsRecords()
+ * @param {Record<string, any>|any[]} bands data.get('bands')
+ * @returns {{ won: Record<string, number>, badges: Set<string>, trophies: number }}
  */
-export function clearedByBand() {
+export function draftRecords(records, bands) {
   try {
-    const bands = aggregateStats(loadStats().records).bands || {};
-    return Object.fromEntries(Object.entries(bands).map(([id, b]) => [id, b.wins | 0]).filter(([, n]) => n > 0));
-  } catch { return {}; }
+    const agg = aggregateStats(records);
+    const won = Object.fromEntries(Object.entries(agg.bands || {}).map(([id, b]) => [id, b.wins | 0]).filter(([, n]) => n > 0));
+    return { won, badges: new Set(strategyBadgeIds(records, bands)), trophies: agg.trophies || 0 };
+  } catch { return NO_RECORDS; }
 }
 
 /** 本局禁用 on a strategy card whose bonds `names` the mode switches off (bandOffBonds); nothing otherwise. */
@@ -87,11 +91,27 @@ export function BandOffNote({ names = [] }) {
  * @param {any[]} bands
  * @param {string|null} modeType 'SINGLE'|'MULTI'
  */
-export function allowedBands(bands, modeType) {
+export function allowedBands(bands, modeType, modeId) {
   const sid = (b) => (Number.isFinite(b.sortId) ? b.sortId : 99);
-  return (Array.isArray(bands) ? bands : [])
+  const list = (Array.isArray(bands) ? bands : [])
     .filter((b) => b && (!modeType || !Array.isArray(b.modeTypeList) || b.modeTypeList.includes(modeType)))
+    .filter((b) => !b.regulationCatalog20261110 || (b.runtimeReady === true && b.selectable === true
+      && !b.inactiveModeIdList?.includes(modeId)))
     .sort((a, b) => sid(a) - sid(b) || (a.bandId < b.bandId ? -1 : a.bandId > b.bandId ? 1 : 0));
+  /*
+   * 同名策略去重（2026-11-15 用户报告：选择界面出现两个「杜遥夜」）。与服务端 gamedata.bandIds() 的规则一致：
+   * 规程目录里的新版优先，旧的同类策略（band_duyaoy）不再出现在候选里。
+   */
+  const pick = new Map();
+  for (const b of list) {
+    const name = typeof b.name === 'string' ? b.name.trim() : '';
+    if (!name) { pick.set('#' + b.bandId, b); continue; }
+    const prev = pick.get(name);
+    if (!prev) { pick.set(name, b); continue; }
+    if (b.regulationCatalog20261110 === true && prev.regulationCatalog20261110 !== true) pick.set(name, b);
+  }
+  const kept = new Set(pick.values());
+  return list.filter((b) => kept.has(b));
 }
 
 /** The official default strategy of an automatic assignment (data/config.json bandDraft.timeoutBandId). */
@@ -115,17 +135,11 @@ export function timeoutBand(bands, taken, defaultId = DEFAULT_TIMEOUT_BAND) {
 
 /**
  * Bands taken by teammates (队友已选): bandId → the picking players (never the viewer).
- *
- * 多策略模式（房主配置 `multiAlliance`）：这一格开了 ⇒ 同一份策略允许多位博士各选一次，于是**没有**任何策略算
- * 「已被队友选走」。服务端是唯一判据（`server/match/match/phases.js bandTaken` 在同一个开关下直接返回 false）；
- * 这里必须跟着它走，否则会出现「服务端接受、客户端的确认按钮却灰着」—— 那正是这个功能从前打不开的样子。
  * @param {Map<string, string>} picks normalizeDraft(...).picks (playerId → bandId)
  * @param {string} myId
- * @param {boolean} [multiPicks] 多策略模式：同一份策略可以被多人各选一次
  */
-export function teammateBands(picks, myId, multiPicks = false) {
+export function teammateBands(picks, myId) {
   const out = new Map();
-  if (multiPicks) return out;
   for (const [pid, bid] of picks instanceof Map ? picks : []) {
     if (pid === myId || typeof bid !== 'string') continue;
     if (!out.has(bid)) out.set(bid, []);
@@ -207,104 +221,45 @@ export function draftInfoStatus({ myPick = null, pickName = null, myTurn, turnNa
   return { text: turnName ? t('{turnName} 决策中', { turnName }) : t('等待轮到你'), secs: s, tone: s != null ? tone : 'dim' };
 }
 
-/** Nothing known yet (before the records are read, or none). */
-const NO_RECORDS = Object.freeze({ won: Object.freeze({}), badges: new Set(), trophies: 0 });
-
 /**
- * What the wall shows from this browser's records (ui/stats.js): `won` bandId → runs won with it (the detail pane's
- * 已通过模拟 N 次), `badges` the strategies with the official corner badge — strategyBadgeIds, the stats page's rule: the
- * band's own victorCount (3 for all 40 in activity_table / data/bands.json) of clears, quit, test and 入门协议 runs left
- * out — and `trophies` for the name card's medal.
- * @param {any[]} records peekStatsRecords()
- * @param {Record<string, any>|any[]} bands data.get('bands')
- * @returns {{ won: Record<string, number>, badges: Set<string>, trophies: number }}
+ * BAND_DRAFT screen.
+ * @param {{ held?: any }} props `held`: the draft as it ended, while screens/game.js keeps this screen on
+ *   已选定策略 for DRAFT_HOLD_MS after the draft (heldDraftPub) — the screen is then only to look at.
  */
-export function draftRecords(records, bands) {
-  try {
-    const agg = aggregateStats(records);
-    const won = Object.fromEntries(Object.entries(agg.bands || {}).map(([id, b]) => [id, b.wins | 0]).filter(([, n]) => n > 0));
-    return { won, badges: new Set(strategyBadgeIds(records, bands)), trophies: agg.trophies || 0 };
-  } catch { return NO_RECORDS; }
-}
-
-/** 「【effect】 description」 of a strategy (the data's description usually opens with the 【effect】 already). */
-function BandText({ band, class: cls }) {
-  const text = band.descRaw || band.desc || '';
-  const head = band.effectName && !String(text).includes(`【${band.effectName}】`) ? `【${band.effectName}】` : '';
-  return html`<p class=${cls}>${head}<${RichText} text=${text} /></p>`;
-}
-
-/**
- * One doctor of the draft order: the name card (the 名片干员 art, avatar, name, state), the strategy box (⌛ 决策中 / •••
- * / the pick with 🔍, which opens it) and ✓ outside it; a beam runs along the row when the pick lands (useRise).
- * `arts`: the 名片干员 pictures in order of preference (the outfit's, then the operator's default — an outfit file that fails
- * to load falls back to the default as on the seat cards, §35.51), null for none.
- * @param {{ p: any, i: number, picked: string|null, cur: boolean, self: boolean, arts: (string|null)[]|null, medal: string|null,
- *   gd: any, onPeek: (bandId: string) => void }} props
- */
-function OrderRow({ p, i, picked, cur, self, arts, card, medal, gd, onPeek }) {
-  const flash = useRise(!!picked, 1100);
-  const [badArt, setBadArt] = useState([]);
-  const art = seatArtSrc(arts, badArt);
-  const pband = picked ? gd.band(picked) : null;
-  return html`<div class=${cx('dorder', cur && 'is-cur', picked && 'is-done', self && 'is-self', flash && 'is-flash')} style=${`--i:${i}`}>
-    <div class=${'dorder__card' + (card ? ' has-nc' : '')}>
-      ${card ? html`<${NameCardLayer} card=${card.bg} y=${card.bgY} />` : null}
-      ${art ? html`<img key=${art} class="dorder__art" src=${art} alt="" aria-hidden="true" draggable=${false}
-        onError=${() => setBadArt((b) => (b.includes(art) ? b : [...b, art]))} />` : null}
-      <span class="dorder__face"><${PlayerAvatar} player=${p} self=${self} />${self ? html`<span class="dorder__me" title=${t('你')}><${Icon} name="user" /></span>` : null}</span>
-      <div class="dorder__text">
-        <b class="dorder__name">${medal ? html`<${Img} src=${medal} class="dorder__medal" />` : null}<span>${p.name || t('博士')}</span>${p.isBot ? html`<span class="dorder__ai">AI</span>` : null}</b>
-        <span class="dorder__state">${picked ? html`<span class="t-mint">${pband?.name || t('已选择')}</span>`
-          : cur ? html`<span class="t-gold">${t('决策中')}</span>` : html`<span class="t-dim">${t('等待中')}</span>`}</span>
-      </div>
-    </div>
-    ${picked ? html`<button type="button" class="dorder__box is-band" onClick=${() => onPeek(picked)} title=${t('查看「{name}」', { name: pband?.name || '' })}>
-        <${BandIcon} bandId=${picked} size="md" /><${Icon} name="search" class="dorder__zoom" />
-      </button>`
-      : cur ? html`<span class="dorder__box is-cur">${p.isBot ? null : html`<${Icon} name="hourglass" />`}<span>${t('决策中')}</span></span>`
-      : html`<span class="dorder__box is-wait"><${Icon} name="dots" /></span>`}
-    <span class="dorder__check" aria-hidden="true">${picked ? html`<${Icon} name="check" />` : null}</span>
-  </div>`;
-}
-
-/** BAND_DRAFT screen. */
 export function BandDraftScreen({ held = null } = {}) {
-  // `held`: the draft as it ended, while screens/game.js keeps this screen on 已选定策略 after the draft (heldDraftPub)
   const livePub = useStore((s) => s.match.public);
   const pub = held || livePub;
   const priv = useStore((s) => s.match.private);
   const myId = useStore((s) => s.me.playerId);
+  // 第 160 轮批注 ④：决策顺序里自己那一行垫上名片底图（复用 room/lobby 同一条 cardStore 链路）
+  const myBg = useStore((s) => s.bg, Object.is, cardStore);
+  const myBgY = useStore((s) => s.bgY, Object.is, cardStore);
+  const myHasCard = !!namecardOf(myBg);
   const roomSolo = useStore((s) => s.room?.mode === 'solo');
-  const roomSeats = useStore((s) => s.room?.seats);
   const gd = useGameData();
   const [sel, setSel] = useState(null);
-  // 上游（图七）：详情面板只在点过一张立绘（或看过别人的选）之后才滑出来，之前整墙铺满 —— `open` 就是这一层
-  const [open, setOpen] = useState(false);   // the detail pane: only once a portrait (or a row's pick) is tapped
-  const [peek, setPeek] = useState(null);    // a teammate's / my own pick opened from its row (read-only)
   const [busy, setBusy] = useState(null);
   const [exit, setExit] = useState(false);
   const [skipped, setSkipped] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [boostOpen, setBoostOpen] = useState(false);
+  const [browsePicked, setBrowsePicked] = useState(false);
 
   const mode = gd.config?.modes?.[pub?.modeId];
-  // Mod 开关 关闭盟约禁用 (pub.mods.noBondBan) empties the set: the match runs every 盟约, so nothing is 本局禁用.
-  // The server empties its own static list the same way (server/match/gamedata.js modeInactiveBonds), so without
-  // `mods` here this page would grey ten bonds the match actually plays with.
-  const offBonds = modeOffBonds(mode, pub?.mods); // the bonds this mode never activates (标准: 10 of 23)
   const solo = roomSolo || mode?.type === 'SINGLE' || String(pub?.modeId || '').includes('single');
-  const bands = useMemo(() => allowedBands(gd.list('bands'), mode?.type || (solo ? 'SINGLE' : 'MULTI')), [gd.ready, mode?.type, solo, data.locale(), data.contentId()]);
+  const offBonds = modeOffBonds(mode, pub?.mods);
+  if (solo) for (const id of pub?.soloUnselectedCore ?? []) offBonds.add(id);
+  const modeId = pub?.modeId;
+  const bands = useMemo(() => allowedBands(gd.list('bands').map(b=>gd.band(b.bandId)),
+    mode?.type || (solo ? 'SINGLE' : 'MULTI'), modeId), [gd.ready, gd.strategyBoost, mode?.type, modeId, solo, data.locale()]);
   const players = sortedPlayers(pub);
   const draft = normalizeDraft(pub?.draft, players);
   const myPick = draft.picks.get(myId) || priv?.bandId || null;
-  const inOrder = solo || draft.order.includes(myId);
   const myTurn = !myPick && (solo || draft.turnPid === myId);
   const skipsLeft = draft.skipsLeft.has(myId) ? draft.skipsLeft.get(myId) : (skipped ? 0 : 1);
-  // the last doctor still to pick cannot skip (no one to pass the turn to)
   const canSkip = !solo && myTurn && skipsLeft > 0 && draft.order.filter((pid) => !draft.picks.has(pid)).length > 1;
-  // 多策略模式（房主配置 multiAlliance）：同一份策略可以被多人各选一次
-  const multiPicks = pub?.hostConfig?.multiAlliance === true;
-  const taken = solo ? new Map() : teammateBands(draft.picks, myId, multiPicks);
+  const taken = solo ? new Map() : teammateBands(draft.picks, myId);
   const pickers = new Map(); // bandId → players
   for (const [pid, bid] of draft.picks) {
     const p = players.find((x) => x.playerId === pid);
@@ -320,16 +275,20 @@ export function BandDraftScreen({ held = null } = {}) {
     const next = draftSelection(sel, { bands, taken, myPick, myTurn, defaultId });
     if (next !== sel) setSel(next);
   }, [bands.length, myPick, myTurn, takenKey]);
-  // "your turn" cue: the sound and the event's 请选择策略 band (ui/turnBanner.js) once its art is in — co-op and solo
-  // alike (the maintainer's decision of 2026-10-21, as in PR #643; [ASSUMED] for solo, see the header). The sprites are
-  // fetched early (a room entered, the match screen, this screen's mount); a turn whose art is still loading plays the
-  // band as soon as it arrives — never blocking input — up to TURN_BANNER_LATE_MS after the turn began, past which the
-  // header's 请选择策略 says it alone.
+  // "your turn" cue: the sound, and the event's 请选择策略 band (ui/turnBanner.js) once its art is in
   useEffect(() => { preloadBootArt(); }, []);
   const [turnBanner, setTurnBanner] = useState(0);
+  // this browser's records (the official corner badge on the wall, 已通过模拟 N 次 in the detail pane): read after the
+  // screen is up — the stats store can be large, and nothing on the draft waits for it
+  const [local, setLocal] = useState(NO_RECORDS);
+  useEffect(() => {
+    const later = globalThis.requestIdleCallback ? (fn) => globalThis.requestIdleCallback(fn, { timeout: 1200 }) : (fn) => setTimeout(fn, 300);
+    const cancel = globalThis.cancelIdleCallback && globalThis.requestIdleCallback ? (id) => globalThis.cancelIdleCallback(id) : (id) => clearTimeout(id);
+    const id = later(() => setLocal(draftRecords(peekStatsRecords(), data.get('bands'))));
+    return () => cancel(id);
+  }, []);
   useEffect(() => {
     if (!myTurn) return undefined;
-    setPeek(null);
     audio.sfx('yourTurn');
     if (reducedMotion()) return undefined;
     const since = Date.now();
@@ -342,7 +301,7 @@ export function BandDraftScreen({ held = null } = {}) {
   // the held screen (inert) keeps no dialog open over it
   useEffect(() => { if (held) { setInfoOpen(false); setExit(false); } }, [!!held]);
 
-  // one countdown (user playtest #4 item 4): the current turn's — m.public.deadline
+  // one countdown (user playtest #4 item 4): the current turn's — m.public.deadline, the same clock as the picker's row
   const clock = solo ? null : draftClock(pub);
   // the highlighted band is what a turn that runs out takes (Match.timeoutBand): report every change before my pick
   const timed = !solo && !!pub?.draft && !pub.draft.untimed;
@@ -354,12 +313,87 @@ export function BandDraftScreen({ held = null } = {}) {
     act('g.bandFocus', { bandId: sel }, { sfx: false, quiet: true });
   }, [sel, timed, myPick]);
 
+  /*
+   * 名单位于滚动容器后,把「正在决策中」那一行滚进视野。
+   *
+   * 10 人以上时列表会滚动,轮到的可能正是可视区外的那一行 —— 玩家得自己找。**自己的行优先**:
+   * 轮到我时先保证看得见自己(其余情况看当前决策者)。
+   * 依赖里带上 order.length:人数变化(有人掉线重排)时重新校正一次。
+   */
+  const listRef = useRef(null);
+  useEffect(() => {
+    const box = listRef.current;
+    if (!box) return;
+    const cur = box.querySelector('.dorder.is-cur') || box.querySelector('.dorder.is-self');
+    if (!cur) return;
+    try { cur.scrollIntoView({ block: 'nearest' }); } catch { /* 老浏览器:忽略 */ }
+  }, [draft.turnPid, draft.order.length, myId]);
+
   // what a timeout gives me: the highlighted band while free, else the default (never 队友已选 — match/phases.js timeoutBand)
   const autoId = autoPickBand(sel, { bands, taken, myPick, defaultId });
   const autoName = (autoId && gd.band(autoId)?.name) || gd.band(defaultId)?.name || tName('华法琳');
 
   const band = sel ? gd.band(sel) : null;
   const selTaken = !!band && taken.has(band.bandId);
+
+  /**
+   * 本局**有没有分队**(owner:「只有有分队的对局才有」)。
+   *
+   * 判据:公开名单里出现 **2 个及以上不同的 `poolId`**(`createPoolGroups` 给每个玩家盖章,单组房全为 1)。
+   * 不直接读 `poolGroups` —— 那是服务端结构,客户端只有 `pub.players[].poolId`(views.js 已发布)。
+   */
+  const squadOf = (p) => (Number.isInteger(p?.poolId) ? p.poolId : null);
+  const squadCount = new Set(players.map(squadOf).filter((x) => x != null)).size;
+  const hasSquads = squadCount > 1;
+  /**
+   * 分队**全名** `Alpha分队` (owner:「找个位置加个xxx分队呗」)。
+   *
+   * 名字表复用 `SQUAD_NAMES`(与服务端同一份),不另起一套叫法。
+   */
+  const squadName = (p) => {
+    const id = squadOf(p);
+    if (id == null) return null;
+    return t('{name}分队', { name: SQUAD_NAMES[id - 1] || String(id) });
+  };
+  /**
+   * 玩家 id → **在自己分队里的号位**(1-based)。
+   *
+   * ⚠ owner:「p5 p4 p3 按照分队的一号位置 二号位置 三号位置的顺序来」——
+   * `P` 后面那个数字是**队内号位**,不是分队编号。
+   * (旧写法直接用 `poolId`,于是 Epsilon 分队的人显示成 `P5` —— 那是"第 5 组",不是"队里第 5 个"。)
+   *
+   * 号位按**决策顺序**(`draft.order`)在各自分队内数 1、2、3…
+   * —— 决策顺序本身就是这条列表的排列顺序,所以号位与"这一队里谁先决策"一致,读起来最自然。
+   *
+   * 单人房 / 单组房 `draft.order` 为空(或只有自己),回落到按座位顺序数,
+   * 保证号位在任何情况下都能算出来。
+   */
+  const squadPos = (() => {
+    const seq = (Array.isArray(draft.order) && draft.order.length ? draft.order : players.map((p) => p.playerId));
+    const seen = new Map();
+    const pos = new Map();
+    for (const pid of seq) {
+      const p = players.find((x) => x.playerId === pid);
+      const id = squadOf(p);
+      const n = (seen.get(id) ?? 0) + 1;
+      seen.set(id, n);
+      pos.set(pid, n);
+    }
+    /* 不在 seq 里的人(理论上没有):按座位顺序补上,避免出现没有号位的行 */
+    for (const p of players) {
+      if (pos.has(p.playerId)) continue;
+      const id = squadOf(p);
+      const n = (seen.get(id) ?? 0) + 1;
+      seen.set(id, n);
+      pos.set(p.playerId, n);
+    }
+    return pos;
+  })();
+  /** 分队徽章 `P1`(队内号位)。取不到号位时不画。 */
+  const squadTag = (p) => {
+    const n = squadPos.get(p?.playerId);
+    return n == null ? null : `P${n}`;
+  };
   const confirm = async () => {
     if (!band || busy || !myTurn || selTaken) return;
     setBusy('pick');
@@ -372,157 +406,275 @@ export function BandDraftScreen({ held = null } = {}) {
     if (await actions.bandSkip()) setSkipped(true);
     setBusy(null);
   };
-  const pickTile = (id) => { setSel(id); setOpen(true); setPeek(null); audio.sfx('tab', { volume: 0.5 }); };
-  const peekBand = (id) => { setPeek(id); setOpen(true); audio.sfx('tab', { volume: 0.5 }); };
   const turnName = players.find((p) => p.playerId === draft.turnPid)?.name;
-  // 上游三态的依据：我选完了 ⇒ 已选定策略；否则点过一张立绘 ⇒ 详情；都没做过 ⇒ 只听墙
-  const donePicking = !!myPick;
-  const allPicked = !!draft.done || (draft.order.length > 0 && draft.order.every((pid) => draft.picks.has(pid)));
-  // 决策顺序：单人是「只有我」，同盟是抽签顺序
-  const rows = solo ? players.filter((p) => p.playerId === myId) : draft.order.map((pid) => players.find((x) => x.playerId === pid)).filter(Boolean);
   useTicker(clock ? 250 : 0);
+  // the picker's row shows the step header's number (both read the one turn deadline)
   const turnSecs = clock ? secondsLeft(clock.deadline) : null;
   const turnLen = Number(pub?.draft?.turnSeconds) > 0 ? Math.round(pub.draft.turnSeconds) : null;
   // 本局信息: the briefing's blocks (built only while the dialog is open) and the draft's state under it
-  // 已通过模拟 N 次 (上游 dband__medal / draft-detail__medal): 本机战绩里每个策略赢过几次，只读一次
-  const cleared = useMemo(clearedByBand, []);
   const info = infoOpen ? matchInfoModel(pub, { bonds: gd.list('bonds'), chess: gd.chess, mode, priv, diyData: { chess: data.get('chess'), backups: data.get('backups') } }) : null;
   const infoStatus = infoOpen ? draftInfoStatus({ myPick, pickName: myPick ? gd.band(myPick)?.name : null, myTurn, turnName, secs: turnSecs,
     waiting: !solo && !draft.done }) : null;
 
-  // 名片干员 art of the order rows (as on the room's seat cards: the doctor's pick, else one chosen by the player id), in
-  // the doctor's outfit for that operator (B6 picture-only outfits, docs/SKINS.md; the maintainer's decision 4 of 2026-10-21
-  // for the seat cards; ui/seatArt.js seatCardSkin): one's own choice at once, a teammate's from the match's public
-  // players (m.public.players[].skins), none for another seat while 「显示其他玩家的皮肤」 is off, the default art when the
-  // outfit's pictures are not here (chessPortraitUrl) — or fail to load (the row falls back to them: §35.51)
-  const cards = useMemo(() => cardContext(cardOperators(gd.list('chess'))), [gd.ready]);
-  const myCard = useStore((s) => s[CARD_KEY], Object.is, cardStore);
-  const localSkins = useStore((s) => s[SKINS_KEY], Object.is, skinsStore);
-  const otherSkins = useStore((s) => s.otherSkins !== false, Object.is, settingsStore);
-  const artOf = (p) => {
-    if (p.isBot) return null;
-    // 需求方 2026-11-01：「选择策略的页面背景不显示干员立绘，只显示名片底图」。有底图时这一行不给立绘 ——
-    // 底图铺满整行，立绘再叠上去会把底图盖住（上一轮图一看到的样子）。
-    if (cardOf(p)) return null;
-    const seat = (Array.isArray(roomSeats) && roomSeats.find((x) => x && x.playerId === p.playerId)) || { playerId: p.playerId };
-    const op = seatOperator(seat, cards, { myId, myCard });
-    const skin = op ? seatCardSkin(p, op.chess.charId, { myId, localSkins, players, otherSkins }) : null;
-    return op ? [chessPortraitUrl(data.get('assets'), op.chess, { skin }), skin ? chessPortraitUrl(data.get('assets'), op.chess) : null] : null;
-  };
-  // 名片底图 on the order rows (需求方 2026-11-01 图一：选策略界面也要显示底图，不只是房间里的名牌)。
-  // 与 artOf 同一套 seat 取法：自己取本地、队友取服务器 seats[].card —— 房间里的名牌就是这么取的。
-  const cardOf = (p) => {
-    if (p.isBot) return null;
-    const seat = (Array.isArray(roomSeats) && roomSeats.find((x) => x && x.playerId === p.playerId)) || null;
-    return seat && typeof seat.card === 'object' && seat.card ? seat.card : null;
-  };
-  // this browser's records (up to the stats store's size): read once, after the screen and its entry are up, not while
-  // it mounts
-  const [local, setLocal] = useState(NO_RECORDS);
-  useEffect(() => {
-    const later = globalThis.requestIdleCallback ? (fn) => globalThis.requestIdleCallback(fn, { timeout: 1200 }) : (fn) => setTimeout(fn, 300);
-    const cancel = globalThis.cancelIdleCallback && globalThis.requestIdleCallback ? (id) => globalThis.cancelIdleCallback(id) : (id) => clearTimeout(id);
-    const id = later(() => setLocal(draftRecords(peekStatsRecords(), data.get('bands'))));
-    return () => cancel(id);
-  }, []);
-  const myMedal = useMemo(() => {
-    const medal = trophyMedalOf(local.trophies, gd.config?.trophies?.medals);
-    return medal ? uiUrl(data.get('assets'), `medalIcon/${medal.iconId}`) : null;
-  }, [gd.ready, local]);
+  /** 真的选了合约 —— 红雾的唯一判据(见 screens/briefing.js 同处的说明)。 */
+  const crisisOn = crisisActive(pub?.contracts, pub?.difficulty);
+  const nativeUi = usePrepareNativeUi();
+  const playerBackSp = prepareSprite(nativeUi, 'player_list_back');
+  const playerRadarSp = prepareSprite(nativeUi, 'player_list_dec_back');
+  const playerDecSp = prepareSprite(nativeUi, 'player_list_back_dec');
+  const selfCardSp = prepareSprite(nativeUi, 'player_card_self_frame');
+  const teamCardSp = prepareSprite(nativeUi, 'player_card_team_frame');
+  const fingerSp = prepareSprite(nativeUi, 'youturn_finger');
+  const skipSp = prepareSprite(nativeUi, canSkip ? 'btn_skip' : 'btn_skip_disable');
+  const groupStarSp = prepareSprite(nativeUi, 'img_group_title_icon_temp_bond');
+  const groupBracketSp = prepareSprite(nativeUi, 'img_list_title_text_bkg');
+  const tileBackSp = prepareSprite(nativeUi, 'team_list_icon_back');
+  const tileSelFrameSp = prepareSprite(nativeUi, 'team_list_selected_frame');
+  const tileSelTextSp = prepareSprite(nativeUi, 'team_list_selected_text');
+  const tileSelArrowSp = prepareSprite(nativeUi, 'team_list_selected_arrow');
+  const tileMateSp = prepareSprite(nativeUi, 'team_list_mate_selected');
+  const tileBanSp = prepareSprite(nativeUi, 'team_list_banned_icon');
+  const detailBackSp = prepareSprite(nativeUi, 'team_info_back');
+  const detailIconFrameSp = prepareSprite(nativeUi, 'team_icon_frame');
+  const detailIdTitleSp = prepareSprite(nativeUi, 'team_id_title');
+  const detailIntroTitleSp = prepareSprite(nativeUi, 'team_intro_title');
+  const selectedBigSp = prepareSprite(nativeUi, 'team_info_selected_big_icon');
+  const showPickedShowcase = !!(myPick && !solo && !browsePicked);
+  const myPickBand = myPick ? gd.band(myPick) : null;
 
-  // what the right side shows: 已选定策略 after my pick, else the detail pane once opened, else only the wall
-  const view = peek ? 'detail' : inOrder && myPick ? 'done' : open && band ? 'detail' : 'grid';
-  const shownBand = peek ? gd.band(peek) : band;
+  const topStatus = html`<div class="prep-band-topstatus">
+    ${myTurn ? html`<div class="prep-band-yourturn">
+      ${fingerSp ? html`<img class="prep-band-yourturn__ico" src=${fingerSp.url} alt="" draggable=${false} />` : null}
+      <span>${t('请选择策略')}</span>
+    </div>` : draft.turnPid ? html`<div class="prep-band-otherturn">
+      <span><b>${turnName || t('博士')}</b> ${t('决策中')}</span>
+      <${NativeDecisionHourglass} label=${false} />
+    </div>` : null}
+    ${!solo ? html`<button type="button" class=${cx('prep-band-skip-pill', !canSkip && 'is-disabled')} data-testid="strategy-skip"
+      disabled=${!canSkip || busy === 'skip'}
+      onClick=${skip}
+      title=${skipsLeft > 0 ? t('跳过本轮，稍后再选') : t('跳过次数已用完')}>
+      <${NineSliceBg} sp=${skipSp} scale=${1} className="prep-band-skip-pill__bg" />
+      <span>${t('跳过选择')}</span>
+    </button>` : null}
+  </div>`;
 
-  const head = allPicked ? html`<div class="dturn is-done"><span class="dturn__txt"><b>${t('策略选择完成')}</b><span>${t('正在进入模拟…')}</span></span><${Icon} name="hourglass" class="dturn__glass" /></div>`
-    : myTurn ? html`<div class="dturn is-turn">
-        <span class="dturn__go"><${Sprite} k="bandChoose/youturn_finger" class="dturn__finger" fallback=${html`<${Icon} name="chevronLeft" class="dturn__finger" />`} />
-          <b>${t('请选择策略')}</b></span>
-        ${!solo ? html`<button type="button" class="draft-skip" disabled=${!canSkip || !!busy} aria-busy=${busy === 'skip' ? 'true' : undefined} onClick=${skip}
-            title=${skipsLeft > 0 ? t('跳过本轮，稍后再选') : t('跳过次数已用完')}>
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19v-5a7 7 0 0 1 7-7h7V3.5L22.5 9 17 14.5V11h-7a3 3 0 0 0-3 3v5z" /></svg>
-          <span>${skipsLeft > 0 ? t('跳过选择') : t('无法跳过')}</span></button>` : null}
-      </div>`
-    : turnName ? html`<div class="dturn"><span class="dturn__txt"><b>${turnName}</b><span>${t('正在选择策略…')}</span></span><${Icon} name="hourglass" class="dturn__glass" /></div>`
-    : null;
+  // held after the draft (the server is already in BATTLE_CHECK): only to look at
+  return html`<div class=${`screen prep-native prep-band${crisisOn ? ' is-crisis' : ''}${detailOpen ? ' is-detail-open' : ''}${held ? ' is-held' : ''}`}
+    inert=${held ? true : undefined} aria-busy=${held ? 'true' : undefined}>
+    <${NativePrepareBackground} manifest=${nativeUi} />
+    ${crisisOn ? html`<div class="crisisveil" aria-hidden="true">
+      <span class="crisisveil__mist"></span>
+      <span class="crisisveil__pulse"></span>
+    </div>` : null}
 
-  // held after the draft (the server is already in BATTLE_CHECK): only to look at — 离开, 本局信息 and the 🔍 boxes would
-  // open dialogs the match screen tears down a moment later
-  return html`<div class=${cx('screen draft', `draft--${view}`, held && 'is-held', head && 'has-status')} inert=${held ? true : undefined} aria-busy=${held ? 'true' : undefined}>
-    <div class="brief__bg" aria-hidden="true"></div>
-    <${StepHeader} step=${2} of=${2} title=${t('选择策略')} micro="STRATEGY // BAND CHECK" pub=${clock ? { ...pub, deadline: clock.deadline } : { ...pub, deadline: 0 }}
-      total=${clock ? clock.total : null} onExit=${() => setExit(true)}
-      extra=${html`<button type="button" class="stephead__info" data-testid="match-info-open" aria-haspopup="dialog" onClick=${() => setInfoOpen(true)}
-        title=${t('本局信息')}><${Icon} name="search" /><span>${t('本局信息')}</span></button>`}
-      status=${head} />
-    <main class="draft__main">
-      <aside class="draft-order">
-        <div class="draft-order__deco" aria-hidden="true"><i></i><i></i><span>STRONGHOLD PROTOCOL<br />${solo ? 'SINGLE OPERATOR' : 'COLLABORATIVE SYSTEM'}</span></div>
-        <div class="draft-order__rows">
-          ${rows.map((p, i) => {
-            const picked = draft.picks.get(p.playerId) || (p.playerId === myId ? myPick : p.bandId) || null;
-            const cur = !picked && !allPicked && (solo || draft.turnPid === p.playerId);
-            return html`<${OrderRow} key=${p.playerId} p=${p} i=${i} picked=${picked} cur=${cur} self=${p.playerId === myId}
-              arts=${artOf(p)} card=${cardOf(p)} medal=${p.playerId === myId ? myMedal : null} gd=${gd} onPeek=${peekBand} />`;
-          })}
+    <${NativePrepareTopBar}
+      step=${pregameStepIndex(gd.config, 'BAND_DRAFT')}
+      of=${pregameStepCount(gd.config)}
+      title=${t('选择策略')}
+      pub=${clock ? { ...pub, deadline: clock.deadline } : { ...pub, deadline: 0 }}
+      total=${clock ? clock.total : null}
+      onExit=${() => setExit(true)}
+      onInfo=${held ? null : () => setInfoOpen(true)}
+      status=${topStatus}
+      manifest=${nativeUi} />
+
+    <main class="prep-band-stage">
+      <aside class="prep-band-left">
+        <div class="prep-radar-panel">
+          <${NineSliceBg} sp=${playerBackSp} scale=${0.6} className="prep-radar-panel__bg" />
+          ${playerRadarSp ? html`<img class="prep-radar-panel__radar" src=${playerRadarSp.url} alt="" draggable=${false} />` : null}
+          ${playerDecSp ? html`<img class="prep-radar-panel__dec" src=${playerDecSp.url} alt="" draggable=${false} />` : null}
+          <div class="prep-radar-panel__hdr" aria-hidden="true">
+            <span>STRONGHOLD PROTOCOL</span>
+            <small>COLLABORATIVE SYSTEM</small>
+          </div>
+          <div class="prep-band-plist" ref=${listRef}>
+            ${(solo ? players.filter((p) => p.playerId === myId) : draft.order.map((pid) => players.find((p) => p.playerId === pid)).filter(Boolean)).map((p) => {
+              const picked = draft.picks.get(p.playerId) || (p.playerId === myId ? myPick : p.bandId) || null;
+              const cur = !picked && (solo || draft.turnPid === p.playerId);
+              const isSelf = p.playerId === myId;
+              const pband = picked ? gd.band(picked) : null;
+              return html`<div key=${p.playerId}
+                class=${cx('prep-pcard', myHasCard && isSelf && 'has-nc', cur && 'is-cur', picked && 'is-done', isSelf && 'is-self')}>
+                ${(cur || isSelf) && selfCardSp ? html`<${NineSliceBg} sp=${selfCardSp} scale=${0.48} className="prep-pcard__selfbg" />` : null}
+                ${(cur || isSelf) ? html`<i class="prep-pcard__arrow" aria-hidden="true"></i>` : null}
+                ${myHasCard && isSelf ? html`<${NameCardLayer} card=${myBg} y=${myBgY} />` : null}
+                <div class="prep-pcard__body">
+                  <div class="prep-pcard__main">
+                    <${PlayerAvatar} player=${p} self=${isSelf} size="sm" />
+                    <div class="prep-pcard__info">
+                      <div class="prep-pcard__name">
+                        <b>${p.name || t('博士')}</b>
+                        <small>#${doctorNo(p.playerId)}</small>
+                        ${p.isBot ? html`<span class="prep-pcard__ai">AI</span>` : null}
+                      </div>
+                      ${hasSquads ? html`<span class="prep-pcard__squadline"><span class="prep-pcard__squad">${squadTag(p)}</span><span class="prep-pcard__squadname">${squadName(p)}</span></span>` : null}
+                      ${picked ? html`<span class="prep-pcard__sub"><span class="t-mint">${pband?.name || t('已选择')}</span></span>`
+                        : (!cur ? html`<span class="prep-pcard__sub"><span class="t-dim">${t('等待中')}</span></span>`
+                          : (turnSecs != null ? html`<span class="prep-pcard__sub"><b class="num t-gold">${turnSecs}s</b></span>` : null))}
+                    </div>
+                  </div>
+                  <div class=${`prep-pcard__status${cur ? ' is-cur' : picked ? ' is-done' : ''}`}>
+                    ${picked && teamCardSp ? html`<${NineSliceBg} sp=${teamCardSp} scale=${0.55} className="prep-pcard__statusbg" />` : null}
+                    ${picked ? html`<${BandIcon} bandId=${picked} size="sm" />`
+                      : cur ? html`<${NativeDecisionHourglass} />`
+                      : html`<span class="prep-pcard__dots">···</span>`}
+                  </div>
+                </div>
+              </div>`;
+            })}
+          </div>
+          <div class="prep-radar-panel__ftr">
+            ${!solo ? html`<p class="prep-band-tip" data-testid="draft-tip">${draftTip({ timed, turnSeconds: turnLen, autoName: myPick ? null : autoName, selected: autoId === sel })}</p>` : html`<span aria-hidden="true">PERSONNEL CHECKED</span>`}
+          </div>
         </div>
-        ${!solo ? html`<p class="draft-order__tip" data-testid="draft-tip">${draftTip({ timed, turnSeconds: turnLen, autoName: myPick ? null : autoName, selected: open && autoId === sel })}</p>` : null}
       </aside>
-      <i class="draft__link" aria-hidden="true"></i>
 
-      ${view === 'done' ? html`<section class="draft-done" key=${myPick} aria-live="polite">
-          <div class="draft-done__art"><${BandIcon} bandId=${myPick} size="xl" /></div>
-          <div class="draft-done__head">
-            <span class="draft-tag">STRATEGY</span>
-            <h2 class="draft-done__title">${t('已选定策略')}</h2>
-            <b class="draft-done__name">${gd.band(myPick)?.name || ''}</b>
+      <${NativeTacticalConnector} active=${!!myPick || detailOpen} />
+
+      ${showPickedShowcase && myPickBand ? html`<section class="prep-band-picked" aria-label=${t('已选定策略')}>
+        ${detailBackSp ? html`<img class="prep-band-picked__bg" src=${detailBackSp.url} alt="" draggable=${false} />` : null}
+        <div class="prep-band-picked__inner">
+          <div class="prep-band-picked__top">
+            <div class="prep-band-picked__art">
+              ${detailIconFrameSp ? html`<${NineSliceBg} sp=${detailIconFrameSp} scale=${0.55} className="prep-band-detail__artframe" />` : null}
+              <${BandIcon} bandId=${myPickBand.bandId} size="xl" />
+            </div>
+            <div class="prep-band-picked__meta">
+              <div class="prep-band-picked__badge">
+                ${selectedBigSp ? html`<img src=${selectedBigSp.url} alt="" draggable=${false} />` : null}
+                <span>${t('已选定策略')}</span>
+              </div>
+              <h2 class="prep-band-picked__name">${myPickBand.name}</h2>
+              <div class="prep-band-detail__hp">
+                <span>${t('初始生命值')}</span>
+                <${LpTower} value=${myPickBand.totalHp} size="md" />
+              </div>
+            </div>
           </div>
-          <div class="draft-done__hp">${t('初始生命值')}<b class="num">${gd.band(myPick)?.totalHp ?? '--'}</b></div>
-          ${gd.band(myPick) ? html`<${BandText} band=${gd.band(myPick)} class="draft-done__desc" />` : null}
-          <p class="draft-detail__status t-mint"><${Icon} name="check" />${t('已选择「{name}」', { name: gd.band(myPick)?.name || '' })}${!solo && !allPicked ? t('，等待其他博士') : ''}</p>
-        </section>` : html`
-        <section class="draft-grid" role="listbox" aria-label=${t('策略')}>
-          ${bands.map((b, i) => {
-            const isTaken = taken.has(b.bandId);
-            const offNames = bandOffBonds(b, offBonds).map((id) => gd.bond(id)?.name || id); // 本局禁用 (still selectable)
-            const on = view === 'detail' && !peek && sel === b.bandId;
-            const badged = local.badges.has(b.bandId); // (the count is the detail pane's 已通过模拟 N 次)
-            return html`<button key=${b.bandId} type="button" role="option" aria-selected=${on ? 'true' : 'false'} data-band=${b.bandId}
-                aria-disabled=${isTaken ? 'true' : 'false'} title=${isTaken ? t('已被选择') : offNames.length ? bandOffLine(offNames) : b.name}
-                class=${cx('dband', on && 'is-sel', myPick === b.bandId && 'is-mine', isTaken && 'is-taken', offNames.length && 'is-off')} style=${`--n:${Math.min(i, 15)}`}
-                onClick=${() => pickTile(b.bandId)}>
-              <span class="dband__frame"><${BandIcon} bandId=${b.bandId} size="lg" /></span>
-              <span class="dband__name">${b.name}</span>
-              ${badged ? html`<span class="dband__badge" data-testid="band-badge" aria-hidden="true">
-                <${Sprite} k="statistics/strategyBadge" class="dband__badge-art" fallback=${html`<span class="dband__medal"><${Icon} name="rook" /></span>`} /></span>` : null}
-              <${BandOffTag} names=${offNames} />
-              ${isTaken ? html`<span class="dband__taken">${t('已被选择')}</span>` : null}
-              ${on ? html`<span class="dband__selmark" aria-hidden="true">SELECTED</span>` : null}
-            </button>`;
-          })}
-        </section>
-        ${view === 'detail' && shownBand ? html`<aside class="draft-detail" key="detail">
-          <div class="draft-detail__body" key=${shownBand.bandId}>
-            <div class="draft-detail__art"><${BandIcon} bandId=${shownBand.bandId} size="xl" /></div>
-            ${local.won[shownBand.bandId] ? html`<span class="draft-detail__medal">${t('已通过模拟{n}次', { n: local.won[shownBand.bandId] })}</span>` : null}
-            <div class="draft-detail__hp">${t('初始生命值')}<b class="num">${shownBand.totalHp ?? '--'}</b></div>
-            <span class="draft-tag">STRATEGY</span>
-            <h2 class="draft-detail__name">${shownBand.name}</h2>
-            <${BandOffNote} names=${bandOffBonds(shownBand, offBonds).map((id) => gd.bond(id)?.name || id)} />
-            <span class="draft-tag">INTRO</span>
-            <div class="draft-detail__eff"><${BandText} band=${shownBand} class="draft-detail__desc" /></div>
+          <div class="prep-band-picked__eff">
+            ${myPickBand.effectName ? html`<b class="prep-band-detail__effname">【${myPickBand.effectName}】</b>` : null}
+            <${RichText} as="p" text=${highlightBondRows(myPickBand.descPrts || myPickBand.descRaw || myPickBand.desc)} class="prep-band-detail__desc" />
           </div>
-          <div class="draft-detail__actions">
-            ${peek ? html`<p class="draft-detail__status"><${Icon} name="search" />${myPick === peek ? t('你选择的策略') : t('{names} 选择的策略', { names: (pickers.get(peek) || []).map((x) => x.name).join('、') || t('博士') })}</p>
-              <div class="draft-detail__btns"><${Button} variant="secondary" size="lg" icon="chevronLeft" onClick=${() => setPeek(null)}>${t('返回')}<//></div>`
-            : html`${selTaken ? html`<p class="draft-detail__status draft-detail__status--taken"><${Icon} name="close" />${t('队友已选，请选择其他策略')}</p>`
-                : !myTurn ? html`<p class="draft-detail__status"><${Icon} name="hourglass" />${!inOrder ? t('观战中') : turnName ? t('{turnName} 正在决策…', { turnName }) : t('等待轮到你')}</p>` : null}
-              <div class="draft-detail__btns">
-                <${Button} variant="primary" size="lg" icon="check" class="draft-confirm" disabled=${!myTurn || !band || selTaken} loading=${busy === 'pick'} onClick=${confirm}>${selTaken ? t('已被选择') : t('确认选择')}<//>
-              </div>`}
+          <div class="prep-band-picked__foot">
+            <span class="prep-band-picked__wait"><${Icon} name="hourglass" />${draft.done ? t('策略阶段完成，即将进入下一步…') : t('等待其他博士选择策略…')}</span>
+            <button type="button" class="prep-band-picked__browse" onClick=${() => setBrowsePicked(true)}>${t('查看策略列表')}</button>
           </div>
-        </aside>` : null}`}
+        </div>
+      </section>` : html`<section class="prep-band-grid" role="listbox" aria-label=${t('策略')}
+        onClick=${(e) => { if (detailOpen && e.target === e.currentTarget) setDetailOpen(false); }}>
+        ${[
+          { key: 'gen', title: t('泛用型策略'), entries: bands.filter((b) => !b.bondIds?.length) },
+          { key: 'bond', title: t('盟约型策略'), entries: bands.filter((b) => b.bondIds?.length) },
+        ].filter((group) => group.entries.length).map((group) => html`<div class="prep-band-group" key=${group.key} role="group" aria-label=${group.title}>
+          <header class="prep-band-group__hdr">
+            ${groupStarSp ? html`<img class="prep-band-group__ico" src=${groupStarSp.url} alt="" draggable=${false} />` : null}
+            <h3 class="prep-band-group__title">
+              <${NineSliceBg} sp=${groupBracketSp} scale=${0.72} className="prep-band-group__titlebg" />
+              <span>${group.title}</span>
+            </h3>
+          </header>
+          <div class="prep-band-group__tiles">
+            ${group.entries.map((b) => {
+              const who = pickers.get(b.bandId) || [];
+              const isTaken = taken.has(b.bandId);
+              const badged = local.badges.has(b.bandId);
+              const isSel = sel === b.bandId;
+              const isMine = myPick === b.bandId;
+              const showFrame = ((detailOpen && isSel) || isMine) && !isTaken;
+              const offNames = bandOffBonds(b, offBonds).map((id) => gd.bond(id)?.name || id);
+              const iconUrl = bandIconUrl(gd.m, b.bandId);
+              return html`<button key=${b.bandId} type="button" role="option"
+                aria-selected=${isSel ? 'true' : 'false'}
+                data-band=${b.bandId}
+                aria-disabled=${isTaken ? 'true' : 'false'}
+                title=${isTaken ? `${b.name} (${t('队友已选')})` : offNames.length ? `${b.name} · ${bandOffLine(offNames)}` : `${b.name} · HP ${b.totalHp}`}
+                class=${cx('prep-band-tile dband', showFrame && 'is-sel', isMine && 'is-mine', isTaken && 'is-taken', offNames.length && 'is-off')}
+                onClick=${() => { setSel(b.bandId); setDetailOpen(true); audio.sfx('tab', { volume: 0.5 }); }}>
+                ${tileBackSp ? html`<img class="prep-band-tile__back" src=${tileBackSp.url} alt="" draggable=${false} />` : null}
+                ${iconUrl ? html`<img class="prep-band-tile__art" src=${iconUrl} alt=${b.name} draggable=${false} />` : html`<span class="prep-band-tile__fb">${b.name}</span>`}
+                ${showFrame ? html`<span key=${`sf-${b.bandId}`} class="prep-band-tile__selframe" aria-hidden="true">
+                  ${tileSelTextSp ? html`<img class="prep-band-tile__seltxt" src=${tileSelTextSp.url} alt="" draggable=${false} />` : null}
+                  ${tileSelFrameSp ? html`<${NineSliceBg} sp=${tileSelFrameSp} scale=${0.78} className="prep-band-tile__selframe-l" />` : null}
+                  ${tileSelFrameSp ? html`<${NineSliceBg} sp=${tileSelFrameSp} scale=${0.78} className="prep-band-tile__selframe-r" />` : null}
+                  ${tileSelArrowSp ? html`<img class="prep-band-tile__selarr prep-band-tile__selarr--b" src=${tileSelArrowSp.url} alt="" draggable=${false} />` : null}
+                </span>` : null}
+                ${isTaken ? html`<span class="prep-band-tile__taken">
+                  <${NineSliceBg} sp=${tileMateSp} scale=${0.55} className="prep-band-tile__takenbg" />
+                  <span>${t('队友已选')}</span>
+                </span>` : null}
+                ${offNames.length ? html`<span class="prep-band-tile__off" title=${bandOffLine(offNames)}>
+                  ${tileBanSp ? html`<img src=${tileBanSp.url} alt=${t('本局禁用')} draggable=${false} />` : html`<i>!</i>`}
+                </span>` : null}
+                ${badged ? html`<span class="prep-band-tile__badge" data-testid="band-badge" title=${t('已通过模拟{n}次', { n: local.won[b.bandId] || 0 })}>
+                  <${Sprite} k="statistics/strategyBadge" class="prep-band-tile__badge-art" />
+                </span>` : null}
+                ${who.length ? html`<span class="prep-band-tile__who">${who.slice(0, 3).map((p) => html`<${PlayerAvatar} key=${p.playerId} player=${p} size="sm" />`)}</span>` : null}
+              </button>`;
+            })}
+          </div>
+        </div>`)}
+      </section>
+
+      <aside class=${cx('prep-band-detail', detailOpen && 'is-open')} aria-hidden=${!detailOpen} inert=${!detailOpen ? true : undefined}>
+        <div class="prep-band-detail__card">
+          ${detailBackSp ? html`<img class="prep-band-detail__bgimg" src=${detailBackSp.url} alt="" draggable=${false} />` : null}
+          <div class="prep-band-detail__inner">
+            <button type="button" class="prep-band-detail__close" aria-label=${t('关闭')} onClick=${() => setDetailOpen(false)}><${Icon} name="close" /></button>
+            ${band ? html`
+              <div class="prep-band-detail__hero">
+                <div class="prep-band-detail__art">
+                  ${detailIconFrameSp ? html`<${NineSliceBg} sp=${detailIconFrameSp} scale=${1} className="prep-band-detail__artframe" />` : null}
+                  <${BandIcon} bandId=${band.bandId} size="xl" />
+                </div>
+                <div class="prep-band-detail__hp">
+                  <span class="prep-band-detail__hp-lbl">${t('初始生命值')}</span>
+                  <span class="prep-band-detail__hp-badge num">${band.totalHp}</span>
+                </div>
+              </div>
+              <div class="prep-band-detail__nameblk">
+                ${detailIdTitleSp ? html`<img class="prep-band-detail__lblimg" src=${detailIdTitleSp.url} alt="" draggable=${false} />` : html`<${MicroLabel} tone="mint">TEAM ID</${MicroLabel}>`}
+                <div class="prep-band-detail__namerow">
+                  <h2 class="prep-band-detail__name">${band.name}</h2>
+                  ${(crisisOn || gd.strategyBoost || Number.isFinite(pub?.contractPoints)) ? html`<button type="button"
+                    class=${cx('prep-band-detail__boostbtn', boostOpen && 'is-open')}
+                    aria-expanded=${boostOpen ? 'true' : 'false'}
+                    onClick=${() => setBoostOpen((v) => !v)}>
+                    <span>${t('合约加强')}</span>
+                  </button>` : null}
+                </div>
+              </div>
+              ${local.won[band.bandId] ? html`<p class="prep-band-detail__clear">${t('已通过模拟{n}次', { n: local.won[band.bandId] })}</p>` : null}
+              ${boostOpen ? html`<div class="prep-band-detail__boostpop">
+                <${StrategyBoostInfo} band=${band} active=${gd.strategyBoost} score=${Number.isFinite(pub?.contractPoints) ? pub.contractPoints : undefined} />
+              </div>` : null}
+              <${BandOffNote} names=${bandOffBonds(band, offBonds).map((id) => gd.bond(id)?.name || id)} />
+              <div class="prep-band-detail__eff">
+                ${detailIntroTitleSp ? html`<img class="prep-band-detail__lblimg" src=${detailIntroTitleSp.url} alt="" draggable=${false} />` : html`<${MicroLabel} tone="mint">INTRO</${MicroLabel}>`}
+                ${band.effectName ? html`<b class="prep-band-detail__effname">【${band.effectName}】</b>` : null}
+                <${RichText} as="p" text=${highlightBondRows(band.descPrts || band.descRaw || band.desc)} class="prep-band-detail__desc" />
+              </div>` : html`<p class="t-dim">${t('选择一个策略查看详情')}</p>`}
+          </div>
+        </div>
+
+        <div class="prep-band-detail__actions">
+          ${myPick ? html`<p class="prep-band-detail__status t-mint"><${Icon} name="check" />${t('已选择「{name}」', { name: gd.band(myPick)?.name || '' })}${!solo && !draft.done ? t('，等待其他博士') : ''}</p>`
+            : selTaken ? html`<p class="prep-band-detail__status is-taken"><${Icon} name="close" />${t('队友已选，请选择其他策略')}</p>`
+            : !myTurn ? html`<p class="prep-band-detail__status"><${Icon} name="hourglass" />${turnName ? t('{turnName} 正在决策…', { turnName }) : t('等待轮到你')}</p>` : null}
+          <${NativeConfirmButton}
+            label=${selTaken ? t('队友已选') : myPick ? t('已选定策略') : t('确认选择')}
+            variant="band"
+            isReady=${!!myPick}
+            disabled=${!myTurn || !band || selTaken}
+            loading=${busy === 'pick'}
+            onClick=${confirm}
+            className="prep-band__confirm"
+            manifest=${nativeUi} />
+        </div>
+      </aside>`}
     </main>
+
     <${ExitModal} open=${exit} onClose=${() => setExit(false)} solo=${solo} />
     <${MatchInfoDialog} open=${infoOpen} onClose=${() => setInfoOpen(false)} model=${info}
       enemies=${infoOpen ? html`<${MatchEnemies} pub=${pub} gd=${gd} idScope="minfo" />` : null}

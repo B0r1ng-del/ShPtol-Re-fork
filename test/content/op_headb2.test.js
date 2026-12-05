@@ -28,7 +28,7 @@ const HAMMER_T = [33, 84, 133, 182, 233].map((f) => f / 30), SKILL3_T = 277 / 30
 /** Row 11 of the flat stage with one 高台 at (11, 7) — diagonal to the tile ahead of her (10, 6) — or a row of four. */
 const ONE_HIGH = { 11: '##hrrrr#rrfrrrrrrrf##' };
 const FOUR_HIGH = { 11: '##hrrrr####rrrrrrrf##' };
-const formOf = (_tier, elite) => FORMS[elite ? '2/60/7/3' : '2/1/4/0'];
+const formOf = (tier, elite) => FORMS[elite ? (tier === 6 ? '2/60/7/3' : '2/60/7/1') : '2/1/4/0'];
 const skillOf = (tier, elite, id) => formOf(tier, elite).skills.find((s) => s.skillId === id);
 const modOf = (tier, mod) => (mod ? formOf(tier, true).modules.find((m) => m.uniEquipId === mod) : null);
 const approx = (a, b, msg, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps * Math.max(1, Math.abs(b)), `${msg}: ${a} vs ${b}`);
@@ -53,7 +53,7 @@ function field({ tier = T, elite = false, mod = null, skill = 0, row = 10, col =
     data: diyPoolSource(ZIMA, { bonds: ['emptyShip'], raw: { enemies: ENEMIES } }),
     timeLimit: 900, autoFinish: false, seed, flat: rows ? { rows } : undefined,
     flags: { dpPerSec: 0, dpMax: 999 }, hooks: ['damaged', 'skillStart', 'skillEnd', 'statusApplied', 'spGain', 'attack'], captureNoisy: true,
-    units: [{ uid: 1, diy: { slot: SLOT[T], charId: ZIMA, skillIndex: skill, uniEquipId: mod }, elite, row, col }, ...others],
+    units: [{ uid: 1, diy: { slot: SLOT[tier], charId: ZIMA, skillIndex: skill, uniEquipId: mod }, elite, row, col }, ...others],
   });
   h.step();
   const u = h.unit(1);
@@ -90,11 +90,11 @@ test('怒潮凛冬 in every 自选 form: her operator kit (all three skills auth
   // zh_CN (full potential: ATK +40): E2 Lv1 2301 / 1100 / 346, E2 Lv60 2731 / 1234 / 387; HAM-X +250 / +63 / +21 →
   // +380 / +83 / +30
   assert.deepEqual([FORMS['2/1/4/0'].stats.maxHp, FORMS['2/1/4/0'].stats.atk, FORMS[ELITE_KEY].stats.maxHp, FORMS[ELITE_KEY].stats.atk], [2301, 1100, 2731, 1234]);
-  assert.deepEqual(TIERS.flatMap((t) => [modOf(t, HAMX).attr]), [{ maxHp: 380, atk: 83, def: 30 }]);
+  assert.deepEqual([modOf(6, HAMX).attr], [{ maxHp: 380, atk: 83, def: 30 }]);
 });
 
 test('a 自选 pick: 怒潮凛冬 is offered at tiers 5 and 6 (she has a kit) and a roster with her passes validateDiyPicks', () => {
-  assert.equal(shippedPool.includes(ZIMA), false, 'the shipped pool does not offer him (he is a chess piece)');
+  assert.equal(shippedPool.includes(ZIMA), false, 'fork backups.json omits from ownedPool');
   const data = diyPoolSource(ZIMA, { bonds: ['emptyShip'] });
   assert.ok(KITTED_CHARS.includes(ZIMA));
   for (const t of TIERS) assert.ok(diyPool(t, { data, kitted: KITTED_CHARS }).includes(ZIMA), `tier ${t}`);

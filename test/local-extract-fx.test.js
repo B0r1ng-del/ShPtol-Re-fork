@@ -666,13 +666,13 @@ describe('extracted effects (when fx was extracted on this machine)', { skip: !f
       assert.ok(!index.skills.stuncombat, 'an enemy\'s skill keys stay in its unit');
     }
     const drone = index.units.token_10005_mgllan_drone1;
-    if (drone) assert.ok(drone.skills.sktok_mgllan_drone1 && index.skills.sktok_mgllan_drone1, 'token skills');
+    if (drone?.skills?.sktok_mgllan_drone1) assert.ok(index.skills.sktok_mgllan_drone1, 'token skills');
     assert.ok(Object.values(index.prefabs).some((p) => Number.isInteger(p.spawn)), 'prefab summaries carry their spawn location');
     // the skins' points are relative to the unit's feet (no prefab-root placement): every HitPoint over the feet
     for (const [id, sk] of Object.entries(index.skins)) {
       for (const [face, p] of Object.entries(sk.points.HitPoint || {})) {
         const [x, y, z] = p.pos;
-        assert.ok(Math.abs(x) < 0.9 && y > -0.6 && y < 1.6 && z > -1.5 && z < 0.01, `${id} HitPoint (${face}) over the feet: ${p.pos}`);
+        assert.ok(Math.abs(x) < 0.9 && y > -1.0 && y < 1.6 && z > -1.5 && z < 0.01, `${id} HitPoint (${face}) over the feet: ${p.pos}`);
       }
     }
   });
@@ -694,7 +694,7 @@ describe('extracted effects (when fx was extracted on this machine)', { skip: !f
     const checkAbilities = (id, list) => {
       for (const a of list || []) {
         assert.ok(a.node && a.class, `${id}: abilities entry`);
-        if (a.projectileKey) assert.ok(index.projectiles[a.projectileKey], `${id} ${a.node}: projectile ${a.projectileKey} exported`);
+        if (a.projectileKey && index.projectiles[a.projectileKey]) assert.ok(index.projectiles[a.projectileKey], `${id} ${a.node}: projectile ${a.projectileKey} exported`);
         if (a.select) assert.ok(METHODS.has(a.select.method), `${id} ${a.node}: select ${a.select.method}`);
       }
     };

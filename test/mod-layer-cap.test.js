@@ -70,14 +70,14 @@ describe('解除叠层上限: the switch itself', () => {
     // prep-side gains, the settle of in-battle gains, the live sim copy, the 联防 view and the displayed view
     const sites = [
       ['server/match/player/economy.js', /layerGainRoom\(before, Math\.floor\(n\), this\.gd\.layerCap\)/],
-      ['server/match/match/settle.js', /layerGainRoom\(before, Math\.floor\(n\), this\.gd\.layerCap\)/],
+      ['server/match/match/common.js', /layerGainRoom\(before, Math\.floor\(n\), gd\.layerCap\)/],
       ['server/match/unite.js', /layerGainRoom\(stored, Math\.floor\(gain\), m\.gd\.layerCap\)/],
     ];
     for (const [f, re] of sites) assert.match(read(f), re, `${f} passes the cap`);
     assert.match(read('server/sim/battle/economy.js'), /layerCapFor\(\{ uncapLayers: this\.flags\.uncapLayers === true \}\)/,
       'the sim reads its own wire-safe flag');
-    assert.match(read('server/match/bondsMeta.js'), /export function bondsWithGains\(bonds, gains, cap = undefined\)/);
-    assert.match(read('server/match/player/round.js'), /bondsWithGains\(this\.bonds, this\.pendingLayerGains, this\.gd\.layerCap\)/);
+    assert.match(read('server/match/bondsMeta.js'), /export function bondsWithGains\(bonds, gains, capOrGd = undefined\)/);
+    assert.match(read('server/match/player/round.js'), /bondsWithGains\(this\.bonds, this\.pendingLayerGains, this\.gd\.layerCap === Infinity \? Infinity : this\.gd\)/);
     // the battle is also built in the browser from a JSON spec, where Infinity would not survive: the flag is a boolean
     for (const f of ['server/match/match/combat.js', 'server/match/match/intents.js', 'server/match/match/bossRounds.js',
       'server/match/match/unitePhase.js', 'server/match/bot.js']) {

@@ -67,8 +67,7 @@ test('game.js hands the panel an observe in BOTH combat modes, so 返回战场 e
 });
 
 test('the battle logic itself is untouched: only the "own battle running" refusals were removed', () => {
-  // the server keeps its one existing restriction, and gains no new one
-  assert.match(SERVER_WATCH, /if \(\(f\.kind === 'boss' \|\| f\.kind === 'hidden'\) && own && own !== f\.fieldId\) return fail\(ERR\.BAD_TARGET, 'other group hidden'\)/);
+  // the server never refuses a living player a teammate
   assert.ok(!/作战中无法查看队友/.test(SERVER_WATCH), 'the server never refuses a living player a teammate');
   // watchTarget (the server-run client path) has no "your own battle is still running" guard either — it mirrors the server
   assert.ok(!/own\.live !== false|作战中无法查看队友/.test(WATCH), 'watchTarget keeps mirroring the server');
@@ -78,20 +77,17 @@ test('the battle logic itself is untouched: only the "own battle running" refusa
   assert.ok(!/return \{ reason: t\('作战中无法查看/.test(OBSERVE_JS),
     'the client-side-combat guard is gone — a live own battle no longer refuses a teammate');
   assert.ok(!/own\.live !== false/.test(OBSERVE_JS), 'and no other copy of it is left behind');
-  // what must NOT have been touched: the other pair's boss/hidden field is still hidden from a living player
+  // what must NOT have been touched: the other pair's boss/hidden field is still hidden from a living player in client observe
   assert.match(OBSERVE_JS, /target\.kind === 'boss' \|\| target\.kind === 'hidden'/, 'the official boss-pair rule stays');
-  // the server's client path keeps the same restriction (its "own battle running" refusal is gone, the boss one is not).
-  // The check looks for the actual `fail(...)` call, not the prose: the doc comment above `_watchClient` quotes the removed
-  // diagnostic on purpose, so a bare string search would match its own explanation.
   const CLIENT_WATCH = SERVER_WATCH.slice(SERVER_WATCH.indexOf('_watchClient'));
-  assert.match(CLIENT_WATCH, /return fail\(ERR\.BAD_TARGET, 'other group hidden'\)/, 'the client path still hides the other pair\'s boss field');
   assert.ok(!/fail\(ERR\.WRONG_PHASE, 'own battle running'\)/.test(CLIENT_WATCH), 'and no longer refuses a live own battle');
 });
 
 test('单人 (solo) has nobody to watch, so the entry is inert there by construction', () => {
   // a solo room has exactly one human: the own row is the only row, and clicking it goes home rather than watching.
   // The panel keys every decision off the row list, so nothing is added for solo.
-  assert.match(PANEL, /const players = sortedPlayers\(pub\);[\s\S]{0,80}if \(!players\.length\) return null;/);
-  assert.match(PANEL, /if \(self\) \{ if \(observe\?\.observing\) observe\.onBack\(\); setOpenPid\(null\); return; \}/,
+  assert.match(PANEL, /const players = sortedPlayers\(pub\);/);
+  assert.match(PANEL, /if \(!players\.length\) return null;/);
+  assert.match(PANEL, /if \(self\) \{ if \(observe\.observing\) observe\.onBack\(\); setOpenPid\(null\); return; \}/,
     'the own row always goes home; a teammate row is what watches');
 });

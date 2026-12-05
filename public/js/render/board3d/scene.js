@@ -354,7 +354,7 @@ export class BoardScene {
     if (this.destroyed) return;
     const official = stage ? this.scenePacks.get(stage.id) || null : null;
     const theme = stage && typeof stage.board3d?.theme === 'string' ? this.themes.get(stage.board3d.theme) || null : null;
-    const key = stage ? `${stage.id || ''}|${official ? official.key : ''}|${theme ? theme.pack.key : ''}|${(stage.rows || []).join('/')}|${JSON.stringify((stage.devices || []).map((d) => [d.key, d.pos, d.active, d.dir]))}` : '';
+    const key = stage ? `${stage.id || ''}|${official ? official.key : ''}|${theme ? theme.pack.key : ''}|${stage.scenePiece?.group || ''}|${(stage.rows || []).join('/')}|${JSON.stringify((stage.devices || []).map((d) => [d.key, d.pos, d.active, d.dir]))}` : '';
     if (key === this.stageKey) return;
     this.stageKey = key;
     this.stage = stage || null;
@@ -364,7 +364,7 @@ export class BoardScene {
     this.themeNow = null;
     if (!stage) { applyWaterMaterial(this.mat.water, null); return; }
     this.themeNow = theme;
-    const board = buildBoard(stage, { uv: this.pack?.uv || null, area: this.area, platformMesh: !!this.platformGeometry(), theme: !!theme,
+    const board = buildBoard(stage, { uv: this.pack?.uv || null, area: stage.scenePiece ? null : this.area, platformMesh: !!this.platformGeometry(), theme: !!theme,
       kits: !!(theme && official && stage.board3d?.scenery && stage.board3d?.models) });
     this.board = board;
     const M = this.meshes = {};
@@ -471,8 +471,11 @@ export class BoardScene {
     const infos = pack.doc?.materials || {};
     this.sceneWater = [];
     const buckets = new Map();
+    const pieces = !around && pack.doc?.layout === 'pieces';
+    const piece = !around ? (this.stage?.scenePiece || null) : null;
+    if (!around && pieces !== !!piece) return false;
     for (const c of pack.chunks || []) {
-      if (c.group && !sceneGroupVisible(pack.groups?.[c.group], this.area)) continue;
+      if (pieces ? c.group !== piece.group : c.group && !sceneGroupVisible(pack.groups?.[c.group], this.area)) continue;
       const info = infos[c.material] || null;
       const mk = sceneMaterialKey(c, info);
       let bucket = buckets.get(mk);
@@ -516,6 +519,7 @@ export class BoardScene {
       const mesh = new T.Mesh(g, mat);
       mesh.castShadow = false; mesh.receiveShadow = false;
       mesh.renderOrder = water ? 1 : mat.userData.blend === 'blend' ? 2 : mat.userData.blend === 'cutout' ? -3 : -4;
+      if (piece) mesh.position.set(piece.dc || 0, piece.dr || 0, 0);
       mesh.matrixAutoUpdate = false; mesh.updateMatrix();
       this.root.add(mesh);
       this.meshes[`scene${n++}`] = mesh;

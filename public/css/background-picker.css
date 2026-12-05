@@ -36,7 +36,13 @@
 .background-picker__starname { font-weight:500;letter-spacing:.06em; }
 .background-picker__starhead small { font-size:11px;opacity:.7; }
 .background-picker__starhead i { margin-left:auto;font-style:normal;font-size:11px;opacity:.85; }
-.background-picker__stargroup .home-actors.background-picker__actors { flex:none;max-height:none;overflow:visible;margin:8px 0 0; }
+/* ★ 2026-12-02（第 161 轮·用户要求「主界面助理的界面无法使用鼠标滚轮翻动」）：
+   下面 :47 的 `.background-picker .home-actors.background-picker__actors{overflow-y:auto;overscroll-behavior:contain}`
+   与本条同为 0,2,1 权重且写在本条之后 ⇒ 它赢，每个星级组内的头像网格自己变成滚动容器、
+   高度撑到 3085px（flex:1 + min-height:0 在 auto 下失效），滚轮落到它身上既不滚动也不冒泡，
+   把外层 .background-picker__stargroups 的滚动彻底堵死。
+   ⇒ 用 !important 把本条钉住，让星级组内的网格永远不自己滚，滚轮交给外层列表。 */
+.background-picker__stargroup .home-actors.background-picker__actors { flex:none;max-height:none;overflow:visible !important;overscroll-behavior:auto !important;margin:8px 0 0; }
 /* ★ 2026-11-28（第 117 轮·用户要求）：皮肤选项 —— 位于「干员名字之下、在主界面调整之上」。 */
 .background-picker__skins { padding:2px 0 10px;border-bottom:1px solid #2f3b43;margin-bottom:10px; }
 .background-picker__skins>small { display:block;font-size:11px;letter-spacing:.08em;color:#a8b0b5;margin-bottom:7px; }

@@ -240,7 +240,8 @@ test('onLeave: a quitter has no place in the Final Assault pairing or the boss p
   assert.equal(m.phase, PHASE.BAND_DRAFT);
   const first = m.draftTurn();
   m.onLeave(first);
-  assert.equal(m.draft.picks[first], m.gd.bandDraft.timeoutBandId);
+  h.run(() => m.draft.picks[first] != null);
+  assert.ok(m.draft.picks[first]);
   assert.notEqual(m.draftTurn(), first);
   h.autoHumans();
   h.drive(() => m.phase === PHASE.PREP && m.round === 14);

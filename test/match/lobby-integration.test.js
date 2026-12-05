@@ -75,6 +75,8 @@ test('solo over websockets: briefing → band → prep → buy/place/ready → c
   await ok(c, { t: 'g.infoReady' });
   await c.waitFor('m.public', (p) => p.phase === 'BAND_DRAFT');
   await ok(c, { t: 'g.band', bandId: 'band_sarkazb' });
+  await c.waitFor('m.public', (p) => p.phase === 'CUSTOM_CHECK', 10000);
+  await ok(c, { t: 'g.diyBring', slots: [] });
   const prep = await c.waitFor('m.public', (p) => p.phase === 'PREP' && p.round === 1, 10000);
   assert.equal(prep.players[0].lp, 45);
   const priv = await c.waitFor('m.private', (p) => p.funds === 4 && p.shop.slots.length > 0);
@@ -121,6 +123,9 @@ test('co-op over websockets: two humans + AI, reconnect with the token mid-match
   await ok(a, { t: 'g.infoReady' });
   await ok(b, { t: 'g.infoReady' });
   await pickCoopBands([a, b]);
+  await a.waitFor('m.public', (p) => p.phase === 'CUSTOM_CHECK', 10000);
+  await ok(a, { t: 'g.diyBring', slots: [] });
+  await ok(b, { t: 'g.diyBring', slots: [] });
   await a.waitFor('m.public', (p) => p.phase === 'PREP' && p.round === 1, 10000);
   // B drops and comes back with its token
   await b.terminate();
@@ -169,6 +174,8 @@ test('co-op spectator over websockets: watches the real match like an eliminated
   await ok(a, { t: 'g.infoReady' });
   const draft = await pickCoopBands([a]);
   assert.ok(Object.values(draft.draft.picks).includes('band_bldsk'), 'seed 69: the AI already took the default');
+  await a.waitFor('m.public', (p) => p.phase === 'CUSTOM_CHECK', 10000);
+  await ok(a, { t: 'g.diyBring', slots: [] });
   await a.waitFor('m.public', (p) => p.phase === 'PREP' && p.round === 1, 10000);
   for (const msg of [{ t: 'g.buy', slot: 0 }, { t: 'g.ready', ready: true }, { t: 'g.refresh' }]) {
     const r = await s.request(msg);
@@ -229,6 +236,8 @@ test('co-op spectator removed by the host while the match runs: room.closed {kic
   await s1.waitFor('m.public', (p) => p.phase === 'INFO_CHECK');
   await ok(a, { t: 'g.infoReady' });
   await pickCoopBands([a]);
+  await a.waitFor('m.public', (p) => p.phase === 'CUSTOM_CHECK', 10000);
+  await ok(a, { t: 'g.diyBring', slots: [] });
   await a.waitFor('m.public', (p) => p.phase === 'PREP' && p.round === 1, 10000);
   const running = await a.waitFor('room.state', (x) => x.inMatch && x.spectators.length === 2);
   assert.deepEqual(running.spectators.map((x) => x.playerId), [s1.id, s2.id], 'both seats are listed while the match runs: what the game screen\'s capsule shows');
@@ -278,6 +287,8 @@ test('server-run fallback (SP_COMBAT=server): the match simulates every field an
     await ok(c, { t: 'g.infoReady' });
     await c.waitFor('m.public', (p) => p.phase === 'BAND_DRAFT');
     await ok(c, { t: 'g.band', bandId: 'band_sarkazb' });
+    await c.waitFor('m.public', (p) => p.phase === 'CUSTOM_CHECK', 10000);
+    await ok(c, { t: 'g.diyBring', slots: [] });
     await c.waitFor('m.public', (p) => p.phase === 'PREP' && p.round === 1, 10000);
     await ok(c, { t: 'g.ready', ready: true });
     await c.waitFor('m.field', () => true, 10000);

@@ -1,32 +1,15 @@
-// Direction step of a board placement — the standard Arknights 4-direction deploy wheel (research 09 §1.2 / §6.1 5).
-//
-// After a legal drop of an operator / summon on a board tile (also its own tile: re-orient in place) — or of a
-// directional Art (画卷) — the piece stays on the tile as a ghost and this overlay opens:
-//   * a white diamond centred on the tile, ~3 tiles across its diagonal, a smaller inner diamond (the centre
-//     dead-zone, ~0.5 tile) and 4 chevrons (UP / RIGHT / DOWN / LEFT);
-//   * a red "✕ 点击取消" tag on the diamond's upper-left edge;
-//   * press and drag from the centre: past the dead-zone that side's chevron lights and the unit's range grid, rotated
-//     to that direction (DESIGN §3), shows as orange striped tiles (view.highlightTiles group 'facing' under the units
-//     + a striped SVG layer — slotted between the 3D board canvas and the Pixi canvas when the 3D board is on, so the
-//     units stand on the stripes; an overlay otherwise); outside the centre the tooltip "拖回中心区域取消" shows;
-//   * on the mirrored right half of the Final Assault prep a screen direction maps to its board direction (RIGHT ↔
-//     LEFT, facing.js boardDir): the chevrons follow the finger, the range / model / intent use the board direction;
-//   * release outside the centre commits (g.move {uid, to, dir} / g.art {…, dir}); release inside the centre, a tap
-//     on ✕, a press outside the diamond or Esc cancels (the piece returns to where it came from). Arrow keys preview a
-//     direction and Enter commits it (keyboard alternative) — Enter on a focused ✕ cancels, on any other focused
-//     button does nothing while the wheel is open (GitHub #394). Mouse, pen and touch all use pointer events.
-//
-// View bridge: the field view (render/app.js or the DOM fallback) may implement `tileScreen(row, col)`,
-// `holdPiece(uid, tile|null)` and `setPieceDir(uid, dir)` (render/app.js does, DESIGN §9); a view without them falls
-// back to the engine's dev hooks (`view.debug.cam / tiles / views / app`) for the same effect (projection of tile corners, pinning
-// the dropped piece's view on the target tile, re-orienting its model). All of it is guarded: a missing hook only
-// loses the visual, never the interaction.
+// Native four-direction placement selector: the owned client's 426px layout and sprites,
+// projected through the board plane (including SideBy perspective and mirrored boss halves).
+// The pending piece stays pinned until confirmation or cancellation; a release outside the
+// centre commits once, return to centre / the native cancel tag / Esc cancels. Arrow keys and
+// Enter remain available. The range is rendered under the operators by the field renderer.
+// Optional view hooks preserve the DOM fallback and lightweight test views.
 
 import { useEffect, useLayoutEffect, useRef, useState } from '../../vendor/hooks.module.js';
 import { html } from './components.js';
-import { LocalSprite } from './gameComponents.js';
+import { deploymentPlane, deployLocal, deployOutline, deploymentThumb, DEPLOY_DIAGONAL, DEPLOY_UI_PER_TILE } from './deployGeometry.js';
 import { DIRS, DIR_LABEL, DEAD_ZONE_TILES, dirFromDelta, dirFromKey, rangeTiles, normDir, boardDir, viewMirrored } from './facing.js';
-import { facingSwallows, facingEnter } from './gameLogic.js';
+import { facingSwallows, facingEnter } from './gameLogic/shortcuts.js';
 import { settingsStore } from './settings.js';
 import { t } from '../../../shared/i18n.js';
 import { GEO } from '../../../shared/constants.js';
@@ -35,7 +18,7 @@ const cx = (...p) => p.flat().filter(Boolean).join(' ');
 const rawOf = (view) => (view && view.raw) || view || null;
 
 /** Range highlight of the wheel / a selected unit (orange, drawn under the units by the render engine). */
-export const FACING_STYLE = Object.freeze({ group: 'facing', color: 0xff9c33, fill: 0.36, line: 1 });
+export const FACING_STYLE = Object.freeze({ group: 'facing', color: 0xffa000, fill: 0.1, line: .3 });
 
 // ---- view bridge ---------------------------------------------------------------------------------------------------
 
@@ -141,8 +124,6 @@ export function syncPieceDirs(view, priv, skip = null) {
 export function showRange(view, grid, row, col, dir, style = FACING_STYLE, radius = null) {
   if (!view || typeof view.highlightTiles !== 'function') return [];
   const radial = Number.isFinite(radius) && radius > 0;
-  // The shared global device shape has radius 0 and an empty grid. Complete board cells
-  // let the renderer clip the preview to its normal, united or mirrored boss battlefield.
   const global = radius === 0 && Array.isArray(grid) && grid.length === 0;
   const tiles = global ? Array.from({ length: GEO.ROWS }, (_, r) => Array.from({ length: GEO.COLS }, (_, c) => [r, c])).flat()
     : grid && (dir || radial) ? rangeTiles(grid, row, col, radial ? 'RIGHT' : dir) : [];
@@ -151,7 +132,7 @@ export function showRange(view, grid, row, col, dir, style = FACING_STYLE, radiu
 }
 
 /** Follow a tile's screen position (the camera may still be moving, the window may resize). */
-export function useTileScreen(view, row, col) {
+export function useTileScreen(view, row, col, { settled = false } = {}) {
   const [g, setG] = useState(() => tileScreen(view, row, col));
   const last = useRef('');
   useEffect(() => {
@@ -159,158 +140,140 @@ export function useTileScreen(view, row, col) {
     let alive = true;
     // no tile (nothing selected): nothing to follow
     if (!view || !Number.isInteger(row) || !Number.isInteger(col)) { last.current = ''; setG(null); return undefined; }
+    last.current = '';
     const tick = () => {
-      if (!alive) return;
-      const t = tileScreen(view, row, col);
-      const key = t ? `${t.x.toFixed(1)},${t.y.toFixed(1)},${t.s.toFixed(2)}` : '';
+      // Panel docking needs the settled position, not a full game-screen render on every camera frame.
+      // The small underframe / direction components keep their own frame-rate followers.
+      if (settled && last.current && rawOf(view)?.cameraMoving?.()) return;
+      let t = tileScreen(view, row, col);
+      if (t?.menuS > 0) t = { ...t, s: t.menuS };
+      const key = t ? JSON.stringify([Math.round(t.s * 100), t.poly?.map(p => p.map(v => Math.round(v * 10)))]) : '';
       if (key !== last.current) { last.current = key; setG(t); }
-      raf = requestAnimationFrame(tick);
     };
-    tick();
+    const loop = () => {
+      if (!alive) return;
+      tick();
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
     return () => { alive = false; cancelAnimationFrame(raf); };
-  }, [view, row, col]);
+  }, [view, row, col, settled]);
   return g;
 }
 
 // ---- the wheel -------------------------------------------------------------------------------------------------------
 
-/** Chevron centre (viewBox units, diamond half-diagonal = 100) and rotation per direction. */
-const CHEV = { UP: [0, -64, -90], RIGHT: [64, 0, 0], DOWN: [0, 64, 90], LEFT: [-64, 0, 180] };
+const SIDE_ROT = { DOWN: 0, LEFT: 90, UP: 180, RIGHT: 270 };
+const NATIVE_DEPLOY = '/assets/ui/native-deploy/';
 
-function Chevron({ dir, on }) {
-  const [x, y, rot] = CHEV[dir];
-  return html`<g class=${cx('fwheel__chev', on && 'is-on')} transform=${`translate(${x} ${y}) rotate(${rot})`}>
-    <path d="M-9 -15 L3 0 L-9 15 L-3 15 L9 0 L-3 -15 Z" />
-  </g>`;
-}
-
-/**
- * The direction wheel overlay.
- * @param {{ view: any, row: number, col: number, grid: Array<[number, number]>|null, name?: string,
- *   onPreview?: (dir: string|null) => void, onCommit: (dir: string) => void, onCancel: () => void }} props
- */
-export function FacingWheel({ view, row, col, grid, radius = null, name = '', onPreview, onCommit, onCancel }) {
+/** Native direction-selector layout on the board plane; no move is sent until release confirms a direction. */
+export function FacingWheel({ view, row, col, grid, radius = null, legal = null, name = '', onPreview, onCommit, onCancel }) {
   const g = useTileScreen(view, row, col);
+  const plane = deploymentPlane(g);
   const [dir, setDir] = useState(null);
-  const [drag, setDrag] = useState(null); // { id } while a pointer is down
-  // 拖动起点与摇杆 (上游 deploy-feel-20261012): a press OUTSIDE the diamond swipes from where it started, so the dead
-  // zone shrinks to 0.6× and the stick follows the finger; a press inside it keeps the centre as the origin. 本地原先
-  // 只有后者，所以「按在轮盘外再拖」这个手感完全没有 —— 需求方 2026-10-24 说的「轮盘一样的拉动操作」就是它。
-  const [knob, setKnob] = useState(null); // stick offset [x, y] in viewBox units while pressed
-  const originRef = useRef(null);
-  const live = useRef({});
-  const s = g && g.s > 0 ? g.s : 64;
-  const half = s * 1.5;              // half-diagonal: ~3 tiles across
-  const dead = s * DEAD_ZONE_TILES;  // centre dead-zone radius
-  // `dir` is the SCREEN direction (chevrons, swipe, arrow keys). On the mirrored right half of the Final Assault prep
-  // (research 09 §1.2: col c → 20 − c, RIGHT ↔ LEFT) the board direction differs: the range, the model preview and
-  // the committed g.move / g.art use the BOARD direction (render/prepfield.js maps it back for display).
-  const mirror = viewMirrored(view) || !!(g && g.mirror);
+  const [drag, setDrag] = useState(null);
+  const [thumb, setThumb] = useState([0, 0]);
+  const live = useRef({}), pointer = useRef(null), origin = useRef(null), finished = useRef(false);
+  const rootRef = useRef(null);
+  const mirror = viewMirrored(view) || !!g?.mirror;
   const bdir = boardDir(dir, mirror);
-  live.current = { g, half, dead, dir, bdir, mirror, onCommit, onCancel, onPreview };
-
-  // preview: model / wedge direction and the rotated range under the units
+  live.current = { g, plane, dir, bdir, mirror, onCommit, onCancel };
   const tiles = useRangeHighlight(view, grid, row, col, bdir, radius);
-  useEffect(() => { try { onPreview?.(bdir); } catch { /* ignore */ } }, [bdir]);
+  useEffect(() => { onPreview?.(bdir); }, [bdir]);
   useEffect(() => () => { showRange(view, null, row, col, null); }, []);
+  useEffect(() => {
+    if (!legal?.length) return;
+    const style = { group: 'facingLegal', color: 0x83ed43, fill: .56, line: .15 };
+    view.highlightTiles(legal, style);
+    return () => view.highlightTiles([], style);
+  }, [view, legal]);
 
-  const choose = (clientX, clientY) => {
+  const finish = (direction) => {
+    if (finished.current) return;
+    finished.current = true;
+    pointer.current = null;
+    if (direction) live.current.onCommit(boardDir(direction, live.current.mirror));
+    else live.current.onCancel();
+  };
+  const local = (x, y) => {
     const L = live.current;
-    if (!L.g) return null;
-    const o = originRef.current;
-    const dx = clientX - (o ? o.x : L.g.x), dy = clientY - (o ? o.y : L.g.y);
-    // 从轮盘外按下时，死区按 0.6 倍算（上游 deploy-feel-20261012）：否则从远处开始拖，要拖很久才脱离死区。
-    const d = o ? dirFromDelta(clientX - o.x, clientY - o.y, L.dead * 0.6) : dirFromDelta(clientX - L.g.x, clientY - L.g.y, L.dead);
-    // 摇杆视觉：位移换算到 viewBox 单位，并夹在最大值内，手指拖出轮盘也不会飘走
-    { const u = 110 / (L.half || 1); let kx = dx * u, ky = dy * u; const m = Math.hypot(kx, ky);
-      if (m > 76) { kx *= 76 / m; ky *= 76 / m; } setKnob([kx, ky]); }
+    if (L.plane) return deployLocal(L.plane, x, y);
+    return [(x - (L.g?.x || 0)) / (L.g?.s || 64) * DEPLOY_UI_PER_TILE,
+      (y - (L.g?.y || 0)) / (L.g?.s || 64) * DEPLOY_UI_PER_TILE];
+  };
+  const choose = (x, y) => {
+    let [dx, dy] = local(x, y);
+    if (origin.current) { dx -= origin.current[0]; dy -= origin.current[1]; }
+    const d = dirFromDelta(dx, dy, DEPLOY_UI_PER_TILE * DEAD_ZONE_TILES);
     setDir(d);
+    setThumb(deploymentThumb(dx, dy));
     return d;
   };
-  const inside = (clientX, clientY) => {
-    const L = live.current;
-    if (!L.g) return true;
-    return Math.abs(clientX - L.g.x) + Math.abs(clientY - L.g.y) <= L.half * 1.18;
-  };
-
   const onDown = (e) => {
     if (e.button != null && e.button !== 0) { e.preventDefault(); return; }
-    if (e.target && e.target.closest && e.target.closest('.fwheel__cancel')) return;
+    if (pointer.current != null || e.target.closest?.('.fwheel__cancel')) return;
     e.preventDefault();
-    // ★ 上游行为：在轮盘外按下**不取消**，而是以按下点为起点开始「拉动」（originRef），
-    //   所以从任意位置都能一路拖过来选朝向。本地原先直接 onCancel，那个手感完全没有（需求方 2026-10-24）。
-    originRef.current = inside(e.clientX, e.clientY) ? null : { x: e.clientX, y: e.clientY };
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    setDrag({ id: e.pointerId });
+    const p = local(e.clientX, e.clientY);
+    origin.current = Math.abs(p[0]) + Math.abs(p[1]) > DEPLOY_DIAGONAL * 1.18 ? p : null;
+    pointer.current = e.pointerId;
+    setDrag(e.pointerId);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* older browsers */ }
     choose(e.clientX, e.clientY);
   };
   const onMove = (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    choose(e.clientX, e.clientY);
+    if (pointer.current === e.pointerId) choose(e.clientX, e.clientY);
   };
   const onUp = (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    setDrag(null);
+    if (pointer.current !== e.pointerId) return;
     const d = choose(e.clientX, e.clientY);
-    originRef.current = null; setKnob(null);
-    if (d) onCommit(boardDir(d, live.current.mirror)); else onCancel();
+    setDrag(null); origin.current = null;
+    finish(d);
   };
-  const onPointerCancel = () => { originRef.current = null; setKnob(null); setDrag(null); setDir(null); };
-
-  // keyboard: arrows preview, Enter commits, Esc cancels (capture: the game's own shortcuts must not see them). Enter
-  // follows the focus (gameLogic facingEnter, GitHub #394): on ✕ it cancels, on any other button (Tab reaches the HUD
-  // behind the wheel) it does nothing, elsewhere it commits the previewed direction. The wheel takes the focus when it
-  // opens, so a button focused before the drop (a click leaves it focused) cannot swallow the confirming Enter; Tab then
-  // reaches ✕ first. Nothing gives the focus back when it closes (a restored 准备 would take the next Enter / Space).
-  const rootRef = useRef(null);
+  const onCancelPointer = (e) => {
+    if (pointer.current === e.pointerId) finish(null);
+  };
   useEffect(() => {
     const onKey = (e) => {
       const L = live.current;
-      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); L.onCancel(); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); finish(null); return; }
       const k = dirFromKey(e.key);
       if (k) { e.preventDefault(); e.stopImmediatePropagation(); setDir(k); return; }
       const enter = facingEnter(e, !!L.dir);
       if (enter) {
         e.preventDefault(); e.stopImmediatePropagation();
-        if (enter === 'cancel') L.onCancel();
-        else if (enter === 'commit') L.onCommit(L.bdir);
+        if (enter === 'cancel') finish(null);
+        else if (enter === 'commit') finish(L.dir);
         return;
       }
-      // no ready / shop while choosing: Space and every key of the player's map (设置 → 快捷键)
       if (facingSwallows(e, settingsStore.get().keys)) { e.preventDefault(); e.stopImmediatePropagation(); }
     };
+    const onBlur = () => finish(null);
     window.addEventListener('keydown', onKey, true);
-    try { rootRef.current?.focus({ preventScroll: true }); } catch { /* no focus: Enter still follows whatever has it */ }
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('blur', onBlur);
+    rootRef.current?.focus({ preventScroll: true });
+    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('blur', onBlur); };
   }, []);
 
-  const outside = !!drag && !!dir;
-  const box = half * 2;
-  return html`<div ref=${rootRef} tabIndex="-1" class=${cx('fwheel', drag && 'is-pressed', dir && `is-${dir.toLowerCase()}`)} role="dialog" aria-label=${name ? t('选择「{name}」的朝向', { name }) : t('选择朝向')}
-      onPointerDown=${onDown} onPointerMove=${onMove} onPointerUp=${onUp} onPointerCancel=${onPointerCancel}
-      onContextMenu=${(e) => { e.preventDefault(); onCancel(); }}>
-    ${g ? html`<${Stripes} tiles=${tiles} view=${view} row=${row} col=${col} />` : null}
-    ${g ? html`<div class="fwheel__dia" style=${`left:${g.x}px;top:${g.y}px;width:${box}px;height:${box}px`}>
-      <svg class="fwheel__svg" viewBox="-110 -110 220 220" aria-hidden="true">
-        <path class="fwheel__outer" d="M0 -100 L100 0 L0 100 L-100 0 Z" />
-        <path class=${cx('fwheel__quad', dir === 'UP' && 'is-on')} d="M0 -100 L50 -50 L0 0 L-50 -50 Z" />
-        <path class=${cx('fwheel__quad', dir === 'RIGHT' && 'is-on')} d="M100 0 L50 50 L0 0 L50 -50 Z" />
-        <path class=${cx('fwheel__quad', dir === 'DOWN' && 'is-on')} d="M0 100 L-50 50 L0 0 L50 50 Z" />
-        <path class=${cx('fwheel__quad', dir === 'LEFT' && 'is-on')} d="M-100 0 L-50 -50 L0 0 L-50 50 Z" />
-        <path class="fwheel__inner" d=${`M0 ${-DEAD_ZONE_TILES / 1.5 * 100} L${DEAD_ZONE_TILES / 1.5 * 100} 0 L0 ${DEAD_ZONE_TILES / 1.5 * 100} L${-DEAD_ZONE_TILES / 1.5 * 100} 0 Z`} />
-        ${DIRS.map((d) => html`<${Chevron} key=${d} dir=${d} on=${dir === d} />`)}
-        ${/* 摇杆 (上游 deploy-feel-20261012): 按下后跟手的圆点 + 连到中心的杆，拖出轮盘时夹在边界内。 */
-          knob ? html`<line class="fwheel__stick" x1="0" y1="0" x2=${knob[0]} y2=${knob[1]} />` : null}
-        <circle class=${cx('fwheel__knob', dir && 'is-on')} cx=${knob ? knob[0] : 0} cy=${knob ? knob[1] : 0} r="17" />
-      </svg>
-      <button type="button" class="fwheel__cancel" onPointerDown=${(e) => e.stopPropagation()}
-        onClick=${(e) => { e.stopPropagation(); onCancel(); }} aria-label=${t('点击取消')}>
-        <${LocalSprite} name="cancel_icon" class="fwheel__x" fallback=${html`<span class="fwheel__x fwheel__x--txt">✕</span>`} />
-        <span>${t('点击取消')}</span>
-      </button>
-      ${outside ? html`<span class="fwheel__tip" role="status">${t('拖回中心区域取消')}</span>` : null}
-      <span class="fwheel__sr" aria-live="polite">${dir ? t('朝向：{dir}', { dir: t(DIR_LABEL[dir]) }) : ''}</span>
+  const outline = plane ? deployOutline(plane) : null;
+  const shade = outline ? `M0 0H${globalThis.innerWidth || 1920}V${globalThis.innerHeight || 1080}H0Z M${outline.map(p => p.join(' ')).join('L')}Z` : null;
+  return html`<div ref=${rootRef} tabIndex="-1" class=${cx('fwheel', 'fwheel--native', drag != null && 'is-pressed', dir && ['has-direction', `is-${dir.toLowerCase()}`])}
+    role="dialog" aria-label=${name ? t('选择「{name}」的朝向', { name }) : t('选择朝向')}
+    onPointerDown=${onDown} onPointerMove=${onMove} onPointerUp=${onUp} onPointerCancel=${onCancelPointer} onLostPointerCapture=${onCancelPointer}
+    onContextMenu=${e => { e.preventDefault(); finish(null); }}>
+    ${shade ? html`<svg class="fwheel__shade" aria-hidden="true"><path d=${shade} fill-rule="evenodd" /></svg>` : null}
+    <${Stripes} tiles=${tiles} view=${view} row=${row} col=${col} />
+    ${plane ? html`<div class="fwheel__plane" data-testid="deploy-direction-plane" style=${`transform:${plane.css}`}>
+      <div class="fwheel__native-offset">
+        ${DIRS.map(d => html`<div key=${d} class=${cx('fwheel__native-side', dir === d && 'is-on')} data-direction=${d} style=${`--side-rotation:${SIDE_ROT[d]}deg`}>
+          <div class="fwheel__native-edge"></div><img class="fwheel__native-arrow" src=${NATIVE_DEPLOY + 'direction-arrow.png'} alt="" />
+        </div>`)}
+      </div>
+      <img class="fwheel__native-thumb" src=${NATIVE_DEPLOY + 'direction-thumb.png'} alt="" style=${`transform:translate(${thumb[0]}px,${thumb[1]}px)`} />
+      <img class="fwheel__cancel-art" src=${NATIVE_DEPLOY + 'cancel.png'} alt="" />
+      <button type="button" class="fwheel__cancel" aria-label=${t('点击取消')} onPointerDown=${e => e.stopPropagation()} onClick=${e => { e.stopPropagation(); finish(null); }}></button>
+      <img class="fwheel__native-tip" src=${NATIVE_DEPLOY + 'drag-back.png'} alt=${t('拖回中心区域取消')} />
     </div>` : null}
+    <span class="fwheel__sr" aria-live="polite">${dir ? t('朝向：{dir}', { dir: t(DIR_LABEL[dir]) }) : t('拖动以选择朝向')}</span>
   </div>`;
 }
 
@@ -358,7 +321,8 @@ export function stripePolys(view, tiles, ox = 0, oy = 0) {
  */
 function Stripes({ tiles, view, row, col }) {
   const [, setN] = useState(0);
-  const mount = stripeMount(view);
+  const renderedUnder = !!rawOf(view)?.stripesUnder?.();
+  const mount = renderedUnder ? null : stripeMount(view);
   const key = tiles.map((t) => t.join(',')).join(';');
   // under the units (3D board): an imperatively managed <svg> between the two canvases
   useEffect(() => {
@@ -389,13 +353,16 @@ function Stripes({ tiles, view, row, col }) {
           return el;
         }));
       }
-      raf = requestAnimationFrame(tick);
     };
-    tick();
-    return () => { cancelAnimationFrame(raf); svg.remove(); };
+    // ~30 Hz re-projection (see useTileScreen): full rAF here re-projected every polygon on each frame of a
+    // high-refresh display while the wheel was open
+    const STRIPE_FOLLOW_MS = 1000 / 30;
+    const loop = () => { tick(); raf = setTimeout(loop, STRIPE_FOLLOW_MS); };
+    loop();
+    return () => { clearTimeout(raf); svg.remove(); };
   }, [key, view, !!mount]);
   // overlay (2D board / fallback): never over the piece's own tile, so the unit being placed stays visible
-  const over = mount ? [] : tiles.filter(([r, c]) => r !== row || c !== col);
+  const over = mount || renderedUnder ? [] : tiles.filter(([r, c]) => r !== row || c !== col);
   const overKey = over.map((t) => t.join(',')).join(';');
   useEffect(() => {
     if (!over.length) return undefined;
@@ -405,10 +372,12 @@ function Stripes({ tiles, view, row, col }) {
       const t = tileScreen(view, over[0][0], over[0][1]);
       const k = t ? `${t.x.toFixed(1)},${t.y.toFixed(1)}` : '';
       if (k !== last) { last = k; setN((n) => n + 1); }
-      raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    // ~30 Hz (see useTileScreen)
+    const STRIPE_FOLLOW_MS = 1000 / 30;
+    const loop = () => { tick(); raf = setTimeout(loop, STRIPE_FOLLOW_MS); };
+    loop();
+    return () => clearTimeout(raf);
   }, [overKey, view]);
   if (!over.length) return null;
   const polys = stripePolys(view, over);

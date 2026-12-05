@@ -87,6 +87,9 @@ async function driveLoop(c, { skipOnce = false, until, stats }) {
         if (r.t === 'ok') stats.bands++;
         else stats.bandTimeouts++;
       }
+    } else if (pub.phase === 'CUSTOM_CHECK' && !done.has('diy')) {
+      done.add('diy');
+      await c.request({ t: 'g.diyBring', slots: [] });
     } else if (pub.phase === 'SP_DRAFT' && pub.sp && pub.sp.turn === c.id) {
       const key = `sp:${pub.round}`;
       if (done.has(key)) continue;
@@ -142,7 +145,11 @@ async function prep(c, stats) {
     let placed = false;
     for (const [r, col] of TILES) {
       if (taken.has(`${r},${col}`)) continue;
-      const res = await c.request({ t: 'g.move', uid: piece.uid, to: { area: 'board', row: r, col } });
+      let res = await c.request({ t: 'g.move', uid: piece.uid, to: { area: 'board', row: r, col } });
+      if (res.t === 'error' && res.code === 'RATE') {
+        await delay(120);
+        res = await c.request({ t: 'g.move', uid: piece.uid, to: { area: 'board', row: r, col } });
+      }
       if (res.t === 'ok') { placed = true; stats.placed++; break; }
       assert.equal(res.code, 'BAD_TILE', `g.move: ${JSON.stringify(res)}`);
     }

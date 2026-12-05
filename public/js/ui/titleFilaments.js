@@ -36,7 +36,7 @@ export function TitleFilaments({ paused = false, tone = 'dark' } = {}) {
           const a = point(u, -1), b = point(u, 1);
           const light = .13 + (a[2] + 1) * .16;
           ctx.strokeStyle = pale
-            ? (band ? `rgba(155,152,132,${light * .92})` : `rgba(152,141,113,${light * 1.26})`)
+            ? (band ? `rgba(78,216,175,${light * .72})` : `rgba(78,216,175,${light * .95})`)
             : (band ? `rgba(140,184,195,${light * .75})` : `rgba(213,181,116,${light})`);
           ctx.lineWidth = pale ? (compact ? .65 : .85) : (compact ? .55 : .75);
           ctx.beginPath();ctx.moveTo(a[0], a[1]);ctx.lineTo(b[0], b[1]);ctx.stroke();
@@ -47,10 +47,10 @@ export function TitleFilaments({ paused = false, tone = 'dark' } = {}) {
             const p = point(i / count * Math.PI * 2, edge);
             if (i) ctx.lineTo(p[0], p[1]);else ctx.moveTo(p[0], p[1]);
           }
-          ctx.strokeStyle = pale ? (band ? '#a8ac9d75' : '#afa17da6') : (band ? '#8bb4c63b' : '#d9ba793f');ctx.lineWidth = .7;ctx.stroke();
+          ctx.strokeStyle = pale ? (band ? 'rgba(78,216,175,.48)' : 'rgba(78,216,175,.65)') : (band ? '#8bb4c63b' : '#d9ba793f');ctx.lineWidth = .7;ctx.stroke();
         }
         const spark = point((phase * .18 + band * 2) % (Math.PI * 2), 1);
-        ctx.fillStyle = pale ? (band ? '#a9af9c' : '#b8ac87') : (band ? '#a5d4df' : '#edd39a');
+        ctx.fillStyle = pale ? '#4ed8af' : (band ? '#a5d4df' : '#edd39a');
         ctx.fillRect(spark[0] - 1.5, spark[1] - 1.5, 3, 3);
       }
     };

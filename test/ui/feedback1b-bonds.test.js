@@ -55,7 +55,7 @@ test('modeOffBonds: 标准 (single and multi) switches off the 10 official inact
 });
 
 test('a real 标准 match: 奥术 operators are buyable, three on the board never activate the bond — and the card chips say so', () => {
-  const h = makeMatch({ mode: 'solo', difficulty: 'FUNNY', humans: 1, seed: 3 }).start();
+  const h = makeMatch({ mode: 'solo', difficulty: 'FUNNY', humans: 1, seed: 7 }).start();
   h.toPrep(1);
   const m = h.m, ps = h.ps('p_0');
   const members = DATA.bonds.arcaneShip.visibleMembers.filter((id) => m.pool.has(id) && !m.bannedChess.includes(id));

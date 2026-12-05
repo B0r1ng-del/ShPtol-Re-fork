@@ -587,9 +587,9 @@ export function SettingsModal({ open, onClose }) {
         </div>
       </div>
       <label class="set-row set-home-scale">
-        <span class="set-row__label"><${Icon} name="expand" />${t('主界面 UI 缩放')}<${MicroLabel}>UI SCALE<//></span>
+        <span class="set-row__label"><${Icon} name="expand" />${t('UI 缩放')}<${MicroLabel}>UI SCALE<//></span>
         <input class="set-range" type="range" id="set-home-ui-scale" name="home-ui-scale" min=${HOME_UI_SCALE_RANGE.min} max=${HOME_UI_SCALE_RANGE.max} step=${HOME_UI_SCALE_RANGE.step} value=${s.homeUiScale} style=${'--pct:'+((s.homeUiScale-75)/50*100)+'%'} onInput=${event=>updateSettings({ homeUiScale: Number(event.currentTarget.value) })} />
-        <${NumberStepper} value=${s.homeUiScale} min=${HOME_UI_SCALE_RANGE.min} max=${HOME_UI_SCALE_RANGE.max} step=${HOME_UI_SCALE_RANGE.step} label=${t('主界面 UI 缩放')} testId="stepper-home-ui-scale" onCommit=${(v) => updateSettings({ homeUiScale: v })} />
+        <${NumberStepper} value=${s.homeUiScale} min=${HOME_UI_SCALE_RANGE.min} max=${HOME_UI_SCALE_RANGE.max} step=${HOME_UI_SCALE_RANGE.step} label=${t('UI 缩放')} testId="stepper-home-ui-scale" onCommit=${(v) => updateSettings({ homeUiScale: v })} />
         
       </label>
       <p class="set-hint">${t('数值越大，主界面按钮、面板和文字越大。助理与战场保持原比例。')}</p>
@@ -612,6 +612,8 @@ export function SettingsModal({ open, onClose }) {
       <p class="set-hint">${t('在选中单位的详情中显示叙拉古、萨尔贡效果的剩余时间；萨尔贡显示层数与下一层到期时间。官方界面没有这些数字。')}</p>
       <${Toggle} label=${t('部署时收起商店')} micro="DEPLOY FOLD" icon="package" value=${s.prepDeployFold} onChange=${(v) => updateSettings({ prepDeployFold: v })} />
       <p class="set-hint">${t('拖起干员、装备或召唤物，以及放下后选择朝向时，临时收起商店并放大棋盘。关闭后，拿起时既不改变商店的收起状态，也不缩放镜头。')}</p>
+      <${Toggle} label=${t('开场动画')} micro="OPENING FILM" icon="play" value=${s.lobbyIntro} onChange=${(v) => updateSettings({ lobbyIntro: v })} />
+      <p class="set-hint">${t('每次打开页面先播放开场动画（点击「点击进入」开始）。关闭后直接进入登录界面，不再播放。')}</p>
       <${Toggle} label=${t('全屏时保持屏幕常亮')} micro="SCREEN WAKE LOCK" icon="sun" value=${s.fullscreenWakeLock} onChange=${(v) => updateSettings({ fullscreenWakeLock: v })} />
       <p class="set-hint" data-testid="wake-lock-hint">${tParts(isIOS()
         ? N_('全屏期间始终保持屏幕常亮（{support}）；iOS低电量模式下可能不生效。')

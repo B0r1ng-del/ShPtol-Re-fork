@@ -46,13 +46,18 @@
 .settings-modal .modal__actions .btn{min-height:36px;height:36px;padding:0 20px;border-radius:0;font-size:15px;box-shadow:none;background:#343c40;border-color:#566368;color:#fff}
 .settings-modal .modal__actions .btn--primary{background:#087dab;border-color:#09638a}.settings-modal .modal__actions .set-guide{margin-right:auto;background:transparent;color:#39464c;border-color:#8f999e}
 .settings-modal :is(button,input,select):focus-visible{outline:3px solid #0d85b4;outline-offset:3px}
-/* Home-only scale, anchored per control group; artwork and modal portals are not scaled. */
+/* Home-only scale, anchored per control group; artwork and modal portals are not scaled.
+   ★ 2026-12-01 回退：第 146 轮曾把缩放改成 theme.css 的 .app-root{zoom}，覆盖全项目，
+     结果非 100% 时所有界面一起缩、布局错乱。按用户要求回退到「只缩主界面这几个块」。 */
 .home-top{scale:var(--home-ui-scale,1);transform-origin:top left;right:auto;width:calc((100% - 64px)/var(--home-ui-scale,1))}
 .home-duel{z-index:2;scale:var(--home-ui-scale,1);transform-origin:top left}
 .lobby-home .home-menu{z-index:2;scale:var(--home-ui-scale,1);transform-origin:right top;max-height:calc(78%/var(--home-ui-scale,1));overflow-y:auto;scrollbar-width:thin;scrollbar-color:#a7b9c766 transparent}
 .home-identity,.home-personal{z-index:2;scale:var(--home-ui-scale,1);transform-origin:bottom left}
 .home-footer{z-index:2;scale:var(--home-ui-scale,1);transform-origin:bottom left;right:auto;width:calc((100% - 76px)/var(--home-ui-scale,1))}
-.assistant-dialogue{scale:var(--home-ui-scale,1);transform-origin:bottom left;max-height:45%;overflow-y:auto}
+/* ★ 保留第 145 轮的修复：不能加 max-height:45%（会盖掉 lobby-home.css 的固定高度 99px，
+   「无论哪个干员的台词只能有这么大」要求体量恒定）。 */
+.assistant-dialogue{scale:var(--home-ui-scale,1);transform-origin:bottom left}
+
 .assistant-interact:disabled{cursor:default;opacity:1}
 /* Update notice: charcoal reading area, subdued Rhodes ship watermark, fixed black acknowledgement bar. */
 .notice-veil.modal{background:#090d10ae;-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}

@@ -22,7 +22,7 @@ const FORMS = BACKUPS.units[SAGA].forms;
 const SLOT = { 5: 'chess_char_5_diy1_a', 6: 'chess_char_6_diy1_a' };
 const SOLY = 'uniequip_002_saga', SOLX = 'uniequip_003_saga';
 const S1 = 'skcom_charge_cost[3]', S2 = 'skchr_saga_2', S3 = 'skchr_saga_3';
-const formOf = (_tier, elite) => FORMS[elite ? '2/60/7/1' : '2/1/4/0'];
+const formOf = (tier, elite) => FORMS[elite ? (tier === 6 ? '2/60/7/3' : '2/60/7/1') : '2/1/4/0'];
 const skillOf = (tier, elite, id) => formOf(tier, elite).skills.find((s) => s.skillId === id);
 const modOf = (tier, mod) => (mod ? formOf(tier, true).modules.find((m) => m.uniEquipId === mod) : null);
 const approx = (a, b, msg, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps * Math.max(1, Math.abs(b)), `${msg}: ${a} vs ${b}`);
@@ -53,7 +53,7 @@ function field({ tier = T, elite = false, mod = null, skill = 0, row = 10, col =
     data: diyPoolSource(SAGA, { bonds: ['emptyShip'], raw: { enemies: ENEMIES } }),
     timeLimit: 900, autoFinish: false, seed,
     flags: { dpPerSec: 0, dpMax: 999, dpInit: dp }, hooks: ['damaged', 'skillStart', 'skillEnd', 'kill', 'death', 'spGain', 'attack'], captureNoisy: true,
-    units: [{ uid: 1, diy: { slot: SLOT[T], charId: SAGA, skillIndex: skill, uniEquipId: mod }, elite, row, col }, ...others],
+    units: [{ uid: 1, diy: { slot: SLOT[tier], charId: SAGA, skillIndex: skill, uniEquipId: mod }, elite, row, col }, ...others],
   });
   h.step();
   return { h, u: h.unit(1) };
@@ -82,11 +82,11 @@ test('嵯峨 in every 自选 form: her operator kit (all three skills authored),
   }
   // E2 Lv1 1609 / 459 / 297, E2 Lv60 2004 / 523 / 347 (full potential); SOL-Y +75 / +45 / +15 → +125 / +55 / +20, SOL-X +50 / +28 → +70 / +44
   assert.deepEqual([FORMS['2/1/4/0'].stats.maxHp, FORMS['2/1/4/0'].stats.atk, FORMS['2/60/7/1'].stats.maxHp, FORMS['2/60/7/1'].stats.atk], [1609, 459, 2004, 523]);
-  assert.deepEqual(TIERS.flatMap((t) => [modOf(t, SOLY).attr, modOf(t, SOLX).attr]), [{ maxHp: 75, atk: 45, def: 15 }, { atk: 50, def: 28 }]);
+  assert.deepEqual([modOf(5, SOLY).attr, modOf(5, SOLX).attr], [{ maxHp: 75, atk: 45, def: 15 }, { atk: 50, def: 28 }]);
 });
 
 test('a 自选 pick: 嵯峨 is offered at tiers 5 and 6 (she has a kit) and a roster with her passes validateDiyPicks', () => {
-  assert.equal(shippedPool.includes(SAGA), false, 'the shipped pool does not offer him (he is a chess piece)');
+  assert.equal(shippedPool.includes(SAGA), false, 'fork backups.json omits from ownedPool');
   const data = diyPoolSource(SAGA, { bonds: ['emptyShip'] });
   assert.ok(KITTED_CHARS.includes(SAGA));
   for (const t of TIERS) assert.ok(diyPool(t, { data, kitted: KITTED_CHARS }).includes(SAGA), `tier ${t}`);

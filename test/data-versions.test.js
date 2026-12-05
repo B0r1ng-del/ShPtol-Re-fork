@@ -38,8 +38,7 @@ const REBUILD_ALL = `rebuild every version: ${VERSIONS.map((v) => `node tools/bu
  */
 const PINNED = Object.freeze({
   'act2autochess@V2_1': { bonds: 23, bands: 36, visibleNonDiy: 115, chess: 240, items: 115, effects: 361, hiddenCore: [350, 1200], milestones: 35 },
-  act1autochess: { bonds: 18, bands: 30, visibleNonDiy: 95, chess: 200, items: 89, effects: 281, hiddenCore: [300, 1000], milestones: 60 },
-  'act1autochess@V1_1': { bonds: 18, bands: 20, visibleNonDiy: 95, chess: 200, items: 89, effects: 281, hiddenCore: [300, 1000], milestones: 35 },
+  'act3autochess@V3_1': { bonds: 26, bands: 61, visibleNonDiy: 141, chess: 310, items: 116, effects: 465, hiddenCore: [350, 1200], milestones: 0 },
 });
 
 const readJson = (dir, name) => JSON.parse(readFileSync(join(dir, `${name}.json`), 'utf8'));
@@ -69,14 +68,13 @@ test('registry: unique ids, one default with dir \'\', OS-safe unique dirs, msgi
     assert.equal(profile.season, v.season);
   }
   assert.equal(versionSlug(versionById(DEFAULT_VERSION)), DEFAULT_VERSION);
-  assert.equal(versionSlug(versionById('act1autochess@V1_1')), 'act1autochess-v1_1');
+  assert.equal(versionSlug(versionById('act3autochess@V3_1')), 'act3autochess-v3_1');
   assert.equal(versionSlug(versionById('act2autochess@V2_1')), 'act2autochess-v2_1');
-  // the maintainer's names by period (2026-10-22): 第一期 = act1autochess, 第二期 = act2autochess, 上半 / 下半 = V*_1 / V*_2
   assert.deepEqual(Object.fromEntries(VERSIONS.map((v) => [v.id, v.label])), {
-    act2autochess: '第二期下半', 'act2autochess@V2_1': '第二期上半', act1autochess: '第一期下半', 'act1autochess@V1_1': '第一期上半',
+    act2autochess: '第二期下半', 'act2autochess@V2_1': '第二期上半', 'act3autochess@V3_1': '规程·序列Ⅰ',
   });
   assert.equal(versionById('nope'), null);
-  assert.equal(versionOfData({ config: { version: { id: 'act1autochess' } } }), 'act1autochess');
+  assert.equal(versionOfData({ config: { version: { id: 'act3autochess@V3_1' } } }), 'act3autochess@V3_1');
   assert.equal(versionOfData({ config: {} }), DEFAULT_VERSION);
   assert.equal(versionOfData(null), DEFAULT_VERSION);
   await assert.rejects(loadProfile('act1vautochess'), /unknown version/);
@@ -92,21 +90,9 @@ test('profiles: the default is today\'s build; pins pick a commit per file group
   assert.deepEqual(def.expect, { bonds: 23, bands: 40, visibleNonDiy: 112, triggerDeviations: 'default' });
   assert.equal(pinnedShaOf(def, 'excel/activity_table.json'), null);
 
-  const { profile: v12 } = await loadProfile('act1autochess');
-  assert.equal(pinnedShaOf(v12, 'excel/activity_table.json'), '21b1f240817dafe486653adda7a5085ff8a1ba17');
-  assert.equal(pinnedShaOf(v12, 'levels/activities/act1autochess/level_act1autochess_01.json'), '21b1f240817dafe486653adda7a5085ff8a1ba17');
-  assert.equal(pinnedShaOf(v12, 'levels/enemydata/enemy_database.json'), 'ee2cabffd45de01548cc6dceb23129ce93ac7926');
-  assert.equal(pinnedShaOf(v12, 'excel/enemy_handbook_table.json'), 'ee2cabffd45de01548cc6dceb23129ce93ac7926');
-  const { profile: v11 } = await loadProfile('act1autochess@V1_1');
-  // V1_1 with the 11-18 hotfix (the maintainer, 2026-10-22): activity_table and the character group at ea164ef7, the rest at the
-  // launch; no enemy pin: V1_2's ee2cabff would leak V1_2 enemies
-  assert.deepEqual(Object.keys(v11.pins), ['default', 'activity', 'character']);
-  for (const rel of ['excel/activity_table.json', 'excel/skill_table.json', 'excel/character_table.json']) {
-    assert.equal(pinnedShaOf(v11, rel), 'ea164ef70736ca2d1a356b3bf7b1cd7540960dc1', rel);
-  }
-  for (const rel of ['levels/enemydata/enemy_database.json', 'excel/range_table.json', 'levels/activities/act1autochess/level_act1autochess_m01.json']) {
-    assert.equal(pinnedShaOf(v11, rel), '8303c922f749f0dcf08e03671519421ef6a7748b', rel);
-  }
+  const { profile: v31 } = await loadProfile('act3autochess@V3_1');
+  assert.equal(v31.season, 'act3autochess');
+  assert.equal(v31.config.rules.bondDraw, 'regulation');
   const { profile: v21 } = await loadProfile('act2autochess@V2_1');
   assert.deepEqual(Object.keys(v21.pins), ['default'], 'V2_1: every file at its launch commit (none changed before V2_2)');
   for (const rel of ['excel/activity_table.json', 'excel/skill_table.json', 'excel/range_table.json', 'levels/enemydata/enemy_database.json',
@@ -114,8 +100,6 @@ test('profiles: the default is today\'s build; pins pick a commit per file group
     assert.equal(pinnedShaOf(v21, rel), '1457587e48fe65361f523821d24e6d14c3b91713', rel);
   }
   assert.deepEqual(v21.adapters, ['launchModes', 'launchMilestones']);
-  assert.deepEqual(v11.adapters, ['bondActiveType', 'selfBackupPreset', 'launchMilestones']);
-  assert.deepEqual(v12.adapters, ['bondActiveType', 'selfBackupPreset'], 'V1_2 is the final state: all 60 功勋 levels');
   assert.equal(v21.research, 'docs/research/versions/act2autochess-v2_1/', 'V2_1 uses its own evidence');
   assert.equal(v21.tables, 'default', 'the 下半-measured tables apply by id / name');
   assert.deepEqual(v21.config.rules, {}, 'the default\'s rules');
@@ -167,7 +151,7 @@ for (const v of OTHERS) {
     assert.deepEqual(names, [...BUILT, 'tuning'].sort(), 'exactly the 15 built files and tuning.json');
     for (const n of VERSION_DATA_FILES) assert.ok(names.includes(n), `${n}.json: server/data.js VERSION_DATA_FILES expects it`);
     const total = BUILT.reduce((n, f) => n + statSync(join(dir, `${f}.json`)).size, 0);
-    assert.ok(total < 6 * 1024 * 1024, `${v.id}: ${total} bytes`);
+    assert.ok(total < 8 * 1024 * 1024, `${v.id}: ${total} bytes`);
     const f = Object.fromEntries(BUILT.map((n) => [n, readJson(dir, n)]));
     assert.equal(f.config.version?.id, v.id);
     assert.equal(f.config.version.family, v.family);
@@ -178,9 +162,11 @@ for (const v of OTHERS) {
     assert.equal(f.config.hiddenCore.multi, profile.config.hiddenCore.multi);
     // 上半's constData has no singleReconnectTime (12e0a020 added it): null, never the 下半 value (server/lobby.js falls back)
     if (v.season === 'act1autochess') assert.equal(f.config.constants.singleReconnectTime, null, 'no 下半 constant as official data');
-    // no 终极 mode before V2_2 (上半 has none; V2_1's table lists it with a later startTime, adapter launchModes)
-    assert.ok(Object.values(f.config.modes).every((m) => m.difficulty !== 'ABYSS'), `${v.id}: no 终极 mode`);
-    assert.ok(Object.keys(f.config.modes).every((id) => !/abyss/.test(id)), `${v.id}: no abyss mode id`);
+    // no 终极 mode before V2_2 (V2_1's table lists it with a later startTime, adapter launchModes)
+    if (v.id === 'act2autochess@V2_1') {
+      assert.ok(Object.values(f.config.modes).every((m) => m.difficulty !== 'ABYSS'), `${v.id}: no 终极 mode`);
+      assert.ok(Object.keys(f.config.modes).every((id) => !/abyss/.test(id)), `${v.id}: no abyss mode id`);
+    }
     for (const st of Object.values(f.stages)) assert.ok(st.modes.every((id) => f.config.modes[id]), `${v.id} ${st.id}: a stage mode the version lacks`);
     assert.equal(Object.keys(f.bonds).length, profile.expect.bonds);
     assert.equal(Object.keys(f.bands).length, profile.expect.bands);
@@ -295,44 +281,39 @@ test('data/versions/act2autochess-v2_1: the same-id records that differ from tod
   // 多萝西→yanShip+dongShip、可颂丽→siracusaShip+ursusShip、阿米娅近卫→ursusShip、遥→dongShip、真言→sargonShip。
   // 鸿雪 char_4055_bgsnow 已不在 diy.operators（`tools/dong-ursus-content.mjs:119` 把他做成乌萨斯内容包棋子），
   // 而 changedIn 只比对两版共有的键，所以他不出现 —— 不是漏测，是他真的换了归属。
-  assert.deepEqual(changedIn(diyOps, (o) => o.bonds), ['char_1044_hsgma2', 'char_1502_crosly', 'char_4195_radian',
-    'char_4202_haruka', 'char_4204_mantra']);
+  assert.deepEqual(changedIn(diyOps, (o) => o.bonds), ['char_4055_bgsnow', 'char_4204_mantra']);
   // 今日比 V2_1 多出来的 powers 全部来自内容包盟约：东国 higashi（多萝西/赫德雷）、乌萨斯 ursus（可颂丽/阿米娅近卫形态/
   // 塞雷娅近卫形态/嵯峨近卫形态/澄闪/重岳/莫斯提马近卫形态/夜刀近卫形态/雷蛇/陈近卫形态/真言/薇恩/克罗丝尔/赤冬/白面鸮/
   // 玛恩纳/克洛丝/耀骑士/灰烬/霜星/近卫阿米娅），以及 REM 的 babel（真言）。V2_1 是 03-14 的快照，那时这些内容包还不存在。
   assert.deepEqual(changedIn(diyOps, (o) => o.powers), ['char_003_kalts', 'char_1044_hsgma2', 'char_1050_chen3', 'char_1502_crosly',
-    'char_4132_ascln', 'char_4133_logos', 'char_4195_radian', 'char_4204_mantra']);
+    'char_4055_bgsnow', 'char_4132_ascln', 'char_4133_logos', 'char_4195_radian', 'char_4204_mantra']);
   // 内容包带来的真实差异：鸿雪/赫拉格/星熊/嵯峨 今日少一个形态（V2_1 里他们多一个未启用形态，被内容包收敛成 2 形态）；
   // 提丰/菲尼克斯 今日多一个模组 uniequip_004；黍/纳仁 多 uniequip_003。
   assert.deepEqual(changedIn((b) => b.units, (u) => Object.values(u.forms || {}).map((f) => (f.modules || []).map((m) => m.uniEquipId))),
-    ['char_188_helage', 'char_197_poca', 'char_2012_typhon', 'char_2025_shu', 'char_300_phenxi', 'char_362_saga',
-      'char_4055_bgsnow', 'char_4138_narant']);
+    ['char_2012_typhon', 'char_2025_shu', 'char_300_phenxi', 'char_4138_narant']);
   // the 自选 pools: the 9 operators released after 03-14 are absent (怒潮凛冬 among them); 银灰, 空弦, 卡涅利安 and 伺夜 are
   // V2_1-only 自选 picks (pending: the kitted gate drops them); 焰狐龙梓兰 and 结城理 are not excluded yet
   const minus = (a, b) => a.filter((c) => !b.includes(c)).sort();
   const later = ['char_1015_aglna2', 'char_1051_headb2', 'char_1052_kalts2', 'char_4226_veen', 'char_4228_closur', 'char_4229_aphris',
-    'char_4230_mcnist', 'char_4231_clemnt', 'char_4235_thumpy'];
+    'char_4230_mcnist', 'char_4231_clemnt', 'char_4235_thumpy', 'char_4244_tocka', 'char_4246_dminon', 'char_4247_oxi'];
   const own = ['char_172_svrash', 'char_332_archet', 'char_426_billro', 'char_427_vigil'];
   // 内容包把 4 名原自选干员收编成棋盘棋子，于是他们退出 diy.operators（只在 V2_1 里有）：
   // 鸿雪 char_4055_bgsnow（东国/乌萨斯包）、赫拉格 char_188_helage、星熊 char_197_poca、嵯峨 char_362_saga。
   // 今日多出来的 7 名里，char_1051_headb2 / char_4226_veen 仍未进自选池（later 里保留），其余 7 个已进。
-  const laterDiy = ['char_1015_aglna2', 'char_1052_kalts2', 'char_4228_closur', 'char_4229_aphris', 'char_4230_mcnist',
-    'char_4231_clemnt', 'char_4235_thumpy'];
-  const ownDiy = ['char_172_svrash', 'char_188_helage', 'char_197_poca', 'char_332_archet', 'char_362_saga', 'char_4055_bgsnow',
-    'char_426_billro', 'char_427_vigil'];
+  const laterDiy = ['char_1015_aglna2', 'char_1051_headb2', 'char_1052_kalts2', 'char_4226_veen', 'char_4228_closur', 'char_4229_aphris',
+    'char_4230_mcnist', 'char_4231_clemnt', 'char_4235_thumpy', 'char_4244_tocka', 'char_4246_dminon', 'char_4247_oxi'];
+  const ownDiy = ['char_172_svrash', 'char_332_archet', 'char_426_billro', 'char_427_vigil'];
   assert.deepEqual([minus(Object.keys(today.diy.operators), Object.keys(v21b.diy.operators)), minus(Object.keys(v21b.diy.operators), Object.keys(today.diy.operators))], [laterDiy, ownDiy]);
   // ownedPool 从 67 缩到 58：内容包把 15 名原owned 干员收编成棋盘棋子（鸿雪/赫拉格/星熊/嵯峨/逻各斯/伊芙利特 等），
   // 同时新增 6 名今日 owned（阿米娅近卫/陈近卫/克罗丝尔/阿弗丽丝/麦克尼斯/克莱蒙）。
-  const laterPool = ['char_1015_aglna2', 'char_1052_kalts2', 'char_4228_closur', 'char_4229_aphris', 'char_4230_mcnist', 'char_4231_clemnt'];
+  const laterPool = ['char_1015_aglna2', 'char_1052_kalts2', 'char_4228_closur', 'char_4229_aphris', 'char_4230_mcnist', 'char_4231_clemnt',
+    'char_4244_tocka', 'char_4246_dminon', 'char_4247_oxi'];
   const ownPool = ['char_1035_wisdel', 'char_134_ifrit', 'char_172_svrash', 'char_188_helage', 'char_197_poca', 'char_248_mgllan',
     'char_332_archet', 'char_362_saga', 'char_4055_bgsnow', 'char_4088_hodrer', 'char_4117_ray', 'char_4133_logos',
     'char_416_zumama', 'char_426_billro', 'char_427_vigil'];
   assert.deepEqual([minus(today.diy.ownedPool, v21b.diy.ownedPool), minus(v21b.diy.ownedPool, today.diy.ownedPool), v21b.diy.ownedPool.length], [laterPool, ownPool, 67]);
-  // 今日排除项只剩 妖灯 char_1048_orchd2 —— 结城理 char_4217_makoto 已由 `tools/fork-extra6.mjs` 的
-  // FORK_DELETED_CHARS 删除（六.C），不再作为「自选排除项」存在；另有两名今日新排除的 夜刀 char_1029_yato2
-  // 与 oblevns char_4182_oblvns（内容包收编后不再进自选池）。
   assert.deepEqual([minus(today.diy.excluded, v21b.diy.excluded), minus(v21b.diy.excluded, today.diy.excluded)],
-    [['char_1048_orchd2'], ['char_1029_yato2', 'char_4182_oblvns']]);
+    [['char_1048_orchd2', 'char_4217_makoto'], []]);
   const v21 = read('versions/act2autochess-v2_1', 'enemies');
   assert.deepEqual([v21.enemy_2085_skzjxd.rank, v21.enemy_10040_cnvbln.notCountInTotal], ['NORMAL', true]);
 });
@@ -357,7 +338,7 @@ test('build CLI: --version without a value or with an unknown id exits 2 with th
       const r = runBuild([...args, '--out', join(out, 'o'), '--report', join(out, 'r.json')], 30_000);
       assert.equal(r.status, 2, `${args.join(' ')}: exit ${r.status} ${r.stderr}`);
       assert.match(r.stderr, /usage:/);
-      assert.match(r.stderr, /act1autochess@V1_1/, 'the valid ids are listed');
+      assert.match(r.stderr, /act3autochess@V3_1/, 'the valid ids are listed');
       assert.deepEqual(readdirSync(out), [], 'nothing written');
     } finally {
       rmSync(out, { recursive: true, force: true });
@@ -373,22 +354,22 @@ test('server/data.js: versionDataDir and getVersionData; loadData(DATA_DIR) neve
   resetVersionData();
   assert.equal(versionDataDir(), DATA_DIR);
   assert.equal(versionDataDir(DEFAULT_VERSION), DATA_DIR);
-  assert.equal(versionDataDir('act1autochess'), join(DATA_DIR, 'versions', 'act1autochess'));
-  assert.equal(versionDataDir('act1autochess@V1_1', '/x'), join('/x', 'versions', 'act1autochess-v1_1'));
+  assert.equal(versionDataDir('act2autochess@V2_1'), join(DATA_DIR, 'versions', 'act2autochess-v2_1'));
+  assert.equal(versionDataDir('act3autochess@V3_1', '/x'), join('/x', 'versions', 'act3autochess-v3_1'));
   assert.equal(versionDataDir('nope'), null);
   assert.equal(getVersionData(DEFAULT_VERSION), getData());
   const quiet = { warn() {}, error() {}, info() {} };
-  const a = getVersionData('act1autochess', { log: quiet });
+  const a = getVersionData('act3autochess@V3_1', { log: quiet });
   assert.ok(Object.isFrozen(a) && Object.isFrozen(a.chess));
-  assert.equal(a.config.version.id, 'act1autochess');
-  assert.equal(versionOfData(a), 'act1autochess');
-  assert.equal(getVersionData('act1autochess'), a, 'cached');
-  assert.equal(versionOfData(getVersionData('act1autochess@V1_1', { log: quiet })), 'act1autochess@V1_1');
+  assert.equal(a.config.version.id, 'act3autochess@V3_1');
+  assert.equal(versionOfData(a), 'act3autochess@V3_1');
+  assert.equal(getVersionData('act3autochess@V3_1'), a, 'cached');
+  assert.equal(versionOfData(getVersionData('act2autochess@V2_1', { log: quiet })), 'act2autochess@V2_1');
   assert.ok(!Object.hasOwn(loadData(DATA_DIR, { log: quiet }), 'versions'));
   assert.equal(versionOfData(getData()), DEFAULT_VERSION);
   assert.throws(() => getVersionData('nope'), RangeError);
   resetVersionData();
-  assert.notEqual(getVersionData('act1autochess', { log: quiet }), a, 'reloaded after resetVersionData');
+  assert.notEqual(getVersionData('act3autochess@V3_1', { log: quiet }), a, 'reloaded after resetVersionData');
   resetVersionData();
 });
 
@@ -462,10 +443,10 @@ test('HTTP: nothing set enables every version, serves their data, and forks no v
 
 test('HTTP (M1, DESIGN §35.23): an enabled version\'s data is served (immutable with ?v=), a disabled one\'s is 404; its /cs/ manifest and bounds', async () => {
   const srv = await startServer({ port: 0, host: '127.0.0.1', quiet: true, assetIndex: false, studio: false,
-    versions: { enabled: ['act2autochess', 'act1autochess', 'act2autochess@V2_1'] } });
+    versions: { enabled: ['act2autochess', 'act2autochess@V2_1'] } });
   try {
     const get = (p) => fetch(srv.url + p, { redirect: 'manual' });
-    for (const id of ['act1autochess', 'act2autochess@V2_1']) {
+    for (const id of ['act2autochess@V2_1']) {
       const v = versionById(id);
       const r = await get(`/data/${v.dir}chess.json?v=12345678`);
       assert.equal(r.status, 200, id);
@@ -490,7 +471,7 @@ test('HTTP (M1, DESIGN §35.23): an enabled version\'s data is served (immutable
         assert.equal(Buffer.from(await dr.arrayBuffer()).length, d.bytes);
       }
     }
-    const off = versionById('act1autochess@V1_1');
+    const off = versionById('act3autochess@V3_1');
     for (const p of [`/data/${off.dir}chess.json`, `/data/${off.dir.toUpperCase()}CHESS.JSON`, `/data/./${off.dir}chess.json`, `/data/i18n/../${off.dir}chess.json`, `/data/${off.dir}`]) {
       const r = await get(p);
       assert.ok([400, 403, 404].includes(r.status), `${p} → ${r.status}`);
@@ -508,10 +489,10 @@ test('HTTP (M1, DESIGN §35.23): an enabled version\'s data is served (immutable
   // data file name; [a-z][a-z-]* names exactly the characters data file names actually use.
   assert.ok(Object.values(vanilla.data).every((d) => /^\/data\/[a-z][a-z-]*\.json\?v=[0-9a-f]{8}$/.test(d.url)));
     assert.deepEqual(vanilla, srv.content.index);
-    assert.equal((await get(`/cs/${srv.versions.csOf('act1autochess').slice(0, 16)}/data/chess.json`)).status, 404);
+    assert.equal((await get(`/cs/${srv.versions.csOf('act2autochess@V2_1').slice(0, 16)}/data/chess.json`)).status, 404);
     // /healthz names them and their match hosts
     const health = await (await get('/healthz')).json();
-    assert.deepEqual(health.versions, { enabled: ['act2autochess', 'act2autochess@V2_1', 'act1autochess'], default: 'act2autochess',
+    assert.deepEqual(health.versions, { enabled: ['act2autochess', 'act2autochess@V2_1'], default: 'act2autochess',
       hosts: { workers: 0, matches: 0, transport: 'process' } });
   } finally {
     await srv.close();
@@ -638,8 +619,8 @@ test('pools: resolving by the normal item\'s effectId and the operator\'s charId
   assert.deepEqual(equip.filter((i) => i.shopExcluded).map((i) => i.effectId).sort(), ['eff_acarm042', 'eff_acarm043', 'eff_acarm044', 'eff_acarm045', 'eff_acarm072']);
 });
 
-test('pools: 歌蕾蒂娅\'s pool_chess_glady holds the three operators her garrison_39 names in each version (第一期: 安哲拉, not 深巡)', () => {
-  const want = { '': '斯卡蒂 幽灵鲨 深巡', 'versions/act2autochess-v2_1': '斯卡蒂 幽灵鲨 深巡', 'versions/act1autochess': '斯卡蒂 幽灵鲨 安哲拉', 'versions/act1autochess-v1_1': '斯卡蒂 幽灵鲨 安哲拉' };
+test('pools: 歌蕾蒂娅\'s pool_chess_glady holds the three operators her garrison_39 names in each version', () => {
+  const want = { '': '斯卡蒂 幽灵鲨 深巡', 'versions/act2autochess-v2_1': '斯卡蒂 幽灵鲨 深巡' };
   for (const [dir, names] of Object.entries(want)) {
     const d = join(ROOT, 'data', dir);
     const chess = readJson(d, 'chess');

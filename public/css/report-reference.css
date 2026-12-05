@@ -116,8 +116,8 @@
 .sw.sw--progressive .sw-hero__box.is-glyph .sw-hero__img>img { filter:brightness(0) invert(1); }
 .sw.sw--progressive .sw-disc { background:url('/assets/ui/native-reports/img_bond_item_bkg.png') center/contain no-repeat; }
 .sw.sw--progressive .sw-disc img { filter:brightness(0); }
-.sw.sw--progressive .sw-tile.is-on { outline:0;box-shadow:none; }
-.sw.sw--progressive .sw-tile.is-on::after { display:block;inset:0;background:url('/assets/ui/native-reports/img_item_bkg_selected.png') center/100% 100% no-repeat;pointer-events:none; }
+.sw.sw--progressive .sw-tile.is-on { outline:0;box-shadow:inset 0 0 0 1px rgba(255, 255, 255, .45); }
+.sw.sw--progressive .sw-tile.is-on::after { display:none; }
 .sw.sw--progressive .sw-tab__icon { display:inline-block;width:26px;height:26px;flex:none;background-position:center;background-repeat:no-repeat;background-size:contain;filter:brightness(0); }
 .sw.sw--progressive .sw-tab__icon>* { visibility:hidden; }
 .sw.sw--progressive .sw-tab.is-on .sw-tab__icon { filter:brightness(0) invert(1); }

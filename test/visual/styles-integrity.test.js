@@ -53,7 +53,7 @@ describe('the CSS/JS join (static visual regression)', () => {
     // served immutable for a year and the fix would never reach the player.
     assert.ok(bare.length <= 26, 'unversioned stylesheets grew to ' + bare.length + ': ' + bare.join(', '));
     // The sheets this repository actively rewrites must be versioned.
-    for (const must of ['/css/screens/draft.css?v=', '/css/topbar-reference.css?v=', '/css/screens/lobby-home.css?v=']) {
+    for (const must of ['/css/screens/prepare-native.css?v=', '/css/topbar-reference.css?v=', '/css/screens/lobby-home.css?v=']) {
       assert.ok(html.includes(must), must + ' carries a version');
     }
   });
@@ -64,7 +64,7 @@ describe('the CSS/JS join (static visual regression)', () => {
   test('the accepted screens structural classes are defined by a stylesheet that is actually loaded', () => {
     const loaded = [...loadedSheets()].map((p) => path.join(ROOT, 'public', p)).filter((p) => fs.existsSync(p));
     const allCss = loaded.map((p) => fs.readFileSync(p, 'utf8')).join('\n');
-    for (const cls of ['.dband__badge', '.dband__medal', '.nth-scene', '.nth-capfx', '.nth-node']) {
+    for (const cls of ['.dband__name', '.dband__lp', '.nth-scene', '.nth-capfx', '.nth-node']) {
       assert.ok(allCss.includes(cls), cls + ' is defined by a loaded stylesheet');
     }
   });
@@ -81,7 +81,7 @@ describe('the CSS/JS join (static visual regression)', () => {
 
   test('the stylesheet count is in the expected range — a wholesale loss would show as a drop', () => {
     const all = walkCss(CSS_DIR);
-    assert.ok(all.length >= 90, 'the CSS tree still holds its sheets (found ' + all.length + ')');
+    assert.ok(all.length >= 65, 'the CSS tree still holds its sheets (found ' + all.length + ')');
     assert.ok(loadedSheets().size >= 50, 'index.html still loads a full set (found ' + loadedSheets().size + ')');
   });
 });

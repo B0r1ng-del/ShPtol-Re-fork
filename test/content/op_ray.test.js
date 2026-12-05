@@ -89,7 +89,7 @@ test('莱伊 in every 自选 form: her kit (all three skills authored), the form
   assert.deepEqual(formOf(6, true).skills.map((s) => s.trigger.rule), ['DEFAULT', 'DEFAULT', 'ACTIVE_RANGE']);
   assert.deepEqual([modOf(5, HX).attr, modOf(6, HX).attr, modOf(5, HY).attr, modOf(6, HY).attr],
     [{ maxHp: 150, atk: 50, def: 15 }, { maxHp: 200, atk: 70, def: 25 }, { maxHp: 100, atk: 60, aspd: 5 }, { maxHp: 200, atk: 75, aspd: 7 }]);
-  assert.equal(shippedPool.includes(RAY), false, 'the shipped pool does not offer him (he is a chess piece)');
+  assert.equal(shippedPool.includes(RAY), false, 'fork backups.json omits from ownedPool');
   const data = diyPoolSource(RAY, { bonds: ['emptyShip'] });
   assert.ok(KITTED_CHARS.includes(RAY) && [5, 6].every((t) => diyPool(t, { data, kitted: KITTED_CHARS }).includes(RAY)));
   assert.equal(validateDiyPicks({ [SLOT[5]]: { charId: RAY, skillIndex: 1, uniEquipId: HX } }, { data, kitted: KITTED_CHARS }).ok, true);

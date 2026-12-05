@@ -1,0 +1,113 @@
+/* Original battle HUD proportions, with the remake's extra controls kept in separate bands. */
+.gm__corner{display:flex!important;flex-wrap:nowrap!important;width:auto!important;gap:.1rem;align-items:center}
+.gm__corner .fsbtn{position:relative!important;inset:auto!important;transform:none!important;margin:0!important}
+.gm__aux-tools{position:absolute;left:.26rem;bottom:1.02rem;display:flex;gap:.08rem;pointer-events:auto;z-index:4}
+.gm__aux-tools:empty{display:none}
+.gtop{grid-template-columns:minmax(1.45rem,1fr) minmax(0,auto) minmax(2rem,1fr);gap:.18rem}
+.gtop__center{height:.62rem;padding:0 .12rem;gap:.14rem;background:transparent;border:0;box-shadow:none;min-width:0}
+.gtop__meter{display:flex;align-items:center;gap:.14rem;position:relative;isolation:isolate;padding:0 .15rem;height:.54rem}
+.gtop__meter::before{content:'';position:absolute;inset:0 -.04rem;z-index:-1;border-top:1px solid #9ca7a279;border-bottom:1px solid #9ca7a279;background:repeating-linear-gradient(90deg,transparent 0 8px,#a3b0aa19 9px 10px),linear-gradient(#111b18bd,#17231ce8);box-shadow:0 3px 0 #10191599}
+.roundbox{gap:.1rem;padding-right:.05rem;min-width:.85rem}
+.roundbox__label{font-size:.14rem;color:#e0e5e1}
+.roundbox__num{min-width:.42rem;height:.3rem;font-size:.25rem;background:#ccd6d1;clip-path:none;padding:0 .08rem}
+.capsule{height:.46rem;min-width:1.76rem;border-radius:0;clip-path:polygon(7% 0,93% 0,100% 24%,100% 76%,93% 100%,7% 100%,0 76%,0 24%);border:0;padding:0 .16rem;background:linear-gradient(100deg,#1b5143ef,#0a211bdd);outline:1px solid var(--cap);box-shadow:inset 0 0 0 2px #458d7a,inset 0 0 .1rem #41d8b44d}
+.capsule__label{font-size:.19rem;letter-spacing:.06em}
+.capsule__icon{width:.3rem;height:.3rem}
+.capsule--combat,.capsule--boss{background:linear-gradient(100deg,#62461edb,#2e1f13dd);box-shadow:inset 0 0 0 2px #bd8f43,inset 0 0 .12rem #ffab3d66}
+.capsule--boss{min-width:2.9rem}
+.gtop__right{gap:.06rem;min-width:0}
+.gtop__clock{justify-content:flex-end;flex-wrap:wrap;max-width:2.6rem}
+.readybtn{background:#3ad7b4e6;color:#082b23;border:1px solid #80f2d8;min-height:.43rem;height:.43rem;box-shadow:0 0 .1rem #0c342a88}
+.readybtn__box{border-color:#123f33;color:#0b3128;background:transparent}
+.readybtn__key{color:#164f40}
+.gtop__rules{max-width:1.6rem}
+/* Native shop: glass cards, cyan geometry, gold price markers and a compact funds capsule. */
+.shopbar{max-width:calc(100% - .25rem);animation:battle-shop-in 320ms ease-out both!important}
+.shopbar__row{max-width:100%;background:#0c24208a;border:1px solid #5187799c;padding:.05rem;gap:.06rem;box-shadow:0 0 .1rem #0d3d33}
+.shopbar__cards{gap:.06rem;animation:battle-cards-in 300ms ease-out both!important;min-width:0}
+.scard{background:#10201e96;border-color:#7da79b9c;box-shadow:inset 0 0 0 2px #08161275}
+.scard__bg{background:linear-gradient(135deg,#9aaca326,#121a1770)}
+.scard__art{top:0;right:0;width:100%;height:1.7rem;object-fit:cover;object-position:center 15%;opacity:.98}
+.scard__body{background:linear-gradient(0deg,#1b2925ed 65%,transparent);gap:.045rem}
+.scard__name{font-size:.18rem;line-height:1.15}
+.scard__water{opacity:.18;top:.4rem}
+.scard__left{font-size:.11rem;background:#0c1713c4}
+.scard.is-armed{box-shadow:inset 0 0 0 2px #57ebc7,0 0 .16rem #3bdbb670}
+/* .lvcard / .lvcard.is-disabled / .lvcard__frame: hand-drawn plate removed — the original prefab paints it */
+.lvcard__label{font-size:.19rem}
+.toolbtn{border-radius:0;height:.45rem;min-width:1.28rem;justify-content:center;box-shadow:0 2px 4px #0005}
+.toolbtn--ice{background:#72cbe3e6;color:#113a4e;border-color:#b1edf8}
+.toolbtn--amber{background:#e7ac27ef;color:#342b0b;border-color:#fff0a0}
+.toolbtn--ice kbd,.toolbtn--amber kbd{color:inherit;opacity:.7}
+.funds{position:relative;overflow:hidden;background:linear-gradient(#103b35c9,#10221bb8);border:1px solid #46ccac;isolation:isolate}
+.funds__hex{z-index:2;width:1rem;height:.38rem;min-height:0;clip-path:polygon(10% 0,90% 0,100% 50%,90% 100%,10% 100%,0 50%);border:0;background:#07140fed;display:flex;align-items:center;justify-content:center;gap:.08rem;margin-top:.04rem;box-shadow:inset 0 0 0 2px #b68d2e}
+.funds__hex .funds__coin{width:.23rem;height:.23rem}
+.funds__num{font-size:.27rem;color:#f4c636}
+.funds__label{z-index:2;font-size:.13rem;line-height:1.5}
+.funds__collapse,.funds__pool{position:relative;z-index:2;background:#0a231dd9}
+.funds__collapse{margin-top:auto!important;color:#7ef0d2;border-color:#3c8370}
+.procurement-assistant{display:block;position:absolute;left:0;right:0;bottom:.34rem;height:1.35rem;z-index:0;pointer-events:none;overflow:hidden}
+.procurement-assistant canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+.procurement-assistant.is-busy{filter:brightness(1.25);transition:filter .15s}
+.shopbar-tab{position:absolute;right:.26rem;bottom:.2rem;isolation:isolate;min-width:1.8rem;background:#153c31dd;border:1px solid #6ddbbd}
+.shopbar-tab .procurement-assistant{left:auto;right:0;width:.7rem;height:.7rem;bottom:0;opacity:.65}
+.shopbar-tab__funds,.shopbar-tab__btn{position:relative;z-index:1}
+@keyframes battle-shop-in{from{opacity:0;transform:translateY(.2rem)}to{opacity:1;transform:none}}
+@keyframes battle-cards-in{from{opacity:.3;transform:translateY(.1rem)}to{opacity:1;transform:none}}
+@media(max-width:1000px){
+ .gtop{grid-template-columns:1.25rem minmax(0,1fr) 1.8rem;gap:.06rem;padding:.15rem .18rem}
+ .gtop__center{justify-content:center;gap:.05rem;padding:0}
+ .gtop__meter{gap:.06rem;padding:0 .06rem}
+ .capsule{min-width:1.45rem;padding:0 .08rem}.capsule__label{font-size:.17rem}
+ .capsule--boss{min-width:2rem}.roundbox{min-width:.65rem}
+ .gtop__right .readybtn{min-width:1.65rem}
+ .gm__aux-tools{bottom:1.15rem}
+ .shopbar__row{gap:.04rem}.shopbar__cards{gap:.04rem}
+ .gm .scard{width:1.4rem;min-width:0}.gm .lvcard{width:1.05rem;min-width:0}.gm .funds{width:1.1rem;min-width:0}
+}
+@media(max-width:700px){
+ .gtop{grid-template-columns:1.1rem minmax(0,1fr) 1.5rem}.gtop__meta .diff,.gtop__rules{display:none}
+ .gtop__center{gap:.04rem}.gtop__check .gtop__iconbtn,.gtop__check .enemybtn{min-width:0;width:.44rem!important;height:.36rem!important}
+ .gtop__meter{gap:.03rem;padding:0}.capsule{min-width:1.2rem}.capsule__label{font-size:.15rem}.capsule__icon{width:.23rem}
+ .capsule--boss{min-width:1.7rem}.roundbox{min-width:.55rem}.roundbox__label{font-size:.11rem}.roundbox__num{font-size:.21rem;min-width:.32rem;padding:0 .04rem}
+ .gtop__right .readybtn{min-width:1.4rem;font-size:.16rem}.gtop__clock{max-width:1.55rem;gap:.03rem}
+ .gm .shopbar{right:.1rem;max-width:calc(100% - .2rem)}.gm .shopbar .scard{width:1.25rem}.gm .shopbar .lvcard{width:.85rem}.gm .shopbar .funds{width:1rem}
+ .gm__corner{gap:.08rem}.gm__aux-tools{left:.16rem;bottom:1.15rem}
+}
+/* Follow-up: readable shopkeeper facing the field, with controls below rather than over the face. */
+.gtop__meter,.gtop__center--boss .gtop__meter{min-width:0}
+.shopbar .funds{width:1.65rem;justify-content:flex-start;padding-bottom:.42rem}
+.shopbar .funds .procurement-assistant{bottom:.35rem;height:1.48rem;left:-.08rem;right:-.08rem}
+.shopbar .funds__pool{position:absolute;left:.04rem;bottom:.05rem;margin:0!important;max-width:.77rem}
+.shopbar .funds__collapse{position:absolute;right:.04rem;bottom:.05rem;margin:0!important;max-width:.77rem;padding:.03rem .05rem}
+.shopbar .funds__pool .btn{padding:.03rem .05rem;font-size:.12rem;min-height:.24rem}
+.shopbar-tab{max-width:calc(100% - .4rem);width:max-content;height:auto}
+/* The native round-start character is articulated: head, body, book and hand have separate clocks. */
+.round-intro__figure .round-robot__body{transform-origin:88px 143px;animation:round-robot-body 700ms ease-in-out infinite!important}
+.round-intro__figure .round-robot__head{transform-origin:87px 91px;animation:round-robot-head 1400ms ease-in-out infinite!important}
+.round-intro__figure .round-robot__book{transform-origin:58px 105px;animation:round-robot-book 1000ms ease-in-out infinite!important}
+.round-intro__figure .round-robot__hand{transform-origin:125px 100px;animation:round-robot-hand 800ms ease-in-out infinite!important}
+.round-intro__round i{animation:round-pointer 700ms ease-in-out infinite!important}
+.round-intro__gain img{animation:round-funds-glint 700ms 850ms ease-in-out infinite!important}
+.unite-intro__faces img,.unite-intro__top-icons img{transform-origin:50% 90%;animation:unite-person-hop 760ms ease-in-out infinite!important}
+.unite-intro__faces img+img,.unite-intro__top-icons img+img{animation:unite-person-worry 900ms 180ms ease-in-out infinite!important}
+.unite-intro__arrows i{animation:unite-arrow-flow 850ms ease-in-out infinite!important}
+.unite-intro__arrows i+i{animation-delay:180ms!important}
+@keyframes round-robot-body{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.94)}}
+@keyframes round-robot-head{0%,100%{transform:translateY(0) rotate(-3deg)}40%{transform:translateY(-4px) rotate(3deg)}70%{transform:translateY(1px) rotate(0)}}
+@keyframes round-robot-book{0%,100%{transform:rotate(-5deg) translateY(0)}50%{transform:rotate(6deg) translateY(-3px)}}
+@keyframes round-robot-hand{0%,100%{transform:rotate(0)}45%{transform:rotate(-22deg)}65%{transform:rotate(-8deg)}}
+@keyframes round-pointer{0%,100%{opacity:.4;transform:translateX(-2px)}50%{opacity:1;transform:translateX(2px)}}
+@keyframes round-funds-glint{0%,100%{transform:scale(1);filter:brightness(1)}50%{transform:scale(1.12);filter:brightness(1.5)}}
+@keyframes unite-person-hop{0%,100%{transform:translateY(0) rotate(-4deg)}35%{transform:translateY(-5px) rotate(5deg)}70%{transform:translateY(0) scaleY(.95)}}
+@keyframes unite-person-worry{0%,100%{transform:translateY(0) rotate(3deg)}35%{transform:translateY(-3px) rotate(-6deg)}70%{transform:translateY(1px) rotate(4deg)}}
+@keyframes unite-arrow-flow{0%{opacity:.3;transform:translateX(-4px);filter:brightness(.8)}50%{opacity:1;transform:translateX(2px);filter:brightness(1.35)}100%{opacity:.3;transform:translateX(4px);filter:brightness(.8)}}
+@media(max-width:1000px){.gm .shopbar .funds{width:1.45rem}.shopbar .funds .procurement-assistant{height:1.5rem}.shopbar .funds__pool{max-width:.65rem}.shopbar .funds__collapse{max-width:.68rem}}
+@media(max-width:700px){
+ .gtop{grid-template-columns:1.1rem minmax(0,1fr) 94px}
+ .gtop__right .readybtn{min-width:90px;width:auto;font-size:11px;gap:4px;padding:4px 7px;height:28px}
+ .gtop__right .readybtn__label{white-space:nowrap}.gtop__right .readybtn__box{width:16px;height:16px;flex:none}.gtop__right .readybtn__key{display:none}
+ .gm .shopbar .funds{width:1.35rem}.shopbar .funds .procurement-assistant{height:1.5rem}
+ .shopbar .funds__pool{max-width:.56rem}.shopbar .funds__collapse{max-width:.65rem;font-size:.13rem}
+ .shopbar-tab{right:.1rem;bottom:.2rem}
+}

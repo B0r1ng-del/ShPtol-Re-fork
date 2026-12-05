@@ -994,6 +994,7 @@ for (const botRehearsal of [0, 1]) test(`sliced bot prep and a server-run battle
       if (ps && !ps.left) {
         if (m.phase === 'INFO_CHECK' && !ps.infoReady) m.handle('p_0', { t: 'g.infoReady' });
         else if (m.phase === 'BAND_DRAFT' && m.draftTurn() === 'p_0') m.handle('p_0', { t: 'g.band', bandId: 'band_bldsk' });
+        else if (m.phase === 'CUSTOM_CHECK' && !ps.diyReady) m.handle('p_0', { t: 'g.diyBring', slots: [] });
       }
       if (pred()) return true;
       if (!scheduler.runNext()) return !!pred();

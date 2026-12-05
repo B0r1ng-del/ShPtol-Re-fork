@@ -1555,8 +1555,8 @@ test('P3 圣杯分担 — 分担 5%→15%，倒下后周围地面敌人 +20%/6s'
   const p3 = probe({ P3: { share: 3, vuln: 0.2, dur: 6, radius: 1.7 } });
   assert.equal(base.share, 0.05, '基准分担 5%');
   assert.ok(Math.abs(p3.share - 0.15) < 1e-9, 'P3 分担 15%');
-  assert.equal(base.toChalice, 50, '基准：1000 的 5% 到圣杯');
-  assert.equal(p3.toChalice, 150, 'P3：1000 的 15% 到圣杯');
+  assert.equal(base.toChalice, 950, '基准：地面敌人保留 5%，1000 的 95% 到圣杯');
+  assert.equal(p3.toChalice, 850, 'P3：地面敌人保留 15%，1000 的 85% 到圣杯');
   assert.equal(base.hasBuff, false, '无契约时圣杯倒下不加伤');
   assert.equal(p3.hasBuff, true, 'P3：圣杯倒下，周围地面敌人挂上 crisis:P3');
 });

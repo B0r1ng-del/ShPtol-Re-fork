@@ -156,10 +156,9 @@ describe('8: the detail card never covers the selected unit\'s underframe', () =
     assert.match(app, /const onTapTarget = \(\) => \{\};/, 'a no-op: the press itself stays with the pointer events');
   });
 
-  test('underframeRect covers the diamond and its buttons', () => {
+  test('underframeRect covers the selection menu and its buttons', () => {
     const r = underframeRect({ x: 500, y: 600, s: 100 }, 100);
-    assert.ok(r.left <= 500 - 105 && r.right >= 500 + 105 && r.bottom === 600 + 105);
-    assert.ok(r.top < 600 - 105, 'buttons above the diamond');
+    assert.ok(r.left < 500 && r.right > 500 && r.top < 600 && r.bottom > 600);
     assert.equal(underframeRect(null, 100), null);
   });
 

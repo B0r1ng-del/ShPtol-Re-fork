@@ -106,7 +106,7 @@ test('麦哲伦\'s skills in every form: the data\'s SP (time SP, spCost, initSp
 });
 
 test('a 自选 pick: 麦哲伦 is offered at tiers 5 and 6 (she has a kit) and a roster with her passes validateDiyPicks with either module', () => {
-  assert.equal(shippedPool.includes(MG), false, 'the shipped pool does not offer him (he is a chess piece)');
+  assert.equal(shippedPool.includes(MG), false, 'fork backups.json omits from ownedPool');
   const data = diyPoolSource(MG, { bonds: ['emptyShip'] });
   assert.ok(KITTED_CHARS.includes(MG));
   for (const t of [5, 6]) assert.ok(diyPool(t, { data, kitted: KITTED_CHARS }).includes(MG), `tier ${t}`);

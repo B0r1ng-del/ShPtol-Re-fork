@@ -23,9 +23,8 @@
 // field, uncapped and live — falling as the helpers kill them, rising when one splits or summons (the local 联防
 // replica's runner state().uniteLeft, else m.public players[].uniteLeft); the LP tower marks lp with −min(lpCapPerRound, N).
 // The same MissTag sits in the leakers' team rows (ui/teamPanel.js), its tooltip naming the teammate there (missTip).
-// Phase changes play a short scene over the capsule (capsuleFxKind: kettles at 回合开始, the robot meeting the enemy at
-// 作战 / 联防) with the official hudPanel/trans_* sprites, as the event's top bar does (video 7:55–8:41); [ASSUMED] the
-// placement, sizes and timings, estimated frame by frame from that footage.
+// ★ 第 181 轮：胶囊上的旧阶段交接过场（capsuleFxKind / CapsuleScene：水壶、机器人交战）已整段删除。
+//   交接提示现在统一由 ui/matchPopups.js 的官方拼装板承担；胶囊本身的四态内容由 CapsuleFourState 常驻渲染。
 // 准备就绪 is refused while the temp overflow row (临时整备区) holds pieces: the reason shows under the button
 // (user playtest #3 item 3; the row's own label is ui/underframe.js TempRowNotice).
 
@@ -46,6 +45,7 @@ import { UnofficialMark, ruleLine } from './pluginTag.js';
 import { modComponent } from './modComponents.js';
 // 第 28 轮 · 顶栏原生 packet 渲染（可开关，默认关闭 → 走原 DOM 实现，作为回退）
 import { NativeTopBar, loadPacket, hudStatus, installTopBarFont } from './adapters/nativeTopBar.js';
+import { NativePrepReady } from './nativeAutocheUi.js';
 import { buildDataPatches } from './adapters/nativeTopBarBindings.js';
 import { TestMark } from './testConsole.js';
 // 第 105 轮 · 胶囊四态（原版节点树 + 曲线动画；?capsule4=0 退回旧 CSS 过场）
@@ -258,100 +258,6 @@ export function PhaseCapsule({ pub, hud, miss = null, width = null }) {
   </div>`;
 }
 
-/**
- * The phase capsule's motion when the phase changes (the event's top bar, video 7:55–7:58 and 8:32–8:41), drawn with the
- * official hudPanel/trans_* sprites:
- *   wait   回合开始 — three kettles (trans_cup) drop in one by one and bob; the capsule's words wait under them;
- *   rest   休整期 / 机变 right after it — the kettles fly up, the icon rises from below, the words slide out beside it;
- *   clash  作战 — the robot with its sword (trans_batte1 / 2) drops in, the enemy (trans_worm1) hops in from the right;
- *          where they meet the two crossed swords flash up, 开始作战 slides out of them, then the kills counter rises in;
- *   unite  联防 — the same in orange (trans_coop1 / 2) with two enemies (trans_worm2); the robot turns into the two 联防
- *          faces (trans_coop4 / 3) before the swords, 联防开始;
- *   enter  any other phase — the capsule's content rises in.
- * null: nothing (no phase, the result). [ASSUMED] rest after 回合开始 only: the footage shows that one step briefly.
- * @param {string|null|undefined} phase @param {string|null|undefined} prev the phase before it
- * @returns {'wait'|'rest'|'clash'|'unite'|'enter'|null}
- */
-export function capsuleFxKind(phase, prev) {
-  if (!phase || phase === PHASE.RESULT) return null;
-  if (phase === PHASE.ROUND_START) return 'wait';
-  if (phase === PHASE.COMBAT) return 'clash';
-  if (phase === PHASE.UNITE) return 'unite';
-  if (prev === PHASE.ROUND_START && (phase === PHASE.PREP || phase === PHASE.SP_DRAFT)) return 'rest';
-  return 'enter';
-}
-
-const CAP_ART = ['cup', 'batte1', 'batte2', 'coop1', 'coop2', 'coop3', 'coop4', 'worm1', 'worm2'].map((n) => `hudPanel/trans_${n}`);
-
-/** Whether every scene sprite has loaded (preloadCapsuleArt): null = not fetched yet, false = missing or still loading. */
-let capsuleArt = null;
-
-/**
- * Fetch the scenes' sprites when the match screen opens (TopBar, once per page): a scene lasts 2–3 s, too short to wait
- * for its images the first time. The scenes play only once all of them have loaded — without the art pack every phase
- * change only rises in (no drawn stand-ins).
- */
-function preloadCapsuleArt() {
-  if (capsuleArt !== null || typeof Image !== 'function') return;
-  capsuleArt = false;
-  const assets = data.get('assets');
-  const urls = CAP_ART.map((k) => uiUrl(assets, k));
-  if (!urls.every(Boolean)) return;
-  let left = urls.length;
-  for (const src of urls) {
-    const img = new Image();
-    img.onload = () => { left -= 1; if (left === 0) capsuleArt = true; };
-    img.onerror = () => { left = -1; };
-    img.src = src;
-  }
-}
-
-/**
- * Which capsule scene to play: a new one at every phase (or round) change; nothing on the first render (a reload or a
- * late join lands mid-phase) or with reduced motion. `seq` re-keys the capsule so its CSS motion restarts.
- * `held`: the HUD is hidden under 协议启动！ (screens/game.js hudIn 'wait') — a change meanwhile waits and plays when the
- * HUD comes in, so the first round's 回合开始 kettles are seen even when 协议启动！ outlasts the start of 回合开始.
- * @param {string|undefined} phase @param {number|undefined} round @param {boolean} [held]
- */
-function useCapsuleFx(phase, round, held = false) {
-  const ref = useRef({ key: null, phase: null, kind: null, seq: 0 });
-  const s = ref.current;
-  const key = `${phase}:${round}`;
-  if (s.key !== key && !(held && s.key !== null)) {
-    const kind = s.key === null || reducedMotion() ? null : capsuleFxKind(phase, s.phase);
-    s.kind = kind && kind !== 'enter' && capsuleArt !== true ? 'enter' : kind;
-    s.key = key;
-    s.phase = phase;
-    s.seq += 1;
-  }
-  return s;
-}
-
-const trans = (n, cls) => html`<${Sprite} k=${`hudPanel/trans_${n}`} class=${cls} />`;
-
-/** The scene over the capsule (official sprites); the capsule's own content waits under it (css/screens/game.css). */
-function CapsuleScene({ kind }) {
-  if (kind === 'wait' || kind === 'rest') {
-    return html`<span class=${`capfx capfx--${kind}`} aria-hidden="true">
-      ${[0, 1, 2].map((i) => html`<span key=${i} class="capfx__k" style=${`--i:${i}`}>${trans('cup')}</span>`)}
-    </span>`;
-  }
-  const unite = kind === 'unite';
-  const c = unite ? 'coop' : 'batte';
-  return html`<span class=${`capfx capfx--${kind}`} aria-hidden="true">
-    <span class="capfx__meet">
-      <span class="capfx__us">
-        <span class="capfx__bot">${trans(`${c}2`, 'capfx__sword')}${trans(`${c}1`, 'capfx__body')}</span>
-        ${unite ? html`<span class="capfx__faces">${trans('coop4', 'capfx__face')}${trans('coop3', 'capfx__face')}</span>` : null}
-      </span>
-      <span class="capfx__foe">${trans(unite ? 'worm2' : 'worm1')}</span>
-    </span>
-    <span class="capfx__clash">
-      <span class="capfx__swords">${trans(`${c}2`, 'capfx__x')}${trans(`${c}2`, 'capfx__x capfx__x--flip')}</span>
-      <b class="capfx__word">${unite ? t('联防开始') : t('开始作战')}</b>
-    </span>
-  </span>`;
-}
 
 /**
  * Tooltip of a MissTag: the own tag speaks to the player ("你漏过的…"), a teammate's row names that teammate (the viewer
@@ -514,10 +420,12 @@ export function ReadyToggle({ priv, onToggle, busy, readyCount, total }) {
   const choice = !!priv?.personalChoice;
   const reason = !ready ? (choice ? shopBlockReason('ready', { priv, editable: true }) : tempReadyReason(priv) || shopBlockReason('ready', { priv, editable: true })) : null;
   const why = !ready && (choice || temp.count > 0);
+  // 第 184 轮：外观改由原版 panel_prep_ready 承载（group_ready / group_cancel 两套完整美术），
+  // 这条 CSS 只留语义（可点、禁用、热键）。原先的薄荷绿描边 + 方框勾是照着原版画的仿件。
+  const label = ready ? t('取消准备') : t('准备就绪');
   const btn = html`<button type="button" class=${cx('readybtn', 'tapx', ready && 'is-on', busy && 'is-busy')} disabled=${!!reason || busy}
-      aria-pressed=${ready ? 'true' : 'false'} aria-describedby=${why ? 'readywrap-why' : undefined} onClick=${() => onToggle(!ready)}>
-    <span class="readybtn__box">${ready ? html`<${Icon} name="check" />` : null}</span>
-    <span class="readybtn__label">${ready ? t('取消准备') : t('准备就绪')}</span>
+      aria-pressed=${ready ? 'true' : 'false'} aria-label=${label} aria-describedby=${why ? 'readywrap-why' : undefined} onClick=${() => onToggle(!ready)}>
+    <span class="readybtn__native"><${NativePrepReady} ready=${ready} multi=${Number.isFinite(total) && total > 1} label=${label} /></span>
     <kbd class="readybtn__key">${hotkeyLabelOf('ready')}</kbd>
   </button>`;
   return html`<div class="readywrap">
@@ -618,8 +526,8 @@ export function PauseButton({ paused, busy = false, onToggle }) {
  * frame_deco_txt1 / txt3 RHODES ISLAND TERMINAL SERVICE over the halves, frame_deco_txt2 STRONGHOLD PROTOCOL over the
  * plate — [ASSUMED] that placement: txt2 is as wide as the gap in the top edge of frame_mid_normal, the plate's frame;
  * the same words as text without the art pack, hidden from screen readers either way). It comes in as 协议启动！ leaves
- * (screens/game.js `hudIn`; `held` while it waits); the phase capsule plays a scene at each phase change (capsuleFxKind)
- * and the round number flips when it changes ([ASSUMED] the flip and the second + mark: #827's additions, #643 had neither).
+ * (screens/game.js `hudIn`; `held` while it waits); the round number flips when it changes ([ASSUMED] the flip and
+ * the second + mark: #827's additions, #643 had neither).
  * @param {{ pub:any, priv:any, conn:any, hud:any, total:number|null, drawer:string|null, onExit:Function, onDrawer:(tab:string)=>void,
  *   onReady:(r:boolean)=>void, readyBusy?:boolean, readyCount?:number, playerCount?:number,
  *   pen?:boolean, penAvail?:boolean, onPen?:(on:boolean)=>void, config?: any, frozenAt?: number|null,
@@ -631,7 +539,7 @@ export function PauseButton({ paused, busy = false, onToggle }) {
  *   frozenAt: the server time every clock shows while the solo match is paused (null = live)
  *   live: the own battle's pending LP loss (liveLp): the tower keeps the settled lp and adds a red −N tick, 联防中 during 联防;
  *     `left` (a leaker in 联防): its enemies still standing — the capsule's ×N tag
- *   held: the HUD waits hidden under 协议启动！ — a phase change's capsule scene waits for it (useCapsuleFx)
+ *   held: kept for API compatibility (the capsule no longer plays a scene: 第 181 轮)
  */
 /**
  * 原生顶栏开关（第 28 轮）。
@@ -687,8 +595,26 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
   const cap = Number(config?.lpCapPerRound) > 0 ? Number(config.lpCapPerRound) : 10;
   const frozenSecs = Number.isFinite(frozenAt) ? remainAt(pub?.deadline, frozenAt) : null;
   const btn = checkButtons({ pen, penAvail, infoOpen: !!drawer });
-  const fx = useCapsuleFx(phase, pub?.round, held);
-  useEffect(() => { preloadCapsuleArt(); }, []);
+  // ★★★ 原生顶栏的放大镜状态（用户 2026-12-03：「hudPanel 能替换掉很多顶栏的自制素材，就好比放大镜
+  //   有了点击和回退两种效果」）。
+  //
+  //   packet 里两个放大镜只有 img_normal 一个子节点（img_grey / img_back / bg 都没导出），
+  //   ⇒ 原生画布上它是一张**静态图**：点开不换态、进了面板也没有返回箭头。
+  //   旧 DOM 那条路径反而是对的（checkButtons 已经算出三态贴图名），只是原生路径没接。
+  //
+  //   这里把 checkButtons 已经算好的 sprite 名直接翻译成渲染层认的态键 —— 
+  //   ★ 不再重复一遍 pen / infoOpen / penAvail 的判断，避免两条路径将来判据漂移。
+  const spriteToState = {
+    btn_check_player_normal: 'player-normal',
+    btn_check_player_unfold: 'player-unfold',
+    btn_check_player_back: 'player-back',
+    btn_check_enemy: 'enemy-normal',
+    btn_check_enemy_unfold: 'enemy-unfold',
+  };
+  const magnifierState = {
+    player: spriteToState[btn.left.sprite] || null,
+    enemy: spriteToState[btn.right.sprite] || null,
+  };
   const onLeft = () => (pen ? onPen(false) : onDrawer('info'));
   /**
    * 量出橙镜按钮的视口矩形，交给 screens/game.js 定位敌方情报面板。
@@ -703,10 +629,17 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
     onEnemyAnchor({ top: r.bottom, left: r.left, width: r.width, maxHeight: vh > 0 ? Math.max(0, vh - r.bottom - 12) : null });
   };
   const btnRightRef = useRef(null);
-  const onRight = () => {
+  /**
+   * ★ 第 164 轮（用户：「黄色点开不弹敌人信息」）：原生顶栏路径下 btnRightRef 永远是 null ——
+   *   那个 ref 只挂在下方旧 DOM 的 CheckBtn 上（hud.js:856），走原生顶栏时该按钮根本不渲染，
+   *   于是 measureEnemyBtn(null) 直接返回，enemyAnchor 一直是 null，EnemyInfoPanel 不渲染。
+   *   修法：原生顶栏用 onClick=${hit} 直接绑定（nativeTopBar.js:599），handler 能拿到事件，
+   *   e.currentTarget 就是被点的 .nth-node 节点 ⇒ ref 为空时回退量它。
+   */
+  const onRight = (e) => {
     if (pen) { onPen(false); return; }   // 敌方场地里再按一次 = 返回玩家战场
     if (!penAvail) return;
-    measureEnemyBtn(btnRightRef.current);
+    measureEnemyBtn(btnRightRef.current || e?.currentTarget || null);
     onPen(true);
   };
 
@@ -814,8 +747,10 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
           top: '0',
         }}>
       <${NativeTopBar} packet=${pkt} pub=${pub} status=${hudStatus(phase)} scale=${nativeScale} phase=${phase}
-        patches=${nativeData} onNodeClick=${nativeClicks} capSlot=${capSlot} />
-      ${/* 原生画布只画中栏；放大镜的展开态、词条预览仍用本地元素（它们不在 packet 定义里） */''}
+        patches=${nativeData} onNodeClick=${nativeClicks} capSlot=${capSlot} magnifier=${magnifierState} />
+      ${/* 原生画布只画中栏；词条预览仍用本地元素（它不在 packet 定义里）。
+            ★ 放大镜的展开态/返回态**已经不再**走本地元素了：packet 里缺的 img_grey / img_back 由
+              nativeTopBar 的 MAG_SPRITES 按 hud.checkButtons() 的判据补上（用户 2026-12-03 要求）。 */''}
       ${crisis && Array.isArray(crisis.tags) && crisis.tags.length
         ? html`<span class="gtop__tags" data-testid="cc-tags-preview"><${CrisisTagStrip} crisis=${crisis} /></span>` : null}
     </div>` : html`<div class="gtop__center">
@@ -840,9 +775,8 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
             <b class="roundbox__num num" key=${roundText}>${roundText}</b>
           </div>
         </div>
-        <div class=${cx('gtop__cap', fx.kind && `is-fx-${fx.kind}`)} key=${`cap${fx.seq}`}>
+        <div class="gtop__cap">
           <${PhaseCapsule} pub=${pub} hud=${hud} miss=${!boss && Number.isFinite(live?.missed) ? live.missed : null} />
-          ${fx.kind && fx.kind !== 'enter' ? html`<${CapsuleScene} kind=${fx.kind} />` : null}
         </div>
         <div class="gtop__half gtop__half--r">
           <${LpTower} value=${lp} size="lg" tone=${lowLp ? 'danger' : boss ? 'team' : null} pending=${pending}

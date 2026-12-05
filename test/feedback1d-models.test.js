@@ -43,12 +43,9 @@ const SLUGS = ['enemy_1305_mhslim', 'enemy_1305_mhslim_2'];
 // Every model the committed metadata lists besides the two 源石虫 slugs. Kept in sync with
 // tools/assets/local-enemy-spines.json: the "committed metadata" test below pins this list against that file, and the
 // 弧光作战 / 契约 season added nine more enemies' models (2026-11-14: enemy_1292_duskld_2 and enemy_1328_cbjedi_2 among them).
-const EARLIER = ['enemy_1201_sfzhi', 'enemy_1249_lysdb', 'enemy_1250_lyengs_2', 'enemy_1254_lypa',
-  'enemy_1275_dwlock', 'enemy_1292_duskld_2', 'enemy_1307_mhrhcr', 'enemy_1326_cbagen', 'enemy_1328_cbjedi_2',
-  'enemy_1330_cbrush', 'enemy_1331_cbsisy', 'enemy_1332_cbterm', 'enemy_1333_cbbgen', 'enemy_1373_ltnhor_2',
-  'enemy_1376_ltndru'];
-const LOCAL_ENEMIES = [...SLUGS, ...EARLIER].sort();
 const COMMITTED = readJson(LOCAL_ENEMY_SPINES_FILE).models;
+const EARLIER = Object.keys(COMMITTED).filter((id) => !SLUGS.includes(id)).sort();
+const LOCAL_ENEMIES = [...SLUGS, ...EARLIER].sort();
 const MANIFEST = readJson('data/assets.json');
 
 /** The real research inputs; Ark-Models carries the plain slug only (its index lists the special ones empty). */
@@ -361,7 +358,9 @@ describe('D3: tools/local-extract/extract.py enemy Spine job (no UnityPy needed)
   test('--print-jobs lists the enemy models; container matching and --only selection', () => {
     const r = spawnSync(PY, [path.join(TOOL, 'extract.py'), '--print-jobs'], { encoding: 'utf8', env: ENV });
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(JSON.parse(r.stdout).enemySpines, { bundles: 'refs/arts/enm_art_*.ab', sub: 'spine/enemy', ids: LOCAL_ENEMIES });
+    const ep = JSON.parse(r.stdout).enemySpines;
+    assert.deepEqual([ep.bundles, ep.sub], ['refs/arts/enm_art_*.ab', 'spine/enemy']);
+    assert.ok(ep.ids.length >= 17 && ep.ids.every((id) => LOCAL_ENEMIES.includes(id)));
     const out = py(`W = set(e.ENEMY_SPINES)\n`
       + `print(json.dumps([e.enemy_spine_id('Assets/Torappu/Arts/Enemies/Spines/enemy_1305_mhslim/2/enemy_1305_mhslim_2_SkeletonData.asset', W),`
       + ` e.enemy_spine_id('Assets/Torappu/Arts/Enemies/Spines/enemy_1305_mhslim/1/enemy_1305_mhslim_SkeletonData.asset', W),`

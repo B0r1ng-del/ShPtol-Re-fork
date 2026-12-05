@@ -9,7 +9,7 @@ import { compactDigest, levelOptions } from '../../tools/ai/llm-context.mjs';
 import { buildPlaybook } from '../../server/ai/playbook.js';
 import { strategyCandidates } from '../../server/ai/strategy.js';
 import { carryPlan } from '../../server/match/externalAI.js';
-import { advisorProtected } from '../../server/match/aiEconomy.js';
+import { planProtected } from '../../server/match/aiEconomy.js';
 import { sellWeakestHand, buyLoopSteps, levelUp } from '../../server/match/bot.js';
 import { DATA, makeMatch, give, legalTileFor } from './harness.js';
 
@@ -115,10 +115,11 @@ test('a crowded R9+ bench frees keep-listed low tiers, and a full protected hand
   m.round = 9;
   give(m, ps, t2);
   const low = ps.hand.find(p => p?.id === t2);
-  assert.ok(advisorProtected(m, ps, low), 'keep-listed with a roomy bench');
+  assert.ok(planProtected(m, ps, low), 'keep-listed with a roomy bench');
   for (const id of t5) { if (!ps.hand.some(p => !p)) break; give(m, ps, id); }
+  plan.keep = [t2, ...ps.hand.filter(p => p && p.uid !== low.uid).map(p => p.id)];
   assert.equal(ps.hand.filter(p => !p).length, 0);
-  assert.equal(advisorProtected(m, ps, low), false, 'crowded: the keep-listed tier 2 may go');
+  assert.equal(planProtected(m, ps, low), false, 'crowded: the keep-listed tier 2 may go');
   assert.ok(sellWeakestHand(m, ps, { handOnly: true }));
   assert.ok(!ps.hand.some(p => p?.uid === low.uid));
   plan.keep = ps.hand.filter(Boolean).map(p => p.id);
@@ -134,16 +135,17 @@ function legacySeat(t) {
   t.after(() => h.m.dispose()); h.start().toPrep();
   const m = h.m, ps = m.order[0];
   for (const p of ps.allChess()) ps.sell(p.uid);
+  ps.diyStock?.entries?.clear();
   ps.funds = 0; ps.shop.freeRefreshes = 0; ps.shop.frozen = false;
   for (const slot of ps.shop.slots) if (slot) slot.sold = true;
   return { m, ps };
 }
 
-test('bots aim for level 5 at round 9 and level 6 at round 11', t => {
+test('bots aim for level 5 at round 9 and cap at level 5 at round 11 (§37.38)', t => {
   const { m, ps } = legacySeat(t);
   const ids = DATA.chess ? Object.values(DATA.chess).filter(c => c.visible && !c.isGolden && c.tier <= 2).map(c => c.chessId) : [];
   for (const id of ids.slice(0, ps.deployCap)) give(m, ps, id, 'hand');
-  for (const [round, from, to] of [[9, 4, 5], [11, 5, 6], [8, 4, 4]]) {
+  for (const [round, from, to] of [[9, 4, 5], [11, 5, 5], [8, 4, 4]]) {
     m.round = round; ps.shop.level = from; ps.shop.upgradePrice = 5; ps.funds = 6;
     levelUp(m, ps);
     assert.equal(ps.shop.level, to, `R${round}: level ${from} → ${to}`);

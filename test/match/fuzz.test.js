@@ -31,6 +31,9 @@ function randomIntent(rng, m, ps) {
     case 'g.infoReady': return { t, setupRevision: m.setupRevision ?? 0 };
     case 'g.rerollVote': return { t, voteId: m.setupVote?.id ?? 1 + rng.int(10), agree: rng() < 0.5 };
     case 'g.band': return { t, bandId: rng() < 0.8 ? rng.pick(BANDS) : rng.pick(['constructor', '__proto__', 'band_x', 'a'.repeat(64)]) };
+    case 'g.diyBring': return { t, slots: [] };
+    case 'g.command': return { t, effectId: 'effect_cmd_1', target: rng() < 0.5 ? {} : { uid: uid() } };
+    case 'g.commandChoice': return { t, choiceId: 'cmd_choice_1', idx: rng.int(3) };
     case 'g.buy': return { t, slot: rng.int(16) };
     case 'g.sell': case 'g.destroy': return { t, uid: uid() };
     case 'g.move': return { t, uid: uid(), to: to() };
@@ -49,6 +52,7 @@ function randomIntent(rng, m, ps) {
     // 一键十连 (fork): the same shape as g.emote — one id, the server broadcasts it EMOTE_BURST_COUNT times
     case 'g.emoteBurst': return { t, id: rng.pick(EMOTES) };
     case 'g.watch': return { t, fieldId: rng.pick(['n:p_0', 'n:p_1', 'n:ai_0', 'u', 'b1', 'b2', 'zz', '']) };
+    case 'g.peek': return { t, open: rng() < 0.5 };
     case 'g.autoplay': return { t, on: rng() < 0.05 };
     case 'g.pause': return { t, on: rng() < 0.5 };
     // the plugin interaction windows (PLUGIN API v2, docs/PLUGINS.md §10b): random ids and slots — no window of a

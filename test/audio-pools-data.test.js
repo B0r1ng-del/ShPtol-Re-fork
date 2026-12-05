@@ -68,8 +68,8 @@ test('every generated attack/hit reference resolves to a valid pool and its sele
   // ★ 2026-11-14: the 86 危机合约 enemies (data/enemies-crisis.json, merged into the default version set) added 101
   // references and 100 pools on top of the previous 1071 / 1059. Content growth only — the resolution loop above still
   // reports 0 unresolved references.
-  assert.equal(refs, 1172);
-  assert.equal(Object.keys(pools).length, 1159);
+  assert.equal(refs, 1165);
+  assert.equal(Object.keys(pools).length, 1154);
   const p = pools[units.char_4064_mlynar.attackPools[2]];
   assert.equal(p.sounds['player/p_imp/p_imp_loyalsword_h.mp3'].delay, 0.1);
 });

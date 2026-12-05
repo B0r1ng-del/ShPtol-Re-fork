@@ -28,9 +28,11 @@ const inManifest = (u) => u == null || ALL.has(u);
 
 describe('assetUrls', () => {
   test('every visible chess (normal + golden) has avatar, portrait and skill icon', () => {
+    const backups = JSON.parse(readFileSync(path.join(ROOT, 'data/backups.json'), 'utf8'));
+    const excluded = new Set(backups?.diy?.excluded || []);
     let n = 0;
     for (const c of Object.values(chess)) {
-      if (!c.charId || c.isDiy) continue;
+      if (!c.charId || c.isDiy || excluded.has(c.charId)) continue;
       const a = chessAvatarUrl(m, c);
       const p = chessPortraitUrl(m, c);
       assert.ok(a && inManifest(a), `avatar ${c.chessId}`);
@@ -66,9 +68,11 @@ describe('assetUrls', () => {
     assert.equal(chessPortraitUrl(manifest, piece('char_498_inside', true)), inside.portraitE2);
     assert.equal(chessPortraitUrl(manifest, piece('char_498_inside', false)), inside.portrait);
     assert.equal(chessAvatarUrl(manifest, piece('char_498_inside', true)), inside.avatarE2);
+    const backups = JSON.parse(readFileSync(path.join(ROOT, 'data/backups.json'), 'utf8'));
+    const excluded = new Set(backups?.diy?.excluded || []);
     let official = 0;
     for (const c of Object.values(chess)) {
-      if (!c.charId || c.isDiy) continue;
+      if (!c.charId || c.isDiy || excluded.has(c.charId)) continue;
       official++;
       const portraitId = c.assets?.portrait;
       assert.equal(m.chars[portraitId], undefined, `${c.chessId}: portrait id is not a character key`);

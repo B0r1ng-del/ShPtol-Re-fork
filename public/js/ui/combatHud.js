@@ -16,6 +16,7 @@ import { switcherLabel, cycleField } from './gameLogic.js';
 import { t } from '../../../shared/i18n.js';
 import { KazdelCannonHud } from './kazdelHud.js';
 import { GravityHud } from './gravityHud.js';
+import { NativeBattleWaiting } from './nativeAutocheUi.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -49,7 +50,7 @@ export function CombatHud({ pub, myId, watching, hud, myDone, onWatch, spectatin
     <${KazdelCannonHud} states=${hud?.kazdel} players=${pub?.players || []} gameTime=${hud?.gameTime || 0} />
     <${GravityHud} grav=${hud?.grav} />
     <div class="chud__bottom">
-      ${myDone ? html`<div class="chud__msg" role="status"><${Icon} name="hourglass" /><span>${t('作战结束，等待队友完成作战')}</span></div>` : null}
+      ${myDone ? html`<div class="chud__wait" role="status"><${NativeBattleWaiting} title=${t('作战结束')} subtitle=${t('等待队友完成作战')} /></div>` : null}
       ${spectating ? (spectator ? html`<div class="chud__msg" role="status"><${GIcon} name="eye" /><span>${t('观战中')}</span></div>`
         : html`<div class="chud__msg chud__msg--dead" role="status"><${Icon} name="close" /><span>${t('你已被淘汰，正在观战')}</span></div>`) : null}
       ${fields.length ? html`<div class=${cx('vswitch', !canCycle && 'is-single')}>
@@ -79,7 +80,7 @@ function ClientHud({ hud, myDone, spectating, spectator = false, client, players
     <${KazdelCannonHud} states=${hud?.kazdel} players=${players} gameTime=${hud?.gameTime || 0} />
     <${GravityHud} grav=${hud?.grav} />
     <div class="chud__bottom">
-      ${myDone && !observing ? html`<div class="chud__msg chud__wait" role="status"><${Icon} name="hourglass" /><span>${t('作战结束，等待队友完成作战')}</span></div>
+      ${myDone && !observing ? html`<div class="chud__wait" role="status"><${NativeBattleWaiting} title=${t('作战结束')} subtitle=${t('等待队友完成作战')} /></div>
         <${ProgressList} list=${client.progress} />` : null}
       ${spectating && !observing ? (spectator ? html`<div class="chud__msg" role="status"><${GIcon} name="eye" /><span>${t('观战中，可点击左侧成员头像前往查看')}</span></div>`
         : html`<div class="chud__msg chud__msg--dead" role="status"><${Icon} name="close" /><span>${t('你已被淘汰，可点击队友头像前往查看')}</span></div>`) : null}

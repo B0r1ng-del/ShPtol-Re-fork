@@ -150,9 +150,11 @@ describe('URL helpers (real data/assets.json)', () => {
   test('every pool chess resolves avatar + front spine; enemies resolve icon; paths are site-absolute', { skip: !hasManifest }, () => {
     const m = JSON.parse(readFileSync(file, 'utf8'));
     const chess = JSON.parse(readFileSync(path.join(ROOT, 'data/chess.json'), 'utf8'));
+    const backups = JSON.parse(readFileSync(path.join(ROOT, 'data/backups.json'), 'utf8'));
+    const excluded = new Set(backups?.diy?.excluded || []);
     let n = 0;
     for (const c of Object.values(chess)) {
-      if (!c.visible || !c.assets?.spine) continue;
+      if (!c.visible || !c.assets?.spine || excluded.has(c.charId)) continue;
       n++;
       const av = avatarUrl(m, c.assets.avatar);
       assert.ok(av && av.startsWith('/assets/'), `avatar ${c.chessId} ${c.assets.avatar}`);

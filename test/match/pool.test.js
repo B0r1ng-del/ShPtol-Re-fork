@@ -184,9 +184,9 @@ test('per-match disabled bonds: the official totals in every ordinary mode; weig
   // 因此这里断言的是「保留数恒为 5」，而不是「禁 5 个」—— 后者是把推算值当成了常量。
   for (const modeId of ['mode_multi_hard', 'mode_single_abyss', 'mode_multi_funny', 'mode_single_normal']) {
     const gd = new GameData(DATA, modeId);
-    assert.equal(gd.modeInactiveBonds.size, 0, `${modeId}: no statically inactive bond (every mode is [] now)`);
+    assert.equal(gd.modeInactiveBonds.size, modeId.endsWith('_funny') ? 10 : 0, `${modeId}: upstream static inactive bonds`);
     // 本局可用主盟约数（已按启用的内容包过滤）与表里的 coreKeep
-    const availCore = gd.bondIds.filter((b) => gd.bond(b)?.isCore && gd.bond(b).weight > 0).length;
+    const availCore = gd.bondIds.filter((b) => gd.bond(b)?.isCore && gd.bond(b).weight > 0 && !gd.modeInactiveBonds.has(b)).length;
     const coreKeep = gd.bans(gd.difficulty).coreKeep;
     for (let seed = 1; seed <= 20; seed++) {
       const { drawn, staticOff, banned, extraBanned } = drawDisabledBonds(gd, createRng(seed));
