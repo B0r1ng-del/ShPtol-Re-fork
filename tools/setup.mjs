@@ -61,6 +61,7 @@ import { installedFxReferences, pluginFxGap } from '../server/plugins/fxReferenc
 import { pluginArtGap } from '../server/plugins/artReferences.js';
 import { preparePluginOfficialTables } from './assets/official-tables.mjs';
 import { restartForEnvProxy } from './assets/env-proxy.mjs';
+import { pipEnv } from './assets/mirror.mjs';
 
 export function checkPluginArt(root = ROOT) { return pluginArtGap(root); }
 
@@ -838,7 +839,7 @@ export function fxReextractCommand(win = IS_WIN) {
   return `${py} tools/local-extract/extract.py --only fx --fx-set used`;
 }
 
-const PY_ENV = { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1', PIP_DISABLE_PIP_VERSION_CHECK: '1' };
+const PY_ENV = { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1', PIP_DISABLE_PIP_VERSION_CHECK: '1', ...pipEnv() };
 
 /** Create .venv-extract and install tools/local-extract/requirements.txt (skipped when the imports already work). */
 function ensureVenv(py, log) {

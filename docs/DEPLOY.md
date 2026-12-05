@@ -56,7 +56,7 @@
 
 #### 国内镜像下载
 
-Setup 默认使用「GitHub 原始源 → jsDelivr」，不查询公网 IP，也不请求 gh-proxy.com。GitHub 下载失败时会提示如何手动开启镜像；仅添加提示，不自动切换到第三方代理。
+Setup 默认使用「GitHub 原始源 → jsDelivr」，不查询公网 IP，也不请求 gh-proxy.com。GitHub 下载失败时会提示如何手动开启镜像；仅添加提示，不自动切换到第三方代理。`tools/setup.mjs` 与 `tools/fetch-assets.mjs` 单独运行时保持这个行为；只有下文的**启动脚本**会在启动前探测一次直连是否可用，直连不通时才自动改用前缀代理。
 
 镜像方法是在完整 GitHub 链接前加 `https://gh-proxy.com/`，例如：
 
@@ -77,6 +77,36 @@ $env:SP_ASSET_SOURCE = 'mirror'             # 也可用环境变量显式启用
 镜像请求每个 URL 只尝试一次，响应头超时 8 秒，响应体有独立的空闲超时，失败即尝试原始源。连续 3 次网络错误、HTTP 错误或无效内容会在本次运行中关闭镜像，后续索引、素材和字体共享该状态；正在进行的镜像请求也会中止并回退。成功会清零连续失败次数；404 / 410 是资源不存在，不触发熔断。再次运行脚本会重新尝试手动启用的镜像。原始源的重试、已有文件跳过和 0.1.1 的清单缩减保护保持不变。
 
 从历史下载记录派生的 Spine 补充贴图也按本次设置重新选择来源，禁用后不会沿用旧代理地址。
+
+#### 启动脚本的自动镜像（不在 setup 里）
+
+`scripts/start-windows.bat`、`scripts/start-windows.ps1`、`scripts/start.sh` 在启动前会调用 `node tools/assets/mirror.mjs` 选一次源，**不需要手动配任何东西**：
+
+| 目标 | 自动行为 | 兜底 |
+| --- | --- | --- |
+| npm（首次运行的 `npm ci`） | 探到 `registry.npmmirror.com` 就设 `npm_config_registry` + `npm_config_replace_registry_host=npmjs` | 探测失败就留空，npm 用官方源；`npm ci` 失败仍回退 `npm install` |
+| pip（本地客户端提取的 venv） | `tools/setup.mjs` 的 `PY_ENV` 带上 `PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple` 与 `PIP_EXTRA_INDEX_URL=https://pypi.org/simple` | pip 自带「主索引失败就试额外索引」，镜像挂掉照样装得上 |
+| GitHub 素材 | 直连 `raw.githubusercontent.com` 能通就用直连（`direct`） | 直连不通（被墙 / DNS 污染）才切 `SP_ASSET_SOURCE=mirror`，走上面前缀代理那一套 |
+
+素材默认仍是**直连优先**而不是镜像优先，因为本机实测直连是快的那条路（2026-12-04，11 MB 的 `charword_table.json`）：
+
+| 来源 | 耗时 | 吞吐 |
+| --- | --- | --- |
+| `raw.githubusercontent.com` 直连 | 2252 ms | **4.87 MB/s** |
+| `ghfast.top` 前缀 | 6181 ms | 1.77 MB/s |
+| `cdn.jsdelivr.net/gh` | 7657 ms | 1.43 MB/s |
+| `ghproxy.net` 前缀 | 15008 ms | 0.73 MB/s |
+| `gh-proxy.com` 前缀 | 35187 ms | 0.31 MB/s |
+
+小文件（几十 KB）走前缀代理反而更慢——握手占了大头，1 万多个小素材逐个加前缀是负收益。所以前缀代理只在直连**探测不通**时启用，与上面「手动开启镜像」的开关是同一个机制，`--asset-source` / `SP_ASSET_SOURCE` 的手动设置始终优先。
+
+npm 与 pip 走镜像的收益是数量级的（本机冷缓存 `npm ci`，200 个包）：淘宝源 **3 s**、官方源 **58 s**；`pypi.org` 首字节 294–1076 ms，清华源 86–90 ms。
+
+```powershell
+$env:SP_NO_MIRROR = 1     # 全部走官方源（含 npm / pip / 素材），启动脚本与 setup 都认
+```
+
+`SP_NO_MIRROR=1` 只关自动选择；已经手动设好的 `npm_config_registry`、`PIP_INDEX_URL`、`SP_ASSET_SOURCE` 不会被覆盖。探测失败、镜像超时、镜像返回 5xx 都只让那一项退回官方源，**绝不会因为选源失败而拦住启动**。
 
 ### 1.2 防火墙
 

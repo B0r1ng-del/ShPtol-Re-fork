@@ -3,6 +3,11 @@ rem Stronghold Protocol - double-click to start (Windows). Docs: docs\DEPLOY.md
 rem Checks Node.js, installs dependencies on the first run, runs tools\setup.mjs (art download / resume),
 rem starts the server, prints the LAN addresses and opens the browser. Extra arguments are passed to
 rem scripts\launch.mjs, e.g.:  start-windows.bat --port 3001 --no-local
+rem
+rem 国内镜像 / China mirrors: tools\assets\mirror.mjs picks the npm registry (registry.npmmirror.com)
+rem and the asset source. The GitHub proxy turns on only when the direct host is unreachable (measured:
+rem direct is the fast path), and everything falls back to the official source when a mirror is down.
+rem 全部走官方源：先 set SP_NO_MIRROR=1 再运行本文件。
 chcp 65001 >nul
 setlocal EnableExtensions
 title 卫戍协议：盟约 - Stronghold Protocol
@@ -13,7 +18,13 @@ if errorlevel 1 goto :nonode
 node -e "process.exit(Math.max(0, Math.sign(22 - parseInt(process.versions.node))))"
 if errorlevel 1 goto :oldnode
 
+rem 素材源：直连 GitHub 通就用直连，不通才启用前缀代理。探测失败留空 = 保持默认。
+for /f "usebackq delims=" %%S in (`node "tools\assets\mirror.mjs" --asset-source`) do set "SP_ASSET_SOURCE=%%S"
+
 if not exist "node_modules\ws\package.json" (
+  rem 首次运行才需要镜像：这台机器连不上镜像就留空，npm 用官方源。
+  for /f "usebackq delims=" %%R in (`node "tools\assets\mirror.mjs" --npm-registry`) do set "npm_config_registry=%%R"
+  if defined npm_config_registry set "npm_config_replace_registry_host=npmjs"
   echo [首次运行] 正在安装依赖 npm ci ...
   call npm ci --no-audit --no-fund || call npm install --no-audit --no-fund
   if errorlevel 1 goto :fail

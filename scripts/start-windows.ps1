@@ -3,6 +3,8 @@
   运行：右键 →「使用 PowerShell 运行」，或
         powershell -ExecutionPolicy Bypass -File scripts\start-windows.ps1 [-Port 3001] [launch.mjs 的其他参数]
   检查 Node.js（没有时可用 winget 安装）→ 首次运行 npm ci → tools\setup.mjs → 启动服务器并打开浏览器。
+  国内镜像：tools\assets\mirror.mjs 选 npm 源（registry.npmmirror.com）与素材源；GitHub 前缀代理只在直连不通时
+  才启用，镜像挂掉一律退回官方源。全部走官方源：$env:SP_NO_MIRROR = 1 后再运行本脚本。
 #>
 # PositionalBinding off: a bare launch.mjs option (.\start-windows.ps1 --no-local) must land in $Rest, not in [int]$Port.
 [CmdletBinding(PositionalBinding = $false)]
@@ -54,7 +56,14 @@ if ($node.Major -lt 22) {
   Pause-Exit 1
 }
 
+# 素材源：直连 GitHub 通就用直连，不通才启用前缀代理。探测失败留空 = 保持默认。
+$assetSource = & node tools/assets/mirror.mjs --asset-source
+if ($assetSource) { $env:SP_ASSET_SOURCE = $assetSource }
+
 if (-not (Test-Path (Join-Path $Root 'node_modules\ws\package.json'))) {
+  # 首次运行才需要镜像：连不上镜像就留空，npm 用官方源。
+  $registry = & node tools/assets/mirror.mjs --npm-registry
+  if ($registry) { $env:npm_config_registry = $registry; $env:npm_config_replace_registry_host = 'npmjs' }
   Write-Host '[首次运行] 正在安装依赖 npm ci ...' -ForegroundColor Cyan
   & npm.cmd ci --no-audit --no-fund
   if ($LASTEXITCODE -ne 0) {
