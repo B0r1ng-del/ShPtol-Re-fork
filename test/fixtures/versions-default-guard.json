@@ -87,20 +87,10 @@
       ]
     },
     {
-      "id": "act1autochess",
-      "cs": "<cs:act1autochess>",
-      "family": "covenant",
-      "label": "第一期下半",
-      "roomModes": [
-        "solo",
-        "coop"
-      ]
-    },
-    {
-      "id": "act1autochess@V1_1",
-      "cs": "<cs:act1autochess@V1_1>",
-      "family": "covenant",
-      "label": "第一期上半",
+      "id": "act3autochess@V3_1",
+      "cs": "<cs:act3autochess@V3_1>",
+      "family": "regulation",
+      "label": "规程·序列Ⅰ",
       "roomModes": [
         "solo",
         "coop"
