@@ -22,37 +22,11 @@
 // copies like any chess, drawn by that player only.
 
 /**
- * Per-match disabled bond set D and banned chess (`config.bans.rule`, the official wording the live 10443 build ships
- * and its offline copy repeats — 2026-11-25 owner reference):
- *
- *   「Disable six core alliances below twelve match seats, otherwise five, and five minor alliances. Ordinary modes
- *    draw these totals randomly; practice keeps fixed exclusions. Operators with core affiliations require a
- *    surviving core. Extra bans prefer low tiers from larger surviving core alliances.」
- *
- * Concretely, three separations, applied IN THIS ORDER because the third depends on the first two:
- *   1. D = `core` core bonds + `addon` add-on bonds drawn out of the mode's active, weight > 0 bonds (uniform);
- *      `coreUnder12` replaces `core` when the match seats fewer than twelve players (the official 「below twelve」).
- *   2. A visible chess is banned iff EVERY one of its bonds is in D ∪ mode.inactiveBondIds, OR it has a core bond and
- *      none of its core bonds survives in D (「Operators with core affiliations require a surviving core」) — the second
- *      clause is what the earlier every-bond rule was missing, and the reason a match used to ban the same 42 operators
- *      whatever the seed.
- *   3. `extraChess` further bans that many more operators, preferring the low tiers of the LARGER surviving core
- *      alliances (「Extra bans prefer low tiers from larger surviving core alliances」).
- *
- * ★ 第 114 轮偏离（用户选定方案 A，对齐 ban 位模拟器 by哲三）：本项目所有普通难度把 `extraChess` 设为 **0**，
- *   即**关闭上面第 3 步**，只保留第 1、2 步。理由：模拟器的 `randomBan` 只有「禁 N 主盟约 + N 附加」两步，
- *   没有「再禁 N 名低等阶」这一步；用户要求把这套机制应用到本项目。第 3 步的代码保留（配置可重新打开）。
- *   第 1、2 步与模拟器的 `isBanned` 逐条等价：模拟器第一分支 `op.c.every(x => state.core.has(x))` 就是
- *   上面第 2 步的第一个子句与核心存活子句的合体；第二分支 `op.a.every(x => !NEVER.has(x) && add.has(x))`
- *   对应「无主盟约者：全部盟约都在 D 里」。NEVER 由 `weight = 0` 实现（见 tools/dong-ursus-content.mjs
- *   BOND_WEIGHT_OVERRIDES：调和/绝技/投资人/协防干员/独行 五个都是 0）。
- *
- * The counts come from `gd.bans` — the difficulty's `config.bans` table, or the MODE's own when it carries one
- * (`modes[modeId].bans`; the fork's 终极模拟 draws none at all: `{ core: 0, addon: 0 }`).
+ * Per-match disabled bond set D and banned chess.
  * @param {import('./gamedata.js').GameData} gd
  * @param {Function} rng seeded rng (createRng)
- * @param {{ seats?: number }} [ctx] the match's seat count (`coreUnder12` applies below twelve); omitted = a full match
- * @returns {{ drawn: string[], staticOff: string[], banned: string[], extraBanned: string[] }}
+ * @param {{ seats?: number }} [ctx]
+ * @returns {{ drawn: string[], staticOff: string[], banned: string[], extraBanned?: string[], choice?: { groups: string[][], picked: number|null } }}
  */
 export function drawDisabledBonds(gd, rng, { seats = 12 } = {}) {
   const table = gd.bans(gd.difficulty);
@@ -65,29 +39,37 @@ export function drawDisabledBonds(gd, rng, { seats = 12 } = {}) {
   });
   const core = eligible.filter((b) => gd.bond(b).isCore);
   const addon = eligible.filter((b) => !gd.bond(b).isCore);
-  // ★ 主盟约是「保留 coreKeep 个」，不是「禁 N 个」。 owner 的绝对规律：8 核心禁 3、9 核心禁 4、10 核心禁 5，
-  // 三者保留数都是 5 —— 保留数才是常量，禁用数从本局可用核心数现算。
-  // 特殊情况一：coreKeep = 0（特训）⇒ 一个都不禁，走表里的 core / coreUnder12（0）。
-  // 特殊情况二：可用核心数 ≤ coreKeep ⇒ 全部保留，不能把核心清空。
   const nAddon = table.addon;
   const nExtra = table.extraChess || 0;
-  // `coreKeep` 为 0（特训 / 关闭禁用开关）意味着「不启用保留规则」，回到表里的 core / coreUnder12 兜底；
-  // 不能把 0 当成「保留 0 个」—— 那样会把全部主盟约清空。
   const coreKeep = table.coreKeep || 0;
   const nCore = coreKeep > 0
     ? Math.max(0, core.length - Math.min(coreKeep, core.length))
     : Math.max(0, Math.min(seats < 12 && table.coreUnder12 > 0 ? table.coreUnder12 : table.core, core.length));
+  if (gd.regulationBondDraw) {
+    const half = Math.floor(core.length / 2);
+    const shuffled = sample(core, core.length, rng);
+    const choice = gd.isSolo ? { groups: [shuffled.slice(0, half), shuffled.slice(half, half * 2)], picked: null } : null;
+    const coreOff = choice ? [] : shuffled.slice(0, nCore);
+    const drawn = [...coreOff, ...sample(addon, nAddon, rng)].sort();
+    return { drawn, staticOff, banned: bannedChessForBonds(gd, drawn, staticOff), ...(choice ? { choice } : {}) };
+  }
   const drawn = [...sample(core, nCore, rng), ...sample(addon, nAddon, rng)].sort();
+  const { banned, extraBanned } = bannedChessDetailed(gd, drawn, staticOff, nExtra);
+  return { drawn, staticOff, banned, extraBanned };
+}
+
+/** Shared by the initial draw and a solo group's choice; no RNG or stock is consumed. */
+export function bannedChessForBonds(gd, drawn, staticOff) {
+  return bannedChessDetailed(gd, drawn, staticOff, 0).banned;
+}
+
+function bannedChessDetailed(gd, drawn, staticOff, nExtra = 0) {
   const off = new Set([...drawn, ...staticOff]);
   const banned = [];
   /** @type {Map<string, string[]>} the chess each surviving core bond still covers (for `extraChess`) */
   const bySurvivingCore = new Map();
   for (const id of gd.visibleChess) {
-    // `chessBondIds`, not the raw `chess(id).bonds`: the committed data holds the ALL-PACKS-ON set, so a 盟约 a
-    // 内容包 contributes (`packId`, shared/packData.js) would be counted here even though this room does not contain
-    // it — 谬因/莱茵生命 members would be banned for a bond the match never disabled. `chessBondIds` is the filtered
-    // view (effectiveBonds), i.e. the bonds the piece actually has in THIS match.
-    const bonds = gd.chessBondIds(id);
+    const bonds = typeof gd.chessBondIds === 'function' ? gd.chessBondIds(id) : (gd.chess(id)?.bonds || []);
     if (bonds.length === 0) continue;
     const cores = bonds.filter((b) => gd.bond(b)?.isCore);
     const coreAlive = cores.filter((b) => !off.has(b));
@@ -95,25 +77,19 @@ export function drawDisabledBonds(gd, rng, { seats = 12 } = {}) {
       if (!bySurvivingCore.has(b)) bySurvivingCore.set(b, []);
       bySurvivingCore.get(b).push(id);
     }
-    // 「Operators with core affiliations require a surviving core」: a core member goes out as soon as every core bond
-    // it belongs to is drawn — it does NOT need all of its bonds gone (the every-bond rule alone left 110 mono-add-on
-    // operators permanently unbannable, which is the fixed-42 behaviour the owner reported).
     const gone = bonds.every((b) => off.has(b)) || (cores.length > 0 && coreAlive.length === 0);
     if (gone) banned.push(id);
   }
-  // 「Extra bans prefer low tiers from larger surviving core alliances」: walk the core alliances that survived, biggest
-  // first (ties by bondId for a stable seed), and take their lowest-tier unbanned members until `nExtra` is met.
   const extraBanned = [];
   if (nExtra > 0) {
     const taken = new Set(banned);
     const order = [...bySurvivingCore.entries()]
       .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
-    // Each pass takes at least one operator, so four passes over the visible roster always terminate the step.
-    let guard = 0; // loop-cap
+    let guard = 0;
+    // loop-cap: bounded by gd.visibleChess.length * 4
     while (extraBanned.length < nExtra && guard++ < gd.visibleChess.length * 4) {
       let picked = null;
       for (const [, members] of order) {
-        // lowest tier first inside the alliance; the pool order breaks ties
         const cand = members.filter((id) => !taken.has(id)).sort((a, b) => gd.tierOf(a) - gd.tierOf(b))[0];
         if (cand !== undefined) { picked = cand; break; }
       }
@@ -124,7 +100,7 @@ export function drawDisabledBonds(gd, rng, { seats = 12 } = {}) {
     banned.push(...extraBanned);
   }
   banned.sort();
-  return { drawn, staticOff, banned, extraBanned };
+  return { banned, extraBanned };
 }
 
 function sample(arr, n, rng) {
@@ -177,14 +153,15 @@ export class SharedPool {
 
   /**
    * Remaining copies of eligible chess (tier ≤ maxTier, or exactly `tier`): the pool's entries, then `extra` ([id, entry]
-   * pairs of the same shape — a player's 自选 stock) under the same filters.
+   * pairs of the same shape — a player's 自选 stock) under the same filters. Explicit extra tierExempt entries bypass
+   * maxTier only, retaining their real tier; exact-tier draws and ordinary pool entries never bypass the gate.
    */
   _eligible({ maxTier = 6, tier = null, filter = null, extra = null, ignoreCounts = false, weight = null } = {}) {
     const out = [];
-    const scan = (list) => {
+    const scan = (list, extraEntries = false) => {
       for (const [id, e] of list) {
         if (!ignoreCounts && e.left <= 0) continue;
-        if (tier != null ? e.tier !== tier : e.tier > maxTier) continue;
+        if (tier != null ? e.tier !== tier : e.tier > maxTier && !(extraEntries && e.tierExempt === true)) continue;
         if (filter && !filter(id, e)) continue;
         const base = ignoreCounts ? 1 : e.left;
         // `weight` 放大/缩小个别候选的出现率（定向甄选：最高层盟约的干员各 ×1.2）。返回非法值 ⇒ 按 1 算，
@@ -194,7 +171,7 @@ export class SharedPool {
       }
     };
     scan(this.entries);
-    if (extra) scan(extra);
+    if (extra) scan(extra, true);
     return out;
   }
 
@@ -202,7 +179,7 @@ export class SharedPool {
    * Copy-weighted roll: one copy uniformly among remaining copies of eligible chess. Returns a base id or null.
    * @param {Function} rng
    * @param {{ maxTier?: number, tier?: number|null, filter?: (id: string, e: object) => boolean,
-   *   extra?: Iterable<[string, { left: number, tier: number }]>|null, weight?: ((id: string, e: object) => number)|null }} [opts]
+   *   extra?: Iterable<[string, { left: number, tier: number, tierExempt?: boolean }]>|null, weight?: ((id: string, e: object) => number)|null }} [opts]
    */
   roll(rng, opts = {}) {
     const el = this._eligible(opts);

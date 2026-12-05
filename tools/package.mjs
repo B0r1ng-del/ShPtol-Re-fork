@@ -257,9 +257,19 @@ export function selectTracked(paths) {
 }
 
 export function trackedFiles(root) {
-  const r = spawnSync('git', ['-C', root, 'ls-files', '-z'], { maxBuffer: 64 * 1024 * 1024 });
-  if (r.error || r.status !== 0) throw new Error('git ls-files failed: the package takes tracked files only, run it in a git checkout');
-  return r.stdout.toString('utf8').split('\0').filter(Boolean);
+  const cached = spawnSync('git', ['-C', root, 'ls-files', '-z'], { maxBuffer: 64 * 1024 * 1024 });
+  if (cached.error || cached.status !== 0) throw new Error('git ls-files failed: the package takes tracked files only, run it in a git checkout');
+  const tracked = cached.stdout.toString('utf8').split('\0').filter((rel) => rel && isFile(path.join(root, rel)));
+  const seen = new Set(tracked);
+  const untracked = spawnSync('git', ['-C', root, 'ls-files', '-o', '--exclude-standard', '-z'], { maxBuffer: 64 * 1024 * 1024 });
+  if (!untracked.error && untracked.status === 0) {
+    for (const rel of untracked.stdout.toString('utf8').split('\0')) {
+      if (!rel || seen.has(rel) || rel.startsWith('packs/') || !isFile(path.join(root, rel))) continue;
+      seen.add(rel);
+      tracked.push(rel);
+    }
+  }
+  return tracked;
 }
 
 /** Tracked files of `files` with uncommitted changes (staged or not). */

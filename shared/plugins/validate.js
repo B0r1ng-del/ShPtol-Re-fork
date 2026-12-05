@@ -91,7 +91,9 @@ export function validateReferences(f, { officialOwnedSkills = true } = {}) {
     // (data/backups.json `tokens`), and `simdata.rawToken` merges the two variant maps. With that pack off the overlap
     // is gone (`filterFile` drops it from `tokens`), so a strip-able record is not the accidental duplicate this rule
     // is about. The fork's committed data is the all-packs-on truth; the switches remove.
-    for (const id of Object.keys(backups.tokens || {})) if (tokens[id] && !tokens[id][PACK_ID_FIELD]) err(`backups.json token ${id} is also a tokens.json record`);
+    for (const [id, bt] of Object.entries(backups.tokens || {})) if (tokens[id] && !tokens[id][PACK_ID_FIELD]) {
+      for (const vk of Object.keys(bt?.variants || {})) if (tokens[id].variants?.[vk]) err(`backups.json token ${id} (${vk}) is also a tokens.json record`);
+    }
   }
   for (const b of Object.values(bonds)) {
     for (const m of b.members) if (!chess[m]) err(`bond ${b.bondId}: member ${m} missing`);

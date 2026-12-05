@@ -488,7 +488,7 @@ export function checkNotOwned(list, getChess) {
  * owned operator in a second slot, an unknown slot — is dropped, never the whole roster; only malformed input is
  * BAD_MSG.
  */
-export const DIY_LIMITS = Object.freeze({ slots: 10 });
+export const DIY_LIMITS = Object.freeze({ slots: 12 });
 const isDiyPickWire = (p) => p === null || (isPlain(p) && isId(p.charId)
   && nullable((v) => isInt(v, 0, 9))(p.skillIndex) && nullable(isId)(p.uniEquipId));
 /** Structural check of `room.diy.picks`: a map of ≤ 8 slot ids → a pick `{ charId, skillIndex?, uniEquipId? }` or null. */
@@ -623,7 +623,7 @@ export const C2S = {
   // difficulty from the contract (create(): mode 'crisis' ⇒ difficulty forced to CRISIS_ROOM_DIFFICULTY, seats from
   // crisisSeatCap). The shape is checked here; the SELECTION is checkCrisis on the server, so an illegal contract is
   // refused with a coded error naming the offending tag rather than a bare BAD_MSG.
-  'room.create': { mode: (v) => ROOM_MODES.includes(v), difficulty: (v) => DIFFICULTIES.includes(v), mods: isMods, modDigest: isModDigest, test: (v) => v === true, version: isVersionId, soloUnlimited: isBool, crisis: isCrisis, $optional: ['mods', 'modDigest', 'test', 'difficulty', 'version', 'soloUnlimited', 'crisis'] },
+  'room.create': { mode: (v) => ROOM_MODES.includes(v), difficulty: (v) => DIFFICULTIES.includes(v), modeId: isId, mods: isMods, modDigest: isModDigest, test: (v) => v === true, version: isVersionId, soloUnlimited: isBool, crisis: isCrisis, $optional: ['modeId', 'mods', 'modDigest', 'test', 'difficulty', 'version', 'soloUnlimited', 'crisis'] },
   'room.join': { $optional: ['modDigest', 'testAck'], testAck: (v) => v === true, modDigest: isModDigest, code: (v) => isStr(v, ROOM_CODE_LEN + 2) && /^[A-Za-z0-9]+$/.test(v) },
   'room.leave': {},
   'room.ready': { ready: isBool },
@@ -738,6 +738,14 @@ export const C2S = {
   // not offer it (every official mode) or in a 悬赏决策 draft.
   'g.choiceRandom': {},
   'g.band': { bandId: isId },
+  // 规程 / 两期 选择自编: the slots this match brings (0–2 per tier). Shape only; the match re-checks caps, bans and the roster.
+  'g.diyBring': { slots: (v) => isList(v, DIY_LIMITS.slots, isId) },
+  'g.command': { effectId: isId, target: (v) => isPlain(v) && (
+    Object.keys(v).length === 0
+    || (Object.keys(v).length === 1 && (isUid(v.uid) || isInt(v.slot, 0, 15)))
+    || (Object.keys(v).length === 2 && isInt(v.row, GEO.FIELD.r0, GEO.FIELD.r1) && isInt(v.col, GEO.FIELD.c0, GEO.FIELD.c1))
+  ) },
+  'g.commandChoice': { choiceId: isId, idx: (v) => isInt(v, 0, 2) },
   'g.bandSkip': {},
   // the strategy highlighted in the draft screen (user playtest #4 item 4): a turn that runs out takes it while it is
   // free (Match.timeoutBand); absent / null clears it
@@ -791,6 +799,7 @@ export const C2S = {
   // playerId: the player tapped in the team panel (a 联防 / boss pair field shows two) — what an eliminated viewer or a
   // spectator seat follows from then on (Match.watchPref; community report of 2026-10-06, item 56)
   'g.watch': { fieldId: (v) => isStr(v, 32), playerId: isId, $optional: ['playerId'] },
+  'g.peek': { open: isBool },
   'g.autoplay': { on: isBool },
   // solo pause (official PauseUp / ResumeUp, DESIGN §14): freezes the running battle (field clock, deadlines, the
   // browser's local runner) — solo matches only (co-op ⇒ WRONG_PHASE), only while a battle runs; m.public.paused
@@ -882,6 +891,8 @@ export const S2C = [
   'm.chat',
   // m.layer { playerId, bondId, add } — own live prep layer gain; ephemeral, never replayed on resync.
   'm.layer',
+  // m.peek { seq, ops | seat, ops } — 同盟盟约速查 (g.peek)
+  'm.peek',
   // m.unitStats { seq, round, units: [unitStatsEntry] } — the answer to g.unitStats (the requester only)
   'm.unitStats',
   // 危机合约 (shared/crisis.js): the two ANSWERS to crisis.preview / crisis.seed. Separate messages because answer()

@@ -13,6 +13,12 @@ import { encodeWoff2, decodeWoff2Tables, readSfnt } from './woff2.mjs';
 export const FONTS = Object.freeze([
   { family: 'Bender', weight: 400, style: 'normal', src: 'Bender/BENDER.OTF', name: 'bender-regular', ext: 'otf', bytes: 52536 },
   { family: 'Bender', weight: 300, style: 'normal', src: 'Bender/BenderLight.woff.ttf', name: 'bender-light', ext: 'ttf', bytes: 68256 },
+  // ★ 第 181 轮：上游 Bender 系列补齐（用户指定「Bender系列」）。原来只接了 Regular 400 / Light 300，
+  //   现在把上游 font/Bender/ 下**全部** 5 个文件都登记进来，字重/斜体按官方文件名判定。
+  { family: 'Bender', weight: 100, style: 'normal', src: 'Bender/Bender-Thin_2.otf', name: 'bender-thin', ext: 'otf', bytes: 8824 },
+  { family: 'Bender', weight: 300, style: 'italic', src: 'Bender/BENDER%20LIGHT%20ITALIC.OTF', name: 'bender-light-italic', ext: 'otf', bytes: 49120 },
+  // InlineOnly 是「空心描边」字形，独立家族名以免污染正常文本排版
+  { family: 'Bender Inline', weight: 400, style: 'normal', src: 'Bender/Bender-InlineOnly_2.otf', name: 'bender-inline', ext: 'otf', bytes: 8380 },
   { family: 'Novecento Wide', weight: 400, style: 'normal', src: 'Novecento-Wide-Normal-2.otf', name: 'novecento-wide-normal', ext: 'otf', bytes: 45356 },
 ]);
 

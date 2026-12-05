@@ -180,13 +180,36 @@ def scene_bundle(stage_id):
     return f'scenes/activities/{season}/level_{stage_id}/level_{stage_id}.ab'
 
 
+HASHED_AB_RE = re.compile(r'^[0-9a-fA-F]{4,16}$')
+
+
+def resolve_bundle_path(root, rel):
+    """Resolve `root / rel` directly, or fall back to hashed PC client bundle names like `res.0fee5c.ab`."""
+    p = Path(root) / rel
+    if p.is_file():
+        return p
+    parent = p.parent
+    if not parent.is_dir():
+        return None
+    prefix = f'{p.stem}.'
+    suffix = p.suffix
+    matches = sorted(
+        c for c in parent.iterdir()
+        if c.is_file()
+        and c.name.startswith(prefix)
+        and c.name.endswith(suffix)
+        and HASHED_AB_RE.match(c.name[len(prefix):-len(suffix)])
+    )
+    return matches[-1] if matches else None
+
+
 def find_scene(stage_id, roots):
     """The first existing scene bundle of `stage_id` under `roots` (AB roots), or None."""
     rel = scene_bundle(stage_id)
     for root in roots:
-        p = Path(root) / rel
-        if p.is_file():
-            return p
+        hit = resolve_bundle_path(root, rel)
+        if hit is not None:
+            return hit
     return None
 
 
@@ -381,9 +404,16 @@ def export_scene(stage_id, deps, scene_path, ab_root, out_root, manifest, log, m
         return 0
     objects = {o.path_id: o for o in env.objects}
     scene_objs = list(objects.values())
-    light_bundle = scene_path.with_suffix('') / 'lightingdata.ab'
-    extra = [light_bundle] if light_bundle.is_file() else []
-    for dep in [*(Path(ab_root) / d for d in [*deps, *COMMON_DEPS]), *shader_deps]:
+    light_dir = scene_path.parent / f'level_{stage_id}'
+    light_bundle = resolve_bundle_path(light_dir, 'lightingdata.ab') or resolve_bundle_path(scene_path.with_suffix(''), 'lightingdata.ab')
+    extra = [light_bundle] if light_bundle is not None else []
+    for d in [*deps, *COMMON_DEPS]:
+        hit = resolve_bundle_path(ab_root, d)
+        if hit is not None:
+            extra.append(hit)
+        else:
+            log(f'  warn {stage_id}: dependency {Path(ab_root) / d} missing (its materials are skipped)')
+    for dep in shader_deps:
         if Path(dep).is_file():
             extra.append(Path(dep))
         else:

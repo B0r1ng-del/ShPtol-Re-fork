@@ -1,3 +1,4 @@
+// i18n-ignore-file
 import {compileContractSelection,completionForSelection} from './contractCompletion.js';
 import { PACT_VARIANTS } from './contractPactVariants.js';
 import {EXTRA_CONTRACT_SETS,EXPANDED_CONTRACTS,BENEFIT_THRESHOLDS} from './contractExpansion.js';

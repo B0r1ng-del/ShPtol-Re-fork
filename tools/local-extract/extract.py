@@ -311,10 +311,10 @@ ENEMY_SPINE_SUB = 'spine/enemy'
 TOKEN_SPINES = [
     'token_10002_kalts_mon3tr', 'token_10003_cgbird_bird', 'token_10005_mgllan_drone1', 'token_10005_mgllan_drone2',
     'token_10005_mgllan_drone3', 'token_10007_phatom_twin', 'token_10008_cqbw_box', 'token_10009_weedy_cannon',
-    'token_10020_ling_soul1', 'token_10020_ling_soul2', 'token_10020_ling_soul3', 'token_10024_ebnhlz_rcube',
+    'token_10018_robrta_mach', 'token_10020_ling_soul1', 'token_10020_ling_soul2', 'token_10020_ling_soul3', 'token_10024_ebnhlz_rcube',
     'token_10025_doroth_recttp', 'token_10026_bgsnow_subbow', 'token_10027_ironmn_pile1', 'token_10027_ironmn_pile2',
     'token_10027_ironmn_pile3', 'token_10029_slent2_protrb', 'token_10031_swire2_gdtrap', 'token_10032_jesca2_jckshd', 'token_10034_ray_sndbst',
-    'token_10035_wisdel_wward', 'token_10041_cathy_catsld', 'token_10043_necras_skeltn', 'token_10050_monstr_prosts',
+    'token_10035_wisdel_wward', 'token_10037_mitm_trshrb', 'token_10041_cathy_catsld', 'token_10043_necras_skeltn', 'token_10050_monstr_prosts',
     'token_10051_radian_tower1', 'token_10052_radian_tower2', 'token_10053_radian_tower3', 'token_10054_phatm2_encdool',
     'token_10057_svash2_eagle1', 'token_10057_svash2_eagle2', 'token_10057_svash2_eagle3', 'token_10059_nasti_nstdef',
     'token_10060_nasti_nstchr', 'token_10061_nasti_nstbld', 'token_10064_wang_stone1', 'token_10066_closur_ourbase',
@@ -575,7 +575,8 @@ def dep_bundles(ab_root, kinds):
     if 'Material' not in kinds:
         return []
     root = Path(ab_root)
-    extra = [root / SHADER_DEPS_ROOT] if (root / SHADER_DEPS_ROOT).is_file() else []
+    shader_root = scenes.resolve_bundle_path(root, SHADER_DEPS_ROOT)
+    extra = [shader_root] if shader_root is not None else []
     return sorted(p for p in root.glob(SHADER_DEPS) if p.is_file()) + extra
 
 
@@ -1174,9 +1175,9 @@ def main():
                 old = {g: v for g, v in old.items() if g.startswith(('char/', 'spine/char/'))}
         except (OSError, ValueError) as e:
             print(f'warn: previous manifest unreadable ({e}); writing only the re-extracted groups', file=sys.stderr)
-    # Partial sprite packs keep previously extracted pictures, just as merge_chars keeps their URLs.
+    # Partial sprite packs and scene texture caches keep previously extracted entries.
     for group in manifest:
-        if group.startswith('char/'):
+        if group.startswith('char/') or group == scenes.TEX_SUB:
             manifest[group] = {**old.get(group, {}), **manifest[group]}
     groups = merge_manifest(old, manifest, ran_groups(old, manifest, fx_on))  # a missing bundle keeps its previous group
     count = sum(len(v) for v in groups.values())

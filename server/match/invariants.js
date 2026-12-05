@@ -9,7 +9,7 @@
 //            piece is always a slotted slot of its owner's, and a DIY shop / reward card one of its stocked slots
 //   economy  funds / pendingFunds non-negative integers, LP finite, shop level in range, prices ≥ 0
 //   pieces   unique uids; hand 10 / temp 5 slots; temp holds pieces only while the hand is full (a free hand slot pulls
-//            a temp piece in, PlayerState._fillHandFromTemp); chess carry ≤ equipPerChess known items
+//            a temp piece in, PlayerState._fillHandFromTemp); chess carry ≤ their per-form capacity in known items
 //            (morphPairing plus: a 变形同构体 does not count toward that cap); a normal piece
 //            holds ≤ 1 copy, an elite ≤ goldenCopies; merges are immediate (never `mergeCount` normal copies of one
 //            chess, never two copies of a mergeable normal item); every token's owner chess is deployed
@@ -18,7 +18,8 @@
 //            (where a merge's elite goes — a consumed deployed copy's tile, else the hand — needs the state before the
 //            merge: audit.js checks it per merge)
 //   bonds    ps.bonds equals a fresh computeBonds() (every mutation recomputed them); every bond's layers 0 … BOND_LAYER_CAP
-//   shop     slot count follows the rolled layout; ids known; banned chess never offered by the shop / rewards
+//   shop     slot count follows the rolled layout; ids known; banned chess never offered by the shop / rewards; no
+//            queued reward offer past its due prep (offer.due < prepsEnded: it lapses at that prep's end, §37.339)
 //   elim.    an eliminated player owns nothing (board, hand, temp, shop, offers, bounties, funds)
 //   choice   a player's open 教鞭 choice (`personalChoice`) is one of an alive, not-Ready player in the PREP of its own round,
 //            with one to three different cards
@@ -70,9 +71,13 @@ export function collectViolations(m, { limit = 25 } = {}) {
     if (ps.alive && m.phase !== PHASE.SETTLE && ps.lp <= 0 && m.teamLp == null && m.round > 0 && ps.bandId) fail(`${id}: alive with lp ${ps.lp}`);
     if (ps.hand.length !== gd.benchSize) fail(`${id}: hand has ${ps.hand.length} slots`);
     if (ps.temp.length < gd.tempSize) fail(`${id}: temp has fewer than ${gd.tempSize} visible slots`);
-    if (ps.temp.length > gd.tempSize && ps.temp.some((x) => x == null)) fail(`${id}: overflow queue has an unfilled slot`);
+    if (ps.temp.length > gd.tempSize && (ps.equipHand ? ps.temp.slice(gd.tempSize) : ps.temp).some((x) => x == null)) fail(`${id}: overflow queue has an unfilled slot`);
     // 临时整备区 = overflow only (PRTS 卫戍协议/帮助 §手牌区 "常规手牌区出现空位时自动移入", GitHub #82)
-    if (ps.temp.some(Boolean) && ps.hand.some((x) => x == null)) fail(`${id}: a temp piece waits while a hand slot is free`);
+    if (ps.equipHand) {
+      if (ps.hand.some((p) => p?.kind === 'item')) fail(`${id}: equipment in the character hand`);
+      if (ps.temp.slice(0, gd.tempSize).some((p) => p && (p.kind !== 'item' || ps._tempDue.has(p.uid)))) fail(`${id}: invalid equipment row`);
+      if (ps.tempPieces().some((p) => ps.handSlot(p.kind) >= 0)) fail(`${id}: a stash piece waits while its row has space`);
+    } else if (ps.temp.some(Boolean) && ps.hand.some((x) => x == null)) fail(`${id}: a temp piece waits while a hand slot is free`);
     if (!(ps.shop.level >= 1 && ps.shop.level <= gd.maxShopLevel)) fail(`${id}: shop level ${ps.shop.level}`);
     if (!(ps.shop.upgradePrice >= 0)) fail(`${id}: upgradePrice ${ps.shop.upgradePrice}`);
     if (!Number.isInteger(ps.shop.freeRefreshes) || ps.shop.freeRefreshes < 0) fail(`${id}: freeRefreshes ${ps.shop.freeRefreshes}`);
@@ -122,15 +127,12 @@ export function collectViolations(m, { limit = 25 } = {}) {
         if (rec.isDiy && !rec.diyFor) fail(`${id}: owns ${p.id}, a 自选 slot it has not filled`);
         if (!Array.isArray(p.items)) fail(`${id}: ${p.id} carries no item array`);
         else {
-          // 装备位不变量（第 7 段 · 工坊 mod 层移植 2026-10-17）：**占几格**与**最多几件**都由这一局的装备位策略回答
-          // （`shared/morph.js`）。缺省档 ⇒ `OFFICIAL_SLOT_POLICY`：`slotsUsed` 就是 `items.length`、`maxItems` 就是
-          // `equipPerChess` ⇒ 逐字就是从前那条 `p.items.length > gd.equipPerChess`。`plus` 档下变形同构体不占位
-          //（一行最多 `equipPerChess + 1` 件），而它自己**每名干员最多一件**。
           const policy = matchSlotPolicy(m);
-          const slots = policy.slotsUsed(p.items, (id) => gd.item(id));
-          if (slots > gd.equipPerChess) fail(`${id}: ${p.id} uses ${slots} equipment slots`);
-          if (p.items.length > policy.maxItems(gd.equipPerChess)) fail(`${id}: ${p.id} carries ${p.items.length} items`);
-          if (p.items.filter((x) => policy.isSlotless(gd.item(x && x.id))).length > 1) fail(`${id}: ${p.id} carries more than one slotless item`);
+          const cap = pgd.equipSlots(p.id);
+          const slots = policy.slotsUsed(p.items, (itId) => pgd.item(itId));
+          if (slots > cap) fail(`${id}: ${p.id} uses ${slots} equipment slots`);
+          if (p.items.length > policy.maxItems(cap)) fail(`${id}: ${p.id} carries ${p.items.length} items`);
+          if (p.items.filter((x) => policy.isSlotless(pgd.item(x && x.id))).length > 1) fail(`${id}: ${p.id} carries more than one slotless item`);
         }
         if (ruleOption(m.rules, 'morphPairing') === 'plus' && (p.items || []).filter((it) => pgd.item(it?.id)?.canGiveBond).length > 1) fail(`${id}: ${p.id} carries multiple morphs`);
         for (const it of p.items || []) {
@@ -230,6 +232,7 @@ export function collectViolations(m, { limit = 25 } = {}) {
           if (s.kind !== 'item' && gd.chess(s.id)?.isDiy && !(ps.diyStock && ps.diyStock.has(gd.baseIdOf(s.id)))) fail(`${id}: 自选 slot ${s.id} offered without its stock`);
         }
         if (!o.slots || !o.slots.length || o.slots.length > 6) fail(`${id}: reward offer with ${o.slots && o.slots.length} slots`);
+        if (Number.isInteger(o.due) && o.due < ps.prepsEnded) fail(`${id}: reward offer due at prep ${o.due} still queued (${ps.prepsEnded} preps ended)`);
       }
     }
     // 自选 stock accounting (player/diy.js): left + held == cap per slotted slot; a slot without stock holds nothing

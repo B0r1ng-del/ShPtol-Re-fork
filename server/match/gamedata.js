@@ -20,6 +20,13 @@ import { filterRawData, effectiveBonds } from '../../shared/packData.js';
 import { MAX_OFFER_SLOTS } from './player/common.js';
 // 行为开关 `morphPairing` 的两半（工坊 mod 层移植 2026-10-17）：档位归一化与装备位策略都只有 `shared/morph.js` 一份。
 import { morphPairingOf, morphSlotPolicy } from '../../shared/morph.js';
+import { diyBringLimitsOf } from '../../shared/diyBring.js';
+import { equipmentCapacity } from '../../shared/itemRules.js';
+
+/** 规程's avatar thresholds (activity_table autoChessData.constData), for data without them. */
+export const AVATAR_WIN_STREAK = Object.freeze([3, 5]);
+export const AVATAR_BOSS_DAMAGE = Object.freeze([0.2, 0.5, 0.8]);
+const thresholdsOr = (v, d) => (Array.isArray(v) && v.length && v.every((x, i) => typeof x === 'number' && x > 0 && (i === 0 || x > v[i - 1])) ? v : d);
 
 const own = (map, id) => (map && typeof map === 'object' && typeof id === 'string' && Object.hasOwn(map, id) && map[id] && typeof map[id] === 'object' ? map[id] : null);
 const numOr = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -249,7 +256,9 @@ export class GameData {
   bossPoolHp(bossId, aliveCount) {
     const boss = this.boss(bossId);
     const diff = this.difficulty;
-    let base = boss && boss.bloodPoint && Number.isFinite(boss.bloodPoint[diff]) ? boss.bloodPoint[diff] : null;
+    // 规程 lists the pool per mode (bloodByMode: 规程等级 1–20 share a difficulty, not a pool); 盟约 per difficulty
+    let base = Number.isFinite(boss?.bloodByMode?.[this.modeId]) ? boss.bloodByMode[this.modeId] : null;
+    if (base == null && boss && boss.bloodPoint && Number.isFinite(boss.bloodPoint[diff])) base = boss.bloodPoint[diff];
     if (base == null && boss && boss.bloodPoint) base = Object.values(boss.bloodPoint).find((v) => Number.isFinite(v)) ?? null;
     if (base == null) base = 500000;
     // × the fork's per-class extra (二.3): the leader's and the hidden core's factors are looked up separately by boss
@@ -456,6 +465,7 @@ export class GameData {
   get tempSize() { return posIntOr(this.economy.tempSize, DEFAULTS.tempSize); }
   get deployCap() { return posIntOr(this.economy.deployCap, DEFAULTS.deployCap); }
   get equipPerChess() { return posIntOr(this.economy.equipPerChess, DEFAULTS.equipPerChess); }
+  equipSlots(id) { return equipmentCapacity(this.chess(id), this.equipPerChess); }
   get maxArtsPerRound() { return posIntOr(this.economy.maxArtsPerRound, DEFAULTS.maxArtsPerRound); }
   get goldenCopies() { return posIntOr(this.economy.goldenCopies, DEFAULTS.goldenCopies); }
   get itemMergeCount() { return posIntOr(this.economy.itemMergeCount, DEFAULTS.itemMergeCount); }
@@ -505,6 +515,15 @@ export class GameData {
 
   /** Whether a fixed trait gift may be produced beyond stock (including the advanced version of that item). */
   isUnlimitedGiftItem(id) { return this._fixedGiftItems.has(this.baseIdOf(id)); }
+
+  /** The fused (二合一) items: every `canFuse` record's `fuseResult` (规程; empty in the 盟约 periods). */
+  fusedItemIds() {
+    if (!this._fusedItems) {
+      this._fusedItems = new Set();
+      for (const it of Object.values(this._items)) if (it && it.canFuse === true && typeof it.fuseResult === 'string') this._fusedItems.add(it.fuseResult);
+    }
+    return this._fusedItems;
+  }
 
   /** Copies needed to merge (0 = never merges: golden chess). */
   mergeCount(id) {
@@ -1239,11 +1258,14 @@ export class GameData {
     const e = this.mode.enemyScale && this.mode.enemyScale[String(r)];
     if (!e || typeof e !== 'object') return { hpMul: 1, atkMul: 1, speedMul: 1 };
     const supply = numOr(e.supplyHp, 1);
+    const aspdAdd = numOr(e.aspdAdd, 0);
     return {
       hpMul: Math.max(0.01, numOr(e.hp, 1)),
       atkMul: Math.max(0, numOr(e.atk, 1)),
       speedMul: Math.max(0.01, numOr(e.speed, 1)),
       ...(supply > 0 && supply !== 1 ? { supplyHpMul: supply } : {}),
+      ...(aspdAdd !== 0 ? { aspdAdd } : {}),
+      ...(typeof e.excludeEffect === 'string' ? { roundEnemyExcludeEffect: e.excludeEffect } : {}),
     };
   }
 
@@ -1475,10 +1497,33 @@ export class GameData {
     return w && typeof w === 'object' ? Object.entries(w).filter(([id, v]) => this.boss(id) && Number(v) > 0) : [];
   }
 
+  get winStreakThresholds() { return thresholdsOr(this.config.constants?.playerAvatarWinStreakThresholds, AVATAR_WIN_STREAK); }
+  get bossDamageThresholds() { return thresholdsOr(this.config.constants?.playerAvatarBossDamageThresholds, AVATAR_BOSS_DAMAGE); }
+  /** 规程 noStack bonds have no hidden layer balance; covenant keeps its recorded rules. */
+  get regulationLayers() { return this.config.version?.family === 'regulation'; }
+  get regulationBondDraw() { return this.config.version?.rules?.bondDraw === 'regulation'; }
+  /** Per-tier 选择自编 caps, or null when this data has no CUSTOM_CHECK step and limit map. */
+  get diyBringLimits() { return diyBringLimitsOf(this.config); }
+  /** Official seconds of 选择自编 (enterSteps CUSTOM_CHECK `time`; 30 on 规程). */
+  customCheckSeconds() {
+    const steps = this.config?.timers?.enterSteps;
+    const step = Array.isArray(steps) ? steps.find((s) => s && s.step === 'CUSTOM_CHECK') : null;
+    const t = step && Number(step.time);
+    return Number.isFinite(t) && t > 0 ? t : 30;
+  }
+  bondsExclude(rec, off) {
+    const bonds = Array.isArray(rec?.bonds) ? rec.bonds : [];
+    if (!this.regulationBondDraw) return bonds.length > 0 && bonds.every((b) => off.has(b));
+    const core = bonds.filter((b) => this.bond(b)?.isCore);
+    const relevant = core.length ? core : bonds;
+    return relevant.length > 0 && relevant.every((b) => off.has(b));
+  }
+
   /** Band usable in this mode type. */
   bandAllowed(bandId) {
     const b = this.band(bandId);
     if (!b) return false;
+    if (Array.isArray(b.inactiveModeIds) && b.inactiveModeIds.includes(this.modeId)) return false;
     const list = Array.isArray(b.modeTypeList) ? b.modeTypeList : null;
     if (!list) return true;
     return list.includes(this.isSolo ? 'SINGLE' : 'MULTI');

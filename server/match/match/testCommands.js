@@ -267,8 +267,9 @@ export class MatchTestCommands {
   _testPhase(name) {
     if (name === 'advance') return this._testAdvance();
     if (name === 'battleCheck') {
-      if (this.phase !== PHASE.BAND_DRAFT) return fail(ERR.WRONG_PHASE);
-      this.finishBandDraft();
+      if (this.phase !== PHASE.BAND_DRAFT && this.phase !== PHASE.CUSTOM_CHECK) return fail(ERR.WRONG_PHASE);
+      if (this.phase === PHASE.BAND_DRAFT) this.finishBandDraft();
+      if (this.phase === PHASE.CUSTOM_CHECK) this.finishCustomCheck();
       return OK;
     }
     if (name === 'prep') {
@@ -375,6 +376,7 @@ export class MatchTestCommands {
     if (this.phase === PHASE.BAND_DRAFT) return this.pickBand(ps, id);
     if (this.bandTaken(id, ps.playerId)) return fail(ERR.BAD_TARGET);
     ps.bandId = id;
+    if (this.gd.band(id)?.skills) ps.recompute();
     if (this.draft) this.draft.picks[ps.playerId] = id;
     if (resetLp) ps.lp = this.gd.startLp(id);
     ps.dirty();

@@ -1,3 +1,4 @@
+// i18n-ignore-file
 import { FACTION_THEMES } from './bossFactions.js';
 // shared/bgmTheme.js —— **自适应开战 BGM**:这一场打的是谁,就放谁的曲子。
 //

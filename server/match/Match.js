@@ -227,13 +227,14 @@ import { SharedPool, SharedItemPool, drawDisabledBonds } from './pool.js';
 import { PlayerState } from './PlayerState.js';
 import { EffectDispatcher, getDefaultRegistry } from './effectsMeta.js';
 import { setupMatchWaves } from './waves.js';
-import { getBotStrategy } from './botStrategies.js';
+import { getBotStrategy, getBotStrategySeats } from './botStrategies.js';
 import { GAME_SPEED, HEADLESS_SLICE_MS } from './fields.js';
 import { MatchPlatform } from './match/platform.js';
 import { MatchInfra } from './match/infra.js';
 import { MatchMessaging } from './match/messaging.js';
 import { MatchViews } from './match/views.js';
 import { MatchWatch } from './match/watch.js';
+import { MatchPeek } from './match/peek.js';
 import { MatchIntents } from './match/intents.js';
 import { MatchPause } from './match/pause.js';
 import { MatchPhases } from './match/phases.js';
@@ -255,7 +256,7 @@ import { createExternalAI } from './llmGate.js';
 
 export { FLOW_TICKER_PRIORITY, DELAYS, BAND_TURN_SECONDS } from './match/common.js';
 
-const BOT_REHEARSAL_DEFAULT = 3;
+const BOT_REHEARSAL_DEFAULT = 6;
 /** Wall-clock ms of bot layout rehearsal per scheduler callback (real time; virtual time runs it in one go). */
 const BOT_SLICE_MS = 8;
 const env = (k) => (typeof process !== 'undefined' && process.env ? process.env[k] : undefined);
@@ -299,14 +300,20 @@ export class Match {
      * the per-match draw disabled 盟约 in a six-博士 room again (二.1). Clamping both here keeps that unreachable.
      */
     this.difficulty = this.roomMode === 'ultimate' ? ULTIMATE_DIFFICULTY : opts.difficulty;
-    this.modeId = this.roomMode === 'ultimate' ? modeIdFor('ultimate') : opts.modeId || modeIdFor(this.roomMode, this.difficulty);
     this.seed = (Number(opts.seed) >>> 0) || 1;
     this.log = opts.log || noopLog;
     this.sendFn = opts.send;
     this.broadcastFn = opts.broadcast;
     this.onEndFn = opts.onEnd;
     this.data = opts.data && typeof opts.data === 'object' ? opts.data : {};
-    if (this.data.config?.version && !Object.hasOwn(this.data.config.modes || {}, this.modeId)) {
+    const modes = this.data.config?.modes;
+    const ultimateModeId = () => {
+      const primary = modeIdFor('ultimate');
+      if (!modes || Object.hasOwn(modes, primary)) return primary;
+      return Object.hasOwn(modes, 'mode_multi_abyss') ? 'mode_multi_abyss' : 'mode_multi_hard';
+    };
+    this.modeId = this.roomMode === 'ultimate' ? ultimateModeId() : opts.modeId || modeIdFor(this.roomMode, this.difficulty);
+    if (this.data.config?.version && !Object.hasOwn(modes || {}, this.modeId)) {
       throw new RangeError(`Match: mode ${this.modeId} is unavailable in ${this.data.config.version.id}`);
     }
     /** the room's content hash (opts.cs, DESIGN §32): every BattleSpec carries it */
@@ -473,6 +480,8 @@ export class Match {
     /** layouts a bot rehearses per prep with the real simulation (bot.js; 0 = heuristic placement only) */
     this.botRehearsal = Number.isInteger(opts.botRehearsal) && opts.botRehearsal >= 0 ? Math.min(opts.botRehearsal, 8) : BOT_REHEARSAL_DEFAULT;
     this.bot = getBotStrategy(opts.botStrategy ?? env('SP_BOT_STRATEGY'));
+    /** per-seat overrides of this.bot (seat → strategy; empty by default — botFor) */
+    this.seatBots = getBotStrategySeats(opts.botStrategySeats ?? env('SP_BOT_STRATEGY_SEATS'));
     /** wall-clock budget of one rehearsal slice (scheduleBotPrep) */
     this.botSliceMs = Number.isFinite(opts.botSliceMs) && opts.botSliceMs > 0 ? opts.botSliceMs : this.sched.virtual ? Infinity : BOT_SLICE_MS;
     /**
@@ -596,6 +605,7 @@ export class Match {
     // (`config.bans.*.coreUnder12` — the six-博士 终极模拟 room is exactly the case that needs it).
     const bans = drawDisabledBonds(this.gd, this.rngSetup, { seats: this.order.length });
     this.disabledBonds = bans.drawn;
+    this.bondChoice = bans.choice ?? null;
     this.staticInactiveBonds = bans.staticOff;
     this.bannedChess = bans.banned;
     this.pool = new SharedPool(this.gd, { banned: bans.banned });
@@ -693,7 +703,7 @@ export class Match {
 }
 
 // the method modules, in this order (a name defined twice is an error, never a silent override)
-for (const part of [MatchPlatform, MatchInfra, MatchMessaging, MatchViews, MatchWatch, MatchIntents, MatchPause, MatchPhases, MatchSetupVote, MatchSpDraft, MatchPrep, MatchCombat, MatchClientCombat, MatchRehearsal, MatchReports, MatchUnite, MatchBoss, MatchSettle, MatchRelics, MatchTestCommands, MatchOffers]) {
+for (const part of [MatchPlatform, MatchInfra, MatchMessaging, MatchViews, MatchWatch, MatchPeek, MatchIntents, MatchPause, MatchPhases, MatchSetupVote, MatchSpDraft, MatchPrep, MatchCombat, MatchClientCombat, MatchRehearsal, MatchReports, MatchUnite, MatchBoss, MatchSettle, MatchRelics, MatchTestCommands, MatchOffers]) {
   for (const key of Reflect.ownKeys(part.prototype)) {
     if (key === 'constructor') continue;
     if (Object.prototype.hasOwnProperty.call(Match.prototype, key)) throw new Error(`Match.${String(key)} is defined twice`);

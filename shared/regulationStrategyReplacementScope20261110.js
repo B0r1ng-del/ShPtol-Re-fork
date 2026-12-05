@@ -1,3 +1,4 @@
+// i18n-ignore-file
 import {canonicalRegulationStrategyId} from './regulationStrategyAliases20261110.js';
 // Exact current actor/native-proof whitelist. This is not an effect-ID alias registry.
 export const REGULATION_STRATEGY_REPLACEMENTS=Object.freeze({

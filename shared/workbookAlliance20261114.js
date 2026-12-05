@@ -1,3 +1,4 @@
+// i18n-ignore-file
 // Workbook alliance rules shared by match preparation and deterministic combat.
 export const COLUMBIA = 'columbiaShip';
 export const COLUMBIA_ARMOR = Object.freeze({

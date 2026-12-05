@@ -22,20 +22,20 @@
 // option narrows the list.
 
 import { N_ } from './i18n.js';
+import { modeIdFor } from './constants.js';
 
 /** The version every record without one means (today's 第二期下半: act2autochess V2_2). */
 export const DEFAULT_VERSION = 'act2autochess';
 
 /**
- * @typedef {{ id: string, season: string, family: 'covenant', label: string, roomModes: readonly string[], dir: string }} OfficialVersion
+ * @typedef {{ id: string, season: string, family: 'covenant' | 'regulation', label: string, roomModes: readonly string[], dir: string }} OfficialVersion
  */
 
 /** @type {readonly OfficialVersion[]} */
 export const VERSIONS = Object.freeze([
   { id: 'act2autochess', season: 'act2autochess', family: 'covenant', label: N_('第二期下半'), roomModes: ['solo', 'coop'], dir: '' },
   { id: 'act2autochess@V2_1', season: 'act2autochess', family: 'covenant', label: N_('第二期上半'), roomModes: ['solo', 'coop'], dir: 'versions/act2autochess-v2_1/' },
-  { id: 'act1autochess', season: 'act1autochess', family: 'covenant', label: N_('第一期下半'), roomModes: ['solo', 'coop'], dir: 'versions/act1autochess/' },
-  { id: 'act1autochess@V1_1', season: 'act1autochess', family: 'covenant', label: N_('第一期上半'), roomModes: ['solo', 'coop'], dir: 'versions/act1autochess-v1_1/' },
+  { id: 'act3autochess@V3_1', season: 'act3autochess', family: 'regulation', label: N_('规程·序列Ⅰ'), roomModes: ['solo', 'coop'], dir: 'versions/act3autochess-v3_1/' },
 ].map((v) => /** @type {OfficialVersion} */ (Object.freeze({ ...v, roomModes: Object.freeze(v.roomModes) }))));
 
 /**
@@ -66,4 +66,22 @@ export function versionSlug(entry) {
 export function versionOfData(data) {
   const id = data?.config?.version?.id;
   return typeof id === 'string' ? id : DEFAULT_VERSION;
+}
+
+/**
+ * The official mode a room mode plays at a difficulty on a data set (config.modes).
+ * @param {{ modes?: Record<string, { type?: string, difficulty?: string, sortId?: number }> } | null | undefined} config
+ * @param {'solo' | 'coop'} roomMode
+ * @param {string} difficultyOrId
+ * @returns {string | null}
+ */
+export function officialModeId(config, roomMode, difficultyOrId) {
+  const modes = config?.modes && typeof config.modes === 'object' ? config.modes : {};
+  const type = roomMode === 'solo' ? 'SINGLE' : 'MULTI';
+  if (modes[difficultyOrId]?.type === type) return difficultyOrId;
+  const plain = modeIdFor(roomMode, String(difficultyOrId));
+  const list = Object.entries(modes).filter(([, m]) => m?.type === type).sort(([a, x], [b, y]) => (x.sortId ?? 0) - (y.sortId ?? 0) || (a < b ? -1 : 1));
+  const laddered = list.some(([id, m]) => id !== modeIdFor(roomMode, String(m.difficulty)));
+  if (!laddered && modes[plain]?.type === type) return plain;
+  return list.find(([, m]) => m.difficulty === String(difficultyOrId).toUpperCase())?.[0] ?? null;
 }

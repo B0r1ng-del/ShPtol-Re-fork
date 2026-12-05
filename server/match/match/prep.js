@@ -8,6 +8,14 @@ import { testSlice } from '../testTrace.js';
 import { DELAYS } from './common.js';
 import { pickCrisisPressure } from './crisisPressure.js';
 import { pickCrisisMark } from './crisisMark.js';
+import { beginCommandPrep } from '../bandCommands.js';
+
+export const BOT_PREP_RESERVE_MS = Object.freeze({
+  rounds: Object.freeze([Object.freeze([5, 5000]), Object.freeze([8, 9000]), Object.freeze([13, 12000])]),
+  boss: 36000,
+  hidden: 24000,
+  choice: 1000,
+});
 
 export class MatchPrep {
   enterPrep() {
@@ -22,15 +30,16 @@ export class MatchPrep {
     for (const ps of alive) ps.crisisPressure = ps.playerId === this.crisisPressureThisRound;
     for (const ps of alive) {
       ps.ready = false;
-      // Items gained as the previous prep ended waited unmerged (acquireItem deferMerge). Merge them now, before
-      // this prep's onPrepStart grants and before the player acts — not in endPrep, which runs in the same prep
-      // that granted them and would take an equipped copy off for the fight about to start.
-      // 危机合约 H5 / J6：每休整期重置「主动操作次数」与「消耗装备份数」配额
+      beginCommandPrep(ps);
       ps.crisisActions = 0;
       ps.crisisEquipCost = 0;
-      ps.checkItemMerges();
+      ps.checkItemMerges({ releaseDeferred: true });
       ps.recompute();
-      this.dispatch(ps, 'onPrepStart', { round: this.round });
+      try {
+        this.dispatch(ps, 'onPrepStart', { round: this.round });
+      } finally {
+        delete ps.tempLayers;
+      }
       ps.recompute();
     }
     // solo / single-human matches: untimed (soloUntimed); co-op: the round's prepTime
@@ -85,6 +94,7 @@ export class MatchPrep {
     };
     const ready = () => {
       if (!ps.ready) {
+        ps.autoPickCommands();
         this.autoPickPersonalChoice(ps, 'random');
         ps.resolveTemp();
         ps.setReady(true);
@@ -92,7 +102,7 @@ export class MatchPrep {
     };
     const end = (job) => {
       let gen = null;
-      try { gen = this.bot.prepEnd(this, ps, job); } catch (e) { this.reportError(`bot ${ps.playerId}`, e); }
+      try { gen = this.botFor(ps).prepEnd(this, ps, job); } catch (e) { this.reportError(`bot ${ps.playerId}`, e); }
       if (!gen) { ready(); return; }
       drive(gen, '', ready);
     };
@@ -117,7 +127,7 @@ export class MatchPrep {
     const begin = () => {
       if (!valid()) return;
       let gen;
-      try { gen = this.bot.prepBegin(this, ps, { delegate: this.botRehearsalDelegate, pooled: !!this.simPool }); }
+      try { gen = this.botFor(ps).prepBegin(this, ps, { delegate: this.botRehearsalDelegate, pooled: !!this.simPool }); }
       catch (e) { this.reportError(`bot ${ps.playerId}`, e); end(null); return; }
       drive(gen, '', (job) => {
         if (!job) { end(null); return; }
@@ -144,7 +154,7 @@ export class MatchPrep {
     };
     this.later(this.scaled(DELAYS.BOT_ACTION + i * DELAYS.BOT_STAGGER), () => {
       if (!valid()) return;
-      if (this.bot.decide?.(this, ps, { kind: 'prep', valid, complete: () => ps.ready,
+      if (this.botFor(ps).decide?.(this, ps, { kind: 'prep', valid, complete: () => ps.ready,
         fallback: () => this.later(0, begin) })) return;
       begin();
     });
@@ -173,6 +183,7 @@ export class MatchPrep {
     if (this.phase !== PHASE.PREP) return;
     for (const ps of this.alivePlayers()) {
       if (ps.ready) continue;
+      ps.autoPickCommands();
       this.autoPickPersonalChoice(ps, 'random');
       ps.resolveTemp();
       ps.ready = true;
@@ -188,6 +199,11 @@ export class MatchPrep {
     this._cancelRehearsal();
     this.setDeadline(0);
     const alive = this.alivePlayers();
+    // The temp pieces due at this prep go before the <休整期结束时> effects however the prep ends (§37.356): the
+    // deadline already resolved every seat that was not ready, and a 规程 seat that readied with overflow after the
+    // cleanup confirmation must not carry them into a prep-end merge, a carried item's prep-end grant or a hand-count
+    // gate. What arrives during the effects is due at the next prep (_tempDueNow) and stays.
+    for (const ps of alive) ps.resolveTemp();
     for (const ps of alive) this.dispatch(ps, 'onPrepEnd', { round: this.round });
     for (const ps of alive) ps.endPrep();
     const r = this.round;

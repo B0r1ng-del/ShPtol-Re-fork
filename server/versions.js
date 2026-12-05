@@ -50,9 +50,24 @@ const JSON_TYPE = 'application/json; charset=utf-8';
  *   enabled / defaultId: versionsFrom's; dataDir: the server's data directory (versions/<slug>/ under it); vanilla: the
  *   server's vanilla content (server/plugins/identity.js); defaultData: the server's data (the default version's)
  */
+/** @typedef {{ id: string, type: string, difficulty: string, name: string, code: string, sortId: number }} ModeInfo */
+
+/**
+ * The compact mode list of a config.json (the room modes the lobby offers; never the LOCAL tutorial), sortId order.
+ * @param {any} config
+ * @returns {ModeInfo[]}
+ */
+function modeInfoOf(config) {
+  const modes = config?.modes && typeof config.modes === 'object' ? config.modes : {};
+  return Object.entries(modes)
+    .filter(([, m]) => m && (m.type === 'SINGLE' || m.type === 'MULTI'))
+    .map(([id, m]) => ({ id, type: m.type, difficulty: m.difficulty, name: m.name, code: m.code ?? '', sortId: Number.isFinite(m.sortId) ? m.sortId : 0 }))
+    .sort((a, b) => a.sortId - b.sortId || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 export function createVersionSets({ enabled, defaultId = DEFAULT_VERSION, dataDir = DATA_DIR, vanilla, defaultData = null, log = noopLog }) {
   /** @type {Map<string, { entry: import('../shared/versions.js').OfficialVersion, dir: string, slug: string,
-   *   content: NonNullable<ReturnType<typeof versionContentOf>>, modes: Set<string>, data?: any, bounds?: any,
+   *   content: NonNullable<ReturnType<typeof versionContentOf>>, modes: Set<string>, modeInfo: ModeInfo[], data?: any, bounds?: any,
    *   boundsBody?: Buffer, index?: Buffer }>} */
   const others = new Map();
   const wanted = VERSIONS.map((v) => v.id).filter((id) => enabled.includes(id));
@@ -62,10 +77,11 @@ export function createVersionSets({ enabled, defaultId = DEFAULT_VERSION, dataDi
     const dir = versionDataDir(id, dataDir);
     if (!entry || !dir) continue;
     const slug = versionSlug(entry);
-    let modes;
+    let modes, modeInfo;
     try {
       const config = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
       modes = new Set(Object.keys(config?.modes && typeof config.modes === 'object' ? config.modes : {}));
+      modeInfo = modeInfoOf(config);
     } catch (e) {
       log.warn(`[versions] ${id} disabled: cannot read ${path.join(dir, 'config.json')} (${e?.code || e?.message || e})`);
       continue;
@@ -76,7 +92,7 @@ export function createVersionSets({ enabled, defaultId = DEFAULT_VERSION, dataDi
       log.warn(`[versions] ${id} disabled: ${content ? `${missing.map((f) => `${f}.json`).join(', ')} missing` : 'no data file'} in ${dir}`);
       continue;
     }
-    others.set(id, { entry, dir, slug, content, modes });
+    others.set(id, { entry, dir, slug, content, modes, modeInfo });
   }
   const ids = wanted.filter((id) => id === DEFAULT_VERSION || others.has(id));
   if (!ids.length) ids.push(DEFAULT_VERSION);
@@ -87,6 +103,15 @@ export function createVersionSets({ enabled, defaultId = DEFAULT_VERSION, dataDi
     const modes = (defaultData || getData())?.config?.modes;
     return new Set(Object.keys(modes && typeof modes === 'object' ? modes : {}));
   };
+  const modesOf = (id, roomMode) => {
+    const checkMode = (roomMode === 'crisis' || roomMode === 'ultimate') ? 'coop' : roomMode;
+    const entry = ids.includes(id) ? versionById(id) : null;
+    if (!entry || !entry.roomModes.includes(checkMode)) return [];
+    const info = id === DEFAULT_VERSION ? modeInfoOf((defaultData || getData())?.config) : /** @type {any} */ (others.get(id)).modeInfo;
+    const type = checkMode === 'solo' ? 'SINGLE' : 'MULTI';
+    return info.filter((m) => m.type === type);
+  };
+  const laddered = (id, roomMode) => (roomMode === 'solo' || roomMode === 'coop') && modesOf(id, roomMode).some((m) => m.id !== modeIdFor(roomMode, m.difficulty));
   /** @type {Map<string, Readonly<Record<string, any>>>} */
   const contents = new Map();
 
@@ -103,7 +128,12 @@ export function createVersionSets({ enabled, defaultId = DEFAULT_VERSION, dataDi
         const data = loadData(v.dir, { log: /** @type {any} */ (log), expected: VERSION_DATA_FILES });
         const missing = VERSION_DATA_FILES.filter((f) => !(f in data));
         if (missing.length) throw new Error(`${missing.map((f) => `${f}.json`).join(', ')} not loaded`);
-        v.data = data;
+        const base = defaultData || getData();
+        const extras = {};
+        for (const k of ['stages-crisis', 'enemies-crisis']) {
+          if (!(k in data) && base && k in base) extras[k] = base[k];
+        }
+        v.data = Object.keys(extras).length ? Object.freeze({ ...data, ...extras }) : data;
       } catch (e) {
         v.failed = e;
         log.error(`[versions] ${id} data failed to load from ${v.dir} — unavailable until the server restarts`, e);
@@ -175,15 +205,23 @@ export function createVersionSets({ enabled, defaultId = DEFAULT_VERSION, dataDi
     },
     /**
      * The difficulties the version offers a room mode (DIFFICULTIES order): those whose official mode is in its config.
-     * @param {string} id @param {'solo' | 'coop'} roomMode
+     * @param {string} id @param {'solo' | 'coop' | 'crisis' | 'ultimate'} roomMode
      * @returns {string[]}
      */
     offered(id, roomMode) {
       const entry = ids.includes(id) ? versionById(id) : null;
-      if (!entry || !entry.roomModes.includes(roomMode)) return [];
+      if (!entry) return [];
+      const checkMode = (roomMode === 'crisis' || roomMode === 'ultimate') ? 'coop' : roomMode;
+      if (!entry.roomModes.includes(checkMode)) return [];
+      if (laddered(id, roomMode)) { const list = modesOf(id, roomMode); return DIFFICULTIES.filter((d) => list.some((m) => m.difficulty === d)); }
       const modes = id === DEFAULT_VERSION ? defaultModes() : /** @type {any} */ (others.get(id)).modes;
-      return DIFFICULTIES.filter((d) => modes.has(modeIdFor(roomMode, d)));
+      if (roomMode === 'ultimate') {
+        return (modes.has('mode_ultimate_abyss') || modes.has('mode_multi_abyss') || modes.has('mode_multi_hard')) ? ['ABYSS'] : [];
+      }
+      return DIFFICULTIES.filter((d) => modes.has(modeIdFor(checkMode, d)));
     },
+    modesOf,
+    laddered,
     /**
      * welcome.versions, or null when the server offers act2autochess alone (that welcome carries no `versions`). A
      * version whose data failed to load is left out (no page could load it; known once a room or its manifest tried);

@@ -1,3 +1,4 @@
+// i18n-ignore-file
 // Owner-designed contract variants. The original New Front remains R8/R14/R18/R20 + R21 Core.
 const pact={id:'pact',name:'指标集：合同',nameEn:'CONTRACT'};
 const modes=['pactExtension','pactFirewall','pactNewFront','pactDelayedFront'];

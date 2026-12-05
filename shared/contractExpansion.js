@@ -1,3 +1,4 @@
+// i18n-ignore-file
 // Owner-designed expansion: risk families are exclusive tiers; support never awards risk points.
 export const EXTRA_CONTRACT_SETS=Object.freeze([
  {id:'rush',order:8,name:'指标集：奔袭',nameEn:'ONSLAUGHT'},

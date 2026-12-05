@@ -21,7 +21,8 @@
 //                    (offBondCounts → bondList: count only, never active, after the others) so the strip can say
 //                    本局禁用 (community reports 「投资人…不生效」 / 「…不会触发斯卡蒂与异德的突袭」, 0.1.3).
 // `tier` = number of thresholds reached (downward: 1 when active); `active = tier ≥ 1`.
-// Layers (`ps.layers[bondId]`) persist the whole match; they are reported for every bond but only matter while active.
+// Layers (`ps.layers[bondId]`) persist between rounds. Effects require activation.
+// 规程 excludes noStack layer balances; covenant retains hidden counts (research 02 §2.2).
 
 import { layerGainRoom } from '../../shared/constants.js';
 import { memberBonds } from '../../shared/morph.js';
@@ -41,11 +42,6 @@ export function pieceBonds(gd, piece, rules = null) {
   const c = gd.chess(piece.id);
   const items = Array.isArray(piece.items) ? piece.items : [];
   const recs = items.map((it) => gd.item(it.id)).filter(Boolean);
-  // 成员资格的**合并**在 `shared/morph.js` 的 `memberBonds`（一处判据、三处同源，工坊 mod 层移植 2026-10-16）：自己的
-  // `bonds` ∪ 装备授予 ∪ **特质授予**（`c.trait.grantsBonds`）。这一处、战斗里的 `unitBonds` 与客户端的
-  // `pieceBondIds` 调的是同一个函数 —— 三处各写一份 push 循环正是这条规则历史上最容易分叉的地方。
-  // 档位来源： (upstream 插件规则开关) 优先，缺省回退到  (工坊 behaviour 声明 —— fork 的
-  // 通道； 在构造时已经把它归一化好了）。两条通道问的是同一个问题，所以这里只读一次、读同一个值。
   const morphed = rules ? ruleOption(rules, 'morphPairing') : gd.morphPairing;
   return memberBonds(c && Array.isArray(c.bonds) ? c.bonds : [], {
     trait: c && c.trait,
@@ -53,6 +49,28 @@ export function pieceBonds(gd, piece, rules = null) {
     morphed,
     hasBond: (id) => !!gd.bond(id),
   });
+}
+
+/**
+ * perf: base id / golden flag / bonds of a piece. A piece without items has no morph-granted bonds, so all three depend on its chess
+ * record alone (static data): cached per GameData object, a DIY view included (diyGameData returns `Object.create(gd)`, so each view is
+ * its own WeakMap key with its own entries). The record check is a second guard: an entry is recomputed when the id resolves to another
+ * record than the one it was built from. The cached bond list is frozen (callers only read it); a piece with items is computed afresh
+ * as before.
+ */
+const PIECE_INFO = new WeakMap();
+function pieceInfo(gd, p, rules) {
+  if (!(Array.isArray(p.items) && p.items.length)) {
+    const rec = gd.chess(p.id);
+    if (rec) { // the second guard (see above): an entry is valid while the id resolves to the record it was built from
+      let m = PIECE_INFO.get(gd);
+      if (!m) PIECE_INFO.set(gd, (m = new Map()));
+      let r = m.get(p.id);
+      if (!r || r.rec !== rec) m.set(p.id, (r = { rec, base: gd.baseIdOf(p.id), golden: gd.isGolden(p.id), bonds: Object.freeze(pieceBonds(gd, p, rules)) }));
+      return r;
+    }
+  }
+  return { base: gd.baseIdOf(p.id), golden: gd.isGolden(p.id), bonds: pieceBonds(gd, p, rules) };
 }
 
 /**
@@ -67,16 +85,17 @@ function membership(gd, ps) {
   const onBoardVariant = new Map();
   const inHand = new Map();
   const add = (m, bond, key) => { let s = m.get(bond); if (!s) m.set(bond, (s = new Set())); s.add(key); };
+  let goldenOnBoard = 0;
   for (const p of boardChess) {
-    const base = gd.baseIdOf(p.id);
-    const golden = gd.isGolden(p.id);
-    for (const b of pieceBonds(gd, p, ps.m?.rules)) { add(onBoard, b, base); add(onBoardVariant, b, `${base}|${golden ? 1 : 0}`); }
+    const { base, golden, bonds } = pieceInfo(gd, p, ps.m?.rules);
+    if (golden) goldenOnBoard++;
+    for (const b of bonds) { add(onBoard, b, base); add(onBoardVariant, b, `${base}|${golden ? 1 : 0}`); }
   }
   for (const p of handChess) {
-    const base = gd.baseIdOf(p.id);
-    for (const b of pieceBonds(gd, p, ps.m?.rules)) add(inHand, b, base);
+    const { base, bonds } = pieceInfo(gd, p, ps.m?.rules);
+    for (const b of bonds) add(inHand, b, base);
   }
-  return { onBoard, onBoardVariant, inHand, goldenOnBoard: boardChess.filter((p) => gd.isGolden(p.id)).length };
+  return { onBoard, onBoardVariant, inHand, goldenOnBoard };
 }
 
 /** A bond's member count by its counting mode (before 调和's +1), with the effects' per-bond count bonus. */
@@ -95,7 +114,8 @@ function rawCount(gd, id, mem, ps) {
   return Math.max(0, count + (Number.isInteger(bonus[id]) ? bonus[id] : 0));
 }
 
-const layersIn = (ps, id) => {
+const layersIn = (ps, id, gd) => {
+  if (gd.regulationLayers && gd.bond(id)?.noStack) return 0;
   const v = ps.layers && ps.layers[id];
   return Number.isFinite(v) && v > 0 ? v : 0;
 };
@@ -112,7 +132,7 @@ export function computeBonds(gd, ps) {
 
   /** @type {Record<string, { count: number, active: boolean, tier: number, layers: number, harmony?: number }>} */
   const out = {};
-  const layersOf = (id) => layersIn(ps, id);
+  const layersOf = (id) => layersIn(ps, id, gd);
   const bonus = ps.bondCountBonus || {};
   const bonusOf = (id) => (Number.isInteger(bonus[id]) ? bonus[id] : 0);
 
@@ -161,16 +181,25 @@ export function offBondCounts(gd, ps) {
     if (!gd.modeInactiveBonds.has(id)) continue;
     const count = rawCount(gd, id, mem, ps);
     if (!(count > 0)) continue;
-    (out ??= {})[id] = { count, layers: layersIn(ps, id) };
+    (out ??= {})[id] = { count, layers: layersIn(ps, id, gd) };
   }
   return out;
 }
 
-/** Ascending member-count thresholds of a bond (fallback: activeCount). */
+/**
+ * Ascending member-count thresholds of a bond (fallback: activeCount). perf: one list per bond record (static data), shared by every
+ * caller and every match in the process (bondList puts it on the m.private views), so it is frozen: an in-place edit throws instead of
+ * changing the bond's tiers for every later match. A caller that needs its own list copies it.
+ */
+const THRESHOLDS_CACHE = new WeakMap();
 export function thresholdsOf(bond) {
-  if (Array.isArray(bond.thresholds) && bond.thresholds.length) return bond.thresholds.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
-  if (Number.isFinite(bond.activeCount)) return [bond.activeCount];
-  return [2];
+  let r = THRESHOLDS_CACHE.get(bond);
+  if (r !== undefined) return r;
+  if (Array.isArray(bond.thresholds) && bond.thresholds.length) r = bond.thresholds.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+  else if (Number.isFinite(bond.activeCount)) r = [bond.activeCount];
+  else r = [2];
+  THRESHOLDS_CACHE.set(bond, Object.freeze(r));
+  return r;
 }
 
 /** Tier for a member count (downward bonds: 1 while 1 ≤ count ≤ maxCount). */
@@ -206,10 +235,21 @@ export function activatedLayers(bonds) {
  * @param {{ full?: boolean, off?: ReturnType<typeof offBondCounts>, keepLayerOnly?: boolean }} [opts] full → include
  *   thresholds/countsHand (m.private); keepLayerOnly → also list a member-less bond that kept layers (results.js)
  */
-export function bondList(gd, bonds, { full = false, off = null, keepLayerOnly = false } = {}) {
+export function bondList(gd, bonds, { full = false, off = null, keepLayerOnly = false, tempLayers = {}, effectOverrides = null } = {}) {
+  const overrides = effectOverrides && typeof effectOverrides === 'object' ? effectOverrides : {};
   const order = new Map(gd.bondIds.map((id, i) => [id, i]));
   const list = [];
+  const listed = new Set();
+  const mappedTarget = (bondId) => {
+    const target = overrides[gd.bond(bondId)?.effectId];
+    return typeof target === 'string' && target && gd.raw.effects?.[target] ? target : null;
+  };
   const extras = (e) => {
+    if (!(gd.regulationLayers && gd.bond(e.bondId)?.noStack) && tempLayers[e.bondId] > 0) e.tempLayers = tempLayers[e.bondId];
+    if (!e.off) {
+      const target = mappedTarget(e.bondId);
+      if (target) e.effectId = target;
+    }
     if (!full) return e;
     const bond = gd.bond(e.bondId);
     e.thresholds = bond ? thresholdsOf(bond) : [];
@@ -217,10 +257,20 @@ export function bondList(gd, bonds, { full = false, off = null, keepLayerOnly = 
     return e;
   };
   for (const [bondId, b] of Object.entries(bonds || {})) {
-    if (!(b.count > 0 || b.active || (keepLayerOnly && b.layers > 0))) continue;
-    const e = { bondId, count: b.count, active: b.active, tier: b.tier, layers: b.layers };
+    const noStack = gd.regulationLayers && gd.bond(bondId)?.noStack;
+    const layers = noStack ? 0 : b.layers;
+    if (!(b.count > 0 || b.active || (!noStack && ((keepLayerOnly && layers > 0) || tempLayers[bondId] > 0)))) continue;
+    const e = { bondId, count: b.count, active: b.active, tier: b.tier, layers };
     if (b.harmony > 0) e.harmony = b.harmony;
     list.push(extras(e));
+    listed.add(bondId);
+  }
+  // Zero rows sort with the live list. Off rows are appended after the sort and stay last.
+  if (Object.keys(overrides).length) {
+    for (const bondId of gd.bondIds) {
+      if (listed.has(bondId) || off?.[bondId]?.count > 0 || !mappedTarget(bondId)) continue;
+      list.push(extras({ bondId, count: 0, active: false, tier: 0, layers: 0 }));
+    }
   }
   list.sort((a, b) => (b.active - a.active) || (b.layers - a.layers) || ((order.get(a.bondId) ?? 99) - (order.get(b.bondId) ?? 99)));
   if (off) {
@@ -241,13 +291,16 @@ export function bondList(gd, bonds, { full = false, off = null, keepLayerOnly = 
  * makes them persistent. `bonds` itself when there is nothing to add; the persistent state is never touched.
  * @param {ReturnType<typeof computeBonds>} bonds
  * @param {Record<string, number>|null|undefined} gains
+ * @param {import('./gamedata.js').GameData|null} [gd]
  */
-export function bondsWithGains(bonds, gains, cap = undefined) {
+export function bondsWithGains(bonds, gains, capOrGd = undefined) {
+  const gd = capOrGd && typeof capOrGd === 'object' ? capOrGd : null;
+  const cap = gd ? gd.layerCap : capOrGd;
   if (!gains || typeof gains !== 'object') return bonds;
   let out = null;
   for (const [id, n] of Object.entries(gains)) {
     const b = bonds && bonds[id];
-    if (!b) continue;
+    if (!b || (gd?.regulationLayers && gd.bond(id)?.noStack)) continue;
     const add = layerGainRoom(b.layers, Math.floor(Number(n) || 0), cap);
     if (!(add > 0)) continue;
     if (!out) out = { ...bonds };

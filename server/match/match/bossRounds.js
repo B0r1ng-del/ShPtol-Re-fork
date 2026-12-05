@@ -9,9 +9,10 @@ import { PHASE, GEO } from '../../../shared/constants.js';
 import { createRng, deriveSeed } from '../../sim/rng.js';
 import { creditedKillsOf } from '../../sim/spec.js';
 import { buildBossWave, bountySpawns } from '../waves.js';
-import { pairPlayers, bossPairSalt, bossPoolHp, SharedBossPool, CreditPool, hiddenEligible, BOSS_HIT_STEPS } from '../finalAssault.js';
+import { pairPlayers, bossPairSalt, bossPoolHp, SharedBossPool, CreditPool, hiddenEligible, BOSS_HIT_STEPS, bossLayerGainsEnabled } from '../finalAssault.js';
+import { cleanLeaderOps, syncFieldLeaderOps, leaderTopRows } from '../leaderRank.js';
 import { FieldRunner, HeadlessPacer, syntheticResult, BOSS_SILENCE_MS, CATCHUP_TICKS_PER_INTERVAL } from '../fields.js';
-import { FLOW_TICKER_PRIORITY, BOSS_CLOCK_MS, DELAYS } from './common.js';
+import { FLOW_TICKER_PRIORITY, BOSS_CLOCK_MS, DELAYS, applyTempLayers, commitBattleLayerGains } from './common.js';
 import { msg } from '../../../shared/i18n.js';
 import { settleRelics, activeReverseLp, consumeRelicLpLoss, consumeRelicShield, unusedRevival, consumeRevival } from '../relics.js';
 
@@ -66,11 +67,6 @@ export class MatchBoss {
       },
     });
     this.bossPool = pool;
-    // 危机合约 L2–L5 (shared/crisis.js): a dual-leader scheme fields a SECOND leader with its own HP. The engine's leader HP
-    // is this one shared pool, so the contract needs a second POOL rather than a second spawn — `bossPools` carries every
-    // pool of the round in order, and `bossPool` above stays the PRIMARY one so every pre-existing reader is unchanged.
-    // 「两者均须击败」 is `_dualCleared`: the round clears only when EVERY pool is empty. An ordinary room (or any contract
-    // without L2–L5) leaves `bossPools` at null and every line below is the original code path.
     this.bossPools = null;
     const dual = !hidden && typeof this.gd.crisisDualLeader === 'function'
       ? this.gd.crisisDualLeader(bossId, null)
@@ -84,6 +80,7 @@ export class MatchBoss {
       });
       this.bossPools[0].pool = pool;
     }
+    pool.ops = new Map();
     // the round's plan (_planBossWaves: the Hidden Core's own draw, GitHub #845); a departure since keeps intact pairs
     const groups = pairPlayers(alive, createRng(deriveSeed(this.seed, bossPairSalt(this.gd, this.round))), this.bossPairs);
     this.bossPairs = groups.map(g => g.map(p => p.playerId));
@@ -134,7 +131,7 @@ export class MatchBoss {
         routes: wave.routes,
         sharedBoss: this.bossPool,
         // the round's enemy effects for the leaders' mid-fight summons (server/sim/content/bosses.js summonMods)
-        flags: { layerGainsEnabled: false, uncapLayers: this.gd.uncapLayers, ...this.gd.dp, enemyScale: this.gd.enemyScale(this.round) },
+        flags: { layerGainsEnabled: bossLayerGainsEnabled(this.gd), uncapLayers: this.gd.uncapLayers, ...this.gd.dp, enemyScale: this.gd.enemyScale(this.round) },
         fieldId,
         enemyOverrides: wave.overrides,
         waveId: wave.templateId,
@@ -237,15 +234,26 @@ export class MatchBoss {
    * A boss field's shared-pool damage, as reported cumulatively by its client (`by`: per player) — credited up to the
    * plausibility budget of the field clock; the rest is credited by later reports / the boss clock (`bossReported`).
    */
-  _creditBoss(f, cum, by) {
+  _creditBoss(f, cum, by, ops) {
     const pool = this.bossPool;
     const reported = Number(cum);
     // the team LP ran out first: the run failed at that moment (PRTS "…使目标生命值扣除至0，则无视倒计时直接失败"), so
     // damage reported afterwards — in flight, or rounded up in the final b.result — changes nothing (user playtest #6)
     if (!pool || !Number.isFinite(reported) || this._finalEnding === 'forced') return;
-    if (!f.bossReported || reported > f.bossReported.cum) f.bossReported = { cum: reported, by: by && typeof by === 'object' ? { ...by } : null };
+    if (!f.bossReported || reported > f.bossReported.cum) {
+      const next = { cum: reported, by: by && typeof by === 'object' ? { ...by } : null };
+      // a later report with no `ops` keeps the previous split; an explicit list replaces it (an empty list clears)
+      next.ops = Array.isArray(ops) ? cleanLeaderOps(ops) : (f.bossReported && Array.isArray(f.bossReported.ops) ? f.bossReported.ops : null);
+      f.bossReported = next;
+    } else if (Array.isArray(ops) && f.bossReported) {
+      f.bossReported.ops = cleanLeaderOps(ops);
+    }
+    f.opsReport = f.bossReported && Array.isArray(f.bossReported.ops) ? f.bossReported.ops : null;
     const c = Math.min(reported, this._bossDmgBudget(f));
-    if (!(c > f.bossAcked)) return;
+    if (!(c > f.bossAcked)) {
+      this._syncLeaderOps(f);
+      return;
+    }
     const delta = c - f.bossAcked;
     f.bossAcked = c;
     let attributed = 0;
@@ -263,6 +271,29 @@ export class MatchBoss {
       if (pid) f.bossBy[pid] = (f.bossBy[pid] || 0) + (delta - attributed);
       pool.damage(pid, delta - attributed);
     }
+    this._syncLeaderOps(f);
+  }
+
+  /** Fold this field's operator rows into the current pool. No-op without the pool's operator map. */
+  _syncLeaderOps(f) {
+    if (!f || !this.bossPool || !this.bossPool.ops || this._finalEnding === 'forced') return;
+    syncFieldLeaderOps(this.bossPool, f);
+  }
+
+  /**
+   * The public top 3. Server-run fields are folded here so a tick that dealt damage shows up even when no
+   * client report arrived. The cursor makes a second read add nothing.
+   */
+  _leaderTopView() {
+    const pool = this.bossPool;
+    if (!pool || !pool.ops) return [];
+    if (this._finalEnding !== 'forced') {
+      for (const f of this.fields) this._syncLeaderOps(f);
+    }
+    return leaderTopRows(pool, (pid) => {
+      const ps = this.players.get(pid);
+      return ps && Number.isInteger(ps.seat) ? ps.seat : 1e9;
+    });
   }
 
   /**
@@ -621,6 +652,9 @@ export class MatchBoss {
 
   _bossTick(runner) {
     this._applyOvertime(runner.time);
+    if (this.bossPool && this.bossPool.ops && this._finalEnding !== 'forced') {
+      for (const f of this.fields) this._syncLeaderOps(f);
+    }
     if (this.teamLp <= 0 && !this._dualCleared()) runner.forceAll('forced');
     // client-side combat with every boss field on the server: humans that reconnect / watch run display replicas
     // whose LocalBossPool follows b.pool
@@ -645,8 +679,8 @@ export class MatchBoss {
       for (const pid of f.players) {
         const pp = res.perPlayer && res.perPlayer[pid];
         const ps = this.players.get(pid);
-        // 六.E: settleRelics refuses a synthetic result, so a boss field's own result carries the mark
         if (pp) this.lastResults.set(pid, this.relicsOn ? { ...pp, synthetic: !!res.synthetic } : pp);
+        if (ps) applyTempLayers(this.gd, ps, pp);
         if (pp && ps) {
           ps.stats.dmgDealt += Number(pp.damageDealt) || 0;
           ps.stats.kills += Number(pp.killed) || 0;
@@ -662,7 +696,13 @@ export class MatchBoss {
             && this._bossLeaksAgree(f, res, pid);
           this._settleBossBounties(ps, pp, perfect);
         }
-        if (pp && ps) this.dispatch(ps, 'onBattleResult', { result: pp, lpLoss: 0, perfect: !!pp.perfect, boss: true });
+        if (pp && ps) {
+          // Same keeper as SETTLE. The battle (or a validated client report) already applied the flag: 盟约 reports
+          // an empty map, 规程 reports what the fight added. Temporary layers stay on their own ledger above.
+          commitBattleLayerGains(this.gd, ps, pp.layerGains, (p, ev, ctx) => this.dispatch(p, ev, ctx));
+          this.dispatch(ps, 'onBattleResult', { result: pp, lpLoss: 0, perfect: !!pp.perfect, boss: true });
+          ps.recompute();
+        }
       }
     }
     // 六.E: a won boss round offers a collectible (the hidden core's 胜利 counts too); this round's shields expire; the

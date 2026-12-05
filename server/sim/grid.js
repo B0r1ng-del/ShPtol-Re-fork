@@ -91,6 +91,11 @@ export const DEFAULT_LEGEND = Object.freeze({
   // 危机合约 #4「滞空焦点」的重力按钮（官方 tile_grvtybtn）：踩下改半场重力方向，地形本身是可站的低地
   '<': { height: 'LOW', build: 'MELEE', pass: 'ALL', key: 'tile_grvtybtn' },
   '>': { height: 'LOW', build: 'MELEE', pass: 'ALL', key: 'tile_grvtybtn' },
+  // 规程 (act3autochess): m12 tile_speedup — a ground unit standing on it gains ASPD +attack_speed and move ×move_speed
+  // (devices.js reads stage.special.speedup, official 25 / 1.5). Flyers skip it like every other ground terrain.
+  // m09 tile_duel_grassland: both sides' ground units gain stealth (official tile/buff prefabs, not the blackboard).
+  z: { height: 'LOW', build: 'ALL', pass: 'ALL', key: 'tile_speedup', terrain: 'speedup' },
+  w: { height: 'LOW', build: 'ALL', pass: 'ALL', key: 'tile_duel_grassland', terrain: 'duelGrass' },
 });
 
 /**
@@ -102,7 +107,7 @@ export const DEFAULT_LEGEND = Object.freeze({
  */
 export const DEPLOY_REFUSED_TILES = Object.freeze(new Set(['tile_deepsea']));
 
-const TERRAIN_BY_KEY = { tile_mire: 'mire', tile_smog: 'smog', tile_deepsea: 'deepsea', tile_infection: 'infection', tile_deepwater: 'deepsea' };
+const TERRAIN_BY_KEY = { tile_mire: 'mire', tile_smog: 'smog', tile_deepsea: 'deepsea', tile_infection: 'infection', tile_deepwater: 'deepsea', tile_speedup: 'speedup', tile_duel_grassland: 'duelGrass' };
 const SPECIAL_BY_KEY = { tile_start: 'start', tile_end: 'end', tile_telin: 'telin', tile_telout: 'telout' };
 
 function normPass(v) {
