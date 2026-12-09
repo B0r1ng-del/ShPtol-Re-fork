@@ -14,8 +14,9 @@ const T5A = 'chess_char_5_diy1_a';
 const SIEGE = 'char_112_siege'; // 推进之王 (维多利亚)
 const PICK = { charId: SIEGE, skillIndex: 2, uniEquipId: 'uniequip_002_siege' };
 
-/** A co-op match: p_0 slots 推进之王 at T5A, p_1 slots nothing; first prep. */
-function prep(seed = 911) {
+/** A co-op match: p_0 slots 推进之王 at T5A, p_1 slots nothing; first prep. Seed 911 drew 维多利亚 into the per-match 5 core
+ *  + 5 add-on ban set (DESIGN §35.44), which empties the 自选 slot's stock (`diyBanned`); 912 keeps both. */
+function prep(seed = 912) {
   const seats = [
     { seat: 0, playerId: 'p_0', name: 'P0', isBot: false, connected: true, diy: { [T5A]: PICK } },
     { seat: 1, playerId: 'p_1', name: 'P1', isBot: false, connected: true },
@@ -54,7 +55,7 @@ test('#9 effect rolls (ctx.rollChess, any tier / bond filter) draw the player\'s
 });
 
 test('#9 reward pools (ctx.rollPool: a shared-pool chess pool) and the 维多利亚驰援 card draw it too', () => {
-  const { m, p0, p1 } = prep(910);
+  const { m, p0, p1 } = prep(904);
   drain(m, (id, e) => e.tier === 5);
   const c0 = makeCtx(m, p0, { key: 'test' }, 'onTest');
   const c1 = makeCtx(m, p1, { key: 'test' }, 'onTest');

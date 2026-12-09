@@ -69,14 +69,14 @@ test('#44 prep scout: a held item is a kind-item unit on the hand row; equipped 
   b.recompute();
   const id = chessOfTier(1, MELEE).find((x) => m.pool.has(x));
   const op = give(m, b, id);
-  const item = giveItem(m, b, 'chess_item_1_01_e_a'); // 维式重锤, into the hand
+  const item = giveItem(m, b, 'chess_item_1_01_e_a', 'temp'); // 维式重锤, into the top-5 equipment row
   assert.deepEqual(m.handle('p_0', { t: 'g.watch', fieldId: 'n:p_1' }), { ok: true });
   const first = h.lastTo('p_0', 'm.field');
   const iu = first.units.find((x) => x.uid === item.uid);
   assert.ok(iu, 'the held item is a unit of the scout');
   assert.equal(iu.kind, 'item');
-  assert.equal(iu.y, GEO.HAND_ROW);
-  assert.equal(iu.area, 'hand');
+  assert.equal(iu.y, GEO.TEMP_ROW);
+  assert.equal(iu.area, 'temp');
   // equip the item onto the operator (still in the hand): the operator's unit carries the item id
   assert.deepEqual(m.handle('p_1', { t: 'g.equip', itemUid: item.uid, targetUid: op.uid }), { ok: true });
   const after = h.lastTo('p_0', 'm.field');
@@ -101,11 +101,9 @@ test("PR #129 review: moving a hand piece to another slot is a scout change (x f
   b.recompute();
   const id = chessOfTier(1, MELEE).find((x) => m.pool.has(x));
   const a = give(m, b, id, 'hand', 0);
-  // a full hand (distinct plain equipment: nothing merges), so the temp piece stays in temp — a free hand slot would pull
-  // it in (PRTS 卫戍协议/帮助 §手牌区 "常规手牌区出现空位时自动移入")
+  // Equip items sit on the top-5 temp row (cols 4..8) and scout alongside the hand row.
   const plain = Object.values(DATA.items).filter((i) => i.itemType === 'EQUIP' && !i.isGolden && i.kind === 'passive').map((i) => i.itemId ?? i.id);
-  for (let i = 1; i < b.hand.length; i++) b.hand[i] = b.newPiece('item', plain[i]);
-  const c = give(m, b, id, 'temp', 0); // 临时整备区: PRTS 帮助把它算进手牌区,一起侦察
+  const c = giveItem(m, b, plain[0], 'temp', 0);
   assert.ok(b.temp.includes(c));
   assert.deepEqual(m.handle('p_0', { t: 'g.watch', fieldId: 'n:p_1' }), { ok: true });
 

@@ -26,6 +26,7 @@ import { GIcon } from './gameComponents.js';
 import { data, useData, localAsset, artUrls, nextArtUrl } from '../data.js';
 import { loadPref, savePref, createStore, useStore } from '../store.js';
 import { t } from '../../../shared/i18n.js';
+import { toLogicalDelta } from './viewportScale.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -378,7 +379,7 @@ export function EmoteWheel({ onSend, open, onToggle, disabled = false, cooldownM
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     if (e.pointerType === 'mouse' && !(e.buttons & 1)) { drag.current = null; setDx(0); return; } // released outside
-    const off = e.clientX - d.x0;
+    const off = toLogicalDelta(e.clientX - d.x0);
     if (!d.moved && Math.abs(off) < DRAG_SLOP_PX) return;
     if (!d.moved) { d.moved = true; try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
     const edge = (off > 0 && live.current.page === 0) || (off < 0 && live.current.page === EMOTE_THEMES.length - 1);
@@ -392,7 +393,7 @@ export function EmoteWheel({ onSend, open, onToggle, disabled = false, cooldownM
     swallowClick.current = true;               // the click that follows a drag is not a send
     setTimeout(() => { swallowClick.current = false; }, 0);
     setDx(0);
-    if (!cancelled) { const step = swipeStep(e.clientX - d.x0); if (step) go(live.current.page + step); }
+    if (!cancelled) { const step = swipeStep(toLogicalDelta(e.clientX - d.x0)); if (step) go(live.current.page + step); }
   };
   const onWheel = (e) => {
     const d = wheelDelta(e, e.currentTarget?.clientWidth || 300);

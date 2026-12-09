@@ -68,6 +68,7 @@ import { kazdelArtInput, addKazdelArt } from './assets/kazdel-plan.mjs';
 import { remArtInput, addRemArtPlan, REM_ENEMY_ART, REM_BOND_ICON, localBondArt } from './assets/rem-plan.mjs';
 import { isCompletePng } from './assets/formats.mjs';
 import { restartForEnvProxy } from './assets/env-proxy.mjs';
+import { restartForLocalRoots } from './assets/tls-ca.mjs';
 import { MirrorPolicy, selectDownloadSource, validateSource } from './assets/network.mjs';
 import { normalizeProxyPrefix } from './assets/sources.mjs';
 import { loadIndexes } from './assets/cache.mjs';
@@ -473,6 +474,10 @@ async function main() {
   //   局内敌人预览区只剩占位与阴影、本体不显示（用户 2026-11-13 实测）。
   const versionSets = mergeCrisisEnemies(ROOT, versionAssetData(ROOT));
   const all = presentationUnion(versionSets);
+  // The 自选 operators the data set deliberately leaves out (data/backups.json diy.excluded). Read here, once, so the plan
+  // below can skip their art — see the `extraOperators` note. A missing / unreadable backups.json just means no exclusions.
+  const backupsData = await readJson('data/backups.json').catch(() => null);
+  const diyExcluded = new Set(Array.isArray(backupsData?.diy?.excluded) ? backupsData.diy.excluded : []);
   log(`[versions] planning presentation for ${versionSets.length} official versions`);
   const extraHandbook = {};
   for (const d of versionSets) for (const b of Object.values(d.bosses || {})) {
@@ -504,7 +509,12 @@ async function main() {
     extraHandbook,
     localEnemySpines,
     localTokenSpines,
-    extraOperators: all.operators,
+    // A 自选 operator the data set deliberately leaves out (data/backups.json diy.excluded — the collab picks: 焰狐龙梓兰 MH05,
+    // 丰川祥子, 麒麟R夜刀 …) keeps a stand-in unit so a legacy save still resolves, but it must ship NO art: tools/package.mjs
+    // packs every file the manifest names, so planning its avatar / portrait / Spine / voices would put an excluded operator
+    // straight back into the release zip. `dataExtras` stays a pure derivation of backups.json (its unit test asserts that);
+    // the exclusion is applied here, at the one point the plan is handed the operator list.
+    extraOperators: Object.fromEntries(Object.entries(all.operators).filter(([id]) => !diyExcluded.has(id))),
     extraBands: all.bands,
     extraItems: all.items,
     extraBonds: all.bonds,
@@ -561,8 +571,20 @@ async function main() {
   fontErrors = fonts.errors;
 
   // Spine
+  // A model the local client already draws (tokens[id]/enemies[id].spineLocal) is not fetched from the mirrors:
+  // its official files are on disk, and the mirrors answer HTTP 403 for a repository over 50 MB — an error line
+  // for a model that renders correctly, on every run.
+  const drawnLocally = (m) => {
+    const sep = String(m.key).indexOf(':');
+    const kind = sep > 0 ? m.key.slice(0, sep) : '';
+    const id = sep > 0 ? m.key.slice(sep + 1) : '';
+    if (kind === 'token' && id && Object.hasOwn(localTokenSpines || {}, id)) return 'drawn from the local client (spineLocal); web copies not requested';
+    if (kind === 'enemy' && id && Object.hasOwn(localEnemySpines || {}, id)) return 'drawn from the local client (spineLocal); web copies not requested';
+    return null;
+  };
   const spine = await processModels(plan.models, {
     root: ASSETS, dl, cachePath: join(CACHE, 'spine-info.json'), download: !opts.offline, log,
+    skipKey: drawnLocally,
     ...(opts.addOnly ? { writable: (rel) => dl.written.has(rel) } : null),
   });
 
@@ -636,6 +658,7 @@ async function main() {
     downloadErrors, // leaves whose primary failed transiently (fallbacks not tried; re-run to retry)
     fallbacks: resolved.fallbacks,
     spineProblems: spine.problems,
+    spineFromLocalClient: spine.locals,
     fontErrors,
     orphans: opts.prune ? [] : orphans,
     pruned: opts.prune ? orphans : [],
@@ -689,7 +712,14 @@ async function main() {
 // run only as a script (tests import parseArgs / shrinkGuard)
 const invoked = (() => { try { return pathToFileURL(realpathSync(process.argv[1] || '')).href; } catch { return null; } })();
 if (invoked === import.meta.url && !restartForEnvProxy()) {
-  main().then((code) => { process.exitCode = code; }, (e) => {
+  // The env-proxy restart comes first (it owns HTTP(S)_PROXY); this one adds the local roots in a second pass.
+  restartForLocalRoots({ root: ROOT }).then((restarted) => {
+    if (restarted) return;
+    main().then((code) => { process.exitCode = code; }, (e) => {
+      console.error(`[assets] FAILED: ${process.env.DEBUG ? e?.stack || e : e?.message || e}`);
+      process.exitCode = 1;
+    });
+  }, (e) => {
     console.error(`[assets] FAILED: ${process.env.DEBUG ? e?.stack || e : e?.message || e}`);
     process.exitCode = 1;
   });

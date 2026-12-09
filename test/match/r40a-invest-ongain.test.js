@@ -82,8 +82,10 @@ test('投资人 on a real purchase: ×2 while three different members are active
   ];
   for (const [difficulty, distinct, layers] of cases) {
     const h = prep(difficulty);
-    const modeOff = h.m.gd.modeInactiveBonds.has('investShip');
-    assert.equal(modeOff, difficulty === 'FUNNY', `${difficulty}: FUNNY disables 投资人 per upstream`);
+    // DESIGN §35.44: every mode record ships `inactiveBondIds: []` and 投资人 is one of the five bonds that never enter the
+    // random ban pool (pool.js NEVER_BAN_BONDS) — so it is live in every difficulty, and only the member/layer count decides
+    // the multiplier. The derivation below reads the bond state the match reports, so it still holds if that changes.
+    assert.equal(h.m.gd.modeInactiveBonds.has('investShip'), false, `${difficulty}: 投资人 is never statically off`);
     const ps = light(h, { distinct, layers });
     const active = !!ps.bonds.investShip?.active;
     const equiv = !active ? 1 : layers >= 100 ? 3 : distinct ? 2 : 1;

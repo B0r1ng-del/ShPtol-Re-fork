@@ -425,21 +425,22 @@ describe('placement mirror (canPlace)', () => {
     assert.equal(canPlace(ctx, b.uid, to).code, 'BAD_TILE');
     assert.equal(dropIntent(ctx, b.uid, to), null);
   });
-  test('items: equip on chess (board or hand), arts on tiles, not on tokens', () => {
+  test('items: equip on chess (board or hand), arts on tiles, not on tokens, move/swap within temp[0..4]', () => {
     const b = { ...piece(MELEE), row: 9, col: 3 };
     const hChess = piece(RANGED);
     const tok = { uid: ++uid, kind: 'token', id: 'token_10028_vigil_wolf', count: 1, row: 9, col: 4 };
     const eq = item(EQUIP);
     const art = item(MAGIC);
-    const ctx = ctxFor(privWith({ board: [b, tok], hand: [{ idx: 0, piece: hChess }, { idx: 1, piece: eq }, { idx: 2, piece: art }] }));
+    const ctx = ctxFor(privWith({ board: [b, tok], hand: [{ idx: 0, piece: hChess }], temp: [eq, art] }));
     assert.deepEqual(canPlace(ctx, eq.uid, { area: 'board', row: 9, col: 3 }), { ok: true, action: 'equip' });
     assert.deepEqual(canPlace(ctx, eq.uid, { area: 'hand', idx: 0 }), { ok: true, action: 'equip' });
     assert.equal(canPlace(ctx, eq.uid, { area: 'board', row: 9, col: 4 }).ok, false, 'tokens cannot carry items');
     assert.equal(canPlace(ctx, eq.uid, { area: 'board', row: 9, col: 5 }).ok, false, 'empty tile');
-    assert.deepEqual(canPlace(ctx, eq.uid, { area: 'hand', idx: 7 }), { ok: true, action: 'move' }, 'rearranging the hand');
+    assert.equal(canPlace(ctx, eq.uid, { area: 'hand', idx: 7 }).ok, false, 'items do not go into character hand');
+    assert.deepEqual(canPlace(ctx, eq.uid, { area: 'temp', idx: 4 }), { ok: true, action: 'move' }, 'rearranging top-5 temp row');
     assert.deepEqual(canPlace(ctx, art.uid, { area: 'board', row: 11, col: 6 }), { ok: true, action: 'art' });
     assert.equal(canPlace(ctx, art.uid, { area: 'hand', idx: 0 }).ok, false, 'arts are not equipped');
-    assert.deepEqual(canPlace(ctx, art.uid, { area: 'hand', idx: 1 }), { ok: true, action: 'swap' }, 'item ↔ item swap in the hand');
+    assert.deepEqual(canPlace(ctx, art.uid, { area: 'temp', idx: 0 }), { ok: true, action: 'swap' }, 'item ↔ item swap in temp[0..4]');
   });
   test('boardTargets lists legal tiles for highlighting', () => {
     const m = piece(MELEE);

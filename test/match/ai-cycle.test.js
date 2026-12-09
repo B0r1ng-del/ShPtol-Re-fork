@@ -105,8 +105,13 @@ test('cycle rejects engine bans, insufficient natural members, cheap-pool conten
     board: [{ id: 'chess_char_2_19_a' }, { id: 'chess_char_3_04_a' }] }] }).length, 0);
   assert.equal(candidates({ ...digest(), lp: 6 }).length, 0);
   assert.equal(candidates({ ...digest(), feedback: { lastBattle: { leaks: 3 } } }).length, 0);
+  // The short mode used to statically disable 投资人 / 独行 / 绝技. The 5+5 ban redesign (DESIGN §35.44) emptied every
+  // mode's inactiveBondIds and made 投资人 one of the five special bonds that never enters the random pool, so the cycle
+  // is proposable there now — the mode no longer decides it, the bond does.
   const short = buildPlaybook(DATA, { modeId: 'mode_single_funny' });
-  assert.equal(candidates(digest(), short).length, 0);
+  assert.ok(candidates(digest(), short).some((c) => c.subs.includes('investShip')));
+  assert.equal(candidates(digest(), { ...short, cycles: { ...short.cycles, available: false } }).length, 0,
+    'an overlay without cycle evidence still proposes nothing');
 });
 
 test('known gifted investors/growers and an owned package permit a level-four hold without inventing future gifts', () => {

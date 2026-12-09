@@ -108,15 +108,22 @@ const POOL_DECODE_MAX_MS = 2500; // [ASSUMED] Older undecoded attacks are obsole
  * (The SFX limiter still applies on top.)
  */
 const LEAK_SFX_GAP_MS = 1500;
-const BUFFER_CACHE = 180;
+const BUFFER_CACHE = 120;
 /** Decoded-PCM budget of the buffer cache beside its entry count: a voice line decodes to 0.4–1.3 MB (see _buffer). */
-const BUFFER_BYTES = 64 * 1024 * 1024;
-/**
- * An idle buffer above this much PCM is a music track (≈ 44 s of 48 kHz stereo; a voice line is 0.4–1.3 MB): when the
- * budget is over, such tracks leave first, before the LRU walk would flush the small sounds older than them (_trimBuffers).
- * [ASSUMED] The line (a quarter of the budget) is a remake choice, no official counterpart.
- */
-const BIG_BUFFER = BUFFER_BYTES / 4;
+const BUFFER_BYTES = 32 * 1024 * 1024;
+/** Decoded PCM bytes threshold for long in-match voices/SFX pruned first on match exit. */
+const IDLE_LONG_PCM_BYTES = 512 * 1024;
+/** Detect constrained mobile/low-memory devices for adaptive PCM cache budgets. */
+function isLowMemoryDevice(win) {
+  try {
+    const nav = win?.navigator ?? (typeof navigator !== 'undefined' ? navigator : null);
+    if (!nav) return false;
+    if (Number.isFinite(nav.deviceMemory) && nav.deviceMemory <= 4) return true;
+    if (typeof nav.userAgent === 'string' && /Mobi|Android|iPhone|iPad|iPod/i.test(nav.userAgent)) return true;
+    if (win?.matchMedia?.('(pointer: coarse)')?.matches) return true;
+  } catch { /* ignore */ }
+  return false;
+}
 /** Decoded PCM bytes of an AudioBuffer (float32 per channel). */
 const pcmBytes = (buf) => (buf?.length || 0) * (buf?.numberOfChannels || 1) * 4;
 /** The URL scheme of the player's own lobby track (setLobbyTrack): never fetched, the bytes come from this browser. */
@@ -642,6 +649,9 @@ export class AudioManager {
     this.fellBack = new Set();
     this.random = typeof opts.random === 'function' ? opts.random : Math.random;   // a unit sound's chance (mix.p)
     this.win = opts.win ?? (typeof window !== 'undefined' ? window : null);
+    const lowMem = isLowMemoryDevice(this.win);
+    this.bufferCacheMax = lowMem ? 72 : BUFFER_CACHE;
+    this.bufferBytesMax = lowMem ? 18 * 1024 * 1024 : BUFFER_BYTES;
     this.ctx = null;
     this.master = null;
     this.bgmGain = null;
@@ -959,14 +969,17 @@ export class AudioManager {
    */
   _trimBuffers() {
     const keep = this._bgmInUse();
+    const maxCache = this.bufferCacheMax || BUFFER_CACHE;
+    const maxBytes = this.bufferBytesMax || BUFFER_BYTES;
+    const bigBuffer = maxBytes / 4;
     let bytes = 0;
     let kept = 0;
     for (const [url, n] of [...this.bufBytes]) {
       if (!this.buffers.has(url)) { this.bufBytes.delete(url); continue; } // never a size without its entry (see _buffer)
       if (keep.has(url)) kept += n; else bytes += n;
     }
-    const limit = Math.max(BUFFER_BYTES - kept, BUFFER_BYTES / 2);
-    if (this.buffers.size <= BUFFER_CACHE && bytes <= limit) return;
+    const limit = Math.max(maxBytes - kept, maxBytes / 2);
+    if (this.buffers.size <= maxCache && bytes <= limit) return;
     const drop = (url) => {
       bytes -= this.bufBytes.get(url) || 0;
       this.buffers.delete(url);
@@ -975,12 +988,38 @@ export class AudioManager {
     if (bytes > limit) {
       for (const url of [...this.buffers.keys()]) {
         if (bytes <= limit) break;
-        if (!keep.has(url) && (this.bufBytes.get(url) || 0) > BIG_BUFFER) drop(url);
+        if (!keep.has(url) && (this.bufBytes.get(url) || 0) > bigBuffer) drop(url);
       }
     }
     for (const url of [...this.buffers.keys()]) {
-      if (this.buffers.size <= BUFFER_CACHE && bytes <= limit) break;
+      if (this.buffers.size <= maxCache && bytes <= limit) break;
       // never evict the music in use (a voice keeps its own reference to its buffer)
+      if (!keep.has(url)) drop(url);
+    }
+  }
+
+  /**
+   * Prune idle decoded PCM buffers after leaving a match: first drop long in-match voices/SFX (> 512 KB),
+   * then evict oldest LRU buffers down to `maxBytes` / `maxEntries` while keeping lightweight UI SFX.
+   */
+  trimIdleBuffers(maxBytes = 4 * 1024 * 1024, maxEntries = 28) {
+    const keep = this._bgmInUse();
+    let bytes = 0;
+    for (const [url, n] of [...this.bufBytes]) {
+      if (!this.buffers.has(url)) { this.bufBytes.delete(url); continue; }
+      if (!keep.has(url)) bytes += n;
+    }
+    const drop = (url) => {
+      bytes -= this.bufBytes.get(url) || 0;
+      this.buffers.delete(url);
+      this.bufBytes.delete(url);
+    };
+    for (const url of [...this.buffers.keys()]) {
+      if (keep.has(url)) continue;
+      if ((this.bufBytes.get(url) || 0) > IDLE_LONG_PCM_BYTES) drop(url);
+    }
+    for (const url of [...this.buffers.keys()]) {
+      if (this.buffers.size <= maxEntries && bytes <= maxBytes) break;
       if (!keep.has(url)) drop(url);
     }
   }
@@ -1029,7 +1068,16 @@ export class AudioManager {
    */
   homeMusicProgress() {
     const b = this.bgm;
-    if (!b || !this.ctx || !(b.duration > 0)) return null;
+    if (!b || !this.ctx) return null;
+    if (b.audioEl) {
+      const dur = Number.isFinite(b.audioEl.duration) && b.audioEl.duration > 0 ? b.audioEl.duration : b.duration;
+      if (!(dur > 0)) return null;
+      const pos = b.audioEl.paused && b.introDuration > 0
+        ? Math.max(0, this.ctx.currentTime - b.startedAt)
+        : (b.introDuration || 0) + (Number(b.audioEl.currentTime) || 0);
+      return { position: Math.max(0, Math.min(dur, pos)), duration: dur };
+    }
+    if (!(b.duration > 0)) return null;
     const pos = this.ctx.currentTime - b.startedAt;
     return { position: Math.max(0, Math.min(b.duration, pos)), duration: b.duration };
   }
@@ -1041,7 +1089,16 @@ export class AudioManager {
    */
   seekHomeMusic(position) {
     const b = this.bgm;
-    if (!b || !this.ctx || !b.loopBuffer) return;
+    if (!b || !this.ctx) return;
+    if (b.audioEl) {
+      const dur = b.audioEl.duration;
+      if (!Number.isFinite(dur) || !(dur > 0)) return;
+      try {
+        b.audioEl.currentTime = Math.max(0, Math.min(dur - 0.05, Number(position) || 0));
+      } catch (err) { this._warn('bgm-seek', err); }
+      return;
+    }
+    if (!b.loopBuffer) return;
     const loop = b.loopBuffer;
     const offset = Math.max(0, Math.min(loop.duration - 0.05, Number(position) || 0));
     try {
@@ -1126,7 +1183,163 @@ export class AudioManager {
   async _startBgm(key, track, token) {
     // kept by _trimBuffers while it loads (before the first await: a cache miss below trims at once)
     this.bgmStarting = { url: track.loop, token };
-    const [intro, loop] = await Promise.all([track.intro ? this._buffer(track.intro) : null, this._buffer(track.loop)]);
+    const canStream = typeof this.win?.Audio === 'function'
+      && typeof this.ctx?.createMediaElementSource === 'function'
+      && !track.loop.startsWith(LOCAL_BGM);
+    const intro = track.intro ? await this._buffer(track.intro) : null;
+    if (token !== this.bgmToken || !this.ctx) return;
+    if (track.intro && !intro && this.fellBack.has(track.intro)) {
+      const again = this._bgmTrack(key);
+      if (again && (again.loop !== track.loop || again.intro !== track.intro)) { this._startBgm(key, again, token); return; }
+    }
+    if (canStream && this._startStreamingBgm(key, track, token, intro)) return;
+    await this._startBufferBgm(key, track, token, intro);
+  }
+
+  _startStreamingBgm(key, track, token, intro) {
+    const ctx = this.ctx;
+    let el, mediaSource, loopGain, gain;
+    const timers = [];
+    let cleaned = false;
+    let triedRaw = false;
+    let loopStarted = false;
+    const mediaPrimary = mediaUrl(track.loop);
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      for (const tid of timers) clearTimeout(tid);
+      timers.length = 0;
+      if (el) {
+        try { el.onended = null; el.onerror = null; el.onloadedmetadata = null; } catch { /* ignore */ }
+        try { el.pause(); } catch { /* ignore */ }
+        try { el.removeAttribute('src'); el.load(); } catch { /* ignore */ }
+      }
+      try { mediaSource?.disconnect(); } catch { /* ignore */ }
+      try { loopGain?.disconnect(); } catch { /* ignore */ }
+      try { gain?.disconnect(); } catch { /* ignore */ }
+    };
+    try {
+      gain = ctx.createGain();
+      gain.connect(this.bgmGain);
+      const t0 = ctx.currentTime + 0.05;
+      gain.gain.setValueAtTime(0, t0);
+      gain.gain.linearRampToValueAtTime(1, t0 + FADE_S);
+
+      el = new this.win.Audio();
+      el.preload = 'auto';
+      el.loop = true;
+      el.crossOrigin = 'anonymous';
+      el.src = mediaPrimary;
+      mediaSource = ctx.createMediaElementSource(el);
+      loopGain = ctx.createGain();
+      mediaSource.connect(loopGain);
+      loopGain.connect(gain);
+
+      const nodes = [];
+      let loopAt = t0;
+      const introDur = intro ? intro.duration : 0;
+      const xf = intro ? Math.min(XFADE_S, introDur / 2) : 0;
+      if (intro) {
+        const s = ctx.createBufferSource();
+        s.buffer = intro;
+        const g = ctx.createGain();
+        s.connect(g); g.connect(gain);
+        s.onended = () => {
+          if (track.intro) {
+            this.buffers.delete(track.intro);
+            this.bufBytes.delete(track.intro);
+          }
+        };
+        s.start(t0);
+        const end = t0 + introDur;
+        g.gain.setValueAtTime(1, Math.max(t0, end - xf));
+        g.gain.linearRampToValueAtTime(0, end);
+        nodes.push({ src: s, gain: g });
+        loopAt = end - xf;
+        loopGain.gain.setValueAtTime(0, t0);
+      } else {
+        loopGain.gain.setValueAtTime(1, t0);
+      }
+
+      const fallbackToBuffer = () => {
+        if (cleaned || token !== this.bgmToken) return;
+        cleanup();
+        if (this.bgm?.token === token) this.bgm = null;
+        this._startBufferBgm(key, { ...track, intro: null }, token, null);
+      };
+
+      const startElement = () => {
+        if (cleaned || token !== this.bgmToken) return;
+        loopStarted = true;
+        if (intro) {
+          const nowT = ctx.currentTime;
+          loopGain.gain.cancelScheduledValues(nowT);
+          loopGain.gain.setValueAtTime(0, nowT);
+          loopGain.gain.linearRampToValueAtTime(1, nowT + xf);
+        }
+        try {
+          const p = el.play();
+          if (p && typeof p.catch === 'function') p.catch(() => fallbackToBuffer());
+        } catch { fallbackToBuffer(); }
+      };
+
+      el.onerror = () => {
+        if (cleaned || token !== this.bgmToken) return;
+        if (!triedRaw && mediaPrimary !== track.loop) {
+          triedRaw = true;
+          try {
+            el.src = track.loop;
+            el.load();
+            if (loopStarted) {
+              const p = el.play();
+              if (p && typeof p.catch === 'function') p.catch(() => fallbackToBuffer());
+            }
+            return;
+          } catch { /* fall through */ }
+        }
+        cleanup();
+        if (this.bgm?.token === token) this.bgm = null;
+        if (this._failed(track.loop)) {
+          const again = this._bgmTrack(key);
+          if (again && (again.loop !== track.loop || again.intro !== track.intro)) {
+            this._startBgm(key, again, token);
+            return;
+          }
+        }
+        this._startBufferBgm(key, { ...track, intro: null }, token, null);
+      };
+
+      const rec = {
+        key, token, loopUrl: track.loop, nodes, gain,
+        audioEl: el, mediaSource, loopGain, timers, cleanup,
+        loopAt, startedAt: ctx.currentTime, loopBuffer: null,
+        introDuration: intro ? introDur - xf : 0,
+        duration: intro ? introDur - xf : 0,
+      };
+      el.onloadedmetadata = () => {
+        if (Number.isFinite(el.duration) && el.duration > 0) {
+          rec.duration = rec.introDuration + el.duration;
+        }
+      };
+      this.bgm = rec;
+      if (this.bgmStarting?.token === token) this.bgmStarting = null;
+
+      if (intro) {
+        const delayMs = Math.max(0, (introDur - xf) * 1000);
+        timers.push(setTimeout(startElement, delayMs));
+      } else {
+        startElement();
+      }
+      return true;
+    } catch {
+      cleanup();
+      return false;
+    }
+  }
+
+  async _startBufferBgm(key, track, token, intro = null) {
+    this.bgmStarting = { url: track.loop, token };
+    const loop = await this._buffer(track.loop);
     if (token !== this.bgmToken || !this.ctx) return;
     // the player's own lobby track that would not load (its file gone or no longer decodable): the official track, and
     // ui/lobbyMedia.js is told (onLobbyTrackFailed) so the switch shows it off
@@ -1139,7 +1352,7 @@ export class AudioManager {
       return;
     }
     // a cosmetic plugin's track that would not load: the track the manifest names now (its entry fell back)
-    if ((!loop && this.fellBack.has(track.loop)) || (track.intro && !intro && this.fellBack.has(track.intro))) {
+    if (!loop && this.fellBack.has(track.loop)) {
       const again = this._bgmTrack(key);
       if (again && (again.loop !== track.loop || again.intro !== track.intro)) { this._startBgm(key, again, token); return; }
     }
@@ -1158,6 +1371,12 @@ export class AudioManager {
         s.buffer = intro;
         const g = ctx.createGain();
         s.connect(g); g.connect(gain);
+        s.onended = () => {
+          if (track.intro) {
+            this.buffers.delete(track.intro);
+            this.bufBytes.delete(track.intro);
+          }
+        };
         s.start(t0);
         const end = t0 + intro.duration;
         const xf = Math.min(XFADE_S, intro.duration / 2);
@@ -1180,10 +1399,11 @@ export class AudioManager {
       // 进度/跳转要的两项：loop 节点的实际起点（音频时钟）与该轨总时长（intro + loop，顺序播放）。
       // 主界面音乐菜单的进度条（ui/homeMusicProgress.js）读它，之前这条链整个是空的。
       this.bgm = {
-        key, loopUrl: track.loop, nodes, gain,
+        key, token, loopUrl: track.loop, nodes, gain,
         loopAt, startedAt: ctx.currentTime, loopBuffer: loop,
         duration: (intro ? intro.duration - Math.min(XFADE_S, intro.duration / 2) : 0) + loop.duration,
       };
+      if (this.bgmStarting?.token === token) this.bgmStarting = null;
     } catch (err) { this._warn('bgm-start', err); }
   }
 
@@ -1191,13 +1411,20 @@ export class AudioManager {
     const cur = this.bgm;
     this.bgm = null;
     if (!cur || !this.ctx) return;
+    if (Array.isArray(cur.timers)) {
+      for (const tid of cur.timers) clearTimeout(tid);
+      cur.timers.length = 0;
+    }
     try {
       const t = this.ctx.currentTime;
       cur.gain.gain.cancelScheduledValues(t);
       cur.gain.gain.setValueAtTime(cur.gain.gain.value, t);
       cur.gain.gain.linearRampToValueAtTime(0, t + FADE_S);
       for (const n of cur.nodes) { try { n.src.stop(t + FADE_S + 0.05); } catch { /* ignore */ } }
-      setTimeout(() => { try { cur.gain.disconnect(); } catch { /* ignore */ } }, (FADE_S + 0.3) * 1000);
+      setTimeout(() => {
+        if (typeof cur.cleanup === 'function') cur.cleanup();
+        else { try { cur.gain.disconnect(); } catch { /* ignore */ } }
+      }, (FADE_S + 0.3) * 1000);
     } catch { /* ignore */ }
   }
 
@@ -1943,11 +2170,26 @@ export function installAudio(deps) {
       // 曲库换曲（第 12 轮 E）：homeMusic 状态一变就重算 BGM key。playBgm 对同一 loopUrl 幂等，
       // 所以换曲 / 暂停 / 恢复都走这一条现成的路，不需要另开播放器，也不碰战斗与结算的曲目。
       const offHomeMusic = homeMusic.subscribe(() => { try { sync(deps.getState()); } catch { /* ignore */ } });
+      let trimTimer = null;
       const offRoute = deps.subscribe((s, prev) => {
+        const nextRoute = deps.selectRoute(s);
+        const prevRoute = deps.selectRoute(prev);
+        if (prevRoute === 'game' && nextRoute !== 'game') {
+          if (trimTimer != null) clearTimeout(trimTimer);
+          trimTimer = setTimeout(() => { trimTimer = null; audio.trimIdleBuffers(); }, 1200);
+          trimTimer?.unref?.();
+        } else if (nextRoute === 'game' && trimTimer != null) {
+          clearTimeout(trimTimer);
+          trimTimer = null;
+        }
         if (s.match?.public?.phase !== prev?.match?.public?.phase || s.room !== prev?.room || s.session !== prev?.session
           || s.match?.public?.bossId !== prev?.match?.public?.bossId) sync(s);
       });
-      return () => { try { offRoute?.(); } catch { /* ignore */ } try { offHomeMusic?.(); } catch { /* ignore */ } };
+      return () => {
+        if (trimTimer != null) { clearTimeout(trimTimer); trimTimer = null; }
+        try { offRoute?.(); } catch { /* ignore */ }
+        try { offHomeMusic?.(); } catch { /* ignore */ }
+      };
     }
   } catch (err) { console.warn('[audio] install failed', err); }
   return () => {};

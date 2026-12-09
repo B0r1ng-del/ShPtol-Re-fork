@@ -32,9 +32,10 @@ export const WS_MAX_PAYLOAD = 64 * 1024;
  * standalone messages.
  */
 export const WS_DEFLATE = Object.freeze({
-  threshold: 1024,
+  threshold: 384,
+  concurrencyLimit: 16,
   serverMaxWindowBits: 13,
-  zlibDeflateOptions: Object.freeze({ memLevel: 7 }),
+  zlibDeflateOptions: Object.freeze({ level: 2, memLevel: 7 }),
 });
 
 /**
@@ -149,6 +150,7 @@ export function attachWebSocket(server, { network, log, lanes, traffic = null })
   if (table.lanes.length) log.info('[ws] lanes: ' + table.lanes.map((l) => `${l.path} (${l.id})`).join(', '));
   const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD, perMessageDeflate: { ...WS_DEFLATE }, clientTracking: false });
   wss.on('connection', (ws, req) => {
+    try { req.socket?.setNoDelay?.(true); } catch { /* ignore */ }
     applySendThreshold(ws);
     if (traffic) meterSocket(ws, req, traffic);
     network.handleConnection(ws, req);
@@ -157,6 +159,7 @@ export function attachWebSocket(server, { network, log, lanes, traffic = null })
 
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => {});
+    try { socket.setNoDelay?.(true); } catch { /* ignore */ }
     const parts = splitUrl(req.url || '/');
     const reject = (status, text) => {
       try { socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); } catch { socket.destroy(); }

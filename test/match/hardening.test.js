@@ -77,12 +77,16 @@ test('merge with a full visible bench: the elite takes its deployed copy\'s tile
   const itA = giveItem(m, ps, 'chess_item_1_01_e_a');
   const itB = giveItem(m, ps, 'chess_item_2_04_e_a');
   ps.hand.fill(null);
+  ps.temp.fill(null);
   a.items.push(itA);
   b.items.push(itB);
   const fillers = [2, 3, 4].flatMap((t) => chessOfTier(t)).filter((c) => m.pool.has(c) && c !== id);
-  assert.ok(fillers.length >= 15);
+  assert.ok(fillers.length >= 10);
   for (let i = 0; i < 10; i++) give(m, ps, fillers[i], 'hand', i);
-  for (let i = 0; i < 5; i++) give(m, ps, fillers[10 + i], 'temp', i);
+  const plainItems = Object.values(DATA.items)
+    .filter((i) => i.itemType === 'EQUIP' && !i.isGolden && i.kind === 'passive' && !i.packId && (i.itemId ?? i.id) !== 'chess_item_1_01_e_a' && (i.itemId ?? i.id) !== 'chess_item_2_04_e_a')
+    .map((i) => i.itemId ?? i.id);
+  for (let i = 0; i < 5; i++) giveItem(m, ps, plainItems[i], 'temp', i);
   ps.shop.slots[0] = { kind: 'chess', id, basePrice: m.gd.chessPrice(id), frozen: false, sold: false };
   checkInvariants(m);
   // a full hand refuses the purchase, also one that would complete the merge (PRTS 卫戍协议/帮助 §手牌区, GitHub #82);
@@ -274,16 +278,17 @@ test('ctx.offerItems queues an item offer; g.reward takes the item (a full hand 
   assert.equal(ctx.offerItems(['nope']), false);
   const view = ps.privateView().shop.rewardOffer;
   assert.deepEqual(view.slots.map((s) => [s.kind, s.id, s.price]), [['item', 'chess_item_1_01_e_a', 0], ['item', 'chess_item_2_03_e_a', 0]]);
-  const fillers = chessOfTier(1).filter((c) => m.pool.has(c));
-  for (let i = 0; i < 9; i++) give(m, ps, fillers[i], 'hand', i);
-  giveItem(m, ps, 'chess_item_1_01_e_a', 'hand', 9);
+  const plainItems = Object.values(DATA.items)
+    .filter((i) => i.itemType === 'EQUIP' && !i.isGolden && i.kind === 'passive' && !i.packId && (i.itemId ?? i.id) !== 'chess_item_1_01_e_a' && (i.itemId ?? i.id) !== 'chess_item_2_03_e_a')
+    .map((i) => i.itemId ?? i.id);
+  for (let i = 0; i < GEO.TEMP_SIZE - 1; i++) giveItem(m, ps, plainItems[i], 'temp', i);
+  giveItem(m, ps, 'chess_item_1_01_e_a', 'temp', GEO.TEMP_SIZE - 1);
   assert.equal(ps.completesItemMerge('chess_item_1_01_e_a'), true);
   assert.equal(m.handle('p_0', { t: 'g.reward', idx: 0 }).error, 'HAND_FULL', 'refused although it would merge (PRTS 卫戍协议/帮助 §手牌区)');
-  ps.hand[0] && ps.returnCopies(ps.hand[0]);
-  ps.hand[0] = null;
+  ps.temp[0] = null;
   ps.recompute();
   assert.deepEqual(m.handle('p_0', { t: 'g.reward', idx: 1 }), { ok: true });
-  assert.ok(ps.hand.some((p) => p && p.id === 'chess_item_2_03_e_a'));
+  assert.ok(ps.temp.some((p) => p && p.id === 'chess_item_2_03_e_a'));
   assert.equal(ps.offers.length, 0);
   assert.equal(m.handle('p_0', { t: 'g.reward', idx: 0 }).error, 'BAD_TARGET', 'the offer is gone');
   checkInvariants(m);

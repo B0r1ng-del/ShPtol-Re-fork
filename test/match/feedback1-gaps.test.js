@@ -130,8 +130,9 @@ describe('§21.26 3 — strategies tied to a bond the mode switches off', () => 
     }
     // the three 标准 switches off (fixture: the v024 record); a bracketed item (<寻呼模块>, <画卷>) is no bond; unknown bands: []
     assert.deepEqual(funnyOff.bandIds().filter((id) => funnyOff.bandBondIds(id).some((b) => funnyOff.modeInactiveBonds.has(b))), ['band_paganini', 'band_clementia', 'band_mlynar']);
-    // and with the shipped record (aligned with upstream) the same filter selects the three tied bands
-    assert.deepEqual(funny.bandIds().filter((id) => funny.bandBondIds(id).some((b) => funny.modeInactiveBonds.has(b))), ['band_paganini', 'band_clementia', 'band_mlynar']);
+    // the shipped record switched nothing off (DESIGN §35.44: every non-training mode ships inactiveBondIds: []) — the
+    // 本局禁用 list is drawn per match now, so the same filter selects nothing
+    assert.deepEqual(funny.bandIds().filter((id) => funny.bandBondIds(id).some((b) => funny.modeInactiveBonds.has(b))), []);
     assert.deepEqual(funny.bandBondIds('band_jesica'), []);
     assert.deepEqual(funny.bandBondIds('band_dusk'), []);
     assert.deepEqual(funny.bandBondIds('nope'), []);
@@ -235,13 +236,15 @@ describe('§21.26 3 — strategies tied to a bond the mode switches off', () => 
     for (const r of [0, 0.5, 0.9999999]) assert.equal(botPickBand(fake(one, r), null), 'band_amiya');
   });
 
-  // Pins the shipped value aligned with upstream: 标准模拟 records ship the ten inactiveBondIds.
-  test('标准 ships the upstream inactiveBondIds on both records, tying those strategies off', () => {
+  // Pins the shipped value after DESIGN §35.44: both 标准模拟 records carry no static inactiveBondIds — a match draws its
+  // 5 core + 5 add-on bans per room, and the mechanism above only fires on a record that declares them.
+  test('标准 ships no static inactiveBondIds on either record (the 5+5 ban is drawn per match)', () => {
     for (const modeId of STANDARD_MODES) {
-      assert.deepEqual(DATA.config.modes[modeId].inactiveBondIds, OFFICIAL_OFF, modeId);
+      assert.deepEqual(DATA.config.modes[modeId].inactiveBondIds, [], modeId);
       const gd = new GameData(DATA, modeId);
-      assert.equal(gd.modeInactiveBonds.size, OFFICIAL_OFF.length, modeId);
-      assert.deepEqual(gd.bandIds().filter((id) => gd.bandBondIds(id).some((b) => gd.modeInactiveBonds.has(b))), ['band_paganini', 'band_clementia', 'band_mlynar'], modeId);
+      assert.equal(gd.modeInactiveBonds.size, 0, modeId);
+      assert.deepEqual(gd.bandIds().filter((id) => gd.bandBondIds(id).some((b) => gd.modeInactiveBonds.has(b))), [], modeId);
+      // the ties themselves are data, not a mode switch: every tied band still names its bond
       assert.deepEqual(gd.bandIds().filter((id) => TIED.has(id)), ['band_paganini', 'band_clementia', 'band_mlynar'], modeId);
     }
   });

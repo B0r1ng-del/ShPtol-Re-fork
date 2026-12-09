@@ -13,6 +13,7 @@
 // 调用方只需：const ref = useRef(null); useLongPressDrag(ref, enabled); 并把 ref 挂到那个
 // position:absolute 的面板根节点上；CSS 侧自行给 .is-hold / .is-dragging 写视觉与指针行为。
 import { useEffect } from '../../vendor/hooks.module.js';
+import { getLogicalViewport, toLogicalPoint, toLogicalRect } from './viewportScale.js';
 
 // ★ 2000ms 是第 166 轮之前的旧值：用户反馈「不行我拖不动」——按住后手先动一下就被当成误触、
 //   长按直接取消，鼠标用户几乎不可能「一动不动按满 2 秒」。降到 600ms（仍明显长于点击，不会误触）。
@@ -46,9 +47,11 @@ export function useLongPressDrag(ref, enabled) {
       // 只认主键 / 单指，且不抢面板里本来就该响应的控件
       if (e.button != null && e.button !== 0) return;
       if (e.target.closest?.('.dpanel__close, .bpop__close, button, a, input, select, textarea')) return;
-      startX = e.clientX; startY = e.clientY;
-      const r = el.getBoundingClientRect();
-      const host = el.offsetParent instanceof Element ? el.offsetParent.getBoundingClientRect() : { left: 0, top: 0 };
+      const pt = toLogicalPoint(e.clientX, e.clientY);
+      startX = pt.x; startY = pt.y;
+      const r = toLogicalRect(el); if (!r) return;
+      const vp = getLogicalViewport();
+      const host = el.offsetParent instanceof Element ? toLogicalRect(el.offsetParent) : { left: 0, top: 0, width: vp.width, height: vp.height };
       hostRect = host;
       originLeft = r.left - host.left;
       originTop = r.top - host.top;
@@ -63,13 +66,14 @@ export function useLongPressDrag(ref, enabled) {
       try { el.setPointerCapture?.(e.pointerId); } catch { /* 指针已失效，忽略 */ }
     };
     const onMove = (e) => {
+      const pt = toLogicalPoint(e.clientX, e.clientY);
       if (!armed) {
         // ★★ 用户反馈「不行我拖不动」的根因就在这里：原实现在「长按未达成时移动」就 clearHold()，
         //   而人的本能是「按住就开始拖」——指针先动 ⇒ 长按被自己取消 ⇒ 永远进不了拖动。
         //   现在：鼠标按住期间的移动**不影响**长按计时（指针不动只是理想，不是前提）。
         //   只有触摸（触屏上下滑是滚动）才保留 24px 取消，免得把滚动抢成拖动。
         if (holdTimer && e.pointerType === 'touch'
-          && (Math.abs(e.clientX - startX) > 24 || Math.abs(e.clientY - startY) > 24)) clearHold();
+          && (Math.abs(pt.x - startX) > 24 || Math.abs(pt.y - startY) > 24)) clearHold();
         return;
       }
       if (!dragging) {
@@ -89,10 +93,11 @@ export function useLongPressDrag(ref, enabled) {
       }
       e.preventDefault();
       const w = el.offsetWidth;
-      const hostW = hostRect ? hostRect.width : window.innerWidth;
-      const hostH = hostRect ? hostRect.height : window.innerHeight;
-      let nl = originLeft + (e.clientX - startX);
-      let nt = originTop + (e.clientY - startY);
+      const vp = getLogicalViewport();
+      const hostW = hostRect ? hostRect.width : vp.width;
+      const hostH = hostRect ? hostRect.height : vp.height;
+      let nl = originLeft + (pt.x - startX);
+      let nt = originTop + (pt.y - startY);
       nl = Math.max(DRAG_KEEP - w, Math.min(hostW - DRAG_KEEP, nl));
       nt = Math.max(0, Math.min(hostH - DRAG_KEEP, nt));
       el.style.left = Math.round(nl) + 'px';

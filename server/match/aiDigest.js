@@ -61,13 +61,15 @@ export function aiDigest(m, ps, kind, pub, own, pack = null) {
   }
   if (kind === 'prep' && !ps._gate()) {
     const free = own.hand.findIndex(p => !p);
+    const freeItem = ps.equipHand ? own.temp.slice(0, gd.tempSize).findIndex(p => !p) : free;
     own.shop.slots.forEach((s, slot) => {
-      if (s && !s.sold && s.price <= own.funds && free >= 0) add({ t: 'g.buy', slot }, `buy shop slot ${slot} (${named(s.id).nameZh}, ${s.price} gold)`);
+      if (s && !s.sold && s.price <= own.funds && (s.kind === 'item' ? freeItem >= 0 : free >= 0)) add({ t: 'g.buy', slot }, `buy shop slot ${slot} (${named(s.id).nameZh}, ${s.price} gold)`);
     });
     if (own.funds >= own.shop.refreshPrice) add({ t: 'g.refresh' }, `refresh (${own.shop.refreshPrice} gold)`);
     add({ t: 'g.freeze' }, own.shop.frozen ? 'unfreeze shop' : 'freeze shop');
     if (own.shop.level < own.shop.maxLevel && own.funds >= own.shop.upgradePrice && !ps._testShopNext) add({ t: 'g.levelUp' }, `level up (${own.shop.upgradePrice} gold)`);
-    for (const p of [...own.hand, ...own.temp, ...own.board].filter(Boolean)) {
+    const tempAll = ps.equipHand ? [...own.temp, ...ps.tempPieces().map(p => ps.pieceView(p))] : own.temp;
+    for (const p of [...own.hand, ...tempAll, ...own.board].filter(Boolean)) {
       if (p.kind === 'chess') add({ t: 'g.sell', uid: p.uid }, `sell ${p.uid} (${named(p.id).nameZh})`);
       if (p.kind === 'item') {
         add({ t: 'g.destroy', uid: p.uid }, `destroy ${p.uid} (${named(p.id).nameZh})`);
@@ -93,11 +95,11 @@ export function aiDigest(m, ps, kind, pub, own, pack = null) {
           add({ t: 'g.move', uid: p.uid, to: { area: 'board', row, col }, dir }, `place ${p.uid} (${named(p.id).nameZh}) at ${row},${col} ${dir}`);
         }
       }
-      if (ruleOption(m.rules, 'unequip') === 'allow' && free >= 0) for (const it of p.items || [])
+      if (ruleOption(m.rules, 'unequip') === 'allow' && freeItem >= 0) for (const it of p.items || [])
         add({ t: 'g.unequip', itemUid: it.uid }, `unequip ${it.uid} from ${p.uid}`);
     }
     own.shop.rewardOffer?.slots.forEach((s, idx) => {
-      if (s && !s.sold && free >= 0 && (s.price || 0) <= own.funds) add({ t: 'g.reward', idx }, `reward ${idx}: ${named(s.id).nameZh}`);
+      if (s && !s.sold && (s.kind === 'item' ? freeItem >= 0 : free >= 0) && (s.price || 0) <= own.funds) add({ t: 'g.reward', idx }, `reward ${idx}: ${named(s.id).nameZh}`);
     });
     own.personalChoice?.cards.forEach((c, idx) => add({ t: 'g.choice', idx, choiceId: own.personalChoice.id }, `personal card ${idx}: ${c.name}`));
     if (own.canReady) add({ t: 'g.ready', ready: true }, 'ready');
@@ -115,8 +117,11 @@ export function aiDigest(m, ps, kind, pub, own, pack = null) {
     bonds: own.bonds.map(b => ({ ...b, ...named(b.bondId), nextThreshold: b.thresholds?.find(n => n > b.count) ?? null })),
     shop: slots(own.shop.slots), rewards: slots(own.shop.rewardOffer?.slots),
     personalChoice: own.personalChoice ? { ...own.personalChoice, cards: (own.personalChoice.cards || []).map(withBounty) } : own.personalChoice,
-    bench: own.hand.map((p, slot) => p && ({ ...piece(p), slot })).filter(Boolean),
-    overflow: own.temp.filter(Boolean).map(piece), board: own.board.map(piece),
+    bench: [
+      ...own.hand.map((p, slot) => p && ({ ...piece(p), slot })).filter(Boolean),
+      ...(ps.equipHand ? own.temp.slice(0, gd.tempSize).map((p, slot) => p && p.kind === 'item' && ({ ...piece(p), area: 'temp', slot })).filter(Boolean) : []),
+    ],
+    overflow: (ps.equipHand ? ps.tempPieces().map(p => ps.pieceView(p)) : own.temp.filter(Boolean)).map(piece), board: own.board.map(piece),
     deployCap: own.deployCap, upcoming: own.nextEnemies.map(e => ({ ...e, ...named(e.enemyKey) })), boss: { id: pub.bossId, ...named(pub.bossId), round: pub.bossRound },
     // Existing human scouting builder, board only. Never read opponents' privateView/hand/funds/stock.
     opponents: pub.players.filter(p => p.playerId !== own.playerId && p.alive).map(p => ({ playerId: p.playerId,

@@ -209,6 +209,8 @@ export function placementContext({ priv, stage, editable, field = 'normal', getC
   for (const e of pieces.values()) if (e.area === 'board') boardAt.set(tileKey(e.row, e.col), e);
   const handAt = new Map();
   for (const e of pieces.values()) if (e.area === 'hand') handAt.set(e.idx, e);
+  const tempAt = new Map();
+  for (const e of pieces.values()) if (e.area === 'temp') tempAt.set(e.idx, e);
   const cap = Number.isInteger(priv?.deployCap) ? priv.deployCap : 8;
   let deployed = 0;
   for (const e of pieces.values()) if (e.area === 'board' && e.piece.kind === 'chess') deployed += 1;
@@ -219,7 +221,7 @@ export function placementContext({ priv, stage, editable, field = 'normal', getC
   const deploy = field === 'bossL' || field === 'bossR'
     ? deploySets(stage, field, ov)
     : deploySets(effectiveStage(stage, ov));
-  return { priv, pieces, boardAt, handAt, deploy, cap, count, field, editable: !!editable, getChess, getToken, getItem, backups, itemSell: !!itemSell, morphMode: morphMode === 'plus' ? 'plus' : 'official' };
+  return { priv, pieces, boardAt, handAt, tempAt, deploy, cap, count, field, editable: !!editable, getChess, getToken, getItem, backups, itemSell: !!itemSell, morphMode: morphMode === 'plus' ? 'plus' : 'official' };
 }
 
 /**
@@ -337,11 +339,11 @@ export function canPlace(ctx, uid, target) {
     if (!Number.isInteger(idx) || idx < 0 || idx >= GEO.HAND_SIZE) return no('BAD_TILE', t('无法放置在该位置'));
     if (src.area === 'hand' && src.idx === idx) return no('ALREADY', t('位置未变化'));
     const occ = ctx.handAt.get(idx);
-    if (!occ) return { ok: true, action: 'move' };
     if (piece.kind === 'item') {
-      if (occ.piece.kind === 'chess') return isMagic ? no('BAD_TARGET', t('该道具需要放置在战场上使用')) : equipCheck(ctx, piece, occ.piece);
-      return { ok: true, action: 'swap' };
+      if (occ && occ.piece.kind === 'chess') return isMagic ? no('BAD_TARGET', t('该道具需要放置在战场上使用')) : equipCheck(ctx, piece, occ.piece);
+      return no('BAD_TILE', t('无法放置在该位置'));
     }
+    if (!occ) return { ok: true, action: 'move' };
     if (src.area === 'board') {
       if (piece.kind === 'token') return { ok: true, action: 'move' }; // back onto its stack
       if (occ.piece.kind === 'chess') {
@@ -356,6 +358,15 @@ export function canPlace(ctx, uid, target) {
       return free ? { ok: true, action: 'move' } : no('HAND_FULL', t('整备区已满'));
     }
     return { ok: true, action: 'swap' };
+  }
+
+  if (target.area === 'temp') {
+    const idx = target.idx;
+    if (piece.kind !== 'item') return no('BAD_TILE', t('临时整备区无法放入单位'));
+    if (!Number.isInteger(idx) || idx < 0 || idx >= GEO.TEMP_SIZE) return no('BAD_TILE', t('无法放置在该位置'));
+    if (src.area === 'temp' && src.idx === idx) return no('ALREADY', t('位置未变化'));
+    const occ = ctx.tempAt?.get(idx);
+    return { ok: true, action: occ ? 'swap' : 'move' };
   }
 
   // 六.F: the device reserve is its own target area; only a 科研装置 may go there, and a device keeps to its own
@@ -517,7 +528,9 @@ export function dropIntent(ctx, uid, target) {
   }
   const research = isRhineDevice(ctx.pieces.get(uid)?.piece?.id);
   const to = target.area === 'research' || (research && target.area === 'hand') ? { area: 'research' }
-    : target.area === 'hand' ? { area: 'hand', idx: target.idx } : { area: 'board', row: target.row, col: target.col };
+    : target.area === 'hand' ? { area: 'hand', idx: target.idx }
+      : target.area === 'temp' ? { area: 'temp', idx: target.idx }
+        : { area: 'board', row: target.row, col: target.col };
   return { t: 'g.move', fields: { uid, to } };
 }
 
@@ -535,7 +548,7 @@ export function dropFailureReason(ctx, uid, tile) {
   let target = null;
   if (tile.area === 'board') target = { area: 'board', row: tile.row, col: tile.col };
   else if (tile.area === 'hand') target = { area: 'hand', idx: Number.isInteger(tile.idx) ? tile.idx : tile.col };
-  else if (tile.area === 'temp') return ctx.pieces.get(uid).area === 'temp' ? null : t('临时整备区无法放入单位');
+  else if (tile.area === 'temp') target = { area: 'temp', idx: Number.isInteger(tile.idx) ? tile.idx : tile.col - GEO.TEMP_C0 };
   else if (Number.isInteger(tile.row) && tile.row >= GEO.FIELD.r0 && tile.row <= GEO.FIELD.r1) return t('无法部署在该位置');
   else return null;
   const res = canPlace(ctx, uid, target);

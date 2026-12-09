@@ -390,13 +390,13 @@
     opacity: .52 !important;
   }
   .lobby-screen.lobby-home .home-menu.home-menu .home-operators > button.home-materials.is-primary::after {
-    background-image: url('/assets/ui/home-motifs/motif-operators-v2.png?v=2') !important;
+    background-image: url('/assets/ui/home-motifs/motif-operators.png?v=3') !important;
   }
   .lobby-screen.lobby-home .home-menu.home-menu .home-operators > button.home-diy.is-child::after {
-    background-image: url('/assets/ui/home-motifs/motif-squad-v2.png?v=2') !important;
+    background-image: url('/assets/ui/home-motifs/motif-squad.png?v=3') !important;
   }
   .lobby-screen.lobby-home .home-menu.home-menu button.home-report::after {
-    background-image: url('/assets/ui/home-motifs/motif-archive-v2.png?v=2') !important;
+    background-image: url('/assets/ui/home-motifs/motif-archive-crop.png?v=3') !important;
   }
   .lobby-screen.lobby-home .home-menu.home-menu .home-operators > button.home-materials.is-primary::after,
   .lobby-screen.lobby-home .home-menu.home-menu .home-operators > button.home-diy.is-child::after,

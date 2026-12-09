@@ -14,6 +14,7 @@ import { data, useData } from '../data.js';
 import { t, N_ } from '../../../shared/i18n.js';
 import { loadPref, savePref } from '../store.js';
 import { BADGE_CARDS, namecardSrc } from './namecards.js';
+import { getLogicalViewport, subscribeViewportScale } from './viewportScale.js';
 
 // 两个资源根：lobby.js 的入口卡也要用（单一来源，别在两处各写一遍路径）
 export const CC_UI = '/assets/local/sp-crisis-20261021-a94f75cbeb5d/ui/';
@@ -292,9 +293,10 @@ const ZERO_DIMS = ARC_DIMS.map((d, i) => ({ ...d, i, v: 0, f: 0 }));
    ★ 系数必须在这里算成**数字**；写进 CSS 的 calc(var(--rv-s)/var(--cc-s)) 会因除数是 min() 表达式
      被浏览器静默丢弃，transform 回落 none（实测过）。 */
 function reviewZoom() {
-  const ccS = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
-  const wK = (window.innerWidth * 0.86) / (1140 * ccS);
-  const hK = (window.innerHeight * 0.86) / (628 * ccS);
+  const { width, height } = getLogicalViewport();
+  const ccS = Math.min(width / 1280, height / 720);
+  const wK = (width * 0.86) / (1140 * ccS);
+  const hK = (height * 0.86) / (628 * ccS);
   return Math.min(1, wK, hK);
 }
 
@@ -303,8 +305,9 @@ function ArcReview({ onClose }) {
   const [zoom, setZoom] = useState(reviewZoom);
   useEffect(() => {
     const fit = () => setZoom(reviewZoom());
+    const offVp = subscribeViewportScale(fit);
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    return () => { offVp(); window.removeEventListener('resize', fit); };
   }, []);
   return html`<div class="cc-modal car-rv-modal">
     <div class="cc-modal__dim" onClick=${onClose}></div>
@@ -373,10 +376,14 @@ export function CrisisEventPage({ initial = 'arclight', onClose, onSelect, noWip
   // --cc-s 是官方 1280x720 舞台的缩放因子：.cc-stage 是绝对像素舞台，靠它适配视口。
   const [ccScale, setCcScale] = useState(1);
   useEffect(() => {
-    const fit = () => setCcScale(Math.min(window.innerWidth / 1280, window.innerHeight / 720));
+    const fit = () => {
+      const { width, height } = getLogicalViewport();
+      setCcScale(Math.min(width / 1280, height / 720));
+    };
     fit();
+    const offVp = subscribeViewportScale(fit);
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    return () => { offVp(); window.removeEventListener('resize', fit); };
   }, []);
   useEffect(() => {
     if (noWipe) return undefined;

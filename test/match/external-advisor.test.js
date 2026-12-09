@@ -44,7 +44,7 @@ test('accepted plan weights procurement, units, bonds and items without extra RN
   const id = ps.shop.slots.find(s => s?.kind === 'chess').id;
   const before = buyScoreOf(m, ps, id), rng = m.rngBots.state();
   const bond = ps.gd.chess(id).bonds.find(id => !m.gd.modeInactiveBonds.has(id));
-  const p = give(m, ps, id), item = giveItem(m, ps, 'chess_item_1_01_e_a');
+  const p = give(m, ps, id), item = giveItem(m, ps, 'chess_item_1_01_e_a', 'temp');
   const baseline = buyScoreOf(m, ps, id);
   send(m, { buy: [id], keep: [id], bonds: bond ? [{ id: bond, priority: 4 }] : [],
     items: { equip: [{ id: item.id, target: id }] }, placements: [{ id, row: 9, col: 4, dir: 'UP' }] });
@@ -60,7 +60,8 @@ test('accepted plan weights procurement, units, bonds and items without extra RN
 
 test('plan keeps items and explicit level hold; impossible wishes still reach Ready legally', t => {
   const h = fixture(t), { m } = h, ps = m.order[0];
-  const item = giveItem(m, ps, 'chess_item_1_01_e_a');
+  // `equipHand`: equipment belongs to its own row; an EQUIP item in the character hand violates the invariant.
+  const item = giveItem(m, ps, 'chess_item_1_01_e_a', 'temp');
   send(m, { buy: ['missing'], keep: ['missing'], sell: ['missing'], items: { keep: [item.id] },
     economy: { maxRefreshes: 0, level: 1, holdLevel: true, why: 'Farm low-tier elites.', reserve: 100 }, placements: [{ id: 'missing', row: 0, col: 0 }] });
   assert.equal(itemTarget(m, ps, item), null);

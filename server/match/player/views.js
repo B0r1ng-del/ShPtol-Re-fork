@@ -164,7 +164,7 @@ export class PlayerViews {
       },
       hand: this.hand.map((p) => (p ? this.pieceView(p) : null)),
       temp: (this.equipHand ? this.temp.slice(0, this.gd.tempSize) : this.temp).map((p) => (p ? this.pieceView(p) : null)),
-      ...(this.equipHand ? { stashCount: this.tempPieces().length } : {}),
+      ...(this.equipHand ? (() => { const stash = this.tempPieces(); return { stashCount: stash.length, stashItems: stash.filter((p) => p.kind === 'item').length }; })() : {}),
       research: this.researchView(),
       board,
       // 「同盟盟约速查」浮窗（PR #922 批注）：自己的场上干员，供该浮窗使用。刻意按观众裁剪——m.public 是一条面向

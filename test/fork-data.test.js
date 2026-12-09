@@ -96,7 +96,8 @@ describe('fork data layer (tools/fork-overrides.mjs ⇄ data/)', () => {
     // the record carries no table, so GameData.bans() falls back to the difficulty's, exactly as mode_multi_abyss does.
     assert.equal(m.bans, undefined, 'no ban table of its own: the ABYSS difficulty table applies');
     assert.equal(config.modes[FORK_BASE_MODE_ID].bans, undefined, 'the official AC-4 record stays difficulty-keyed');
-    assert.deepEqual(config.bans.ABYSS, { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 }, 'and the ABYSS difficulty table is the official one');
+    // [99d6]: the difficulty tables are ban counts (`core` + `addon` = 5 + 5); coreKeep / extraChess / coreUnder12 retired.
+    assert.deepEqual(config.bans.ABYSS, { core: 5, addon: 5 }, 'and the ABYSS difficulty table is the 5 + 5 one');
     assert.equal(m.inactiveBondIds.length, 0);
     assert.equal(m.activeBondIds.length, 23, 'every 盟约 stays active');
     // …so the card can no longer claim the unlocked roster (二.1's line), and the mode's own extras remain

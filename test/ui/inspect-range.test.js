@@ -89,7 +89,7 @@ test('user Given an own board operator When its details open Then its range uses
 });
 
 test('a scouted prep board (the server\'s m.field): the board operator draws its range, the bench (area hand / temp) none', async () => {
-  const { makeMatch, give, giveItem, legalTileFor, chessOfTier } = await import('../match/harness.js');
+  const { makeMatch, give, fillChessHand, legalTileFor, chessOfTier } = await import('../match/harness.js');
   const h = makeMatch({ mode: 'coop', humans: 2, seed: 44, fake: true }).start();
   h.toPrep(1);
   const m = h.m;
@@ -102,7 +102,7 @@ test('a scouted prep board (the server\'s m.field): the board operator draws its
   const [r, c] = legalTileFor(m, b, id1);
   m.handle('p_1', { t: 'g.move', uid: deployed.uid, to: { area: 'board', row: r, col: c }, dir: 'UP' });
   const held = give(m, b, id2);
-  while (b.hand.some((x) => x == null)) giveItem(m, b, 'chess_item_6_09_e_a'); // a full hand keeps the temp piece in temp
+  fillChessHand(m, b, { skip: [id1, id2, id3] }); // a full hand keeps the temp piece in temp
   const waiting = give(m, b, id3, 'temp');
   m.handle('p_0', { t: 'g.watch', fieldId: 'n:p_1' });
   const field = h.lastTo('p_0', 'm.field');

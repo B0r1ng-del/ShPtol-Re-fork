@@ -354,6 +354,9 @@ test('bounty Arts (教鞭): kept after a battle with leaks, used after a perfect
     }
     throw new Error('no seed in 4..60 fills a whole hand with tier-1 operators');
   })();
+  // T1 (equipHand, every version): an item lives in the visible equipment row temp[0..4], never in the character hand, so
+  // destroying one could not free a hand slot — freeHandSlot keeps the Art and sells the weakest hand chess instead, on a
+  // bot's seat and on a human's under AI 托管 alike. (Before equipHand the item shared the hand and a bot dropped it.)
   for (const human of [false, true]) {
     const seat = human ? { seat: 0, playerId: 'p_0', name: 'P', isBot: false, connected: true } : { seat: 0, playerId: 'ai_0', name: 'AI', isBot: true, connected: true };
     const h = makeMatch({ mode: 'solo', difficulty: 'NORMAL', seats: [seat], seed: fullHandSeed }).start();
@@ -364,22 +367,18 @@ test('bounty Arts (教鞭): kept after a battle with leaks, used after a perfect
     ps.lp = 999;
     h.run(() => m.phase === PHASE.PREP && m.round === 3);
     m.lastResults.set(ps.playerId, leaky);
-    // a full hand at the prep end with the 教鞭 in it
+    // the Art in the equipment row and the character hand filled to the brim at the prep end
     const fillers = fillersFor(h);
     const freeSlots = ps.hand.filter((x) => x == null).length;
     assert.ok(fillers.length >= freeSlots, `fixture: seed ${m.seed} must offer ${freeSlots} tier-1 fillers, got ${fillers.length}`);
-    giveItem(m, ps, WHIP);
+    giveItem(m, ps, WHIP, 'temp');
+    assert.ok(ps.temp.slice(0, 5).some((p) => p && p.id === WHIP), 'the Art sits in the equipment row');
     for (let i = 0; ps.hand.some((x) => x == null); i++) give(m, ps, fillers[i].chessId, 'hand');
     const chessBefore = ps.allChess().length;
     botPrepEnd(m, ps);
     assert.ok(ps.hand.some((x) => x == null), 'a hand slot is free');
-    if (human) {
-      assert.ok(owns(ps, WHIP), 'a human\'s 教鞭 is never destroyed by AI 托管');
-      assert.equal(ps.allChess().length, chessBefore - 1, 'a bench chess was sold instead');
-    } else {
-      assert.ok(!owns(ps, WHIP), 'the bot drops its kept 教鞭 for the slot');
-      assert.equal(ps.allChess().length, chessBefore, 'no chess sold');
-    }
+    assert.ok(owns(ps, WHIP), 'the 教鞭 is never destroyed to free a hand slot — an item is not in the hand');
+    assert.equal(ps.allChess().length, chessBefore - 1, 'a bench chess was sold instead');
     m.dispose();
   }
 });
@@ -664,7 +663,8 @@ test('user: Given a purchase that needs to withdraw a bond member, When the purc
         const p = give(m, ps, id, 'hand');
         if (id === 'chess_char_3_03_a') p.items = [ps.newPiece('item', 'chess_item_1_01_e_a'), ps.newPiece('item', 'chess_item_1_02_e_a')];
       }
-      while (ps.hand.filter(Boolean).length < occupied) giveItem(m, ps, 'chess_item_1_01_e_a');
+      const fillers = ['chess_char_6_07_b', 'chess_char_6_09_b'];
+      for (let i = 0; ps.hand.filter(Boolean).length < occupied; i++) give(m, ps, fillers[i], 'hand');
       ps.layers.visiShip = 120;
       ps.counters['bondaddon:visi:paid'] = 12;
       ps.shop.level = m.gd.maxShopLevel;
@@ -708,17 +708,20 @@ test('user: Given a full lineup with its last operator in a crowded hand, When p
 });
 
 test('user: Given equally scored purchases, When buying with limited funds, Then prefer the cheaper offer without overriding a real score advantage', () => {
-  // Two tier-3 cards this seed's pool actually holds: 盟约禁用 (config.bans) can ban either one, so they are looked
-  // up instead of hard-coded, and the precondition is asserted before the purchase is scored.
+  // Two tier-3 cards this seed's pool actually holds: the per-match 5 core + 5 add-on ban draw (DESIGN §35.44, replacing
+  // the static mode list) can ban either one, so they are looked up instead of hard-coded, and the precondition is
+  // asserted before the purchase is scored. Seed 9 draws bans that keep both 3_06 and 3_05 (seeds 8/11 of the old fixture
+  // lost one of them when the draw moved).
+  const SEED = 9;
   const expensivePool = (m) => ['chess_char_3_06_a', 'chess_char_3_05_a'].filter((id) => m.pool.has(id));
-  const poolProbe = makeMatch({ mode: 'solo', seed: 11 }).start().toPrep();
+  const poolProbe = makeMatch({ mode: 'solo', seed: SEED }).start().toPrep();
   const expensives = expensivePool(poolProbe.m);
   poolProbe.m.dispose();
-  assert.ok(expensives.length > 0, 'fixture: seed 11 must offer at least one of the two tier-3 cards');
+  assert.ok(expensives.length > 0, `fixture: seed ${SEED} must offer at least one of the two tier-3 cards`);
   for (const expensive of expensives) {
     for (const reverse of [false, true]) {
-      const { m } = makeMatch({ mode: 'solo', seed: 11 }).start().toPrep();
-      assert.ok(m.pool.has(expensive), `fixture: seed 11 must offer ${expensive}`);
+      const { m } = makeMatch({ mode: 'solo', seed: SEED }).start().toPrep();
+      assert.ok(m.pool.has(expensive), `fixture: seed ${SEED} must offer ${expensive}`);
       const ps = m.order[0];
       try {
         for (const p of ps.allChess()) ps.sell(p.uid);

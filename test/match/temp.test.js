@@ -5,22 +5,23 @@
 // FakeBattle; the rule auditor (server/match/audit.js) watches every match.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ERR, PHASE } from '../../shared/constants.js';
+import { ERR, GEO, PHASE } from '../../shared/constants.js';
+import { getVersionData } from '../../server/data.js';
 import { MetaRegistry } from '../../server/match/effectsMeta.js';
 import { registerBuiltins } from '../../server/match/builtinMeta.js';
 import { attachAudit } from '../../server/match/audit.js';
-import { DATA, makeMatch, give, giveItem, checkInvariants, chessOfTier, legalTileFor } from './harness.js';
+import { DATA, makeMatch, give, giveItem, fillChessHand, checkInvariants, chessOfTier, legalTileFor } from './harness.js';
 
-/** Plain equipment (no equip / merge side effects): fillers for the hand and the pieces granted by the tests. */
+/** Plain equipment (no equip / merge side effects): fillers for the visible 5-slot equipment row and grants. */
 const PLAIN = Object.values(DATA.items)
   .filter((i) => i.itemType === 'EQUIP' && !i.isGolden && i.kind === 'passive' && !i.packId) // the room is all-off
   .map((i) => i.itemId ?? i.id).filter(Boolean);
 const GRANTS = PLAIN.slice(-3);
-const FILL = PLAIN.slice(0, 10);
+const FILL = PLAIN.slice(0, GEO.TEMP_SIZE);
 
 /**
- * Co-op match (2 humans: timed prep, FakeBattle) in PREP R1 with p_0's hand full of plain items and one carrier on the
- * board; `grants(ctx)` runs for p_0 on the hook `hook` (registry global). Audited from the start.
+ * Co-op match (2 humans: timed prep, FakeBattle) in PREP R1 with p_0's character hand (10) and top-5 equipment row
+ * (temp[0..4]) both full of non-merging plain pieces, and one carrier on the board. Audited from the start.
  */
 function setup({ seed = 1500, hook = 'onBattleResult', grants = (ctx) => { for (const id of GRANTS.slice(0, 2)) ctx.grantItem(id); } } = {}) {
   const reg = registerBuiltins(new MetaRegistry(), DATA);
@@ -37,7 +38,8 @@ function setup({ seed = 1500, hook = 'onBattleResult', grants = (ctx) => { for (
   ps.recompute();
   const carrierId = chessOfTier(2, (c) => !m.gd.placeableTokens(c.chessId).length).find((id) => m.pool.has(id));
   const carrier = give(m, ps, carrierId, 'board', legalTileFor(m, ps, carrierId));
-  for (let i = 0; ps.hand.some((x) => x == null); i++) giveItem(m, ps, FILL[i]);
+  fillChessHand(m, ps, { skip: [carrierId] });
+  for (let i = 0; i < GEO.TEMP_SIZE; i++) giveItem(m, ps, FILL[i], 'temp', i);
   return { h, m, ps, audit, carrier, arm: () => { armed = true; } };
 }
 
@@ -45,16 +47,18 @@ test('equipment granted after the battle overflows into temp, survives the round
   const { h, m, ps, audit, carrier, arm } = setup();
   arm();
   h.drive(() => m.phase === PHASE.SETTLE && m.round === 1);
-  const got = ps.temp.filter(Boolean).map((p) => p.id);
-  assert.deepEqual(got.sort(), GRANTS.slice(0, 2).sort(), 'the battle-result grants overflowed into temp (full hand)');
+  const got = ps.tempPieces().map((p) => p.id);
+  assert.deepEqual(got.sort(), GRANTS.slice(0, 2).sort(), 'the battle-result grants overflowed into stash (top-5 equipment row full)');
   h.toPrep(2);
-  const kept = ps.temp.filter(Boolean);
+  const kept = ps.tempPieces();
   assert.deepEqual(kept.map((p) => p.id).sort(), GRANTS.slice(0, 2).sort(), 'not wiped at the round start');
   const view = ps.privateView();
-  assert.deepEqual(view.temp.filter(Boolean).map((v) => v.uid).sort(), kept.map((p) => p.uid).sort(), 'shown in the temp row');
+  assert.equal(view.temp.filter(Boolean).length, GEO.TEMP_SIZE, 'top-5 equipment row stays visible');
+  assert.equal(view.stashCount, 2, 'overflow count reported');
+  assert.equal(view.stashItems, 2, 'overflow item count reported');
   assert.equal(view.canReady, false);
   assert.deepEqual(m.handle('p_0', { t: 'g.ready', ready: true }), { error: ERR.TEMP_NOT_EMPTY }, 'Ready is blocked until the overflow is cleared');
-  // usable: equip one straight from temp, destroy the other
+  // usable: equip one straight from temp, destroy the other (each vacancy promotes one overflow item into temp[0..4])
   assert.deepEqual(m.handle('p_0', { t: 'g.equip', itemUid: kept[0].uid, targetUid: carrier.uid }), { ok: true });
   assert.ok(carrier.items.some((it) => it.uid === kept[0].uid), 'equipped from temp');
   assert.deepEqual(m.handle('p_0', { t: 'g.destroy', uid: kept[1].uid }), { ok: true });
@@ -66,24 +70,25 @@ test('equipment granted after the battle overflows into temp, survives the round
   m.dispose();
 });
 
-/** A tier-1 chess of this match's pool without summons (a plain card for the grants). */
-const plainChess = (m) => chessOfTier(1, (c) => !m.gd.placeableTokens(c.chessId).length).find((id) => m.pool.has(id) && m.pool.left(id) > 0);
+/** A plain chess of this match's pool without summons (not held by `ps` so pool copy checks stay exact). */
+const plainChess = (m, ps = null) => [1, 2, 3, 4]
+  .flatMap((t) => chessOfTier(t, (c) => !m.gd.placeableTokens(c.chessId).length))
+  .find((id) => m.pool.has(id) && m.pool.left(id) > 0 && (!ps || !ps.allChess().some((p) => m.gd.baseIdOf(p.id) === m.gd.baseIdOf(id))));
 
 test('a chess granted after the battle can be moved into a freed hand slot; what is left at the next deadline is resolved', () => {
   let T = null;
   const { h, m, ps, audit, arm } = setup({ seed: 1501, grants: (ctx) => { ctx.grantChess(T); ctx.grantItem(GRANTS[2]); } });
-  T = plainChess(m);
+  T = plainChess(m, ps);
   const cap = m.pool.cap(T);
   arm();
   h.toPrep(2);
-  const chess = ps.temp.find((p) => p && p.kind === 'chess');
-  const item = ps.temp.find((p) => p && p.kind === 'item');
-  assert.ok(chess && chess.id === T && item && item.id === GRANTS[2], 'both grants waited in temp');
+  const chess = ps.tempPieces().find((p) => p && p.kind === 'chess');
+  const item = ps.tempPieces().find((p) => p && p.kind === 'item');
+  assert.ok(chess && chess.id === T && item && item.id === GRANTS[2], 'both grants waited in stash');
   assert.equal(m.pool.left(T), cap - 1, 'the temp chess holds its pool copy');
-  // free a hand slot (destroy a filler) and take the chess into it
-  const filler = ps.hand.findIndex((p) => p && p.kind === 'item');
-  assert.deepEqual(m.handle('p_0', { t: 'g.destroy', uid: ps.hand[filler].uid }), { ok: true });
-  assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: chess.uid, to: { area: 'hand', idx: filler } }), { ok: true });
+  // free a character hand slot (sell a filler): _fillSplitHand pulls the waiting chess into it automatically
+  const filler = ps.hand.findIndex((p) => p && p.kind === 'chess');
+  assert.deepEqual(m.handle('p_0', { t: 'g.sell', uid: ps.hand[filler].uid }), { ok: true });
   assert.equal(ps.find(chess.uid).area, 'hand');
   // the item stays unhandled: the R2 deadline (co-op prep is timed) destroys it
   const p1 = h.ps('p_1');
@@ -104,7 +109,7 @@ test('a chess granted after the battle can be moved into a freed hand slot; what
 test('a chess still in temp at the next deadline is sold back: its pool copy returns', () => {
   let T = null;
   const { h, m, ps, audit, arm } = setup({ seed: 1502, grants: (ctx) => { ctx.grantChess(T); } });
-  T = plainChess(m);
+  T = plainChess(m, ps);
   const cap = m.pool.cap(T);
   arm();
   h.toPrep(2);
@@ -122,15 +127,15 @@ test('a chess still in temp at the next deadline is sold back: its pool copy ret
 test('<休整期结束时> grants after Ready overflow into temp and are kept for the next prep (never wiped unseen)', () => {
   const { h, m, ps, audit, arm } = setup({ seed: 1503, hook: 'onPrepEnd' });
   arm();
-  // both players ready with empty temps → the prep ends → onPrepEnd grants overflow into p_0's temp
+  // both players ready with empty overflow stash → the prep ends → onPrepEnd grants overflow into p_0's stash
   assert.deepEqual(m.handle('p_0', { t: 'g.ready', ready: true }), { ok: true });
   assert.deepEqual(m.handle('p_1', { t: 'g.ready', ready: true }), { ok: true });
   h.run(() => m.phase !== PHASE.PREP);
-  assert.equal(ps.temp.filter(Boolean).length, 2, 'the prep-end grants are in temp');
-  const uids = ps.temp.filter(Boolean).map((p) => p.uid).sort();
-  assert.ok(ps.temp.filter(Boolean).every((p) => ps.tempDue(p) === ps.prepsEnded), 'due at the next prep');
+  assert.equal(ps.tempPieces().length, 2, 'the prep-end grants are in stash');
+  const uids = ps.tempPieces().map((p) => p.uid).sort();
+  assert.ok(ps.tempPieces().every((p) => ps.tempDue(p) === ps.prepsEnded), 'due at the next prep');
   h.toPrep(2);
-  assert.deepEqual(ps.temp.filter(Boolean).map((p) => p.uid).sort(), uids, 'kept through COMBAT, SETTLE and the round start');
+  assert.deepEqual(ps.tempPieces().map((p) => p.uid).sort(), uids, 'kept through COMBAT, SETTLE and the round start');
   assert.equal(ps.privateView().canReady, false);
   // left alone they expire at this prep's deadline
   m.handle('p_1', { t: 'g.ready', ready: true });
@@ -216,4 +221,71 @@ test('a bot clears the temp contents it finds at the start of its prep and readi
   h.drive(() => m.phase === PHASE.COMBAT && m.round === 2);
   assert.deepEqual(audit.violations, [], audit.violations.join('\n'));
   m.dispose();
+});
+
+test('all three versions place purchased/acquired items in top-5 temp[0..4]; 4/5 allow Ready, >=6 hard-blocks Ready until <=5', () => {
+  for (const versionId of ['act2autochess', 'act2autochess@V2_1', 'act3autochess@V3_1']) {
+    const vData = getVersionData(versionId);
+    const items = Object.values(vData.items)
+      .filter((i) => i.itemType === 'EQUIP' && !i.isGolden && i.kind === 'passive' && !i.packId)
+      .map((i) => i.itemId ?? i.id).filter(Boolean).slice(0, 7);
+    assert.ok(items.length >= 6, `${versionId}: need 6 distinct plain items`);
+    const band = vData.bands.band_bldsk ? 'band_bldsk' : Object.keys(vData.bands)[0];
+    const h = makeMatch({ mode: 'coop', difficulty: 'NORMAL', humans: 1, bots: 1, seed: 1510, data: vData }).start().toPrep(1, { band });
+    const m = h.m;
+    const ps = h.ps('p_0');
+    ps.funds = 100;
+    assert.equal(ps.equipHand, true, `${versionId}: equipHand enabled uniformly`);
+    for (const p of [...ps.board.values(), ...ps.hand.filter(Boolean)]) if (p.kind === 'chess') ps.returnCopies(p);
+    ps.board.clear();
+    ps.hand.fill(null);
+    ps.temp.fill(null);
+    ps.recompute();
+
+    // 4 items bought from shop land in temp[0..4], hand stays empty of items, Ready succeeds
+    for (let i = 0; i < 4; i++) {
+      ps.shop.slots[0] = { kind: 'item', id: items[i], basePrice: 1, sold: false };
+      assert.deepEqual(m.handle('p_0', { t: 'g.buy', slot: 0 }), { ok: true }, `${versionId}: buy #${i + 1}`);
+    }
+    assert.equal(ps.hand.some((p) => p?.kind === 'item'), false, `${versionId}: no item placed in character hand`);
+    assert.equal(ps.temp.slice(0, GEO.TEMP_SIZE).filter(Boolean).length, 4);
+    assert.equal(ps.privateView().stashCount, 0);
+    assert.equal(ps.privateView().canReady, true, `${versionId}: 4 items allow Ready`);
+    // item rearrangement inside temp[0..4] works, moving item to character hand is rejected
+    const firstItem = ps.temp.find(Boolean);
+    const freeIdx = ps.temp.slice(0, GEO.TEMP_SIZE).findIndex((x) => x == null);
+    assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: firstItem.uid, to: { area: 'temp', idx: freeIdx } }), { ok: true });
+    assert.equal(m.handle('p_0', { t: 'g.move', uid: firstItem.uid, to: { area: 'hand', idx: 0 } }).error, ERR.BAD_TILE);
+    assert.deepEqual(ps.setReady(true), { ok: true });
+    assert.deepEqual(ps.setReady(false), { ok: true });
+
+    // Buying the 5th item still lands in temp[0..4]; Ready STILL succeeds directly (no overflow!)
+    ps.shop.slots[0] = { kind: 'item', id: items[4], basePrice: 1, sold: false };
+    assert.deepEqual(m.handle('p_0', { t: 'g.buy', slot: 0 }), { ok: true }, `${versionId}: buy 5th item`);
+    assert.equal(ps.temp.slice(0, GEO.TEMP_SIZE).filter(Boolean).length, 5);
+    assert.equal(ps.privateView().stashCount, 0);
+    assert.equal(ps.privateView().canReady, true, `${versionId}: 5 items allow Ready directly`);
+    assert.deepEqual(ps.setReady(true), { ok: true });
+    assert.deepEqual(ps.setReady(false), { ok: true });
+
+    // Buying a 6th item is refused by shop (HAND_FULL); forced acquireItem overflows to temp[5] and hard-blocks Ready
+    ps.shop.slots[0] = { kind: 'item', id: items[5], basePrice: 1, sold: false };
+    assert.deepEqual(m.handle('p_0', { t: 'g.buy', slot: 0 }), { error: ERR.HAND_FULL }, `${versionId}: 6th shop item refused`);
+    const extra = ps.acquireItem(items[5], { source: 'test' });
+    assert.equal(ps.find(extra.uid).idx, GEO.TEMP_SIZE, `${versionId}: 6th item waits in overflow temp[5]`);
+    assert.equal(ps.privateView().stashCount, 1);
+    assert.equal(ps.privateView().stashItems, 1);
+    assert.equal(ps.privateView().canReady, false, `${versionId}: 6 items hard-block Ready`);
+    assert.deepEqual(ps.setReady(true), { error: ERR.TEMP_NOT_EMPTY }, `${versionId}: g.ready refused at 6 items`);
+
+    // Removing 1 item from temp[0..4] (equip or destroy) pulls the 6th item into temp[0..4] and restores Ready
+    assert.deepEqual(m.handle('p_0', { t: 'g.destroy', uid: ps.temp[0].uid }), { ok: true });
+    assert.equal(ps.find(extra.uid).area, 'temp');
+    assert.ok(ps.find(extra.uid).idx < GEO.TEMP_SIZE, `${versionId}: 6th item promoted to temp[0..4]`);
+    assert.equal(ps.privateView().stashCount, 0);
+    assert.equal(ps.privateView().canReady, true, `${versionId}: back to 5 items allows Ready`);
+    assert.deepEqual(ps.setReady(true), { ok: true });
+    checkInvariants(m);
+    m.dispose();
+  }
 });

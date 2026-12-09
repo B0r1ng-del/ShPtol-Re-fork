@@ -3223,32 +3223,24 @@ function buildConfig(ctx, waves, stages, bands, chess, items) {
       chatCd: ac.constData?.chatCD ?? 1, chatBubble: ac.constData?.chatTime ?? 3, broadcastDelay: ac.constData?.broadcastBeginDelay ?? 1,
       enterSteps: (Array.isArray(ac.enterStepList) ? ac.enterStepList : Object.values(ac.enterStepList || {})).map((s) => ({ step: s.stepType, time: s.time, hint: s.hintTime, title: s.title })),
     },
-    // The official numbers of 确认本局信息's 禁用盟约 (2026-11-25 owner reference: the live
-    // https://cn.zuoyeyuanche.online:10443/ build's data/config.json, and its offline copy in
-    // 卫戍协议盟约-离线演示版). Every ordinary difficulty bans the SAME totals; 特训 (TRAINING) bans
-    // no alliance at all. `extraChess` / `coreUnder12` are the two numbers beyond the bond draw that
-    // server/match/pool.js drawDisabledBonds needs.
-    // ★ 主盟约禁用是「保留 coreKeep 个」，不是「禁掉 N 个」。 2026-11-25 owner 的绝对规律：
-    //   原版 10 个主盟约禁 5 个 = 保留 5；本项目默认 8 个禁 3 个 = 保留 5；开一个 mod 变 9 个禁 4 个 = 保留 5。
-    //   恒等式：core + coreKeep = 本局可用核心数。官方表的 core:5 是 10 个核心的推算值；
-    //   把它当常量就把「保留 5」写成了「禁 5」，一开 mod 会从留 5 变成留 8。
-    //   `core` / `coreUnder12` 保留为兜底（可用核心数不足时使用），实际数量由 pool.js 现算。
+    // 每局随机禁用的盟约数 ([99d6], 2026-12-06 owner 定案) —— 与 data/versions/*/config.json 同一形状。
+    // ★ `core` / `addon` 是「禁几个」，不是「保留几个」。所有非入门难度统一 5 主盟约 + 5 附加，
+    //   与座位数无关：原来按座位数切换的 `coreUnder12`，以及把「禁 5」写成「保留 5」的 `coreKeep`，一起退役。
+    //   恒等式随之变成：本局禁 core 个主盟约 ⇒ 剩余（可用核心数 - core）个。开一个核心 mod 包可用数 +1，禁数不变。
+    // ★ `extraChess` 恒 0：对齐 ban 模拟器 by哲三 的 randomBan —— 它只有「禁 core + 禁 addon」两步，
+    //   没有「再禁 N 名低等阶干员」这第三步（第 114 轮方案 A 已把 5 改成 0，此处固化为结构性 0）。
+    // ★ server/match/gamedata.js 的 DEFAULTS.bans 是本表缺失时的兜底，必须逐字一致。
     bans: {
-      // ★ 第 114 轮（用户选定方案 A：对齐 ban 模拟器 by哲三）：extraChess 5 → 0。
-      //   模拟器的 randomBan 只有「禁 5 主盟约 + 5 附加」两步，没有「再禁 N 名低等阶」这第三步。
-      //   关掉后本项目与模拟器逐条一致：抽 D → 出局 iff 全部盟约都在 D 里。
-      //   实测（mode_multi_normal, 80 seeds）：出局 42.2 → 37.2 人 / 113 (37.4% → 32.9%)。
-      //   coreKeep=5（保留 5 个主盟约）与模拟器「10 里禁 5」保留数相同，不动。
-      FUNNY: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
-      NORMAL: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
-      HARD: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
-      ABYSS: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
-      // 特训：「practice keeps fixed exclusions」—— 一个主盟约都不禁，coreKeep 因此为 0
-      TRAINING: { core: 0, coreKeep: 0, addon: 0, extraChess: 0 },
-      rule: 'Leave exactly coreKeep core alliances active: ban (available cores - coreKeep) of them, so the official ten cores ban five, '
-        + 'the base eight ban three and every ported core pack bans one more. Then ban addon add-on alliances. Operators with core '
-        + 'affiliations require a surviving core. extraChess is 0 in every difficulty (第 114 轮, plan A): the ban is exactly the two '
-        + 'randomBan steps of the ban simulator (禁 core / 禁 addon), so there is no third step of extra low-tier operator bans. '
+      FUNNY: { core: 5, addon: 5 },
+      NORMAL: { core: 5, addon: 5 },
+      HARD: { core: 5, addon: 5 },
+      ABYSS: { core: 5, addon: 5 },
+      // 特训：「practice keeps fixed exclusions」—— 一个盟约都不禁
+      TRAINING: { core: 0, addon: 0 },
+      rule: 'Every non-training difficulty bans exactly core core alliances and addon add-on alliances per match '
+        + '(5 + 5, independent of the seat count); TRAINING bans none. Numbers are ban counts, not keep counts. '
+        + 'extraChess is structurally 0 (第 114 轮, plan A): the ban is exactly the two randomBan steps of the ban '
+        + 'simulator (禁 core / 禁 addon), so there is no third step of extra low-tier operator bans. '
         + '(server/match/pool.js drawDisabledBonds)',
     },
     bandDraft: { skipsPerPlayer: 1, order: 'random', duplicatesAllowed: true, timeoutBandId: 'band_bldsk' },

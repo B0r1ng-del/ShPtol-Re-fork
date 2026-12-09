@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { BEHAVIOUR_SWITCHES, parseBehaviourDecl, behaviourActions, behaviourIsDefault, behaviourValue } from '../shared/behaviour.js';
 import { unequipAllowed } from '../server/match/player/items.js';
 import { C2S, validateC2S } from '../shared/protocol.js';
-import { ERR } from '../shared/constants.js';
+import { ERR, GEO } from '../shared/constants.js';
 import { makeMatch, DATA, give, giveItem, legalTileFor, checkInvariants } from './match/harness.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -124,20 +124,20 @@ test('缺省档：`g.destroy` 与 `g.unequip` 对已装备品回**同一句**，
   h.invariants();
 });
 
-test('缺省档：不是已装备的装备（手牌里的）也不能“卸下”', () => {
+test('缺省档：不是已装备的装备（上方装备栏里的）也不能“卸下”', () => {
   const h = prep();
   const { m } = h; const ps = h.ps('p_0');
-  const loose = giveItem(m, ps, HAMMER);
+  const loose = giveItem(m, ps, HAMMER, 'temp');
   assert.deepEqual(m.handle('p_0', { t: 'g.unequip', itemUid: loose.uid }), LOCKED, '缺省档先被开关挡住（同一句）');
   m.behaviour = declOf('allow');
   assert.deepEqual(m.handle('p_0', { t: 'g.unequip', itemUid: loose.uid }),
     { error: ERR.BAD_TARGET, detail: 'not equipped on an operator' }, 'allow 档下它仍然不是“已装备”');
-  assert.equal(ps.hand.some((x) => x && x.uid === loose.uid), true, '手牌里那件没被动过');
+  assert.equal(ps.temp.slice(0, GEO.TEMP_SIZE).some((x) => x && x.uid === loose.uid), true, '上方装备栏里那件没被动过');
   h.invariants();
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-test('`allow` 档 · 分支一：手牌有位置 ⇒ 退回手牌，且盟约人数跟着重算', () => {
+test('`allow` 档 · 分支一：上方 5 格装备栏有位置 ⇒ 退回 temp[0..4]，且盟约人数跟着重算', () => {
   const h = prep();
   const { m } = h; const ps = h.ps('p_0');
   // 照 test/match/morph-bonds.test.js 的配方：「变形同构体 + 一件授予盟约的装备」同时在一名干员身上 ⇒
@@ -155,53 +155,38 @@ test('`allow` 档 · 分支一：手牌有位置 ⇒ 退回手牌，且盟约人
   const heldBefore = m.itemPool.held(HAMMER);
 
   m.behaviour = declOf('allow');
-  const handBefore = ps.hand.filter(Boolean).length;
+  const tempBefore = ps.temp.slice(0, GEO.TEMP_SIZE).filter(Boolean).length;
   assert.deepEqual(m.handle('p_0', { t: 'g.unequip', itemUid: hammer.uid }), { ok: true });
   assert.equal(t.items.some((x) => x.uid === hammer.uid), false, '装备离开了干员');
-  const back = ps.hand.find((x) => x && x.uid === hammer.uid);
-  assert.ok(back, '退回手牌');
+  const back = ps.temp.slice(0, GEO.TEMP_SIZE).find((x) => x && x.uid === hammer.uid);
+  assert.ok(back, '退回上方装备栏 temp[0..4]');
   assert.equal(back.id, HAMMER, '还是同一件（piece 对象与 uid 都不变）');
-  assert.equal(ps.hand.filter(Boolean).length, handBefore + 1);
+  assert.equal(ps.temp.slice(0, GEO.TEMP_SIZE).filter(Boolean).length, tempBefore + 1);
+  assert.equal(ps.hand.some((x) => x?.kind === 'item'), false, '手牌不存放装备');
   assert.equal(ps.bonds[bond].count, 0, '配对断了 ⇒ 人数回到 0（recompute 真的跑了）');
   // 池不变式：没有任何一件“归还”
   assert.deepEqual(m.pool.snapshot(), poolBefore, '棋子池快照不变');
-  assert.equal(m.itemPool.held(HAMMER), heldBefore, '装备占用不变（只是从装备位移到手牌）');
+  assert.equal(m.itemPool.held(HAMMER), heldBefore, '装备占用不变（只是从装备位退回上方装备栏）');
   h.invariants();
 });
 
-test('`allow` 档 · 分支二：手牌满 ⇒ 进临时整备区', () => {
-  const h = prep();
-  const { m } = h; const ps = h.ps('p_0');
-  const { itemUid } = wearer(h);
-  const need = ps.hand.filter((x) => x == null).length;
-  const got = fill(m, ps, 'hand', need);
-  assert.equal(got, need, `手牌要填满（需要 ${need} 件互不相同的装备）`);
-  assert.equal(ps.hand.some((x) => x == null), false, '手牌已满');
-  assert.equal(ps.temp.some((x) => x != null), false, '临时区还空着');
-
-  m.behaviour = declOf('allow');
-  assert.deepEqual(m.handle('p_0', { t: 'g.unequip', itemUid }), { ok: true });
-  assert.equal(ps.temp.some((x) => x && x.uid === itemUid), true, '进了临时整备区');
-  h.invariants();
-});
-
-test('`allow` 档 · 分支三：手牌与临时都满 ⇒ **原子拒绝**（HAND_FULL），装备留在原处、下标不变', () => {
+test('`allow` 档 · 分支二：上方 5 格装备栏已满 ⇒ **原子拒绝**（HAND_FULL），装备留在原处、下标不变', () => {
   const h = prep();
   const { m } = h; const ps = h.ps('p_0');
   const { piece, itemUid } = wearer(h);
-  const needHand = ps.hand.filter((x) => x == null).length;
-  assert.equal(fill(m, ps, 'hand', needHand), needHand, '手牌填满');
-  const needTemp = ps.temp.filter((x) => x == null).length;
-  assert.equal(fill(m, ps, 'temp', needTemp), needTemp, '临时区填满');
-  assert.equal(ps.hand.some((x) => x == null) || ps.temp.some((x) => x == null), false, '两个区都满了');
+  const needTemp = ps.temp.slice(0, GEO.TEMP_SIZE).filter((x) => x == null).length;
+  assert.equal(fill(m, ps, 'temp', needTemp), needTemp, '上方 5 格装备栏填满');
+  assert.equal(ps.temp.slice(0, GEO.TEMP_SIZE).some((x) => x == null), false, '装备栏已满');
   const idxBefore = piece.items.findIndex((x) => x.uid === itemUid);
   const hand = ps.hand.map((x) => x && x.uid);
+  const temp = ps.temp.map((x) => x && x.uid);
 
   m.behaviour = declOf('allow');
   assert.deepEqual(m.handle('p_0', { t: 'g.unequip', itemUid }), { error: ERR.HAND_FULL });
   assert.equal(piece.items.some((x) => x.uid === itemUid), true, '装备不会凭空消失');
   assert.equal(piece.items.findIndex((x) => x.uid === itemUid), idxBefore, '下标与失败前相同');
   assert.deepEqual(ps.hand.map((x) => x && x.uid), hand, '手牌一位都没动');
+  assert.deepEqual(ps.temp.map((x) => x && x.uid), temp, '上方装备栏一位都没动');
   h.invariants();
 });
 

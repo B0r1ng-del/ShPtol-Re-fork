@@ -16,6 +16,7 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } fro
 import htm from '../../vendor/htm.module.js';
 import { DIFFICULTY_NAMES, DIFFICULTY_COLORS } from '../../../shared/constants.js';
 import { t } from '../../../shared/i18n.js';
+import { getLogicalViewport, subscribeViewportScale, toLogicalRect } from './viewportScale.js';
 import { serverNow, useStore } from '../store.js';
 import { ownsNumberMask } from './numberMask.js';
 import { data, useData, localAsset } from '../data.js';
@@ -918,9 +919,9 @@ export function Tooltip({ text, aside = null, placement = 'top', delay = 120, bl
       const at = (anchor && el.querySelector(anchor)) || el;
       const box = within ? el.closest(within) : null;
       let keepOff;
-      try { keepOff = avoid ? [...avoid(el)].map((x) => x.getBoundingClientRect()).filter((x) => x.width > 0 && x.height > 0) : []; } catch { keepOff = []; }
-      setTip({ id: idRef.current, tipId: id, tap, anchor: el, content, aside: asideRef.current, rect: at.getBoundingClientRect(), placement, tipClass,
-        bounds: box ? box.getBoundingClientRect() : null, avoid: keepOff,
+      try { keepOff = avoid ? [...avoid(el)].map((x) => toLogicalRect(x)).filter((x) => x && x.width > 0 && x.height > 0) : []; } catch { keepOff = []; }
+      setTip({ id: idRef.current, tipId: id, tap, anchor: el, content, aside: asideRef.current, rect: toLogicalRect(at), placement, tipClass,
+        bounds: box ? toLogicalRect(box) : null, avoid: keepOff,
         hold: () => clearTimeout(timer.current), hide });
     }, wait);
   };
@@ -1002,14 +1003,16 @@ export function TooltipLayer() {
     };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', escape);
+    const offVp = subscribeViewportScale(force);
     window.addEventListener('resize', force);
-    return () => { tipListeners.delete(force); document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); window.removeEventListener('resize', force); };
+    return () => { offVp(); tipListeners.delete(force); document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); window.removeEventListener('resize', force); };
   }, []);
   useLayoutEffect(() => {
     const el = boxRef.current;
     if (!tipState || !el) { if (pos) setPos(null); return; }
-    const b = el.getBoundingClientRect();
-    const next = { ...placeTooltip(tipState.rect, b, { placement: tipState.placement, vw: window.innerWidth, vh: window.innerHeight,
+    const b = toLogicalRect(el);
+    const { width: vw, height: vh } = getLogicalViewport();
+    const next = { ...placeTooltip(tipState.rect, b, { placement: tipState.placement, vw, vh,
       bounds: tipState.bounds, avoid: tipState.avoid || [] }), id: tipState.id };
     if (!pos || pos.top !== next.top || pos.left !== next.left || pos.id !== next.id || pos.place !== next.place) setPos(next);
   });

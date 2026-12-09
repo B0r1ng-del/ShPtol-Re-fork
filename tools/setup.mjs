@@ -61,6 +61,7 @@ import { installedFxReferences, pluginFxGap } from '../server/plugins/fxReferenc
 import { pluginArtGap } from '../server/plugins/artReferences.js';
 import { preparePluginOfficialTables } from './assets/official-tables.mjs';
 import { restartForEnvProxy } from './assets/env-proxy.mjs';
+import { restartForLocalRoots } from './assets/tls-ca.mjs';
 import { pipEnv } from './assets/mirror.mjs';
 
 export function checkPluginArt(root = ROOT) { return pluginArtGap(root); }
@@ -899,6 +900,8 @@ async function main() {
   try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(e.message); return 2; }
   if (opts.help) { console.log(helpText()); return 0; }
   if (!opts.check && opts.assets && restartForEnvProxy()) return 0;
+  // A local TLS-intercepting proxy makes every asset fetch fail verification; correct it before the download starts.
+  if (!opts.check && opts.assets && await restartForLocalRoots({ root: ROOT })) return 0;
   const log = (s = '') => console.log(s);
   const say = (s) => { if (!opts.quiet) log(s); };
   const summary = [];

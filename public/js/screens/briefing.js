@@ -137,8 +137,8 @@ function NativeBondSection({ title, iconName, bonds, model, nativeUi }) {
   const banBadgeSp = prepareSprite(nativeUi, 'img_bond_banned');
 
   const ordered = bonds.slice().sort((a, b) => {
-    const aOff = model.stateOf(a.bondId) || (model.perBond.get(a.bondId) || 0) > 0 ? 1 : 0;
-    const bOff = model.stateOf(b.bondId) || (model.perBond.get(b.bondId) || 0) > 0 ? 1 : 0;
+    const aOff = model.stateOf(a.bondId) ? 1 : 0;
+    const bOff = model.stateOf(b.bondId) ? 1 : 0;
     return aOff - bOff;
   });
 
@@ -158,14 +158,14 @@ function NativeBondSection({ title, iconName, bonds, model, nativeUi }) {
       ${ordered.map((b) => {
         const state = model.stateOf(b.bondId);
         const bannedN = model.perBond.get(b.bondId) || 0;
-        const off = !!state || bannedN > 0;
+        const off = !!state;
         const discBg = off ? bondOffSp : bondOnSp;
         return html`<${Tooltip} key=${b.bondId} text=${briefingBondTip(b.name, state, bannedN)}>
-          <div class=${cx('prep-si-bond', off ? 'is-off' : 'is-on')} data-bond=${b.bondId} data-disabled=${state || undefined}>
+          <div class=${cx('prep-si-bond', off ? 'is-off' : 'is-on', !off && bannedN > 0 && 'is-partial')} data-bond=${b.bondId} data-disabled=${state || undefined}>
             <div class="prep-si-bond__disc">
               ${discBg ? html`<img class="prep-si-bond__orb" src=${discBg.url} alt="" draggable=${false} />` : null}
               <${Img} src=${bondIconUrl(m, b.bondId)} class="prep-si-bond__glyph" alt=${b.name} />
-              ${off && banBadgeSp ? html`<img class="prep-si-bond__ban" src=${banBadgeSp.url} alt="" draggable=${false} />` : null}
+              ${(off || bannedN > 0) && banBadgeSp ? html`<img class="prep-si-bond__ban" src=${banBadgeSp.url} alt="" draggable=${false} />` : null}
             </div>
             <span class="prep-si-bond__name">${b.name}</span>
           </div>

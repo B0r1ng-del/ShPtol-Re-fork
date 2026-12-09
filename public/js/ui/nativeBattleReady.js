@@ -16,8 +16,8 @@ import {
   prepareSprite,
   enemyTypeSpriteName,
 } from './nativePrepareShell.js';
-import { ensurePixi } from '../render/app/pixi.js';
-import { loadSpineData, spineEntry, validSpine } from '../assets.js';
+import { ensurePixi, releaseGl } from '../render/app/pixi.js';
+import { assets, spineEntry, validSpine } from '../assets.js';
 import { data } from '../data.js';
 import { t } from '../../../shared/i18n.js';
 
@@ -93,10 +93,17 @@ function pickIdleClip(actor, entry) {
   return [...names][0] || null;
 }
 
-function placeStandingActor(actor, { x, groundY, targetH, maxW = null, stageW = 1280, stageH = 480, flipX }) {
+function placeStandingActor(actor, { x, groundY, targetH, maxW = null, fixedScale = null, stageW = 1280, stageH = 480, flipX }) {
   actor.position.set(0, 0);
   actor.scale.set(1, 1);
   try { actor.update(0); } catch { /* wait for first pose */ }
+  if (Number.isFinite(fixedScale) && fixedScale > 0) {
+    actor.scale.set(flipX ? -fixedScale : fixedScale, fixedScale);
+    const padX = Math.max(14, Math.round(stageW * 0.015));
+    actor.x = Math.min(stageW - padX, Math.max(padX, x));
+    actor.y = Math.min(stageH - 6, groundY);
+    return;
+  }
   const b = typeof actor.getLocalBounds === 'function' ? actor.getLocalBounds() : null;
   const bh = Math.max(40, b?.height || 300);
   const bw = Math.max(40, b?.width || 240);
@@ -138,18 +145,30 @@ function BattleReadySpineStage({ allies, bossSpine, minionSpines, onLoaded }) {
     if (!host) return undefined;
     let dead = false;
     let app = null;
+    const releases = [];
+    const releaseAll = () => {
+      for (const fn of releases.splice(0)) {
+        try { fn(); } catch { /* ignore */ }
+      }
+    };
 
     const specs = [];
-    // Left ally positions (normalized 0..1 across expanded stage width)
-    const allyXs = allies.length === 1 ? [0.11] : [0.085, 0.155, 0.225, 0.295];
+    // Left ally positions (normalized 0..1 across expanded stage width, evenly spaced on a uniform ground line)
+    const allyXsByCount = {
+      1: [0.12],
+      2: [0.09, 0.195],
+      3: [0.08, 0.18, 0.28],
+      4: [0.07, 0.16, 0.25, 0.34],
+    };
+    const allyXs = allyXsByCount[allies.length] || [0.07, 0.16, 0.25, 0.34];
     allies.forEach((a, i) => {
       if (!a?.entry) return;
       specs.push({
         entry: a.entry,
-        nx: allyXs[i] ?? (0.09 + i * 0.065),
-        ny: 0.90 - (i % 2) * 0.02,
-        hFrac: 0.48,
-        wFrac: 0.18,
+        nx: allyXs[i] ?? (0.07 + i * 0.09),
+        ny: 0.91,
+        hFrac: 0.38,
+        uniformScale: true,
         flipX: false,
         z: 10 + i,
       });
@@ -196,15 +215,28 @@ function BattleReadySpineStage({ allies, bossSpine, minionSpines, onLoaded }) {
         if (dead || !P?.spine?.Spine) return;
 
         const loaded = await Promise.all(specs.map(async (s) => {
+          if (dead || !validSpine(s.entry)) return null;
+          let released = false;
+          const release = () => {
+            if (released) return;
+            released = true;
+            assets.spine.release(s.entry);
+          };
+          releases.push(release);
           try {
-            const spineData = await loadSpineData(s.entry);
-            return spineData ? { ...s, spineData } : null;
+            const spineData = await assets.spine.acquire(s.entry);
+            if (dead || !spineData) { release(); return null; }
+            return { ...s, spineData };
           } catch {
+            release();
             return null;
           }
         }));
         const ready = loaded.filter(Boolean).sort((a, b) => a.z - b.z);
-        if (dead || !ready.length) return;
+        if (dead || !ready.length) {
+          releaseAll();
+          return;
+        }
 
         const w = Math.max(320, Math.round(host.clientWidth || 1280));
         const h = Math.max(180, Math.round(host.clientHeight || 386));
@@ -235,6 +267,7 @@ function BattleReadySpineStage({ allies, bossSpine, minionSpines, onLoaded }) {
             groundY: h * item.ny,
             targetH: h * item.hFrac,
             maxW: item.wFrac ? w * item.wFrac : null,
+            fixedScale: item.uniformScale ? (h * item.hFrac) / 400 : null,
             stageW: w,
             stageH: h,
             flipX: item.flipX,
@@ -242,6 +275,14 @@ function BattleReadySpineStage({ allies, bossSpine, minionSpines, onLoaded }) {
         }
         if (!dead) onLoaded?.(true);
       } catch {
+        if (app) {
+          const view = app.view;
+          try { releaseGl(app.renderer); } catch { /* noop */ }
+          try { app.destroy(true, { children: true, texture: false, baseTexture: false }); } catch { /* noop */ }
+          view?.remove?.();
+          app = null;
+        }
+        releaseAll();
         /* Fallback static standees remain visible */
       }
     })();
@@ -250,10 +291,12 @@ function BattleReadySpineStage({ allies, bossSpine, minionSpines, onLoaded }) {
       dead = true;
       if (app) {
         const view = app.view;
+        try { releaseGl(app.renderer); } catch { /* noop */ }
         try { app.destroy(true, { children: true, texture: false, baseTexture: false }); } catch { /* noop */ }
         view?.remove?.();
         app = null;
       }
+      releaseAll();
     };
   }, [allies, bossSpine, minionSpines, onLoaded]);
 

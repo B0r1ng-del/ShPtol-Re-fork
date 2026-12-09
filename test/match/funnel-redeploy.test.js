@@ -39,22 +39,31 @@ test('Rockrock killed by a real enemy and automatically revived by Ermengard sta
       });
     }
   }
-  // Seed 270 is the only one in 1..400 that satisfies all three preconditions this route needs — a `chess_char_1_09_a`
-  // offer in round 1, a Rockrock `chess_char_2_10_a` offer at the R5 shop, and surviving to R7. Seed 8 (the old value)
-  // never offered 1_09_a at all, so `slot: 0` bought 1_08_a, and the `find` below threw before any round ran.
-  const h = makeMatch({ mode: 'solo', seed: 270 });
+  // The route needs three preconditions in seed 1..400: a `chess_char_1_09_a` offer in round 1 on a tile its placement
+  // allows, a Rockrock `chess_char_2_10_a` offer at the R5 shop (after one level-up), and surviving to R7. 270 (the old
+  // value) lost the R1 offer when the per-match 5 core + 5 add-on ban draw (DESIGN §35.44, replacing the static mode list)
+  // reshaped the pool; 327 is the first seed that still meets all three (57 and 85 reach R7 but Rockrock only dies at R5).
+  const h = makeMatch({ mode: 'solo', seed: 327 });
   h.m.BattleClass = ObservedBattle; // read-only observers, no combat state writes
   const p = h.ps('p_0'), act = msg => assert.deepEqual(h.m.handle('p_0', msg), { ok: true });
+  // The route itself is the subject (two operators on the board until R7), so survival is pinned, not left to the wave:
+  // the same isolation other match tests use (bot.test.js, bot-smarter.test.js). Without it the pool reshape above makes
+  // the seat die at R6 before the R6 battle this test observes.
+  const survive = () => { p.lp = 999; };
   try {
-    h.start().toPrep(1, { band: 'band_ermengard' });
+    h.start();
+    survive();
+    h.toPrep(1, { band: 'band_ermengard' });
     // Located by id, not slot index: the seeded shop decides where an offer lands (same reason as the Rockrock slot below).
     const first = p.shop.slots.findIndex(x => x?.id === 'chess_char_1_09_a');
     assert.ok(first >= 0, `1_09_a is in the round-1 shop: ${p.shop.slots.map((x) => x?.id ?? 'null').join(', ')}`);
     act({ t: 'g.buy', slot: first });
     act({ t: 'g.move', uid: p.hand.find(x => x?.id === 'chess_char_1_09_a').uid,
       to: { area: 'board', row: 12, col: 6 }, dir: 'RIGHT' });
+    survive();
     h.toPrep(2, { band: 'band_ermengard' });
     act({ t: 'g.levelUp' });
+    survive();
     h.toPrep(5, { band: 'band_ermengard' });
     // The card is located by id, not by a hard-coded slot index: the fork's §三.5 fills every slot a level-up opens
     // (`_openLevelSlots`), which draws from the shop rng and so shifts where a given card lands. Upstream 0.2.6 left the
@@ -65,6 +74,7 @@ test('Rockrock killed by a real enemy and automatically revived by Ermengard sta
     act({ t: 'g.buy', slot });
     act({ t: 'g.move', uid: p.hand.find(x => x?.id === 'chess_char_2_10_a').uid,
       to: { area: 'board', row: 12, col: 8 }, dir: 'RIGHT' });
+    survive();
     h.toPrep(7, { band: 'band_ermengard' });
     const log = observed.find(x => x.round === 6);
     assert.ok(log?.deaths.length > 0);

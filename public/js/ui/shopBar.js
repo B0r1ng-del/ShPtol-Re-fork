@@ -33,10 +33,12 @@ import { html, Icon, TierChip, Tooltip, MicroLabel } from './components.js';
 import { OperatorImage, Img, BondGlyph, GIcon, RichText } from './gameComponents.js';
 import { priceTone, mergeProgress, mergeTarget, shopBlockReason, chessLoadout, offerHeader, briefingBondTip, ownStandIn, standInLoadout, standInLabel, standInTip, standInForText, ownDiyRecord, diyGetter } from './gameLogic.js';
 import { itemIconUrl, profIconUrl, profGlyphUrl, subProfIconUrl, uiUrl, skillIconUrl, skillRecordIconUrl, moduleTypeIconUrl } from './assetUrls.js';
+import { toLogicalRect } from './viewportScale.js';
 import { NativeShopPrice, NativeShopCardBackground, NativeShopUpgrade, NativeShopFunds, NativeShopFoldedFrame, NativeShopEmpty, NativeBottomTipsBg, NativeShopBondItem } from './nativeAutocheUi.js';
 import { observeBattleShop } from './battleShopLayout.js';
 import { data, localAsset } from '../data.js';
 import { ProcurementAssistant } from './shopPresentation.js';
+import { ShopSellZone } from './dynamicUi/ShopSellZone.js';
 import { portraitUrlOf, currentAppearanceLookup } from './portraitChain.js';
 import { hotkeyLabelOf } from './settings.js';
 import { t } from '../../../shared/i18n.js';
@@ -121,7 +123,7 @@ function ChessCardImpl({ slot, idx, priv, frozen = false, reason = null, free = 
       onClick=${tap} onContextMenu=${(e) => { e.preventDefault(); onDetail(slot.id, 'chess', hint); }}
       aria-label=${`${t('{name}，价格 {price}', { name, price: slot.price })}${armed ? (disabled ? t('，无法购买') : t('，再次点击确认')) : ''}`} aria-pressed=${onTap ? String(!!armed) : undefined}>
     <span class="scard__bg" aria-hidden="true"></span>
-    <${NativeShopCardBackground} item=${false} />
+    <${NativeShopCardBackground} item=${false} promotable=${willMerge} />
     <span class="scard__native-frame" aria-hidden="true"></span>
     <span class="scard__water" aria-hidden="true">${bonds[0] ? html`<${BondGlyph} bondId=${bonds[0]} />` : null}</span>
     <span class="scard__portrait-window"><${OperatorImage} m=${m} chess=${c} portrait ownerId=${priv?.playerId} class="scard__art scard__art--opinfo" /><${PortraitGlow} art=${artUrl} /></span>
@@ -193,7 +195,8 @@ function FrostOverlay({ seed, active }) {
     if (!cv) return;
     const host = cv.parentElement;
     if (!host) return;
-    const rect = host.getBoundingClientRect();
+    const rect = toLogicalRect(host);
+    if (!rect) return;
     const w = Math.max(1, Math.round(rect.width));
     const h = Math.max(1, Math.round(rect.height));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -357,7 +360,7 @@ function sinkDistance(el) {
   const raw = parseFloat(getComputedStyle(el).getPropertyValue('--shop-sink'));
   const ratio = Number.isFinite(raw) ? raw : 0;
   const card = el.querySelector ? el.querySelector('.scard') : null;
-  const base = card ? card.getBoundingClientRect().height : el.getBoundingClientRect().height;
+  const base = toLogicalRect(card || el)?.height || 0;
   return base * ratio / 100;
 }
 /**
@@ -481,8 +484,11 @@ export function RewardCards({ offer, priv, editable, onPick, onDetail, onLater, 
  *   rhineDock/rhineOpen/onRhineToggle: 莱茵科技 — the rendered 科研装置 picker, which of the two the slot shows, and the
  *   button's toggle (css/screens/rhine.css `.has-rhine`)
  */
-export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onCollapse, onBuy, onLevel, onRefresh, onFreeze, onDetail, onDetailClose, onRefuse, barRef,
-  reward = null, onReward, onRewardLater, onArm = null, offBonds = null, rhineDock = null, rhineOpen = false, onRhineToggle = null }) {
+export function ShopBar({ priv, editable, collapsed, forceCollapsed = false, refreshBusy = false, onCollapse, onBuy, onLevel, onRefresh, onFreeze, onDetail, onDetailClose, onRefuse, barRef,
+  reward = null, onReward, onRewardLater, onArm = null, offBonds = null, rhineDock = null, rhineOpen = false, onRhineToggle = null,
+  dragSell = null, sellZoneRef = null }) {
+  const barFolded = collapsed || forceCollapsed;
+  const sellActive = !!(dragSell && dragSell.state && dragSell.state !== 'idle');
   const shop = priv?.shop || {};
   const slots = Array.isArray(shop.slots) ? shop.slots : [];
   // Empty slots have no kind. In 第一期 the first equipment slot opens empty at level 5; use the server's layout
@@ -505,7 +511,7 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
   const levelKey = `lv:${shop.level ?? 1}`;
   // two-tap: the keys that may stay armed right now
   const keys = new Set();
-  if (!collapsed) {
+  if (!barFolded) {
     if (!lvReason) keys.add(levelKey);
     // a reward offer hides the shop's cards (operators and the equipment slot, #617): only its own cards arm
     if (showReward) reward.slots.forEach((s, i) => { if (s && !s.sold) keys.add(armKey('r', i, s)); });
@@ -518,8 +524,8 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
   useEffect(() => {
     const root = barRef.current;
     if (!root) return undefined;
-    return observeBattleShop(root, { collapsed });
-  }, [collapsed]);
+    return observeBattleShop(root, { collapsed: barFolded });
+  }, [barFolded]);
   // 商店刷新：卡片组 + 道具卡一起下沉 → 停留 → 回弹（任务 G）。触发器是 refreshBusy 的 false→true —— 它由
   // ui/gameActions.js 的 actions.refresh() 在发送 g.refresh 的那一刻置位，所以「刷新」按钮和 R 热键（同一个
   // actions.refresh）都会走到这里，而升级、冻结、下回合补货不会误触发。动画只碰 .shopbar__cards 与 .shopbar__item
@@ -601,8 +607,20 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
   // an inactive room never offers a swap. Passing the picker through the bar keeps it a flex child, with the tools row
   // above it, instead of an absolutely positioned box guessing the bar's height.
   const rhine = !!rhineDock;
-  return html`<section class=${cx('shopbar', frozen && 'is-frozen', 'shopbar--live-port', collapsed && 'is-collapsed', !editable && 'is-locked', showReward && 'has-reward', armed && 'has-armed', rhine && rhineOpen && 'has-rhine')} ref=${barRef} aria-label=${t('调度中心')}>
-    <div class="shopbar__tools" inert=${collapsed} aria-hidden=${collapsed ? 'true' : undefined}>
+  const prevFundsRef = useRef(funds);
+  const [fundsGain, setFundsGain] = useState(false);
+  useEffect(() => {
+    const prev = prevFundsRef.current;
+    prevFundsRef.current = funds;
+    if (Number.isFinite(prev) && Number.isFinite(funds) && funds > prev) {
+      setFundsGain(true);
+      const id = setTimeout(() => setFundsGain(false), 1167);
+      return () => clearTimeout(id);
+    }
+    return undefined;
+  }, [funds]);
+  return html`<section class=${cx('shopbar', frozen && 'is-frozen', 'shopbar--live-port', barFolded && 'is-collapsed', !editable && 'is-locked', showReward && 'has-reward', armed && 'has-armed', sellActive && 'has-sell-zone', rhine && rhineOpen && 'has-rhine')} ref=${barRef} aria-label=${t('调度中心')}>
+    <div class="shopbar__tools" inert=${barFolded} aria-hidden=${barFolded ? 'true' : undefined}>
       <span class="shopbar__remain"><${NativeBottomTipsBg} /><span>${t('剩余可放置角色：')}<b class=${cx('num', remaining === 0 && 't-orange')}>${remaining}</b></span></span>
       ${rhine ? html`<button type="button" class=${cx('toolbtn', 'toolbtn--rhine', rhineOpen && 'is-on')} onClick=${() => onRhineToggle?.(!rhineOpen)}
         aria-pressed=${rhineOpen ? 'true' : 'false'} data-testid="rhine-toggle"
@@ -622,7 +640,7 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
       </button>
     </div>
     <div class="shopbar__row">
-      ${collapsed ? null : html`
+      ${barFolded ? null : html`
       <${LevelCard} shop=${shop} reason=${lvReason} armed=${armed === levelKey} onTap=${tapLevel} onDisarm=${() => setArmed((key) => key === levelKey ? null : key)} />
       ${showReward ? html`<${RewardCards} offer=${reward} priv=${priv} editable=${editable} onPick=${onReward} onDetail=${onDetail} onLater=${onRewardLater}
           armed=${armed} onTap=${tapCard} offBonds=${offBonds} />`
@@ -646,16 +664,17 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
           })
           : layout?.item === 0 ? null : html`<${EmptyCard} item=${true} />`}
       </div>`}`}
-      <div class="funds funds--reference" role="group" aria-label=${t('目前资金')} style=${{'--funds-money': artwork(uiUrl(data.get('assets'), 'shopPanel/bg_money'))}}>
+      <div class=${cx('funds', 'funds--reference', sellActive && 'is-sell-active', fundsGain && 'is-gain')} role="group" aria-label=${t('目前资金')} style=${{'--funds-money': artwork(uiUrl(data.get('assets'), 'shopPanel/bg_money'))}}>
         <div class="funds__hex"><b class="funds__num num"><${NativeShopFunds} value=${funds} /></b></div>
         <span class="funds__fold-remain">${t('剩余可放置角色：')}<b class="num">${remaining}</b></span>
         <${NativeShopFoldedFrame} level=${shop.level ?? 1} />
         <${ProcurementAssistant} />
-        <button type="button" class="funds__collapse" aria-expanded=${!collapsed}
-          aria-label=${collapsed ? t('展开商店') : t('收起')} onClick=${() => onCollapse(!collapsed)}
-          onKeyDown=${(e) => { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) onCollapse(!collapsed); }}>
-          <span class="funds__toggle-prompt" aria-hidden="true">${collapsed ? html`<span class="funds__fold-chevrons">«</span>` : null}<span class="funds__toggle-label">${collapsed ? t('展开') : t('收起')}</span>${collapsed ? null : html`<${Icon} name="close" />`}</span>
+        <button type="button" class="funds__collapse" aria-expanded=${!barFolded}
+          aria-label=${barFolded ? t('展开商店') : t('收起')} onClick=${() => onCollapse(!barFolded)}
+          onKeyDown=${(e) => { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) onCollapse(!barFolded); }}>
+          <span class="funds__toggle-prompt" aria-hidden="true">${barFolded ? html`<span class="funds__fold-chevrons">«</span>` : null}<span class="funds__toggle-label">${barFolded ? t('展开') : t('收起')}</span>${barFolded ? null : html`<${Icon} name="close" />`}</span>
         </button>
+        <${ShopSellZone} dragSell=${dragSell} funds=${funds} zoneRef=${sellZoneRef} />
       </div>
     </div>
     ${rhineDock}

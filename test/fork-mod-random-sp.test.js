@@ -128,8 +128,9 @@ describe('四.2 Mod 开关 机变随机分配 (randomSpVote) — the 随机分�
   test('on: the switch is independent of the other two', () => {
     // ★ 2026-11-28（第 117 轮）：断言从写死 `{core:3, addon:4}` 改为**与不带任何开关的基线相等**。
     //   原写法把 2026-11-25 之前的两键禁用表当成契约，而第 114 轮已按用户裁定把表改成五键
-    //   `{core, coreKeep, addon, extraChess, coreUnder12}`（data/config.json 现为 {5,5,5,0,6}），
-    //   于是这条测试红在「机制已按裁定升级、测试还锁着旧数字」。
+    //   `{core, coreKeep, addon, extraChess, coreUnder12}`。
+    //   ★ [99d6]：表又回到两键 `{core, addon}`（都是**禁几个**），coreKeep / extraChess / coreUnder12 一并退役；
+    //   下面这条断言本来就不抄数字，所以两次表形变化都没有波及它 —— 正是它该有的样子。
     //   这条测试的**本意**是「randomSpVote 不影响盟约禁用」，所以正确判据是「启用它与不启用它，禁用表一致」——
     //   这样既不放过真回归（randomSpVote 偷偷改了禁用表照样会红），也不用把禁用表的数字再抄一遍。
     //   ★ 只改本测试自己维护的过期常量，未放宽任何判定。

@@ -33,6 +33,7 @@ import { useViewportItem } from '../ui/viewportItem.js';
 import { loadoutThumbnail, prepareLoadoutThumbnails, useLoadoutThumbnails } from '../ui/loadoutThumbnails.js';
 import { html, Icon, MicroLabel, Button, TierChip, TextField, Countdown, Spinner, confirmDialog, hasDeadline, Modal, Fragment, useLeaving } from '../ui/components.js';
 import { portal as Portal } from '../ui/portalLite.js';
+import { matchLogicalMedia, subscribeViewportScale, toLogicalDelta, toLogicalRect } from '../ui/viewportScale.js';
 import { Img, RichText, UnitThumb, OperatorImage, PromotionIcon } from '../ui/gameComponents.js';
 import { chessAvatarUrl, chessPortraitUrl, loadoutIllustrationUrl, subProfIconUrl, bondIconUrl, moduleTypeIconUrl, itemIconUrl, uiUrl } from '../ui/assetUrls.js';
 import { GarrisonBlock, chessStatsBlock, traitText, chessTalents } from '../ui/detailPanel.js';
@@ -442,7 +443,7 @@ function useDragScroll() {
     onPointerMove: (e) => {
       const d = drag.current;
       if (!d || d.id !== e.pointerId) return;
-      const dx = e.clientX - d.x;
+      const dx = toLogicalDelta(e.clientX - d.x);
       if (!d.moved) {
         if (Math.abs(dx) < 6) return;
         d.moved = true;
@@ -482,7 +483,8 @@ function DeckView({ m, list, getChess, st, selId, quick, onPick, onChange, onOps
     const el = deckRef.current;
     const sec = el.querySelector(`.lo-tgroup[data-tier="${jumpTo.tier}"]`);
     if (!sec) return;
-    const left = sec.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
+    const secR = toLogicalRect(sec), elR = toLogicalRect(el); if (!secR || !elR) return;
+    const left = secR.left - elR.left + el.scrollLeft;
     el.scrollTo({ left: Math.max(0, left - 12), behavior: reducedMotion() ? 'auto' : 'smooth' });
   }, [jumpTo]);
   /* ★ 2026-11-26（用户第 102 轮要求）：抽屉打开时，把**被点中的那张卡**滚到抽屉右侧的可见区，
@@ -495,7 +497,8 @@ function DeckView({ m, list, getChess, st, selId, quick, onPick, onChange, onOps
     const card = el.querySelector('.lo-op.is-sel') || el.querySelector('.lo-op');
     if (!card) return;
     const padLeft = parseFloat(getComputedStyle(el).paddingLeft) || 0;
-    const cardLeft = card.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
+    const cardR = toLogicalRect(card), elR = toLogicalRect(el); if (!cardR || !elR) return;
+    const cardLeft = cardR.left - elR.left + el.scrollLeft;
     // 已经完整落在抽屉右侧可见区内就不动，避免每次重渲染都抖动
     if (cardLeft - el.scrollLeft >= padLeft - 1) return;
     el.scrollTo({ left: Math.max(0, cardLeft - padLeft), behavior: reducedMotion() ? 'auto' : 'smooth' });
@@ -505,9 +508,10 @@ function DeckView({ m, list, getChess, st, selId, quick, onPick, onChange, onOps
     const el = e.currentTarget;
     cancelAnimationFrame(raf.current);
     raf.current = requestAnimationFrame(() => {
-      const left = el.getBoundingClientRect().left + (drawer ? el.clientWidth * 0.4 : 24);
+      const elR = toLogicalRect(el); if (!elR) return;
+      const left = elR.left + (drawer ? el.clientWidth * 0.4 : 24);
       let cur = groups[0]?.tier || 1;
-      for (const sec of el.querySelectorAll('.lo-tgroup')) if (sec.getBoundingClientRect().left <= left) cur = Number(sec.dataset.tier);
+      for (const sec of el.querySelectorAll('.lo-tgroup')) { const r = toLogicalRect(sec); if (r && r.left <= left) cur = Number(sec.dataset.tier); }
       onTier(cur);
     });
   };
@@ -515,7 +519,7 @@ function DeckView({ m, list, getChess, st, selId, quick, onPick, onChange, onOps
     const el = e.currentTarget;
     if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
     if (e.target?.closest?.('select, .lo-op__quick--cult')) return;
-    el.scrollLeft += e.deltaY;
+    el.scrollLeft += toLogicalDelta(e.deltaY);
     e.preventDefault();
   };
   if (!groups.length) return html`<div class="lo-deck lo-deck--empty" ref=${deckRef}><p class="lo-empty t-dim">${t('没有符合条件的干员')}</p></div>`;
@@ -600,15 +604,16 @@ function ItemCodex({ m, items, deckRef, onOpen, onTier }) {
     const el = e.currentTarget;
     cancelAnimationFrame(raf.current);
     raf.current = requestAnimationFrame(() => {
-      const left = el.getBoundingClientRect().left + 24;
+      const elR = toLogicalRect(el); if (!elR) return;
+      const left = elR.left + 24;
       let cur = groups[0]?.tier || 1;
-      for (const sec of el.querySelectorAll('.lo-tgroup')) if (sec.getBoundingClientRect().left <= left) cur = Number(sec.dataset.tier);
+      for (const sec of el.querySelectorAll('.lo-tgroup')) { const r = toLogicalRect(sec); if (r && r.left <= left) cur = Number(sec.dataset.tier); }
       onTier(cur);
     });
   };
   const onWheel = (e) => {
     if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
-    e.currentTarget.scrollLeft += e.deltaY;
+    e.currentTarget.scrollLeft += toLogicalDelta(e.deltaY);
     e.preventDefault();
   };
   if (!items.length) return html`<div class="lo-deck lo-deck--empty" ref=${deckRef}><p class="lo-empty t-dim">${t('装备数据载入中…')}</p></div>`;
@@ -1093,14 +1098,15 @@ function LoadoutScreen({ st, leaving }) {
   const pick = useCallback((id) => {
     if (loadoutStore.get().sel === id) { loadoutStore.set({ sel: null }); return; }
     loadoutStore.set({ sel: id });
-    setNarrowDetail(window.matchMedia(NARROW_MQ).matches);
+    setNarrowDetail(matchLogicalMedia(NARROW_MQ));
   }, []);
   /* 跨断点时把 narrowDetail 拉回当前宽度该有的值：宽屏自动落回抽屉态，窄屏落回全屏态。 */
   useEffect(() => {
     const mq = window.matchMedia(NARROW_MQ);
-    const sync = (e) => setNarrowDetail(e.matches && !!loadoutStore.get().sel);
+    const sync = () => setNarrowDetail(matchLogicalMedia(NARROW_MQ) && !!loadoutStore.get().sel);
+    const offVp = subscribeViewportScale(sync);
     mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
+    return () => { offVp(); mq.removeEventListener('change', sync); };
   }, []);
   // a row's quick choice (PR #301): the same setChoice / setEntries path; the row becomes the selection, a phone stays on the list
   const quickChange = useCallback((id, patch) => {

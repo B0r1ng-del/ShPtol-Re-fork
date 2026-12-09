@@ -454,7 +454,7 @@ export function BandDraftScreen({ held = null } = {}) {
       disabled=${!canSkip || busy === 'skip'}
       onClick=${skip}
       title=${skipsLeft > 0 ? t('跳过本轮，稍后再选') : t('跳过次数已用完')}>
-      <${NineSliceBg} sp=${skipSp} scale=${1} className="prep-band-skip-pill__bg" />
+      <${NineSliceBg} sp=${skipSp} scale=${0.85} className="prep-band-skip-pill__bg" />
       <span>${t('跳过选择')}</span>
     </button>` : null}
   </div>`;

@@ -15,7 +15,7 @@
      故 `:not(:has(>.btn))` 恒真、只剩「面板开着」这一个条件。 */
 .gm .shopbar { --shop-unit:min(.0625vw,.111111vh);right:16px;bottom:14px;max-width:calc(100% - 32px); }
 .gm .shopbar .funds.funds--reference { width:calc(130 * var(--shop-unit))!important;min-height:0!important;height:calc(175 * var(--shop-unit))!important; }
-.gm .shopbar .funds--reference .funds__hex { width:92%;height:calc(35 * var(--shop-unit));top:4px; }
+.gm .shopbar .funds--reference .funds__hex { width:calc(114 * var(--shop-unit));height:calc(44.65 * var(--shop-unit));top:4px; }
 .gm .shopbar .funds--reference .funds__num { font-size:calc(var(--funds-font,26) * var(--shop-unit)); }
 .gm .shopbar .funds--reference .funds__label { top:calc(44 * var(--shop-unit));font-size:calc(14 * var(--shop-unit)); }
 .gm .shopbar .funds--reference .procurement-assistant { top:calc(65 * var(--shop-unit));bottom:calc(40 * var(--shop-unit));left:10%;right:10%;width:80%;height:auto;opacity:1; }

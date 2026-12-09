@@ -1,5 +1,5 @@
 // The native selection menu is a camera-facing UI canvas, not a decal flattened onto the board.
-export const SELECTION_FRAME_SIZE = 560 * 1.62;
+export const SELECTION_FRAME_SIZE = 560 * 1.82;
 // [ASSUMED] Screen-space scale fitted to the owner's mode-specific selection screenshots.
 const UI_PER_TILE = 192;
 

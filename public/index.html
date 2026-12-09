@@ -39,11 +39,11 @@
   <link rel="stylesheet" href="/css/screens/login-rebuild-20261102.css?v=20261205m12" />
   <link rel="stylesheet" href="/css/screens/startup-preparation-20261102.css?v=20261116f" />
   <link rel="stylesheet" href="/css/screens/lobby.css" />
-  <link rel="stylesheet" href="/css/screens/lobby-home.css?v=20261205m12" />
-  <link rel="stylesheet" href="/css/screens/home-overhaul-20261102.css?v=20261203r172ef" />
+  <link rel="stylesheet" href="/css/screens/lobby-home.css?v=20261206bgfix" />
+  <link rel="stylesheet" href="/css/screens/home-overhaul-20261102.css?v=20261206vpscale" />
   <link rel="stylesheet" href="/css/home-music.css?v=20261116m" />
-  <link rel="stylesheet" href="/css/screens/home-game-extras.css?v=20261203r198" />
-  <link rel="stylesheet" href="/css/background-picker.css?v=20261202r161" />
+  <link rel="stylesheet" href="/css/screens/home-game-extras.css?v=20261206m1" />
+  <link rel="stylesheet" href="/css/background-picker.css?v=20261206bgfix2" />
   <link rel="stylesheet" href="/css/screens/room.css" />
   <!-- 危机合约 · 选择页 (public/js/ui/crisisSelect.js) -->
   <link rel="stylesheet" href="/css/screens/crisis.css" />
@@ -51,15 +51,15 @@
   <link rel="stylesheet" href="/css/official/crisis-rn1.css" />
   <link rel="stylesheet" href="/css/official/crisis-s1.css" />
   <link rel="stylesheet" href="/css/screens/crisis-result.css" />
-  <link rel="stylesheet" href="/css/screens/game.css?v=20261203r184" />
+  <link rel="stylesheet" href="/css/screens/game.css?v=20261207rework1" />
   <link rel="stylesheet" href="/css/screens/protocol-boot.css?v=20261203r181" />
-  <link rel="stylesheet" href="/css/screens/game-shop.css?v=20261203r184" />
+  <link rel="stylesheet" href="/css/screens/game-shop.css?v=20261207rework2" />
   <!-- 局内商店 UI 移植层：线上 battle-shop-ui/20261030-r1 的原版样式，全部规则限定在 .gm / .shopbar / .sp- 内，
        不触达非局内页面。素材与原生布局清单在同目录 resources/ 下。 -->
-  <link rel="stylesheet" href="/css/battle-shop-ui/20261030-r1/battle-shop.css?v=20261204kbd" />
-  <link rel="stylesheet" href="/css/screens/game-panels.css?v=20261203r183" />
+  <link rel="stylesheet" href="/css/battle-shop-ui/20261030-r1/battle-shop.css?v=20261207rework1" />
+  <link rel="stylesheet" href="/css/screens/game-panels.css?v=20261207rework1" />
   <link rel="stylesheet" href="/css/official-deploy.css?v=20261203" />
-  <link rel="stylesheet" href="/css/official-selection.css?v=20261203" />
+  <link rel="stylesheet" href="/css/official-selection.css?v=20261207rework1" />
   <link rel="stylesheet" href="/css/screens/rhine.css" />
   <link rel="stylesheet" href="/css/screens/kazdel.css" />
   <link rel="stylesheet" href="/css/screens/result.css" />
@@ -75,7 +75,7 @@
   <link rel="stylesheet" href="/css/screens/rhine.css" />
   <link rel="stylesheet" href="/css/screens/rem.css" />
   <link rel="stylesheet" href="/css/emotes.css" />
-  <link rel="stylesheet" href="/css/chat.css" />
+  <link rel="stylesheet" href="/css/chat.css?v=20261205opt" />
   <link rel="stylesheet" href="/css/screens/official-pages.css?v=20261127tiernarrow" />
   <!-- ★ 第 17 轮：策略选择界面的排版层。全部 76 条规则都限定在 .screen.draft / .native-strategy-*，
        实测命中局内根类（.gm/.gtop/.shop/.capfx/...）的规则数 = 0，因此不影响局内。
@@ -88,7 +88,7 @@
        所以即使组件接上了也只会是一堆没有尺寸的裸 div —— 这正是「图标/背景/文字拼凑感」的一个来源。
        表内全部规则都带 .gm / .gm .bstrip 前缀，或只命中 .native-bond-disc__theme-art，
        后者只在局内 HUD 渲染，故不影响大厅/准备/其他页面。 -->
-  <link rel="stylesheet" href="/css/bond-status.css?v=20261127r112tier11final" />
+  <link rel="stylesheet" href="/css/bond-status.css?v=20261207rework1" />
   <link rel="stylesheet" href="/css/screens/sweep.css?v=20261121r15a" />
   <!-- ★ 2026-11-21（第 17 轮·纠正第 15 轮的误删）：report-reference.css 不是「手写补丁层」，
        它是**离线演示版原装的 S.W.E.E.P. 美术层** —— 离线版 index.html:100 一直在加载它，
@@ -113,8 +113,9 @@
   <link rel="stylesheet" href="/css/screens/briefing-v024.css?v=20261204minfo" />
   <!-- 原生底图（选择策略页同款）接到房间页与确认本局信息页：必须最后加载，才能压住 interaction-polish.css 的 !important -->
   <link rel="stylesheet" href="/css/screens/native-bg-shared.css?v=20261203r171b" />
-  <link rel="stylesheet" href="/css/screens/prepare-native.css?v=20261205siico" />
-  <link rel="stylesheet" href="/css/devices.css" />
+  <link rel="stylesheet" href="/css/screens/prepare-native.css?v=20261205opt" />
+  <link rel="stylesheet" href="/css/dynamic-ui.css?v=20261207rework3" />
+  <link rel="stylesheet" href="/css/devices.css?v=20261206vpscale" />
 
   <script type="importmap">
     { "imports": {

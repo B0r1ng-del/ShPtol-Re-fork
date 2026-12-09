@@ -19,6 +19,7 @@ import { useEffect, useState } from '../../vendor/hooks.module.js';
 import { html, Icon } from './components.js';
 import { data, useData } from '../data.js';
 import { t, N_ } from '../../../shared/i18n.js';
+import { toLogicalDelta, toLogicalRect } from './viewportScale.js';
 
 export const NAMECARD_PREF = 'room.namecard';
 export const NAMECARD_Y_PREF = 'room.namecard.y';
@@ -260,8 +261,9 @@ function NameCardAdjust({ card, y, onAdjust, onDone }) {
     if (!drag) return;
     // a picture still loading counts as square, as most illustrations are: the plate never ignores the drag
     const el = e.currentTarget;
-    const { width, height } = el.getBoundingClientRect();
-    setPos(dragNamecardY(drag.from, e.clientY - drag.at, { width, height, aspect: aspect || 1 }));
+    const rect = toLogicalRect(el);
+    if (!rect) return;
+    setPos(dragNamecardY(drag.from, toLogicalDelta(e.clientY - drag.at), { width: rect.width, height: rect.height, aspect: aspect || 1 }));
   };
   const onUp = () => { if (drag) { setDrag(null); onAdjust(pos); } };
   return html`<div class="nc-adjust">

@@ -26,6 +26,7 @@ import { uiUrl } from '../assetUrls.js';
 import { reducedMotion } from '../device.js';
 import { createTriEngine, TRI_STATES, CAP_W, CAP_H } from './triEngine.js';
 import { createBossEngine, BOSS_W, BOSS_H } from './bossEngine.js';
+import { subscribeViewportScale, toLogicalRect } from '../viewportScale.js';
 
 /** 节点 img 名（可能带 Unity 去重后缀）→ 清单里可寻址的 key。 */
 export function spriteKey(img) {
@@ -117,15 +118,16 @@ export function CapsuleFourState({ tri = 'rest', boss = false, width = null, tex
     if (!el) return undefined;
     const fit = () => {
       // 高度优先取父槽（.gtop__cap）定下的可用高；拿不到就退回自身的 CSS 高
-      const box = el.getBoundingClientRect();
-      const h = box.height;
+      const box = toLogicalRect(el);
+      const h = box ? box.height : 0;
       if (Number.isFinite(width) && width > 0) { setScale(width / designW); return; }
       if (h > 0) setScale(h / designH);
     };
     fit();
+    const offVp = subscribeViewportScale(fit);
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
     if (ro) ro.observe(el);
-    return () => { if (ro) ro.disconnect(); };
+    return () => { offVp(); if (ro) ro.disconnect(); };
   }, [designH, designW, width]);
 
   const boxW = Math.max(1, Math.round(designW * scale));

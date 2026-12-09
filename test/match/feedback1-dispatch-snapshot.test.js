@@ -58,7 +58,7 @@ test('dispatcher: an item after the 突变细胞 on the same holder is not run w
     const chess = ps.hand.filter((p) => p && p.kind === 'chess');
     assert.equal(chess.length, 1, `${order}: the holder was transformed`);
     assert.equal(DATA.chess[chess[0].id].tier, 3);
-    assert.ok(ps.hand.some((p) => p && p.uid === spy.uid), `${order}: the spy item is back in the hand`);
+    assert.ok(ps.itemCards().some((p) => p && p.uid === spy.uid), `${order}: the spy item is back in the item row`);
     if (order === 'cell first') {
       assert.deepEqual(calls, [], 'its holder was gone when its turn came: not run (it was run with a stale holder)');
     } else {

@@ -164,11 +164,12 @@ const STRIPE_STEP = 0.2;
  * Diagonal stripes (world x − y = const, like the official striped range tiles) clipped to tile (r, c)'s top at
  * height z, drawn as light orange lines into `g`.
  */
-export function stripeSegments(r, c, inset = 0.05, step = STRIPE_STEP) {
+export function stripeSegments(r, c, inset = 0, step = STRIPE_STEP) {
   const a = 0.5 - inset;
   const x0 = c - a, x1 = c + a, y0 = r - a, y1 = r + a;
   const out = [];
-  for (let d = (x0 - y1) + step / 2; d < x1 - y0; d += step) {
+  const dStart = Math.ceil((x0 - y1) / step) * step;
+  for (let d = dStart; d < x1 - y0; d += step) {
     // points of x − y = d inside the square: x from max(x0, y0 + d) to min(x1, y1 + d)
     const xa = Math.max(x0, y0 + d), xb = Math.min(x1, y1 + d);
     if (xb - xa > 1e-4) out.push([xa, xa - d, xb, xb - d]);
@@ -176,7 +177,7 @@ export function stripeSegments(r, c, inset = 0.05, step = STRIPE_STEP) {
   return out;
 }
 function drawStripes(g, cam, r, c, z, inset, lw, p) {
-  g.lineStyle(lw, 0xffc27a, 0.55, 0.5);
+  g.lineStyle(lw, 0xffad33, 0.68, 0.5);
   for (const [xa, ya, xb, yb] of stripeSegments(r, c, inset)) {
     cam.project(xa, ya, z, p);
     g.moveTo(p.x, p.y);
@@ -184,6 +185,30 @@ function drawStripes(g, cam, r, c, z, inset, lw, p) {
     g.lineTo(p.x, p.y);
   }
   g.lineStyle(0);
+}
+function drawFacingChevron(g, cam, r, c, z, dir, color, p) {
+  let vx = 1, vy = 0;
+  if (dir === 'UP') { vx = 0; vy = 1; }
+  else if (dir === 'DOWN') { vx = 0; vy = -1; }
+  else if (dir === 'LEFT') { vx = -1; vy = 0; }
+  const px = -vy, py = vx;
+  const coords = [
+    [c + vx * 0.40, r + vy * 0.40],
+    [c + vx * 0.16 - px * 0.22, r + vy * 0.16 - py * 0.22],
+    [c + vx * 0.08 - px * 0.22, r + vy * 0.08 - py * 0.22],
+    [c + vx * 0.28, r + vy * 0.28],
+    [c + vx * 0.08 + px * 0.22, r + vy * 0.08 + py * 0.22],
+    [c + vx * 0.16 + px * 0.22, r + vy * 0.16 + py * 0.22],
+  ];
+  const pts = [];
+  for (const [wx, wy] of coords) {
+    cam.project(wx, wy, z, p);
+    pts.push(p.x, p.y);
+  }
+  g.lineStyle(0);
+  g.beginFill(color ?? 0xff9c33, 0.95);
+  g.drawPolygon(pts);
+  g.endFill();
 }
 
 function variantMat(t) {
@@ -263,6 +288,8 @@ export class TileField {
     this.time = 0;
     this.flashes = [];             // objective leak flashes { r, c, t }
     this._p = { x: 0, y: 0, s: 0, depth: 0 };
+    this._q = { x: 0, y: 0, s: 0, depth: 0 };
+    this._flowDrawn = false;
     this.levels = [0];
     this.band = [0, ROWS - 1];
     this.field = [0, 13];
@@ -572,6 +599,19 @@ export class TileField {
         g.endFill();
         if (style.stripes) drawStripes(g, cam, r, c, z, inset, Math.max(1.5, sc * 0.05), p);
       }
+      if (style.origin && Number.isInteger(style.origin.row) && Number.isInteger(style.origin.col) && style.origin.dir) {
+        const or = style.origin.row, oc = style.origin.col;
+        const oh = this.heightAt(or, oc);
+        let og = this.hlGfx;
+        if (oh > 1e-3) {
+          const os = this.surfaceLayer(or);
+          if (os) {
+            if (!os._hl) { os._hl = new this.P.Graphics(); os.addChildAt(os._hl, 0); }
+            og = os._hl;
+          }
+        }
+        drawFacingChevron(og, cam, or, oc, oh + 0.016, style.origin.dir, style.color, p);
+      }
     }
   }
 
@@ -754,7 +794,7 @@ export class TileField {
       const g = new this.P.Graphics();
       g.blendMode = this.P.BLEND_MODES.ADD;
       this.layers.props.addChild(g);
-      this.boxes.push({ r, c, gate: tile.glyph === 'S', g });
+      this.boxes.push({ r, c, gate: tile.glyph === 'S', g, camVersion: -1, color: -1, overBright: false });
     }
   }
 
@@ -762,25 +802,39 @@ export class TileField {
     const cam = this.cam;
     if (!cam) return;
     const t = this.time;
-    for (const { r, c, gate, g } of this.boxes) {
-      g.clear();
+    for (const b of this.boxes) {
+      const { r, c, gate, g } = b;
       // just in front of its row's blocks, behind the units standing in the gate
-      g.zIndex = boxDepthKey(cam, r);
+      const z = boxDepthKey(cam, r);
+      if (g.zIndex !== z) g.zIndex = z;
       let flash = 0;
       if (!gate) for (const f of this.flashes) if (f.r === r && f.c === c) flash = Math.max(flash, 1 - f.t / 1.2);
       const pulse = gate ? 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(t * 3.4 + c)) : 0.75 + 0.25 * (0.5 + 0.5 * Math.sin(t * 2.1));
       const color = gate ? COLORS.gateRed : flash > 0 ? mixColor(COLORS.objBlue, COLORS.gateRed, flash) : COLORS.objBlue;
-      drawWireBox(g, cam, c, r, 0.02, 0.96, 0.92, color, Math.min(1.25, pulse + flash * 0.6), gate);
+      const alpha = Math.min(1.25, pulse + flash * 0.6);
+      const overBright = alpha > 1;
+      if (overBright || b.camVersion !== cam.version || b.color !== color || b.overBright !== overBright) {
+        g.clear();
+        drawWireBox(g, cam, c, r, 0.02, 0.96, 0.92, color, overBright ? alpha : 1, gate);
+        b.camVersion = cam.version;
+        b.color = color;
+        b.overBright = overBright;
+      }
+      g.alpha = overBright ? 1 : alpha;
     }
   }
 
   /** Airflow streaks along the blowers' rangeTiles (the machines themselves are textured boxes). */
   _drawFlow() {
     const g = this.flowGfx;
-    g.clear();
     const cam = this.cam;
-    if (!cam || !this.blowers.length) return;
-    const p = this._p, q = { x: 0, y: 0, s: 0, depth: 0 };
+    if (!cam || !this.blowers.length) {
+      if (this._flowDrawn) { g.clear(); this._flowDrawn = false; }
+      return;
+    }
+    g.clear();
+    this._flowDrawn = true;
+    const p = this._p, q = this._q;
     for (const d of this.blowers) {
       const tiles = Array.isArray(d.dev.rangeTiles) ? d.dev.rangeTiles : [];
       const dx = d.dir === 'LEFT' ? -1 : d.dir === 'RIGHT' ? 1 : 0, dy = d.dir === 'UP' ? 1 : d.dir === 'DOWN' ? -1 : 0;

@@ -178,10 +178,13 @@ export class FxZones {
 
   _updateTileFlashes(dt) {
     const g = this.tileGfx;
+    if (!this.tileFlashes.length) {
+      if (this._tileFlashDrawn) { g.clear(); this._tileFlashDrawn = false; }
+      return;
+    }
     g.clear();
-    if (!this.tileFlashes.length) return;
     const cam = this.ctx.cam();
-    const p = this._p;
+    const p = this._p || (this._p = { x: 0, y: 0, s: 0, depth: 0 });
     let w = 0;
     for (const f of this.tileFlashes) {
       // 六.F: a steady research field lives as long as its rig does
@@ -199,22 +202,24 @@ export class FxZones {
       const aw = (f.warn ? 0.35 + 0.35 * Math.abs(Math.sin(f.t * 7)) : 0.55 * (1 - kw)) * (kw > 0.85 ? (1 - kw) / 0.15 : 1);
       for (const [r, c] of f.tiles) {
         const z = (this.ctx.heightAt ? this.ctx.heightAt(r, c) : 0) + 0.015;
-        const pts = [];
         // YuS3EffectWithEdgeBehaviour._offset = 0.4. [ASSUMED] In the 2D/off fallback a narrow
         // ground strip represents the wall; width 0.16 keeps it inside the field's tile edges.
         const horizontal = wall?.axis === 'row', off = wall ? (wall.dir === 'LEFT' || wall.dir === 'DOWN' ? -0.4 : 0.4) : 0;
         const hx = wall ? (horizontal ? 0.5 : 0.08) : 0.46, hy = wall ? (horizontal ? 0.08 : 0.5) : 0.46;
-        for (const [dx, dy] of [[-hx, hy], [hx, hy], [hx, -hy], [-hx, -hy]]) {
-          cam.project(c + dx + (horizontal ? 0 : off), r + dy + (horizontal ? off : 0), z, p); pts.push(p.x, p.y);
-        }
+        const ox = horizontal ? 0 : off, oy = horizontal ? off : 0;
+        cam.project(c - hx + ox, r + hy + oy, z, p); const x0 = p.x, y0 = p.y;
+        cam.project(c + hx + ox, r + hy + oy, z, p); const x1 = p.x, y1 = p.y;
+        cam.project(c + hx + ox, r - hy + oy, z, p); const x2 = p.x, y2 = p.y;
+        cam.project(c - hx + ox, r - hy + oy, z, p); const x3 = p.x, y3 = p.y;
         g.lineStyle(Math.max(1, p.s * 0.03), f.tint, Math.min(1, a * 1.6));
         g.beginFill(f.tint, a * 0.6);
-        g.drawPolygon(pts);
+        g.drawPolygon([x0, y0, x1, y1, x2, y2, x3, y3]);
         g.endFill();
       }
       this.tileFlashes[w++] = f;
     }
     this.tileFlashes.length = w;
+    this._tileFlashDrawn = w > 0;
   }
 
   /** Full-screen colour pulse (field-wide telegraphs, cold wind). */

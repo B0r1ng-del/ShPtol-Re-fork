@@ -87,6 +87,7 @@ import { ruleOption } from '../../../shared/plugins/rules.js';
 import { html, Spinner, Icon, Button, confirmDialog, closeAllDialogs, useTicker } from '../ui/components.js';
 import { useGameData, GIcon } from '../ui/gameComponents.js';
 import { useFieldView } from '../ui/fieldHost.js';
+import { getLogicalViewport, toLogicalRect } from '../ui/viewportScale.js';
 import { TopBar, liveLp, ownLeaks, uniteRemaining, tempInfo, tempReadyReason } from '../ui/hud.js';
 import { BondStrip, BondPopup } from '../ui/bondStrip.js';
 import { RhineDock } from '../ui/rhineDock.js';
@@ -107,6 +108,8 @@ import { ChoiceOverlay, spMarks } from '../ui/choiceOverlay.js';
 import { MatchInfoScreen } from '../ui/enemyDrawer.js';
 import { EnemyInfoPanel } from '../ui/enemyInfoPanel.js';
 import { Ticker } from '../ui/ticker.js';
+import { BattlePromptHost, NativeHudLoseHpHook } from '../ui/dynamicUi/BattlePromptHost.js';
+import { isPointInSellZone } from '../ui/dynamicUi/ShopSellZone.js';
 import { EmoteWheel, EmoteBarrage, emotePrefsStore } from '../ui/emotes.js';
 import { ChatWindow, ChatBarrage } from '../ui/chat.js';
 import { EffectsList } from '../ui/effectsList.js';
@@ -157,7 +160,7 @@ import { data, getMode } from '../data.js';
 import { audio, resultSpeaker, resultVoiceSlot } from '../audio.js';
 import { useDocClass, FullscreenButton, reducedMotion } from '../ui/device.js';
 // MatchEnded, PausedOverlay, the highlight styles and keepEarly live in ./game/*.js.
-import { HUD_HZ_MS, MERGE_HL, SEL_RANGE, cx } from './game/marks.js';
+import { HUD_HZ_MS, MERGE_HL, SEL_RANGE, cx, createHudStore, hudEqual, topBarHudEqual } from './game/marks.js';
 import { keepEarly, audioEarly } from './game/early.js';
 import { MatchEnded, PausedOverlay } from './game/overlays.js';
 import { inspectRange } from './game/range.js';
@@ -187,6 +190,17 @@ if (battleRunner) {
  *   protocolBoot.js 只保留素材预载 / ready 钩子（请选择策略的 turnBanner 依赖它们）。
  */
 export const DRAFT_HOLD_MS = 700;
+
+/** Subscribes to high-frequency battle HUD snapshots so GameScreen never re-renders on DP / kill / boss ticks. */
+function HudConsumer({ feed, eq = hudEqual, render }) {
+  const [hud, setHud] = useState(() => feed.get());
+  useEffect(() => {
+    const cur = feed.get();
+    setHud((prev) => (eq(prev, cur) ? prev : cur));
+    return feed.subscribe((next) => setHud((prev) => (eq(prev, next) ? prev : next)));
+  }, [feed, eq]);
+  return render(hud);
+}
 
 /** Router for the in-match screens. */
 export function GameScreen() {
@@ -219,6 +233,7 @@ export function GameScreen() {
   }
   const held = hold.current && hold.current.until > Date.now() && liveMode !== 'result' ? hold.current.pub : null;
   const inPregame = liveMode === 'briefing' || liveMode === 'draft' || liveMode === 'diyCheck' || !!held;
+  const startingReady = !inPregame && prevPregame.current && !!liveMode && liveMode !== 'result' && !reducedMotion();
   useEffect(() => {
     if (inPregame) {
       prevPregame.current = true;
@@ -245,7 +260,7 @@ export function GameScreen() {
   else if (mode === 'briefing') body = html`<${BriefingScreen} />`;
   else if (mode === 'draft' || held) body = html`<${BandDraftScreen} held=${held} />`;
   else if (mode === 'diyCheck') body = html`<${DiyCheckScreen} />`;
-  else body = html`<${MatchScreen} />`;
+  else body = html`<${MatchScreen} readyOverlayOpen=${battleReadyOpen || startingReady} />`;
   return html`${body}
     ${battleReadyOpen && !hasResult && mode !== 'result' && !inPregame ? html`<${NativeBattleReadyOverlay} pub=${pub} gd=${gd} onDone=${() => setBattleReadyOpen(false)} />` : null}
     ${voteRoom && (hasResult || mode === 'result') ? html`<${VersionVote} room=${voteRoom} class="vervote--float" />` : null}
@@ -259,7 +274,7 @@ export function GameScreen() {
 /** A card of a unit of the battle on screen: a unit's, or a crate's / turret's (a device card with its `unitId`, #228). */
 const inBattleCard = (d) => d?.kind === 'unit' || (d?.kind === 'device' && d.device?.unitId != null);
 
-function MatchScreen() {
+function MatchScreen({ readyOverlayOpen = false } = {}) {
   useDocClass('sp-in-match');
   const pub = useStore((s) => s.match.public);
   const priv = useStore((s) => s.match.private);
@@ -293,6 +308,12 @@ function MatchScreen() {
   const barRef = useRef(null);
   // 局内技能切换的去抖计时器（连点几次只发最后一次；见 skillPicker 的 onPick）
   const skillPickTimerRef = useRef({ id: 0 });
+  useEffect(() => () => {
+    if (skillPickTimerRef.current.id) {
+      clearTimeout(skillPickTimerRef.current.id);
+      skillPickTimerRef.current.id = 0;
+    }
+  }, []);
   const hudElRef = useRef(null);                         // .gm__hud (inside the safe-area insets: the panels' frame)
   // 局内界面入场（上游 `gm__hud.is-enter` 的逐件错峰编排，game.css 的 gtop-* 一组）：
   // 挂上 is-enter 播放一次，等最后一拍（shopbar 460ms 延迟 + 460ms）结束后摘掉，之后的 DOM 变化不再重播。
@@ -345,17 +366,51 @@ function MatchScreen() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [drag, setDrag] = useState(null);                // { uid, kind, id } while dragging a piece
+  const [dragSell, setDragSell] = useState({ state: 'idle', uid: null, kind: null, price: null, sellable: false, destroyable: false });
+  const dragSellRef = useRef(dragSell);
+  const sellZoneRef = useRef(null);
+  const dragSellTimerRef = useRef(0);
+  const setSellPhase = useCallback((next) => {
+    clearTimeout(dragSellTimerRef.current);
+    dragSellTimerRef.current = 0;
+    const prev = dragSellRef.current;
+    const value = typeof next === 'function' ? next(prev) : next;
+    dragSellRef.current = value;
+    setDragSell(value);
+  }, []);
+  const finishSellPhase = useCallback((phase, delayMs) => {
+    clearTimeout(dragSellTimerRef.current);
+    const prev = dragSellRef.current;
+    if (prev && prev.state !== 'idle') {
+      const value = { ...prev, state: phase };
+      dragSellRef.current = value;
+      setDragSell(value);
+    }
+    dragSellTimerRef.current = setTimeout(() => {
+      const idle = { state: 'idle', uid: null, kind: null, price: null, sellable: false, destroyable: false };
+      dragSellRef.current = idle;
+      setDragSell(idle);
+    }, delayMs);
+  }, []);
+  useEffect(() => () => clearTimeout(dragSellTimerRef.current), []);
   const [facing, setFacing] = useState(null);            // direction step: { uid, piece, row, col, grid, name }
   const [sel, setSel] = useState(null);                  // tapped own piece: { uid }
   const [selBusy, setSelBusy] = useState(false);
   const pieceActionBusy = useRef(false);
   const buyPending = useRef(new Set());
   const [holdSeq, setHoldSeq] = useState(0);             // bumped when a held piece is released (re-apply the prep state)
-  const [hud, setHud] = useState(null);
+  const hudFeedRef = useRef(null);
+  if (!hudFeedRef.current) hudFeedRef.current = createHudStore(null);
+  const hudFeed = hudFeedRef.current;
+  const ticker = useStore((s) => s.ticker);
+  const [avatarBubbles, setAvatarBubbles] = useState(() => new Map());
+  const [hudLoseHp, setHudLoseHp] = useState(null);
+  const loseHpSeq = useRef(0);
   // ★ 第 183 轮：局内阶段交接动画全套删除（用户：「把所有阶段交接动画都删除」）——
   //   banner / roundPop / resultBox / bossPlate 四个 state 随之消失，等待新的一套接入。
   const [readyBusy, setReadyBusy] = useState(false);
   const [spBusy, setSpBusy] = useState(null);
+  const [spCollapsed, setSpCollapsed] = useState(false);
   const [personalBusy, setPersonalBusy] = useState(null); // { choiceId, idx }: an older request cannot clear a newer pick
   const [layer, setLayer] = useState('ALL');             // 联防 / 最终攻势 camera: 'L' | 'ALL' | 'R'
   const [pen, setPen] = useState(false);                 // the camera shows the enemy preview pen (research 09 §2)
@@ -603,6 +658,8 @@ function MatchScreen() {
   const shopFolded = showShop && (pen ? penRef.current.collapsed : (collapsed || deployFold || inspectFold));
   // the shop bar / board layout's displayed fold: the player's 收起 state, temporarily folded while deploying.
   const barCollapsed = collapsed || deployFold;
+  const choiceBarFold = phase === PHASE.SP_DRAFT || hasPersonalChoice;
+  useEffect(() => { if (!sp && !personalChoice) setSpCollapsed(false); }, [!!sp, !!personalChoice]);
 
   // own board (prep, or a battle field the player fights on) → the stage with the player's overrides; a teammate's
   // board → the plain stage (their overrides are not known here)
@@ -666,7 +723,8 @@ function MatchScreen() {
         lastFieldRef.current = null;
         enteredFieldRef.current = null;
         reentryRef.current = null;
-        setHud(null);
+        hudRef.current = null;
+        hudFeed.set(null);
       }
       if (priv) {
         view.setPrep(priv, { editable, canPlace: (uid, target) => canPlace(live.current.placeCtx, uid, target).ok });
@@ -737,10 +795,12 @@ function MatchScreen() {
       bondTimerSnapRef.current = earlySnap;
       view.pushSnapshot(earlySnap);
       if (Array.isArray(earlySnap.units)) {
-        snapUnitsRef.current = new Map(earlySnap.units.filter(Array.isArray).map((t) => [t[0], t]));
+        const mp = snapUnitsRef.current;
+        mp.clear();
+        for (const t of earlySnap.units) if (Array.isArray(t)) mp.set(t[0], t);
       }
       hudRef.current = snapHud(earlySnap);
-      setHud(hudRef.current);
+      hudFeed.set(hudRef.current);
     }
   }, [view, showPrep, priv, editable, field, combat, mode, watchingOther, watching, holdSeq]);
 
@@ -769,7 +829,7 @@ function MatchScreen() {
   useEffect(() => {
     let last = 0;
     let pending = null;
-    const flush = () => { pending = null; last = performance.now(); setHud(hudRef.current); };
+    const flush = () => { pending = null; last = performance.now(); hudFeed.set(hudRef.current); };
     const onFieldMeta = (msg) => {
       if (!msg || typeof msg.fieldId !== 'string') return;
       evBufRef.current.set(msg.fieldId, []);
@@ -791,9 +851,9 @@ function MatchScreen() {
       bondTimerSnapRef.current = snap;
       view?.pushSnapshot(snap);
       if (Array.isArray(snap.units)) {
-        const mp = new Map();
+        const mp = snapUnitsRef.current;
+        mp.clear();
         for (const t of snap.units) if (Array.isArray(t)) mp.set(t[0], t);
-        snapUnitsRef.current = mp;
       }
       hudRef.current = snapHud(snap);
       const dt = performance.now() - last;
@@ -977,7 +1037,12 @@ function MatchScreen() {
     if (phase !== PHASE.PREP && penRef.current.on) togglePenRef.current(false);
     // a battle unit's panel (live HP of a unit of the fight that just ended) never outlives its battle
     if (!isCombatPhase(phase) && phase !== PHASE.SETTLE) setDetail((d) => (inBattleCard(d) ? null : d));
-    if (isCombatPhase(phase)) { setCollapsed(false); setDrag(null); view?.highlightTiles(null, null); }
+    if (isCombatPhase(phase)) {
+      setCollapsed(false);
+      setDrag(null);
+      if (dragSellRef.current.state !== 'idle') setSellPhase({ state: 'idle', uid: null, kind: null, price: null, sellable: false, destroyable: false });
+      view?.highlightTiles(null, null);
+    }
     setSel(null);
     if (phase !== PHASE.PREP) setRewardMin(false);
     setSpBusy(null);
@@ -1212,7 +1277,7 @@ function MatchScreen() {
     let moveOff = null;
     // the drop target is the tile under the pointer (render/drag.js; an item dropped on a unit's tile equips that unit —
     // user playtest #4 item 1); `tile` = the last target tile (tileHover), `released` = the pointer went up (not a cancel)
-    const ptr = { released: false, tile: null };
+    const ptr = { released: false, tile: null, clientX: null, clientY: null };
     const lookups = { getChess: ownChess, getToken: gd.token, getItem: gd.item, chessRecord: (rec) => deployedRecord(rec, live.current.priv, ownChess, gd.backups) };
     const runIntent = async (intent) => {
       const L = live.current;
@@ -1251,6 +1316,28 @@ function MatchScreen() {
       setFacing({ uid: piece.uid, piece, row: t.row, col: t.col, grid: previewGrid(lookups, piece), name: rec?.name || '' });
       audio.sfx('pick', { volume: 0.5 });
     };
+    const updateDragSellHover = (clientX, clientY) => {
+      if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
+      ptr.clientX = clientX;
+      ptr.clientY = clientY;
+      const cur = dragSellRef.current;
+      if (!cur || (cur.state !== 'dragging' && cur.state !== 'hover')) return;
+      const over = isPointInSellZone(sellZoneRef.current, clientX, clientY);
+      const nextState = over ? 'hover' : 'dragging';
+      if (nextState !== cur.state) {
+        setSellPhase((prev) => (prev.state === 'dragging' || prev.state === 'hover' ? { ...prev, state: nextState } : prev));
+      }
+    };
+    const isSellDropHit = (uid, clientX, clientY) => {
+      const cur = dragSellRef.current;
+      return !!cur && cur.uid === uid && (cur.sellable || cur.destroyable)
+        && (cur.state === 'hover' || isPointInSellZone(sellZoneRef.current, clientX, clientY));
+    };
+    const confirmSellDrop = async (uid) => {
+      finishSellPhase('confirm', 180);
+      audio.sfx('pick', { volume: 0.5 });
+      await live.current.sellOwnPiece?.(uid);
+    };
     const offs = [
       view.on('pieceDragStart', (e) => {
         const L = live.current;
@@ -1261,14 +1348,39 @@ function MatchScreen() {
         // a new placement: a piece's detail card (right-click / long-press) would sit beside the wheel showing another unit
         setDetail((d) => (d?.kind === 'piece' ? null : d));
         setDrag({ uid: entry.piece.uid, kind: entry.piece.kind, id: entry.piece.id, area: entry.area });
+        const act = underframeActions(L.placeCtx, entry.piece.uid);
+        if (act && (act.sell != null || act.destroy)) {
+          setSellPhase({
+            state: 'dragging',
+            uid: entry.piece.uid,
+            kind: entry.piece.kind,
+            price: act.sell,
+            sellable: act.sell != null,
+            destroyable: !!act.destroy,
+          });
+        } else {
+          setSellPhase({ state: 'idle', uid: null, kind: null, price: null, sellable: false, destroyable: false });
+        }
         const { legal } = boardTargets(L.placeCtx, entry.piece.uid);
         view.highlightTiles(null, null);
         view.highlightTiles(legal, 'legal');
-        ptr.released = false; ptr.tile = null;
+        ptr.released = false; ptr.tile = null; ptr.clientX = null; ptr.clientY = null;
+        moveOff?.();
         // capture phase: marked before the drag controller (canvas listener) ends the drag
-        const onUp = () => { ptr.released = true; };
+        const onMove = (ev) => updateDragSellHover(ev?.clientX, ev?.clientY);
+        const onUp = (ev) => {
+          ptr.released = true;
+          updateDragSellHover(ev?.clientX, ev?.clientY);
+        };
+        window.addEventListener('pointermove', onMove, { passive: true, capture: true });
         window.addEventListener('pointerup', onUp, { passive: true, capture: true });
-        moveOff = () => window.removeEventListener('pointerup', onUp, { capture: true });
+        moveOff = () => {
+          window.removeEventListener('pointermove', onMove, { capture: true });
+          window.removeEventListener('pointerup', onUp, { capture: true });
+        };
+      }),
+      view.on('pieceDragMove', (e) => {
+        updateDragSellHover(e?.clientX, e?.clientY);
       }),
       view.on('tileHover', (t) => {
         ptr.tile = t && typeof t === 'object' ? t : null;
@@ -1282,11 +1394,21 @@ function MatchScreen() {
       view.on('pieceDrop', async (e) => {
         endDrag();
         const L = live.current;
-        if (!e || !L.editable) return;
+        if (!e || !L.editable) { finishSellPhase('cancel', 140); return; }
         const entry = L.placeCtx?.pieces.get(e.uid);
-        if (!entry) return;
+        if (!entry) { finishSellPhase('cancel', 140); return; }
         const t = e.target || {};
-        if (t.area === 'outside') return; // no drag-to-sell (research 09 §5): the piece goes back
+        const dropX = Number.isFinite(t.clientX) ? t.clientX : ptr.clientX;
+        const dropY = Number.isFinite(t.clientY) ? t.clientY : ptr.clientY;
+        if (isSellDropHit(e.uid, dropX, dropY)) {
+          await confirmSellDrop(e.uid);
+          return;
+        }
+        if (t.area === 'outside') {
+          finishSellPhase('cancel', 140);
+          return;
+        }
+        finishSellPhase('cancel', 140);
         const res = canPlace(L.placeCtx, e.uid, t);
         if (needsFacing(L.placeCtx, e.uid, t, res)) { openFacing(entry, t); return; }
         const intent = dropIntent(L.placeCtx, e.uid, t);
@@ -1296,18 +1418,27 @@ function MatchScreen() {
         }
         await runIntent(intent);
       }),
-      view.on('pieceDragEnd', (e) => {
+      view.on('pieceDragEnd', async (e) => {
         // a cancelled drag (no pieceDrop) must not leave the highlights behind; a release on a tile that takes nothing
         // (the drag controller found no legal target there) says why
         const released = ptr.released;
         const tile = ptr.tile;
+        const endX = ptr.clientX;
+        const endY = ptr.clientY;
         endDrag();
+        if (!e?.dropped && released && isSellDropHit(e?.uid, endX, endY)) {
+          await confirmSellDrop(e.uid);
+          return;
+        }
+        if (!e?.dropped && (dragSellRef.current.state === 'dragging' || dragSellRef.current.state === 'hover')) {
+          finishSellPhase('cancel', 140);
+        }
         const L = live.current;
         if (!e || e.dropped || !released || !L.editable) return;
         const src = L.placeCtx?.pieces.get(e.uid);
         if (!src) return;
         const onOwnSlot = !!tile && ((src.area === 'board' && tile.area === 'board' && tile.row === src.row && tile.col === src.col)
-          || (src.area !== 'board' && tile.area === src.area && (tile.idx ?? tile.col) === src.idx));
+          || (src.area !== 'board' && tile.area === src.area && (tile.idx ?? (src.area === 'temp' ? tile.col - GEO.TEMP_C0 : tile.col)) === src.idx));
         if (onOwnSlot) return; // put back where it was
         const reason = dropFailureReason(L.placeCtx, e.uid, tile);
         if (reason) refuse(reason);
@@ -1320,11 +1451,12 @@ function MatchScreen() {
         if (penKey) { setDetail({ kind: 'enemy', id: penKey }); return; }
         if (e.unitId != null || e.unit) { setDetail({ kind: 'unit', unit: e.unit || null, unitId: e.unitId, uid: e.uid, prepMapChar: e.prepMapChar === true }); return; }
         if (!Number.isInteger(e.uid)) return;
+        // A tap on an own piece opens its detail card AND selects it (underframe + range tiles); tapping the same
+        // piece again closes both. Right-click / long-press only opens the card (e.detail), so it never toggles sel.
         setDetail({ kind: 'piece', uid: e.uid });
-        // a tap selects an own piece (underframe + range); right-click / long-press only opens its detail card. A tap on
-        // the piece that was selected when the press started deselects it.
         const L = live.current;
-        if (e.detail || e.button === 2 || !L.editable || L.facing) return;
+        const ownTap = !e.detail && e.button !== 2 && L.editable && !L.facing && L.placeCtx?.pieces.has(e.uid);
+        if (!ownTap) return;
         const wasSel = pressSel.current === e.uid;
         pressSel.current = null;
         setSel(wasSel ? null : { uid: e.uid });
@@ -1455,12 +1587,20 @@ function MatchScreen() {
   }, []);
 
   // ---- direction step (research 09 §1.2) and the selected piece's underframe ------------------------------------
-  const heldRef = useRef(new Map());                     // uid → { row, col, t } committed placements awaiting m.private
+  const heldRef = useRef(new Map());                     // uid → { row, col, t, timer } committed placements awaiting m.private
   const releaseHold = useCallback((uid) => {
+    const prev = heldRef.current.get(uid);
+    if (prev?.timer) clearTimeout(prev.timer);
     heldRef.current.delete(uid);
     holdPiece(view, uid, null);
     setHoldSeq((n) => n + 1);                           // re-apply the prep state: the piece settles where the server says
   }, [view]);
+  useEffect(() => () => {
+    for (const h of heldRef.current.values()) {
+      if (h?.timer) clearTimeout(h.timer);
+    }
+    heldRef.current.clear();
+  }, []);
   const cancelFacing = useCallback(() => {
     const f = live.current.facing;
     if (!f) return;
@@ -1482,17 +1622,24 @@ function MatchScreen() {
     setFacing(null);
     try { view.setFacingUid?.(null); } catch { /* ignore */ }
     const intent = facingIntent(f.piece, { row: f.row, col: f.col }, dir);
-    heldRef.current.set(f.uid, { row: f.row, col: f.col, t: Date.now() });
+    const prevHeld = heldRef.current.get(f.uid);
+    if (prevHeld?.timer) clearTimeout(prevHeld.timer);
+    const heldEntry = { row: f.row, col: f.col, t: Date.now(), timer: 0 };
+    heldRef.current.set(f.uid, heldEntry);
     const ok = intent.t === 'g.art'
       ? await actions.art(intent.fields.itemUid, intent.fields.row, intent.fields.col, intent.fields.dir)
       : await actions.move(intent.fields.uid, intent.fields.to, intent.fields.dir);
     if (!ok) {
       if (f.piece.kind !== 'item') setPieceDir(view, f.uid, pieceDir(f.piece));
-      releaseHold(f.uid);
+      if (heldRef.current.get(f.uid) === heldEntry) releaseHold(f.uid);
       return;
     }
     // accepted: the piece stays on the tile until m.private shows it there (or a short grace passes)
-    setTimeout(() => { if (heldRef.current.has(f.uid)) releaseHold(f.uid); }, 1500);
+    if (heldRef.current.get(f.uid) === heldEntry) {
+      heldEntry.timer = setTimeout(() => {
+        if (heldRef.current.get(f.uid) === heldEntry) releaseHold(f.uid);
+      }, 1500);
+    }
   }, [view, releaseHold]);
   // m.private caught up with a committed placement → stop holding it; a summon stack of several copies (凯瑟琳's 2
   // devices, user playtest #6) stays in the hand and one copy — another piece — lands on the tile: release it too
@@ -1547,6 +1694,7 @@ function MatchScreen() {
   }, []);
   const retreatSel = useCallback(() => retreatPiece(live.current.sel?.uid), [retreatPiece]);
   const sellSel = useCallback(() => sellOwnPiece(live.current.sel?.uid), [sellOwnPiece]);
+  live.current.sellOwnPiece = sellOwnPiece;
 
   // unit clicks from the engine may only carry an id: resolve through m.field / spawn infos
   const detailTarget = useMemo(() => {
@@ -1556,18 +1704,23 @@ function MatchScreen() {
   }, [detail, field]);
   const resolved = useMemo(() => resolveDetail(detailTarget, placeCtx.pieces, { priv, backups: gd.backups }), [detailTarget, placeCtx, gd.ready, data.locale()]);
   useEffect(() => { if (detail && !resolved && detail.kind === 'piece') setDetail(null); }, [resolved]);
-  const snapHp = (() => {
+  const snapHp = useCallback(() => {
     const id = resolved?.unitId;
     const t = id != null ? snapUnitsRef.current.get(id) : null;
     return t ? { hp: t[3], max: t[4] } : null;
-  })();
+  }, [resolved?.unitId]);
   // a crate's / turret's card closes with it: destroyed (HP gone, or its tuple left the snapshots once the die animation
   // is over — before the first snapshot of a battle nothing is judged)
   useEffect(() => {
     const id = detail?.kind === 'device' ? detail.device?.unitId : null;
-    const snap = snapUnitsRef.current;
-    if (id != null && snap.size > 0 && !(snap.get(id)?.[3] > 0)) setDetail(null);
-  }, [hud, detail]);
+    if (id == null) return undefined;
+    const check = () => {
+      const snap = snapUnitsRef.current;
+      if (snap.size > 0 && !(snap.get(id)?.[3] > 0)) setDetail(null);
+    };
+    check();
+    return hudFeed.subscribe(check);
+  }, [hudFeed, detail]);
 
   // ---- live stats of the detail card (user playtest #4 item 7) ------------------------------------------------------
   // battle: the local sim's unit (battle/runner.js unitStats — a getter the panel re-reads 4× a second; any unit of the
@@ -1785,10 +1938,11 @@ function MatchScreen() {
   const panelFrame = () => {
     let rem = 100;
     try { rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 100; } catch { /* default */ }
-    let b = null;
-    try { b = hudElRef.current?.getBoundingClientRect() || null; } catch { b = null; }
+    let b;
+    try { b = toLogicalRect(hudElRef.current) || null; } catch { b = null; }
+    const lv = getLogicalViewport();
     const vp = b && b.width > 0 && b.height > 0 ? { left: b.left, top: b.top, width: b.width, height: b.height }
-      : { left: 0, top: 0, width: globalThis.innerWidth || 1920, height: globalThis.innerHeight || 1080 };
+      : { left: 0, top: 0, width: lv.width || 1920, height: lv.height || 1080 };
     return { rem, vp };
   };
   const dSide = (() => {
@@ -1901,9 +2055,11 @@ function MatchScreen() {
   // operator / summon on the field — the range it fights with now (the live stats' `range` and `dir`, the snapshot's
   // tile) — never an enemy, a dead unit or a bench unit (UnitInfo `area` hand / temp); drag, the wheel and the pen
   // draw their own
+  const rangeTarget = detailTarget || (showPrep && sel?.uid != null ? { kind: 'piece', uid: sel.uid } : null);
+  const rangeDetail = detailTarget ? resolved : (rangeTarget ? resolveDetail(rangeTarget, placeCtx.pieces, { priv, backups: gd.backups }) : null);
   const cardRange = !drag && !facing && !pen ? inspectRange({
-    target: detailTarget, detail: resolved, pieces: placeCtx.pieces, showPrep, field,
-    snapshot: snapUnitsRef.current.get(resolved?.unitId),
+    target: rangeTarget, detail: rangeDetail, pieces: placeCtx.pieces, showPrep, field,
+    snapshot: snapUnitsRef.current.get(rangeDetail?.unitId),
     live: typeof liveStats === 'function' ? liveStats() : liveStats,
     loadout: detailLoadout, getChess: gd.chess, backups: gd.backups,
   }) : null;
@@ -1922,7 +2078,7 @@ function MatchScreen() {
   // Mod 开关 关闭盟约禁用 (m.public.mods.noBondBan) empties the set: the match runs every 盟约, so nothing is greyed.
   const offBonds = modeOffBonds(getMode(pub?.modeId), pub?.mods);
 
-  return html`<div class=${cx('screen', 'gm', `gm--${mode}`, drag && 'is-dragging', barCollapsed && 'is-collapsed', (sp || hasPersonalChoice || offerBlocksPrep(pub?.offers)) && 'has-sp', sp && 'has-spdraft', pen && 'is-pen', readyWhy && 'has-readywhy')}
+  return html`<div class=${cx('screen', 'gm', `gm--${mode}`, drag && 'is-dragging', barCollapsed && 'is-collapsed', (sp || hasPersonalChoice || offerBlocksPrep(pub?.offers)) && 'has-sp', sp && 'has-spdraft', spCollapsed && 'has-sp-collapsed', pen && 'is-pen', readyWhy && 'has-readywhy')}
       data-camera=${pen ? 'pen' : camKind}>
     <div class="gm__field" ref=${hostRef} onContextMenu=${(e) => e.preventDefault()}></div>
     ${viewKind === 'loading' ? html`<div class="gm__loading"><${Spinner} label="LOADING FIELD" /></div>` : null}
@@ -1932,7 +2088,7 @@ function MatchScreen() {
     ${showPrep && view && viewKind !== 'loading' && priv && !pen ? html`<${StandInTags} view=${view} priv=${priv} getChess=${gd.chess} backups=${gd.backups} />` : null}
 
     <div class=${cx('gm__hud', hudIn && `is-${hudIn}`)} ref=${hudElRef}>
-      <${TopBar} pub=${pub} priv=${priv} conn=${conn} hud=${hud} total=${total} drawer=${drawer}
+      <${HudConsumer} feed=${hudFeed} eq=${topBarHudEqual} render=${(hud) => html`<${TopBar} pub=${pub} priv=${priv} conn=${conn} hud=${hud} total=${total} drawer=${drawer}
         onExit=${() => setExitOpen(true)} onDrawer=${(t) => setDrawer((d) => (d ? null : t))} onReady=${toggleReady}
         readyBusy=${readyBusy} readyCount=${readyCount} playerCount=${solo ? 1 : aliveCount}
         pen=${pen} penAvail=${penAvail} onPen=${togglePen} onEnemyAnchor=${setEnemyAnchor} config=${gd.config} frozenAt=${frozenAt}
@@ -1960,7 +2116,7 @@ function MatchScreen() {
                相对顶栏底边往下弹）失去它的容器。测试逐字比对这一行。 */ ''}
           ${showMetrics && metricsOpen ? html`<${CombatMetricsPanel} myId=${myId} onClose=${() => setMetricsOpen(false)} />` : null}
         </div>`}
-        held=${hudIn === 'wait'} />
+        held=${hudIn === 'wait'} />`} />
 
       <div class="gm__bonds">
         ${/* 需求方 2026-10-17 (图五: 「盟约居中优化未到位」). ROOT CAUSE, measured in Chrome: the flex row centred
@@ -1986,7 +2142,7 @@ function MatchScreen() {
         </div>`}
       </div>
 
-      <${TeamPanel} pub=${pub} myId=${myId} watching=${watchingNow} bubbles=${bubbles} onWatch=${watchPlayer} cap=${gd.config?.lpCapPerRound ?? 10} uniteLocal=${uniteLocal}
+      <${TeamPanel} pub=${pub} myId=${myId} watching=${watchingNow} bubbles=${bubbles} systemBubbles=${avatarBubbles} onWatch=${watchPlayer} cap=${gd.config?.lpCapPerRound ?? 10} uniteLocal=${uniteLocal}
         spMarks=${sp ? spMarks(sp, { solo }) : null}
         self=${Number.isFinite(priv?.lp) ? { lp: priv.lp, pending: liveLpNow.pending, unite: liveLpNow.unite, left: liveLpNow.left } : null}
         flyOps=${mergeFlyOps(flyOpsFor({ myId, priv, field, players: pub?.players, cc, runner: battleRunner }), peek)}
@@ -2021,7 +2177,8 @@ function MatchScreen() {
       ${showShop && priv?.crisis ? html`<div class="shopbar__contract"><${CrisisShopLine} priv=${priv} pub=${pub}
         expanded=${crisisLineOpen} onToggle=${() => setCrisisLineOpen((v) => !v)} /></div>` : null}
       ${showShop ? html`<${ShopBar} priv=${priv} editable=${editable} collapsed=${barCollapsed} refreshBusy=${refreshBusy} onCollapse=${setCollapsed}
-        barRef=${barRef} offBonds=${offBonds}
+        forceCollapsed=${choiceBarFold}
+        barRef=${barRef} offBonds=${offBonds} dragSell=${dragSell} sellZoneRef=${sellZoneRef}
         rhineOpen=${rhineOpen} onRhineToggle=${setRhineOpen}
         rhineDock=${!watchingOther && !pen && !sp && priv?.research?.unlocked ? html`<${RhineDock} research=${priv.research} editable=${editable && showPrep}
           view=${view} placeCtx=${placeCtx}
@@ -2042,16 +2199,16 @@ function MatchScreen() {
       ${phase === PHASE.PREP && priv?.shop?.rewardOffer ? html`<${RewardOverlay} priv=${priv} minimized=${rewardMin || barCollapsed}
         onMinimize=${(m) => { setRewardMin(m); if (!m) setCollapsed(false); }} />` : null}
 
-      ${combat || mode === 'settle' ? html`<${CombatHud} pub=${pub} myId=${myId} watching=${watchingNow} hud=${hud} myDone=${!!myDone && alive}
+      ${combat || mode === 'settle' ? html`<${HudConsumer} feed=${hudFeed} eq=${hudEqual} render=${(hud) => html`<${CombatHud} pub=${pub} myId=${myId} watching=${watchingNow} hud=${hud} myDone=${!!myDone && alive}
         spectating=${!alive} spectator=${spectator} onWatch=${watchField}
-        client=${cc ? { progress, observing: observingName ? { name: observingName } : null, onBack: alive ? backHome : null, layers, layer, onLayer: setLayer } : null} />` : null}
+        client=${cc ? { progress, observing: observingName ? { name: observingName } : null, onBack: alive ? backHome : null, layers, layer, onLayer: setLayer } : null} />`} />` : null}
 
       ${showDeadPill(alive, phase) ? (spectator
         ? html`<div class="gm__dead gm__dead--spectator" role="status"><${GIcon} name="eye" />${t('观战中 · 点击左侧成员头像切换查看')}</div>`
         : html`<div class="gm__dead" role="status"><${Icon} name="close" />${t('你已被淘汰 · 可继续观战队友')}</div>`) : null}
       ${alive && pub?.relicChoosing && !priv?.relicOffer ? html`<div class="gm__relic-wait" role="status"><${Icon} name="check" />${t('等待队友选择收藏品')}</div>` : null}
 
-      <${Ticker} />
+      <${Ticker} excludeNative=${true} />
 
       <div class="ui-slot gm__ui-slot" data-ui-slot="hud.right" aria-label=${t('界面插件')} dangerouslySetInnerHTML=${{ __html: '' }}></div>
 
@@ -2123,10 +2280,12 @@ function MatchScreen() {
 
     ${hasOffers && !sp && !personalChoice ? html`<${OfferOverlay} pub=${pub} myId=${myId} readOnly=${spectator || !alive} onAction=${actions.offer} />` : null}
     ${sp ? html`<${ChoiceOverlay} pub=${pub} sp=${sp} myId=${myId} solo=${solo} busyIdx=${spBusy} total=${total}
+      onCollapseChange=${setSpCollapsed}
       onPick=${async (i) => { setSpBusy(i); await actions.choice(i); setSpBusy(null); }}
       onRandom=${async () => { setSpBusy(-1); await actions.choiceRandom(); setSpBusy(null); }} />` : null}
     ${personalChoice ? html`<${ChoiceOverlay} key=${personalChoice.id} pub=${pub} sp=${personalChoice} myId=${myId} solo=${solo} personal=${true}
       busyIdx=${personalBusy?.choiceId === personalChoice.id ? personalBusy.idx : null} total=${total}
+      onCollapseChange=${setSpCollapsed}
       onPick=${async (i) => {
         const choiceId = personalChoice.id;
         setPersonalBusy({ choiceId, idx: i });
@@ -2137,6 +2296,21 @@ function MatchScreen() {
          回合板 RoundPopup / 联防板与作战目标板 PhasePopup / 作战结束框 ResultDialog /
          轮到你选 TurnPopup / 战斗结束板 EndPlate，全部连 CSS、测试一起删净。
          阶段切换现在只有音效与相机重置，等待新的一套接入。 */''}
+    <${BattlePromptHost}
+      pub=${pub}
+      priv=${priv}
+      sp=${sp}
+      gd=${gd}
+      myId=${myId}
+      solo=${solo}
+      ticker=${ticker}
+      suspended=${!!(readyOverlayOpen || downed || exitOpen || paused)}
+      onBubblesChange=${setAvatarBubbles}
+      onLifeLost=${(info) => {
+        if (info?.loss > 0) setHudLoseHp({ loss: info.loss, playKey: ++loseHpSeq.current });
+      }}
+    />
+    <${NativeHudLoseHpHook} lifeLost=${hudLoseHp} onDone=${() => setHudLoseHp(null)} />
     <${RelicChoice} offer=${priv?.relicOffer} deadline=${pub?.deadline} onChoose=${actions.relic} />
 
     ${facing && view ? html`<${FacingWheel} key=${`${facing.uid}:${facing.row},${facing.col}`} view=${view} row=${facing.row} col=${facing.col}

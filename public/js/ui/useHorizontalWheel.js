@@ -1,4 +1,5 @@
 import { useEffect } from '../../vendor/hooks.module.js';
+import { toLogicalDelta } from './viewportScale.js';
 
 /** Native touch panning; desktop vertical wheel browses a horizontal catalogue. */
 export function useHorizontalWheel(ref, key = null, mouseDrag = false) {
@@ -16,7 +17,7 @@ export function useHorizontalWheel(ref, key = null, mouseDrag = false) {
       event.preventDefault();
     };
     const pointerMove = event => {
-      if (drag?.id === event.pointerId) el.scrollLeft = drag.left + drag.x - event.clientX;
+      if (drag?.id === event.pointerId) el.scrollLeft = drag.left + toLogicalDelta(drag.x - event.clientX);
     };
     const pointerEnd = event => {
       if (event && drag?.id !== event.pointerId) return;
@@ -30,7 +31,7 @@ export function useHorizontalWheel(ref, key = null, mouseDrag = false) {
       // Trackpad horizontal gestures can stay on the browser's native scroll path.
       if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       const factor = event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? el.clientWidth : 1;
-      pending += event.deltaY * factor;
+      pending += event.deltaMode === 0 ? toLogicalDelta(event.deltaY) : event.deltaY * factor;
       if (!frame) frame = requestAnimationFrame(() => {
         el.scrollLeft += pending;
         pending = 0; frame = 0;

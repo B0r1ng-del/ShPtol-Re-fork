@@ -33,6 +33,7 @@ import { GEO } from '../../../shared/constants.js';
 import { t, tParts } from '../../../shared/i18n.js';
 import { NativeSelectionMenu } from './nativeSelection.js';
 import { selectionLayout } from './selectionGeometry.js';
+import { getLogicalViewport } from './viewportScale.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -154,7 +155,7 @@ export function TempRowNotice({ view, count, items = 0, label = true, ready = fa
   const b = useTileScreen(view, GEO.TEMP_ROW, GEO.TEMP_C0 + GEO.TEMP_SIZE - 1);
   let rem = 100;
   try { rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 100; } catch { /* default */ }
-  const vw = globalThis.innerWidth || 1920;
+  const vw = getLogicalViewport().width || 1920;
   const f = count > 0 ? tempRowFrame(a, b, { labelW: rem * 2.9, gap: rem * 0.1, vw }) : null;
   if (!f) return null;
   const pts = f.quad.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');

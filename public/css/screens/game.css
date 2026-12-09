@@ -36,7 +36,7 @@
   --dock-funds-w: 1.18;
   --dock-shop-right: 0.26;
 }
-.gm__field { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
+.gm__field { position: absolute; inset: 0; z-index: 0; overflow: hidden; contain: layout style; }
 .gm__field canvas { display: block; }
 .gm__vignette {
   position: absolute; inset: 0; z-index: 1; pointer-events: none;
@@ -531,6 +531,7 @@
 .readybtn {
   position: relative; display: block; padding: 0; border: 0; background: none;
   width: 3.27rem; height: 1.13rem;
+  translate: 45px 0;
   transition: opacity var(--t-fast), filter var(--t-fast);
 }
 @supports not (backdrop-filter: blur(1px)) {
@@ -678,6 +679,8 @@
 .team__row.is-open .pavatar { box-shadow: 0 0 0 2px var(--mint-400), 0 0 .2rem rgba(23, 249, 183, .45); }
 .team__row.is-open .team__info { background: linear-gradient(90deg, rgba(13, 44, 36, .92), rgba(8, 11, 10, 0)); }
 .team__ob, .team__back { align-self: flex-start; margin-top: .04rem; min-width: 1.1rem; animation: pop-in var(--t-fast) var(--ease-out); }
+.team__ob { display: inline-flex; align-items: center; gap: .06rem; background: rgba(10, 20, 18, .92); border: 1.5px solid rgba(23, 249, 183, .78); color: #e8fff8; box-shadow: 0 2px 10px rgba(0, 0, 0, .55); }
+.team__ob-ico { width: .18rem; height: .18rem; object-fit: contain; flex: none; }
 .team__ob .btn__label, .team__back .btn__label { letter-spacing: .12em; }
 .team__back { border-color: rgba(255, 255, 255, .7); color: #fff; }
 
@@ -1008,6 +1011,8 @@
 .vswitch__label { min-width: 1.6rem; text-align: center; font-size: .2rem; font-weight: 700; letter-spacing: .12em; }
 .vswitch.is-single .vswitch__arrow { visibility: hidden; }
 /* client-side combat (ui/combatHud.js, research 09 §3.1): waiting panel (battle_waiting_dialog) + teammates' progress, observing pill, ‹ › halves */
+.chud__wait-center { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .16rem; pointer-events: none; z-index: 15; }
+.chud__wait-center > * { pointer-events: auto; }
 .chud__wait { display: flex; justify-content: center; }
 .chud__progress { display: flex; flex-wrap: wrap; justify-content: center; gap: .1rem .18rem; max-width: 9rem; font-size: .15rem; color: var(--text-md); }
 .chud__prog {
@@ -1359,6 +1364,7 @@
   width: calc(var(--fly-x0, .22rem) + var(--fly-left, 0px) + var(--fly-w, 0px));
   background: rgba(9, 11, 12, .92); box-shadow: 0 .06rem .24rem rgba(0, 0, 0, .45); pointer-events: auto;
 }
+.team.has-fly { z-index: 12; }
 .team.has-fly .team__row { z-index: 1; }
 .team__fly-window {
   position: absolute; left: 0; top: 0; bottom: 0; pointer-events: auto;

@@ -475,6 +475,10 @@ button.bpop__harmony:hover { border-style: solid; color: #fff; }
   .gm.has-sp .gm__corner { flex-wrap: wrap-reverse; align-content: flex-start; max-width: calc(2.8rem - .24rem - .1rem); }
 }
 .gm.has-sp .gm__bonds, .gm.has-sp .gm__effects { opacity: 0; pointer-events: none; transition: opacity var(--t-med); }
+.gm.has-sp .gm__hud { z-index: auto; }
+.gm.has-sp .team, .gm.has-sp .gm__corner, .gm.has-sp .gtop, .gm.has-sp .shopbar.is-collapsed { z-index: 22; }
+.gm.has-sp .team.has-fly { z-index: 23; }
+.gm.has-sp .dpanel, .gm.has-sp .bpop, .gm.has-sp .chatwin { z-index: 28; }
 .spov__veil { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8, 10, 10, .58) 0, rgba(8, 10, 10, .8) .5rem, rgba(8, 10, 10, .82)); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); border-left: 1px solid var(--line); }
 .spov__inner { position: absolute; left: .3rem; right: .5rem; top: 1.14rem; bottom: .5rem; display: flex; flex-direction: column; gap: .16rem; animation: screen-in var(--t-slow) var(--ease-out); }
 .spov__head { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }

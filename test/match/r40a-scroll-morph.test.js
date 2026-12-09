@@ -28,7 +28,7 @@ function open() {
   const h = makeMatch({ mode: 'solo', difficulty: 'FUNNY', seed: 8 }).start();
   h.toPrep(1, { band: 'band_dusk' });
   const m = h.m, ps = h.ps('p_0');
-  const art = ps.hand.find((p) => p?.id === SCROLL);
+  const art = ps.itemCards().find((p) => p?.id === SCROLL);
   assert.ok(art, 'Dusk grants the scroll in round 1');
   for (const p of [...ps.board.values()]) if (p?.kind === 'chess') ps.returnCopies(p);
   ps.board.clear();
@@ -66,8 +66,8 @@ test('画卷 copies a worn 变形同构体 into the hand; the extra bond waits u
   assert.equal(tally(ps, ISO), 2, 'the second morph is in the hand');
   assert.equal(tally(ps, m.gd.item(HAMMER).goldenId), 1, 'the copied hammer merged into the hand');
   assert.equal(ps.bonds.victoriaShip.count, 0, 'the pair was split, so the bond is gone until someone wears both');
-  const loose = ps.hand.find((p) => p?.id === ISO);
-  const gold = ps.hand.find((p) => p?.id === m.gd.item(HAMMER).goldenId);
+  const loose = ps.itemCards().find((p) => p?.id === ISO);
+  const gold = ps.itemCards().find((p) => p?.id === m.gd.item(HAMMER).goldenId);
   assert.deepEqual(m.handle('p_0', { t: 'g.equip', itemUid: loose.uid, targetUid: copy.uid }), OK);
   assert.deepEqual(m.handle('p_0', { t: 'g.equip', itemUid: gold.uid, targetUid: copy.uid }), OK);
   const spot = legalTileFor(m, ps, copy.id);

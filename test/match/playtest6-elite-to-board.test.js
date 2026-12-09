@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ERR, PHASE } from '../../shared/constants.js';
 import { checkLoadout } from '../../shared/protocol.js';
-import { DATA, makeMatch, give, giveItem, checkInvariants, chessOfTier, legalTileFor } from './harness.js';
+import { DATA, makeMatch, give, giveItem, fillChessHand, fillItemTemp, checkInvariants, chessOfTier, legalTileFor } from './harness.js';
 import { canPlace, placeClass, tileKey, mergeTile } from '../../server/match/board.js';
 import { makeCtx } from '../../server/match/effectsMeta.js';
 import { attachAudit } from '../../server/match/audit.js';
@@ -114,7 +114,9 @@ test('buy: two deployed copies → the copy that deploys first (col asc, then ro
 });
 
 test('a deployed operator transformed into the third copy (突变细胞) → the first deployed COPY\'s tile, never the carrier\'s (destroyed first)', () => {
-  const { m, ps } = prep({ seed: 43 });
+  // seed 43 offers one melee merge-3 operator; this scenario deploys the carrier AND two copies, so pick a seed with
+  // at least two (`[99d6]` bond bans shrink the tier-1 pool per seed).
+  const { m, ps } = prep({ seed: 40 });
   const [id, other] = meleeTier1(m);
   // the carrier deploys first: under the 0.1.1 WA rule its tile won; the official destroy-then-gain frees it instead
   const carrier = deploy(m, ps, other, 'UP');
@@ -163,9 +165,9 @@ test('equipment: the consumed copies\' items return to the hand, the elite on th
   const [id] = meleeTier1(m);
   const a = deploy(m, ps, id);
   const b = give(m, ps, id);
-  const i1 = giveItem(m, ps, 'chess_item_1_01_e_a');
-  const i2 = giveItem(m, ps, 'chess_item_1_02_e_a');
-  const i3 = giveItem(m, ps, 'chess_item_2_04_e_a');
+  const i1 = giveItem(m, ps, 'chess_item_1_01_e_a', 'temp');
+  const i2 = giveItem(m, ps, 'chess_item_1_02_e_a', 'temp');
+  const i3 = giveItem(m, ps, 'chess_item_2_04_e_a', 'temp');
   assert.deepEqual(m.handle('p_0', { t: 'g.equip', itemUid: i1.uid, targetUid: a.uid }), { ok: true });
   assert.deepEqual(m.handle('p_0', { t: 'g.equip', itemUid: i2.uid, targetUid: a.uid }), { ok: true });
   assert.deepEqual(m.handle('p_0', { t: 'g.equip', itemUid: i3.uid, targetUid: b.uid }), { ok: true });
@@ -175,7 +177,8 @@ test('equipment: the consumed copies\' items return to the hand, the elite on th
   const elite = ps.board.get(tile);
   assert.ok(elite && m.gd.isGolden(elite.id));
   assert.deepEqual(elite.items, [], '"干员晋级后已配发装备会回收至整备区，需要重新配置"');
-  for (const it of [i1, i2, i3]) assert.equal(ps.find(it.uid)?.area, 'hand', `${it.id} is back in the hand`);
+  // `equipHand`: retrieved equipment returns to its own row (temp[0..4]), never to the character hand.
+  for (const it of [i1, i2, i3]) assert.equal(ps.find(it.uid)?.area, 'temp', `${it.id} is back in the equipment row`);
   // and can be equipped again on the deployed elite
   assert.deepEqual(m.handle('p_0', { t: 'g.equip', itemUid: i1.uid, targetUid: elite.uid }), { ok: true });
   checkInvariants(m);
@@ -190,10 +193,10 @@ test('equipment with a full visible bench: all four returned items remain in the
   const ids = ['chess_item_1_01_e_a', 'chess_item_1_02_e_a', 'chess_item_1_05_e_a', 'chess_item_2_04_e_a'];
   const its = ids.map((x) => giveItem(m, ps, x));
   its.forEach((it, i) => assert.deepEqual(m.handle('p_0', { t: 'g.equip', itemUid: it.uid, targetUid: (i < 2 ? a : b).uid }), { ok: true }));
-  const fill = [2, 3].flatMap((t) => chessOfTier(t)).filter((x) => m.pool.has(x));
-  let n = 0;
-  while (ps.hand.some((p) => p == null)) give(m, ps, fill[n++]);
-  while (ps.temp.some((p) => p == null)) give(m, ps, fill[n++], 'temp');
+  // `equipHand`: the hand holds operators and `temp[0..4]` holds equipment, so each row is filled with its own
+  // kind. Anything the hand cannot take queues behind the visible window.
+  fillChessHand(m, ps);
+  fillItemTemp(m, ps);
   const want = mergeTile([a, b].map((p) => ({ key: keyOf(ps, p) }))).key;
   const warns = [];
   const warn = m.log.warn;
@@ -213,7 +216,8 @@ test('equipment with a full visible bench: all four returned items remain in the
 });
 
 test('summons: the copies\' placed summons and stacks are removed; the elite on the board gets its own full stack (伺夜 狼群)', () => {
-  const { m, ps } = prep({ seed: 46 });
+  // 伺夜 must be in this match's pool (`[99d6]` bond bans can exclude it for a given seed).
+  const { m, ps } = prep({ seed: 41 });
   assert.ok(m.pool.has(VIGIL), '伺夜 is in this match\'s pool');
   const a = give(m, ps, VIGIL);
   const at = legalTileFor(m, ps, VIGIL);
@@ -329,9 +333,10 @@ test('after the prep: a SETTLE grant completing a merge puts the elite on the de
   const a = deploy(m, ps, id, 'DOWN');
   const tile = keyOf(ps, a);
   give(m, ps, id);
-  // fill the hand: no room is needed for the elite
-  const fillers = ['chess_item_1_01_e_a', 'chess_item_1_02_e_a', 'chess_item_1_03_e_a', 'chess_item_1_04_e_a', 'chess_item_1_05_e_a', 'chess_item_2_01_e_a', 'chess_item_2_02_e_a', 'chess_item_2_03_e_a', 'chess_item_2_04_e_a'];
-  for (let i = 0; ps.hand.some((x) => x == null); i++) giveItem(m, ps, fillers[i]);
+  // Fill both rows. `equipHand`: equipment occupies `temp[0..4]` and would violate "equipment in the character
+  // hand" if it were pushed into `hand`, so each row is filled with its own kind.
+  fillChessHand(m, ps);
+  fillItemTemp(m, ps);
   h.drive(() => m.phase === PHASE.SETTLE);
   const elite = ps.acquireChess(id, { source: 'test' });
   assert.ok(elite && ps.board.get(tile) === elite, 'SETTLE: the elite took the tile at once');
@@ -431,9 +436,12 @@ test('audit.js passes transformations that complete a merge (突变细胞 ctx.tr
   // carrier / the two copies: 'board' or 'hand'
   const layouts = [['board', 'hand', 'hand'], ['board', 'board', 'hand'], ['board', 'board', 'board'], ['hand', 'board', 'board'], ['hand', 'hand', 'hand']];
   for (const phase of ['PREP', 'SETTLE']) {
+    // Seeds skip 61: it offers a single melee merge-3 operator and this scenario needs two (`[99d6]` bond bans
+    // shrink the tier-1 pool per seed).
+    const SEEDS = [60, 62, 63, 64, 65];
     for (const [i, [carrierAt, ...copiesAt]] of layouts.entries()) {
       const label = `${phase} carrier ${carrierAt}, copies ${copiesAt.join('+')}`;
-      const h = makeMatch({ mode: 'coop', difficulty: 'NORMAL', humans: 1, bots: 1, seed: 60 + i, fake: true }).start();
+      const h = makeMatch({ mode: 'coop', difficulty: 'NORMAL', humans: 1, bots: 1, seed: SEEDS[i], fake: true }).start();
       const m = h.m;
       h.toPrep(1);
       h.setStage('act2autochess_m04');
@@ -480,9 +488,9 @@ test('an elite skips illegal tiles after terrain changes: hand first, then the e
     const b = deploy(m, ps, id, 'DOWN');
     const tiles = [keyOf(ps, a), keyOf(ps, b)];
     if (full) {
-      const fill = [2, 3].flatMap((t) => chessOfTier(t)).filter((x) => m.pool.has(x));
-      for (let i = 0; ps.hand.some((p) => p == null); i++) give(m, ps, fill[i]);
-      for (let i = 0; ps.temp.some((p) => p == null); i++) give(m, ps, fill[ps.hand.length + i], 'temp');
+      // `equipHand`: the hand row holds operators, `temp[0..4]` holds equipment — fill each with its own kind.
+      fillChessHand(m, ps);
+      fillItemTemp(m, ps);
     }
     for (const k of tiles) ps.tileOverrides[k] = 'none';
     ps.invalidateDeployMap();
@@ -504,8 +512,7 @@ test('ERR codes unchanged: a full hand still refuses a purchase that completes n
   const { m, ps } = prep({ seed: 53 });
   const [id, other] = meleeTier1(m);
   deploy(m, ps, id);
-  const fill = chessOfTier(2).filter((x) => m.pool.has(x));
-  for (let i = 0; ps.hand.some((p) => p == null); i++) give(m, ps, fill[i]);
+  fillChessHand(m, ps);
   stock(m, ps, other);
   assert.deepEqual(m.handle('p_0', { t: 'g.buy', slot: 0 }), { error: ERR.HAND_FULL });
   checkInvariants(m);

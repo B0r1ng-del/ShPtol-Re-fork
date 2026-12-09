@@ -10,28 +10,56 @@ export class FxKazdel {
   /** Called with the snapshot at the render clock: reconnects restore warnings, paused clocks hold them. */
   syncKazdel(states, gameTime) {
     this.kazdelGameTime = Number.isFinite(gameTime) ? gameTime : 0;
-    this.kazdelWarnings = cannonStates(states).filter(s => s.warning && s.warning.until > this.kazdelGameTime);
+    const prev = this.kazdelWarnings || [];
+    const next = cannonStates(states).filter(s => s.warning && s.warning.until > this.kazdelGameTime);
+    let dirty = prev.length !== next.length;
+    if (!dirty) {
+      for (let i = 0; i < next.length; i++) {
+        const a = prev[i].warning, b = next[i].warning;
+        if (a.x !== b.x || a.y !== b.y || a.until !== b.until) { dirty = true; break; }
+      }
+    }
+    if (dirty) this._kazdelDirty = true;
+    this.kazdelWarnings = next;
   }
 
   _updateKazdel() {
     const g = this.kazdelGfx;
-    g.clear();
+    if (!this.kazdelWarnings.length) {
+      if (this._kazdelDrawn) {
+        g.clear();
+        this._kazdelDrawn = false;
+        this._kazdelCamVersion = -1;
+        this._kazdelDrawTime = -1;
+      }
+      this._kazdelDirty = false;
+      return;
+    }
     const cam = this.ctx.cam(), bounds = this.ctx.fieldRect?.();
+    if (this._kazdelDrawn && !this._kazdelDirty && this._kazdelCamVersion === cam.version && this._kazdelDrawTime === this.kazdelGameTime) return;
+    g.clear();
+    this._kazdelDrawn = true;
+    this._kazdelDirty = false;
+    this._kazdelCamVersion = cam.version;
+    this._kazdelDrawTime = this.kazdelGameTime;
+    const p = this._p || (this._p = { x: 0, y: 0, s: 0, depth: 0 });
+    const q = this._q || (this._q = { x: 0, y: 0, s: 0, depth: 0 });
     for (const s of this.kazdelWarnings) {
       const remaining = s.warning.until - this.kazdelGameTime;
       const progress = Math.max(0, Math.min(1, 1 - remaining / KAZDEL_CANNON.warningDuration));
       const pulse = .55 + .35 * Math.sin(this.kazdelGameTime * 13);
       for (const [r, c] of cannonTiles(s.warning.x, s.warning.y, bounds)) {
         const z = this._groundZ(c, r) + .015;
-        const poly = [[-.46,-.46],[.46,-.46],[.46,.46],[-.46,.46]].flatMap(([dx,dy]) => {
-          const p = cam.project(c + dx, r + dy, z); return [p.x, p.y];
-        });
-        g.lineStyle(1.5 + progress, 0xff6e62, pulse).beginFill(0xc0374b, .12 + progress * .18).drawPolygon(poly).endFill();
+        cam.project(c - .46, r - .46, z, p); const x0 = p.x, y0 = p.y;
+        cam.project(c + .46, r - .46, z, p); const x1 = p.x, y1 = p.y;
+        cam.project(c + .46, r + .46, z, p); const x2 = p.x, y2 = p.y;
+        cam.project(c - .46, r + .46, z, p); const x3 = p.x, y3 = p.y;
+        g.lineStyle(1.5 + progress, 0xff6e62, pulse).beginFill(0xc0374b, .12 + progress * .18).drawPolygon([x0, y0, x1, y1, x2, y2, x3, y3]).endFill();
         // Cross-hatch every cell so the danger area remains unambiguous without relying on colour.
-        const a = cam.project(c-.36,r-.36,z), b = cam.project(c+.36,r+.36,z);
-        g.lineStyle(1, 0xffab86, pulse * .75).moveTo(a.x,a.y).lineTo(b.x,b.y);
-        const d = cam.project(c-.36,r+.36,z), e = cam.project(c+.36,r-.36,z);
-        g.moveTo(d.x,d.y).lineTo(e.x,e.y);
+        cam.project(c - .36, r - .36, z, p); cam.project(c + .36, r + .36, z, q);
+        g.lineStyle(1, 0xffab86, pulse * .75).moveTo(p.x, p.y).lineTo(q.x, q.y);
+        cam.project(c - .36, r + .36, z, p); cam.project(c + .36, r - .36, z, q);
+        g.moveTo(p.x, p.y).lineTo(q.x, q.y);
       }
     }
   }

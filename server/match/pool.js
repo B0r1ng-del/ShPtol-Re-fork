@@ -21,6 +21,9 @@
 // the promotion reward and random grants pass diyStockEntries (the roll's own tier, DESIGN §30.23). Weighted by its
 // copies like any chess, drawn by that player only.
 
+/** 五个永不进随机池、永远不禁的特殊盟约：调和、协防干员、独行、绝技、投资人 */
+export const NEVER_BAN_BONDS = new Set(['maniShip', 'emptyShip', 'soloShip', 'suntShip', 'investShip']);
+
 /**
  * Per-match disabled bond set D and banned chess.
  * @param {import('./gamedata.js').GameData} gd
@@ -28,33 +31,25 @@
  * @param {{ seats?: number }} [ctx]
  * @returns {{ drawn: string[], staticOff: string[], banned: string[], extraBanned?: string[], choice?: { groups: string[][], picked: number|null } }}
  */
-export function drawDisabledBonds(gd, rng, { seats = 12 } = {}) {
+export function drawDisabledBonds(gd, rng, { seats: _seats = 12 } = {}) {
   const table = gd.bans(gd.difficulty);
-  // 可用核心 / 可用附加：`gd.bondIds` 已经按启用的内容包过滤过（filterRecords 会把未启用包贡献的
-  // 记录删掉），所以直接数它就是本局的可用主盟约数 —— 8 / 9 / 10 / 13 都会自动对上，不用写死任何一个。
-  const staticOff = [...gd.modeInactiveBonds].filter((b) => gd.bond(b)).sort();
+  const staticOff = [...gd.modeInactiveBonds].filter((b) => gd.bond(b) && !NEVER_BAN_BONDS.has(b)).sort();
+  // 入门协议（TRAINING）或 Mod 关闭盟约禁用（noBondBan）时不做随机禁用
+  if (gd.mods?.noBondBan || gd.difficulty === 'TRAINING' || (table.core === 0 && table.addon === 0)) {
+    const { banned, extraBanned } = bannedChessDetailed(gd, [], staticOff, 0);
+    return { drawn: [], staticOff, banned, extraBanned };
+  }
   const eligible = gd.bondIds.filter((b) => {
+    if (NEVER_BAN_BONDS.has(b)) return false;
     const bond = gd.bond(b);
     return bond && Number(bond.weight) > 0 && !gd.modeInactiveBonds.has(b);
   });
   const core = eligible.filter((b) => gd.bond(b).isCore);
   const addon = eligible.filter((b) => !gd.bond(b).isCore);
-  const nAddon = table.addon;
-  const nExtra = table.extraChess || 0;
-  const coreKeep = table.coreKeep || 0;
-  const nCore = coreKeep > 0
-    ? Math.max(0, core.length - Math.min(coreKeep, core.length))
-    : Math.max(0, Math.min(seats < 12 && table.coreUnder12 > 0 ? table.coreUnder12 : table.core, core.length));
-  if (gd.regulationBondDraw) {
-    const half = Math.floor(core.length / 2);
-    const shuffled = sample(core, core.length, rng);
-    const choice = gd.isSolo ? { groups: [shuffled.slice(0, half), shuffled.slice(half, half * 2)], picked: null } : null;
-    const coreOff = choice ? [] : shuffled.slice(0, nCore);
-    const drawn = [...coreOff, ...sample(addon, nAddon, rng)].sort();
-    return { drawn, staticOff, banned: bannedChessForBonds(gd, drawn, staticOff), ...(choice ? { choice } : {}) };
-  }
+  const nCore = Math.max(0, Math.min(table.core > 0 ? table.core : 5, core.length));
+  const nAddon = Math.max(0, Math.min(table.addon > 0 ? table.addon : 5, addon.length));
   const drawn = [...sample(core, nCore, rng), ...sample(addon, nAddon, rng)].sort();
-  const { banned, extraBanned } = bannedChessDetailed(gd, drawn, staticOff, nExtra);
+  const { banned, extraBanned } = bannedChessDetailed(gd, drawn, staticOff, 0);
   return { drawn, staticOff, banned, extraBanned };
 }
 
@@ -64,7 +59,7 @@ export function bannedChessForBonds(gd, drawn, staticOff) {
 }
 
 function bannedChessDetailed(gd, drawn, staticOff, nExtra = 0) {
-  const off = new Set([...drawn, ...staticOff]);
+  const off = new Set([...drawn, ...staticOff].filter((b) => !NEVER_BAN_BONDS.has(b)));
   const banned = [];
   /** @type {Map<string, string[]>} the chess each surviving core bond still covers (for `extraChess`) */
   const bySurvivingCore = new Map();
@@ -77,7 +72,8 @@ function bannedChessDetailed(gd, drawn, staticOff, nExtra = 0) {
       if (!bySurvivingCore.has(b)) bySurvivingCore.set(b, []);
       bySurvivingCore.get(b).push(id);
     }
-    const gone = bonds.every((b) => off.has(b)) || (cores.length > 0 && coreAlive.length === 0);
+    // 核心优先：有核心盟约的干员仅当所有核心均被禁时出局；纯附加干员仅当所有附加盟约均被禁时出局
+    const gone = cores.length > 0 ? coreAlive.length === 0 : bonds.every((b) => off.has(b));
     if (gone) banned.push(id);
   }
   const extraBanned = [];

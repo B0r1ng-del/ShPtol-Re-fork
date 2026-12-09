@@ -154,12 +154,16 @@ test('already displayed equipment stays buyable after stock runs out; release re
   assert.equal(m.itemPool.held(PACK), 5, 'selling returns equipment to the hand');
   assert.equal(m.itemPool.debtOf(PACK), 3);
   const returned = [...b.hand, ...b.temp].find((p) => p && p.kind === 'item' && !m.gd.isGolden(p.id) && m.gd.baseIdOf(p.id) === PACK);
-  const tempAt = b.temp.findIndex((p) => p == null);
-  assert.ok(tempAt >= 0);
-  const handAt = b.hand.indexOf(returned);
-  assert.ok(handAt >= 0);
-  b.hand[handAt] = null;
-  b._putTemp(tempAt, returned);
+  // `equipHand`: the returned item rides the top-5 equipment row, so move it out of that row into the
+  // overflow queue (a temp wipe only reaches pieces queued behind the visible window).
+  const rowAt = b.temp.findIndex((p, i) => i < m.gd.tempSize && p && p.uid === returned.uid);
+  if (rowAt >= 0) b.temp[rowAt] = null;
+  else {
+    const handAt = b.hand.indexOf(returned);
+    assert.ok(handAt >= 0);
+    b.hand[handAt] = null;
+  }
+  b._putTemp(Math.max(m.gd.tempSize, b.temp.length), returned);
   b.resolveTemp();
   assert.equal(m.itemPool.debtOf(PACK), 2, 'a temp wipe repays one copy and leaves the rest of the debt');
   assert.equal(m.itemPool.held(PACK), 4);

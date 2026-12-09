@@ -1,0 +1,818 @@
+/* 原版局内动态 UI 及动画系统还原（图 1–19）统一样式表
+ * 配合 public/index.html ?v=20261206dynui 加载 */
+
+/* ---- 1. 中心提示、广播条、顶栏扣血钩子与不可跳过结局板（BattlePromptHost + settle） ---- */
+.dynamic-ui-host {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 64;
+  contain: layout style;
+}
+
+.native-prompt-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 65;
+  contain: layout style;
+}
+
+.native-prompt-layer.is-ending {
+  z-index: 92;
+  pointer-events: auto;
+  user-select: none;
+  background: rgba(6, 9, 12, 0.86);
+}
+
+.native-prompt-stage {
+  z-index: 65;
+}
+
+.native-prompt-stage--ending {
+  z-index: 92;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.settle--ending,
+.native-ending-board {
+  position: fixed;
+  inset: 0;
+  z-index: 92;
+  display: grid;
+  place-items: center;
+  background: rgba(6, 9, 12, 0.86);
+  pointer-events: auto;
+  user-select: none;
+}
+
+.native-boss-player-slot {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.native-boss-player-slot.is-self {
+  box-shadow: inset 0 0 0 2px #17f9b7;
+}
+
+.native-boss-portrait {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.native-broadcast-host {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  pointer-events: none;
+  contain: layout style;
+}
+
+.native-broadcast-strip,
+.native-broadcast-stage {
+  pointer-events: none;
+}
+
+.native-hud-lose-hp {
+  position: fixed;
+  inset: 0;
+  z-index: 63;
+  pointer-events: none;
+}
+
+.native-life-lost-host {
+  position: fixed;
+  left: 50%;
+  top: 56%;
+  transform: translate(-50%, -50%);
+  z-index: 66;
+  pointer-events: none;
+}
+
+.native-life-lost,
+.native-life-lost-stage {
+  position: relative;
+  pointer-events: none;
+}
+
+/* ---- 2. 队友信息横幅扩展（PlayerDetailBanner，保留 game.css .team__fly 基础布局） ---- */
+.team__fly-row--banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 0.63fr) minmax(0, 1fr) var(--fly-square, 0.86rem);
+  align-items: center;
+  column-gap: 0.1rem;
+  height: var(--fly-row-h, 0.8rem);
+  min-height: 0.8rem;
+  background-image: var(--fly-row-art);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
+.team__fly-row--banner .team__fly-cell {
+  background: rgba(47, 47, 47, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+}
+
+.team__fly-row--banner.is-self {
+  background-color: rgba(16, 36, 32, 0.32);
+  border-radius: 4px;
+}
+
+.team__fly-row--banner.is-dead {
+  opacity: 0.62;
+  filter: grayscale(0.55);
+}
+
+.team__fly-band {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--fly-square, 0.86rem);
+  height: var(--fly-square, 0.86rem);
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+  background: rgba(10, 15, 20, 0.72);
+  color: #e6f2f6;
+  flex: none;
+}
+
+.team__fly-band.is-clickable {
+  cursor: pointer;
+  pointer-events: auto;
+  transition: border-color 140ms ease, transform 140ms ease, background 140ms ease;
+}
+
+.team__fly-band.is-clickable:hover {
+  border-color: rgba(23, 249, 183, 0.75);
+  background: rgba(18, 30, 36, 0.92);
+  transform: translateY(-1px);
+}
+
+.team__fly-band__zoom {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 0.16rem;
+  height: 0.16rem;
+  display: grid;
+  place-items: center;
+  border-radius: 2px;
+  background: rgba(6, 10, 14, 0.85);
+  color: #17f9b7;
+  pointer-events: none;
+}
+
+.team__fly-band__zoom .icon {
+  width: 0.11rem;
+  height: 0.11rem;
+}
+
+.team__fly-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.04rem;
+  min-width: 0.74rem;
+  flex: none;
+}
+
+.team__fly-meta.is-dead {
+  opacity: 0.72;
+}
+
+.team__fly-shop {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.04rem;
+  padding: 0.02rem 0.07rem;
+  border-radius: 3px;
+  background: rgba(12, 18, 24, 0.78);
+  border: 1px solid rgba(164, 214, 232, 0.25);
+}
+
+.team__fly-shop-icon {
+  width: 0.22rem;
+  height: 0.22rem;
+  object-fit: contain;
+  display: block;
+}
+
+.team__fly-shop-lv {
+  font-size: calc(0.12 * var(--t));
+  font-weight: 700;
+  color: #d8f4ff;
+  line-height: 1;
+}
+
+.team__fly-streak {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.02rem 0.08rem;
+  border-radius: 3px;
+  background-color: rgba(44, 30, 10, 0.84);
+  background-image: var(--combo-bg);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  border: 1px solid rgba(255, 206, 108, 0.45);
+  color: #ffe39a;
+  font-size: calc(0.12 * var(--t));
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.team__fly-deadtag {
+  display: inline-block;
+  padding: 0.02rem 0.06rem;
+  border-radius: 3px;
+  background: rgba(112, 24, 24, 0.78);
+  border: 1px solid rgba(255, 118, 118, 0.42);
+  color: #ffc7c7;
+  font-size: calc(0.11 * var(--t));
+  font-weight: 700;
+}
+
+.team__fly-bandpop {
+  position: fixed;
+  z-index: 78;
+  width: 3.4rem;
+  max-width: 90vw;
+  padding: 0.14rem 0.16rem;
+  border-radius: 6px;
+  background: rgba(11, 16, 22, 0.96);
+  border: 1px solid rgba(23, 249, 183, 0.48);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  color: #ecf3f5;
+  pointer-events: auto;
+}
+
+.team__fly-bandpop__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.1rem;
+  margin-bottom: 0.08rem;
+  padding-bottom: 0.08rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.team__fly-bandpop__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.02rem;
+  min-width: 0;
+}
+
+.team__fly-bandpop__titles b {
+  font-size: calc(0.16 * var(--t));
+  color: #fff;
+}
+
+.team__fly-bandpop__kicker {
+  font-size: calc(0.1 * var(--t));
+  letter-spacing: 0.06em;
+  color: #17f9b7;
+  font-weight: 700;
+}
+
+.team__fly-bandpop__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 0.28rem;
+  height: 0.28rem;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #d6e3e8;
+  cursor: pointer;
+}
+
+.team__fly-bandpop__close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.team__fly-bandpop__desc {
+  margin: 0;
+  font-size: calc(0.13 * var(--t));
+  line-height: 1.5;
+  color: #cfe0e6;
+}
+
+/* ---- 3. 左侧玩家头像连胜徽章与系统气泡（AvatarStatusOverlay） ---- */
+.team__native-streak {
+  position: absolute;
+  top: -0.06rem;
+  right: -0.06rem;
+  width: 34px;
+  height: 34px;
+  z-index: 4;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.team__native-streak.is-lv2 {
+  width: 40px;
+  height: 40px;
+}
+
+.team__sysbubble {
+  position: absolute;
+  left: calc(100% + 0.08rem);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 8;
+  pointer-events: none;
+}
+
+.team__sysbubble-stage {
+  position: relative;
+  pointer-events: none;
+}
+
+.team__sysbubble--fallback {
+  padding: 0.05rem 0.1rem;
+  border-radius: 4px;
+  background: rgba(10, 15, 21, 0.94);
+  border: 1px solid rgba(23, 249, 183, 0.45);
+  color: #eef5f7;
+  font-size: calc(0.12 * var(--t));
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+.native-bubble__shop-icon {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.native-bubble__char-avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 3px;
+}
+
+/* ---- 4. 右下部署费用原版计数板（NativeCostPanel） ---- */
+.gm .dpbox.dpbox--native,
+.dpbox.dpbox--native {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+  min-width: 152px;
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.native-cost__viewport {
+  position: relative;
+  overflow: visible;
+  flex: none;
+}
+
+.native-cost__stage {
+  position: relative;
+  transform-origin: 0 0;
+}
+
+.native-cost__deduct-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 3;
+}
+
+.native-cost__deduct-num {
+  position: absolute;
+  right: 16px;
+  top: 6px;
+  font-size: 20px;
+  font-weight: 800;
+  color: #ff6b57;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.88);
+  white-space: nowrap;
+}
+
+.native-cost__particles {
+  position: absolute;
+  right: 26px;
+  top: 24px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 212, 122, 0.9) 0%, rgba(255, 118, 87, 0.35) 60%, transparent 100%);
+  pointer-events: none;
+}
+
+/* ---- 5. 干员点击菱形菜单动画舞台（nativeSelection） ---- */
+.native-selection__anim {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* ---- 6. 右下拖拽出售 5 态卡片（ShopSellZone + shopBar） ---- */
+.funds.is-sell-active {
+  position: relative;
+}
+
+.funds.is-sell-active > :not(.shop-sell-zone) {
+  opacity: 0.08;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.shop-sell-zone {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.shop-sell-zone.is-confirm,
+.shop-sell-zone.is-cancel {
+  pointer-events: none;
+}
+
+.shop-sell-zone__stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 175px;
+  min-height: 195px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+
+.shop-sell-zone__card {
+  cursor: copy;
+  transition: filter 140ms ease, transform 140ms ease;
+}
+
+.shop-sell-zone.is-hover .shop-sell-zone__card {
+  filter: brightness(1.14) drop-shadow(0 0 12px rgba(255, 200, 92, 0.65));
+}
+
+.shop-sell-zone__fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.06rem;
+  padding: 0.12rem;
+  border-radius: 6px;
+  background: linear-gradient(160deg, rgba(64, 24, 20, 0.94), rgba(28, 12, 12, 0.96));
+  border: 2px dashed rgba(255, 168, 96, 0.72);
+  color: #fff3df;
+  text-align: center;
+  font-size: calc(0.15 * var(--t));
+}
+
+.shop-sell-zone.is-hover .shop-sell-zone__fallback {
+  background: linear-gradient(160deg, rgba(108, 36, 20, 0.96), rgba(44, 16, 12, 0.98));
+  border-color: #ffd36a;
+  box-shadow: 0 0 20px rgba(255, 196, 76, 0.45);
+}
+
+.shop-sell-zone__equip-price {
+  position: absolute;
+  top: 0.08rem;
+  right: 0.12rem;
+  padding: 0.02rem 0.08rem;
+  border-radius: 4px;
+  background: rgba(14, 18, 22, 0.9);
+  border: 1px solid rgba(255, 212, 92, 0.65);
+  color: #ffd86f;
+  font-size: calc(0.16 * var(--t));
+  font-weight: 800;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* ---- 7. 机变阶段浮层：背景动画层、右侧收起/展开按钮、顶部折叠条、预选光晕与 317ms 防误触 ---- */
+.gm.has-spdraft:not(.has-sp-collapsed) .gtop__left,
+.gm.has-spdraft:not(.has-sp-collapsed) .gtop__center,
+.gm.has-spdraft:not(.has-sp-collapsed) .gtop__right .gtop__tools,
+.gm.has-spdraft:not(.has-sp-collapsed) .gtop__right .readywrap {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.spov__bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: transparent;
+}
+
+.spov__inner {
+  position: relative;
+  z-index: 2;
+}
+
+.spov.is-collapsed {
+  pointer-events: none;
+  background: transparent;
+}
+
+.spov.is-collapsed .spov__bg,
+.spov.is-collapsed .spov__veil,
+.spov.is-collapsed .spov__inner {
+  pointer-events: none;
+}
+
+.spov.is-collapsed .spov__bg,
+.spov.is-collapsed .spov__veil {
+  opacity: 0;
+}
+
+.spov__collapse {
+  position: absolute;
+  right: clamp(28px, 3.2vw, 64px);
+  top: 52%;
+  transform: translateY(-50%);
+  z-index: 26;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(64px, 4.2vw, 80px);
+  height: clamp(64px, 4.2vw, 80px);
+  padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
+  border-radius: 2px;
+  background: rgba(10, 16, 20, 0.42);
+  color: #eef3f5;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.spov__collapse:hover {
+  background: rgba(24, 34, 42, 0.72);
+  border-color: rgba(23, 249, 183, 0.78);
+}
+
+.spov__collapse-face {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.spov__collapse-face--show {
+  display: none;
+}
+
+.spov__collapse.is-collapsed .spov__collapse-face--close {
+  display: none;
+}
+
+.spov__collapse.is-collapsed .spov__collapse-face--show {
+  display: inline-flex;
+}
+
+.spov__collapse-art {
+  width: 0.24rem;
+  height: 0.24rem;
+  object-fit: contain;
+  display: block;
+}
+
+.spov__collapse-label {
+  font-size: calc(0.12 * var(--t));
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+}
+
+.spov__hidden-bar {
+  position: absolute;
+  top: 1.32rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 0.14rem;
+  padding: 0.09rem 0.18rem;
+  border-radius: 6px;
+  background: rgba(12, 16, 20, 0.94);
+  border: 1px solid rgba(23, 249, 183, 0.42);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.58);
+  color: #eef5f7;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.spov__hidden-bar.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.spov:not(.spov--personal) .spov__hidden-bar .countdown {
+  display: none;
+}
+
+.spov__hidden-title {
+  font-size: calc(0.15 * var(--t));
+  font-weight: 800;
+  color: #fff;
+}
+
+/* T7 (Fig 10): official fx_gain_money keyframes (1.167s sweep + coin_num flash) */
+@keyframes fx-gain-money-flash {
+  0% { filter: brightness(1); }
+  5.7% { filter: brightness(1.45) drop-shadow(0 0 8px rgba(255, 235, 182, .85)); }
+  77.1% { filter: brightness(1.12) drop-shadow(0 0 4px rgba(255, 210, 110, .45)); }
+  100% { filter: brightness(1); }
+}
+.funds.is-gain .funds__num,
+.funds.is-gain .native-shop-funds {
+  animation: fx-gain-money-flash 1167ms linear 1;
+}
+
+.spov__hidden-status {
+  font-size: calc(0.13 * var(--t));
+  color: #17f9b7;
+}
+
+.spov__hidden-btn {
+  padding: 0.05rem 0.12rem;
+  border: 1px solid rgba(23, 249, 183, 0.72);
+  border-radius: 4px;
+  background: rgba(23, 249, 183, 0.16);
+  color: #e6fff6;
+  font-size: calc(0.13 * var(--t));
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.spov__hidden-btn:hover {
+  background: rgba(23, 249, 183, 0.28);
+}
+
+.spcard__glow {
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.45), rgba(23, 249, 183, 0.12) 65%, transparent 100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.spcard.is-arm-locked {
+  cursor: default;
+}
+
+/* ---- 8. 商店可晋升卡牌扫光/金框/粒子（state_fx_triple · loop_triple 2.5s 周期） ---- */
+.scard__triple-fx {
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+.scard__triple-sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    url('/assets/ui/native-autochess/img_uifx_sweep_02_1469824494316040104.png') center / 100% 100% no-repeat,
+    url('/assets/ui/native-autochess/img_uifx_sweep_03_-7563465477004416764.png') center / 100% 100% no-repeat;
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: triple-sweep 2.5s linear infinite;
+}
+
+.scard__triple-outline {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: url('/assets/ui/shopCard/frame_outline.png') center / 100% 100% no-repeat;
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: triple-outline 2.5s ease-in-out infinite;
+}
+
+.scard__triple-sparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.scard__triple-sparks i {
+  position: absolute;
+  bottom: 12px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff3be 0%, #ffc94d 65%, transparent 100%);
+  box-shadow: 0 0 6px rgba(255, 206, 86, 0.85);
+  opacity: 0;
+  animation: triple-spark 2.5s ease-out infinite;
+}
+
+.scard__triple-sparks i:nth-child(1) { left: 16%; animation-delay: 0.1s; }
+.scard__triple-sparks i:nth-child(2) { left: 32%; animation-delay: 0.6s; }
+.scard__triple-sparks i:nth-child(3) { left: 48%; animation-delay: 1.05s; }
+.scard__triple-sparks i:nth-child(4) { left: 64%; animation-delay: 0.35s; }
+.scard__triple-sparks i:nth-child(5) { left: 78%; animation-delay: 1.45s; }
+.scard__triple-sparks i:nth-child(6) { left: 88%; animation-delay: 1.85s; }
+
+@keyframes triple-sweep {
+  0% { opacity: 0; transform: translateY(-42%); }
+  13% { opacity: 0.55; transform: translateY(-20%); }
+  47% { opacity: 0.55; transform: translateY(25%); }
+  80% { opacity: 0.25; transform: translateY(68%); }
+  100% { opacity: 0; transform: translateY(90%); }
+}
+
+@keyframes triple-outline {
+  0% { opacity: 0.2; }
+  14% { opacity: 0.85; }
+  75% { opacity: 0.72; }
+  100% { opacity: 0.2; }
+}
+
+@keyframes triple-spark {
+  0% { opacity: 0; transform: translateY(0) scale(0.7); }
+  22% { opacity: 0.95; transform: translateY(-18px) scale(1); }
+  85% { opacity: 0.45; transform: translateY(-68px) scale(0.65); }
+  100% { opacity: 0; transform: translateY(-86px) scale(0.4); }
+}
+
+/* ---- 9. 回合开始与开局目标原生裁切/圆盘自转动画 ---- */
+.native-round-book-mask {
+  overflow: hidden;
+}
+
+.native-goal-round-tile {
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.native-goal-ring-cw {
+  animation: goal-ring-spin 12s linear infinite;
+}
+
+.native-goal-ring-ccw {
+  animation: goal-ring-spin 16s linear infinite reverse;
+}
+
+@keyframes goal-ring-spin {
+  from { rotate: 0deg; }
+  to { rotate: 360deg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .team__fly-band.is-clickable,
+  .shop-sell-zone__card,
+  .funds.is-sell-active > :not(.shop-sell-zone),
+  .spov__collapse {
+    transition: none;
+  }
+  .scard__triple-sweep,
+  .scard__triple-outline,
+  .scard__triple-sparks i,
+  .native-goal-ring-cw,
+  .native-goal-ring-ccw {
+    animation: none;
+  }
+  .scard__triple-outline {
+    opacity: 0.78;
+  }
+}

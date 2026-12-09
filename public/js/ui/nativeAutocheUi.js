@@ -5,8 +5,9 @@ import {t} from '../../../shared/i18n.js';
 import {PHASE} from '../../../shared/constants.js';
 import {NativeNumber} from './nativeNumber.js';
 import {NativeHudFrame} from './nativeHudFrame.js';
-import {nativeAnimatedNode,nativeClipDuration} from './nativeUiAnimation.js';
-import {playNativeVehicleMotion} from './nativeVehicleMotion.js';
+import {nativeAnimatedNode,nativeClipDuration,quatToCss3d} from './nativeUiAnimation.js';
+import {playNativeVehicleMotion,playNativeClipSequence} from './nativeVehicleMotion.js';
+import {getLogicalViewport,subscribeViewportScale,toLogicalRect} from './viewportScale.js';
 
 let manifest=null,pending=null;
 let clips=null,clipPending=null;
@@ -25,20 +26,20 @@ export function preloadNativeDifficultyUi(){
  if(!difficultyPending)difficultyPending=fetchNativeUiDocument('difficulty-layouts').then(m=>(difficultyManifest=m)).catch(()=>preloadNativeAutocheUi()).catch(error=>{difficultyPending=null;throw error;});
  return difficultyPending;
 }
-function loadNativeClips(scope='full'){
+export function loadNativeClips(scope='full'){
  if(scope==='difficulty'){
   if(!difficultyClipPending)difficultyClipPending=fetchNativeUiDocument('difficulty-animations').then(v=>(difficultyClips=v)).catch(()=>loadNativeClips()).catch(error=>{difficultyClipPending=null;throw error;});
   return difficultyClipPending;
  }
  if(!clipPending)clipPending=fetchNativeUiDocument('animations').then(v=>(clips=v)).catch(error=>{clipPending=null;throw error;});return clipPending;
 }
-function useNativeClips(scope='full'){const[value,set]=useState(scope==='difficulty'?difficultyClips:clips);useEffect(()=>{let alive=true;loadNativeClips(scope).then(v=>{if(alive)set(v);}).catch(()=>{});return()=>{alive=false;};},[scope]);return value;}
-function useNativeUi(scope='full'){const[m,set]=useState(scope==='difficulty'?difficultyManifest:manifest);useEffect(()=>{let alive=true;(scope==='difficulty'?preloadNativeDifficultyUi():preloadNativeAutocheUi()).then(v=>{if(alive)set(v);}).catch(()=>{});return()=>{alive=false;};},[scope]);return m;}
-const viewportListeners=new Set();let viewportFrame=0;
-const readNativeViewport=()=>({width:globalThis.innerWidth||1280,height:globalThis.innerHeight||720,touch:!!globalThis.matchMedia?.('(any-pointer: coarse)').matches});
+export function useNativeClips(scope='full'){const[value,set]=useState(scope==='difficulty'?difficultyClips:clips);useEffect(()=>{let alive=true;loadNativeClips(scope).then(v=>{if(alive)set(v);}).catch(()=>{});return()=>{alive=false;};},[scope]);return value;}
+export function useNativeUi(scope='full'){const[m,set]=useState(scope==='difficulty'?difficultyManifest:manifest);useEffect(()=>{let alive=true;(scope==='difficulty'?preloadNativeDifficultyUi():preloadNativeAutocheUi()).then(v=>{if(alive)set(v);}).catch(()=>{});return()=>{alive=false;};},[scope]);return m;}
+const viewportListeners=new Set();let viewportFrame=0,offViewportScale=null;
+const readNativeViewport=()=>{const vp=getLogicalViewport();return{width:vp.width||1280,height:vp.height||720,touch:!!globalThis.matchMedia?.('(any-pointer: coarse)').matches};};
 const notifyNativeViewport=()=>{if(viewportFrame)return;viewportFrame=requestAnimationFrame(()=>{viewportFrame=0;const next=readNativeViewport();for(const listener of viewportListeners)listener(next);});};
-function useNativeViewport(){const[v,set]=useState(readNativeViewport);useEffect(()=>{if(!viewportListeners.size)globalThis.addEventListener?.('resize',notifyNativeViewport);viewportListeners.add(set);set(readNativeViewport());return()=>{viewportListeners.delete(set);if(!viewportListeners.size){globalThis.removeEventListener?.('resize',notifyNativeViewport);cancelAnimationFrame(viewportFrame);viewportFrame=0;}};},[]);return {...v,portrait:v.touch&&v.width<v.height&&v.width<=820};}
-function useNativeScale(){const v=useNativeViewport();return Math.min(v.width/1280,v.height/720);}
+export function useNativeViewport(){const[v,set]=useState(readNativeViewport);useEffect(()=>{if(!viewportListeners.size){globalThis.addEventListener?.('resize',notifyNativeViewport);offViewportScale=subscribeViewportScale(notifyNativeViewport);}viewportListeners.add(set);set(readNativeViewport());return()=>{viewportListeners.delete(set);if(!viewportListeners.size){globalThis.removeEventListener?.('resize',notifyNativeViewport);offViewportScale?.();offViewportScale=null;cancelAnimationFrame(viewportFrame);viewportFrame=0;}};},[]);return {...v,portrait:v.touch&&v.width<v.height&&v.width<=820};}
+export function useNativeScale(){const v=useNativeViewport();return Math.min(v.width/1280,v.height/720);}
 const outcomeTransform=scale=>`translate(-50%,-50%) scale(var(--outcome-scale, ${scale}))`;
 function useNativeAnimation(key,clipName=null,loop=false,scope='full'){
  const[state,set]=useState({key,clips:scope==='difficulty'?difficultyClips:clips,time:0});
@@ -51,7 +52,7 @@ function useNativeAnimation(key,clipName=null,loop=false,scope='full'){
  },[key,clipName,loop,scope]);return state.key===key?state:{clips:scope==='difficulty'?difficultyClips:clips,time:0};
 }
 export function nativeFind(node,suffix){if(!node)return null;if(node.path.endsWith(suffix))return node;for(const c of node.children||[]){const found=nativeFind(c,suffix);if(found)return found;}return null;}
-const rgba=c=>c?`rgba(${Math.round(c.r*255)},${Math.round(c.g*255)},${Math.round(c.b*255)},${c.a})`:undefined;
+export const rgba=c=>c?`rgba(${Math.round(c.r*255)},${Math.round(c.g*255)},${Math.round(c.b*255)},${c.a})`:undefined;
 
 export function useNativeEntryStyle(layoutName,suffix,clipName){
  const m=useNativeUi(),scale=useNativeScale(),motion=useNativeAnimation('entry:'+layoutName+suffix,clipName);
@@ -73,15 +74,15 @@ export function NativeRoomMain({class:cls,children}){
   const fit=()=>{
    if(el.classList.contains('room-body--solo'))return;
    const count=Number(gallery.dataset.seats)||4,cols=count<=8?count:Math.ceil(count/2),rows=count<=8?1:2;
-   const box=gallery.getBoundingClientRect(),gap=8;
+   const box=toLogicalRect(gallery),gap=8;if(!box)return;
    const availableW=Math.max(0,box.width-(cols-1)*gap),availableH=Math.max(0,box.height-(rows-1)*12);
    const width=count===20?availableW/cols:Math.min(count<=4?260:230,availableW/cols,availableH/rows*.52);
    const height=count===20?availableH/rows:Math.min(availableH/rows,width/0.52);
    gallery.style.setProperty('--seat-width',Math.max(96,width)+'px');
    gallery.style.setProperty('--seat-height',Math.max(170,height)+'px');
   };
-  const resize=new ResizeObserver(fit),mutation=new MutationObserver(fit);resize.observe(gallery);mutation.observe(gallery,{attributes:true,attributeFilter:['data-seats']});fit();
-  return()=>{resize.disconnect();mutation.disconnect();};
+  const resize=new ResizeObserver(fit),mutation=new MutationObserver(fit),offVp=subscribeViewportScale(fit);resize.observe(gallery);mutation.observe(gallery,{attributes:true,attributeFilter:['data-seats']});fit();
+  return()=>{resize.disconnect();mutation.disconnect();offVp();};
  },[]);
  return h('div',{ref:host,class:cls,style},children);
 }
@@ -102,7 +103,7 @@ export function NativeRoomSkin({empty=false,ready=false}){
 export function nativeRectStyle(rect){
  if(!rect)return {display:'none'};
  const a=rect.m_AnchorMin,b=rect.m_AnchorMax,p=rect.m_Pivot,d=rect.m_SizeDelta,v=rect.m_AnchoredPosition,s=rect.m_LocalScale,q=rect.m_LocalRotation;
- return {position:'absolute',left:`calc(${a.x*100}% + ${v.x-p.x*d.x}px)`,top:`calc(${(1-b.y)*100}% + ${-v.y-(1-p.y)*d.y}px)`,width:`calc(${(b.x-a.x)*100}% + ${d.x}px)`,height:`calc(${(b.y-a.y)*100}% + ${d.y}px)`,transformOrigin:`${p.x*100}% ${(1-p.y)*100}%`,transform:`rotate(${-2*Math.atan2(q.z,q.w)*180/Math.PI}deg) scale(${s.x},${s.y})`};
+ return {position:'absolute',left:`calc(${a.x*100}% + ${v.x-p.x*d.x}px)`,top:`calc(${(1-b.y)*100}% + ${-v.y-(1-p.y)*d.y}px)`,width:`calc(${(b.x-a.x)*100}% + ${d.x}px)`,height:`calc(${(b.y-a.y)*100}% + ${d.y}px)`,transformOrigin:`${p.x*100}% ${(1-p.y)*100}%`,transform:`${quatToCss3d(q).css} scale(${s.x},${s.y})`};
 }
 /**
  * 官方素材第二批（用户 2026-12-03：「shopPanel 对应收起卡升级卡刷新冻结这类，shopCard 对应能购买的
@@ -193,7 +194,7 @@ const ALT_ART = {
  * @param {{url?:string,size?:number[],border?:number[]}|null|undefined} sp
  * @returns {object|null}
  */
-function altArtSprite(sp){
+export function altArtSprite(sp){
   const url=sp?.url;if(typeof url!=='string'||!url)return sp||null;
   const file=url.slice(url.lastIndexOf('/')+1).replace(/\.png$/i,'');
   // sprites 的 key 就是带 hash 的文件名去掉扩展名，直接查表。
@@ -204,12 +205,16 @@ function altArtSprite(sp){
 export function NativeNode({node:original,m,bind=()=>null,root=false,animations}){
  if(!original)return null;
  const node=nativeAnimatedNode(original,animations);
- const o=bind(node)||{};if(o.show===false||o.show!==true&&!node.active)return null;
+ const o=bind(node)||{};
+ const dormant=!node.active&&o.show!==true;
+ if(o.show===false||(dormant&&!o.keepInDom))return null;
  const st=root?{position:'relative',width:'100%',height:'100%'}:nativeRectStyle(node.rect);
+ if(dormant)st.visibility='hidden';
  if(node.alpha!=null)st.opacity=node.alpha;if(node.mask)st.overflow='hidden';
+ if(node.interactable===false||o.pointerEvents==='none')st.pointerEvents='none';
  const image=node.image,sp=image&&altArtSprite(m.sprites[image.key]);
  let visual=null;
- if(sp&&node.maskGraphic!==false&&!o.hideImage){const color=image.color,material=image.material;const imgStyle={position:'absolute',inset:0,opacity:color?.a??1,pointerEvents:'none'};
+ if(sp&&node.maskGraphic!==false&&!o.hideImage){const color=image.color,material=image.material;const imgStyle={position:'absolute',inset:0,opacity:o.imageOpacity??color?.a??1,pointerEvents:'none'};
   if(material?.imageControl){
    // [ASSUMED] The source UI-FX vertexR/G control dissolve and B carries intensity; matched against source curves
    // and the stable reference frames. Reverse second-dissolve uses scalar coverage rather than the native noise.
@@ -217,12 +222,13 @@ export function NativeNode({node:original,m,bind=()=>null,root=false,animations}
    if(intensity>1)imgStyle.filter=`brightness(${intensity})`;
   }
   if(material?.dst===1)st.mixBlendMode='plus-lighter';
+  else if(material?.additive||material?.name==='m_add'||material?.name==='sources_glow')st.mixBlendMode='screen';
   // This postprocess material carries literal animated RGB. Dissolve shaders use those channels as control data.
   if(material?.name==='color_mosaic'&&color&&original.image?.color){const base=original.image.color.r;if(base>0)imgStyle.filter=`brightness(${Math.max(0,color.r/base)})`;}
-  if(image.type===3){const f=Math.max(0,Math.min(1,image.fill??1)),o=image.fillOrigin||0;
-   if(image.fillMethod===0)imgStyle.clipPath=o?`inset(0 0 0 ${(1-f)*100}%)`:`inset(0 ${(1-f)*100}% 0 0)`;
-   else if(image.fillMethod===1)imgStyle.clipPath=o?`inset(0 0 ${(1-f)*100}% 0)`:`inset(${(1-f)*100}% 0 0 0)`;
-   else if(image.fillMethod===4){const start=[180,90,0,270][o]||0,span=f*360;imgStyle.maskImage=`conic-gradient(from ${image.fillClockwise===false?start-span:start}deg,#000 0deg ${span}deg,transparent ${span}deg)`;}
+  if(image.type===3){const f=Math.max(0,Math.min(1,o.fill??image.fill??1)),origin=image.fillOrigin||0;
+   if(image.fillMethod===0)imgStyle.clipPath=origin?`inset(0 0 0 ${(1-f)*100}%)`:`inset(0 ${(1-f)*100}% 0 0)`;
+   else if(image.fillMethod===1)imgStyle.clipPath=origin?`inset(0 0 ${(1-f)*100}% 0)`:`inset(${(1-f)*100}% 0 0 0)`;
+   else if(image.fillMethod===4){const start=[180,90,0,270][origin]||0,span=f*360;imgStyle.maskImage=`conic-gradient(from ${image.fillClockwise===false?start-span:start}deg,#000 0deg ${span}deg,transparent ${span}deg)`;}
   }
   const url=image.palette?.[o.palette]||image.url||sp.url;
   if((image.type===1||image.type===2)&&sp.border.some(Boolean)){
@@ -248,7 +254,7 @@ export function NativeNode({node:original,m,bind=()=>null,root=false,animations}
  return h(Tag,{ref:o.ref,class:'native-ui-node '+(o.class||''),style:st,'data-native-path':node.path,'data-testid':o.testid,onClick:o.onClick,type:o.onClick?'button':undefined,'aria-label':o.label,role:o.role,'aria-selected':o.selected==null?undefined:String(o.selected),disabled:o.disabled},visual,o.content??text,...(o.content===undefined?node.children.map(c=>h(NativeNode,{key:c.path,node:c,m,bind,animations})):[]));
 }
 
-const liveNativeText=(n,text)=>({text:String(text),...(n.rect?.m_SizeDelta.x===0?{style:{width:'max-content',translate:`${-100*n.rect.m_Pivot.x}% 0`}}:{})});
+export const liveNativeText=(n,text)=>({text:String(text),...(n.rect?.m_SizeDelta.x===0?{style:{width:'max-content',translate:`${-100*n.rect.m_Pivot.x}% 0`}}:{})});
 
 /** Personal report slots stay in the original outer-client RectTransforms; portrait uses the vertical flow. */
 export function NativePersonalResult({stage,win,rounds}){
@@ -519,12 +525,17 @@ export function NativeDifficultyCard({children,selected=false,name,info,icon}){
 }
 
 /** Original card texture/decorations beneath the live portrait and labels. */
-export function NativeShopCardBackground({item=false}){
+export function NativeShopCardBackground({item=false,promotable=false}){
  const m=useNativeUi(),host=useRef(null),[scale,setScale]=useState(1);
  useLayoutEffect(()=>{const el=host.current;if(!el)return;const update=()=>setScale(el.clientHeight/175);const observer=new ResizeObserver(update);observer.observe(el);update();return()=>observer.disconnect();},[]);
  const source=m&&nativeFind(m.layouts.autochess_shop_card_item,item?'/group_equip':'/group_char');
  const bind=n=>n===source||item&&n.name==='root_name'?null:{show:['bg','bg_deco','repeat_line',...(item?['icon']:[])].includes(n.name)};
- return h('span',{ref:host,class:'scard__native-background','aria-hidden':true},source?h('span',{style:{position:'absolute',left:0,top:0,width:'158px',height:'175px',transform:`scale(${scale})`,transformOrigin:'0 0'}},h(NativeNode,{node:source,m,bind,root:true})):null);
+ return h('span',{ref:host,class:'scard__native-background','aria-hidden':true},
+  source?h('span',{style:{position:'absolute',left:0,top:0,width:'158px',height:'175px',transform:`scale(${scale})`,transformOrigin:'0 0'}},h(NativeNode,{node:source,m,bind,root:true})):null,
+  promotable&&!item?h('span',{class:'scard__triple-fx',style:{position:'absolute',left:0,top:0,width:'158px',height:'175px',transform:`scale(${scale})`,transformOrigin:'0 0',zIndex:5,pointerEvents:'none'}},
+   h('span',{class:'scard__triple-sweep'}),
+   h('span',{class:'scard__triple-outline'}),
+   h('span',{class:'scard__triple-sparks'},h('i'),h('i'),h('i'),h('i'),h('i'),h('i'))):null);
 }
 
 // The authored bg/LEVEL share a frame across shop states; CSS exposes the small LEVEL only while folded.
@@ -603,10 +614,28 @@ export function NativeShopUpgrade({level,max=false,armed=false,reason=null}){
  * a hand-painted CSS plate and an inline-SVG pixel face, which was the imitation.
  * The original's own btn_continue / btn_end art carries the button faces; the labels go into their text_desc. */
 export function NativeDownedPlate({watch='',leave='',dead='',onWatch,onLeave}){
- const m=useNativeUi();
- if(!m)return null;
- const root=m.layouts.self_dead_dialog;
- if(!root)return null;
+ const m=useNativeUi(),animClips=useNativeClips(),stageRef=useRef(null),motionRef=useRef(null),closingRef=useRef(false);
+ const root=m?m.layouts.self_dead_dialog:null;
+ useEffect(()=>{
+  closingRef.current=false;
+  const el=stageRef.current,showClip=animClips?.battle_lose_you_out_show;
+  if(!el||!root||!showClip)return undefined;
+  const reduced=!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const ctrl=playNativeClipSequence(el,root,[{clip:showClip,delay:0,iterations:1,fill:'forwards',root:root.path}],root.path,{reduced});
+  motionRef.current=ctrl;
+  return()=>{ctrl.destroy();if(motionRef.current===ctrl)motionRef.current=null;};
+ },[root,animClips]);
+ if(!m||!root)return null;
+ const closeWith=cb=>{
+  if(!cb||closingRef.current)return;
+  const el=stageRef.current,hideClip=animClips?.battle_lose_you_out_hide;
+  const reduced=!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if(!el||!hideClip||reduced){cb();return;}
+  closingRef.current=true;
+  motionRef.current?.destroy();
+  const ctrl=playNativeClipSequence(el,root,[{clip:hideClip,delay:0,iterations:1,fill:'forwards',root:root.path}],root.path,{reduced:false,onComplete:()=>{closingRef.current=false;cb();}});
+  motionRef.current=ctrl;
+ };
  const bind=n=>{
   // icon_2 is a spare icon the original fades in; icon_1_mask + icon_text are the live pair.
   if(n.name==='icon_2')return {show:false};
@@ -621,8 +650,8 @@ export function NativeDownedPlate({watch='',leave='',dead='',onWatch,onLeave}){
   // group_main/text_desc：46px 红字，原版运行时才填「协议已失效」（美术里没有写死文字）。
   if(n.name==='text_desc')return {text:dead||''};
   // 命中区在 btn_* 自己身上：hotspot 在 prefab 里是 0×0 的占位，隐藏它、把点击挂到父节点才点得到。
-  if(n.name==='btn_continue')return {onClick:onWatch,role:'button',label:watch||undefined,class:'ndp-btn'};
-  if(n.name==='btn_end')return {onClick:onLeave,role:'button',label:leave||undefined,class:'ndp-btn'};
+  if(n.name==='btn_continue')return {onClick:()=>closeWith(onWatch),role:'button',label:watch||undefined,class:'ndp-btn'};
+  if(n.name==='btn_end')return {onClick:()=>closeWith(onLeave),role:'button',label:leave||undefined,class:'ndp-btn'};
   return null;
  };
  // Every child of this prefab is anchored to the centre of a 1280x720 stage, so pin that canvas explicitly —
@@ -632,7 +661,7 @@ export function NativeDownedPlate({watch='',leave='',dead='',onWatch,onLeave}){
  const scale=useNativeScale();
  return h('div',{class:'native-downed','data-testid':'downed-plate',
   style:{position:'fixed',inset:0,display:'block',overflow:'hidden',background:'rgba(3, 5, 4, .62)'}},
-  h('div',{class:'native-downed__stage',
+  h('div',{ref:stageRef,class:'native-downed__stage',
    style:{position:'absolute',left:'50%',top:'50%',width:'1280px',height:'720px',transform:'translate(-50%, -50%) scale(' + scale + ')',transformOrigin:'50% 50%'}},
    h(NativeNode,{node:root,m,bind,root:true})));
 }
@@ -644,8 +673,8 @@ export function NativeBattleWaiting({title='',subtitle=''}){
  if(!root)return null;
  const animations=motion.clips?.battle_waiting_loop_anim?[{clip:motion.clips.battle_waiting_loop_anim,time:motion.time,root:root.path}]:undefined;
  const bind=n=>{
-  if(n.name==='text_continue')return{text:title};
-  if(n.name==='text_waiting')return{text:subtitle};
+  if(n.name==='text_continue')return{text:title,style:{justifyContent:'flex-start'}};
+  if(n.name==='text_waiting')return{text:subtitle,style:{justifyContent:'flex-start'}};
   return null;
  };
  const scale=useNativeScale(),W=584,H=284,BOX_H=140;
@@ -719,7 +748,7 @@ export function NativeBottomTipsBg(){
  const m=useNativeUi(),root=m?.layouts?.panel_bottom_tips,bkg=root&&nativeFind(root,'/bkg'),sp=bkg?.image&&altArtSprite(m?.sprites?.[bkg.image.key]);
  if(!sp)return null;
  const[l,b,r,top]=sp.border||[26,0,30,0];
- return h('span',{class:'shopbar__remain-native','aria-hidden':'true',style:{position:'absolute',inset:0,pointerEvents:'none',zIndex:0,borderStyle:'solid',borderColor:'transparent',borderWidth:`${top}px ${r}px ${b}px ${l}px`,borderImageSource:`url("${sp.url}")`,borderImageSlice:`${top} ${r} ${b} ${l} fill`,borderImageRepeat:'stretch',boxSizing:'border-box'}});
+ return h('span',{class:'shopbar__remain-native','aria-hidden':'true',style:{position:'absolute',inset:0,pointerEvents:'none',zIndex:0,borderStyle:'solid',borderColor:'transparent',borderWidth:`${top}px ${r}px ${b}px ${l}px`,borderImageSource:`url("${sp.url}")`,borderImageSlice:`${top} ${r} ${b} ${l} fill`,borderImageRepeat:'stretch',boxSizing:'border-box',filter:'brightness(0)',opacity:.78}});
 }
 /** 商店干员卡盟约条目 (autochess_shop_bond_item): 154×18 布局契约（22×22 图标 + 14px 名称）。 */
 export function NativeShopBondItem({icon,name,off=false}){
@@ -734,6 +763,7 @@ export function NativeShopBondItem({icon,name,off=false}){
   h(NativeNode,{node:root,m,bind,root:true}));
 }
 export function NativePrepReady({ready=false,multi=false,label=null}){
+ void multi;
  const m=useNativeUi(),scale=useNativeScale(),source=m&&nativeFind(m.layouts.panel_prep_ready,ready?'/btn_ready/group_cancel':'/btn_ready/group_ready');
  if(!source)return null;
  const text=label??(ready?t('取消准备'):t('准备就绪'));
@@ -744,8 +774,9 @@ export function NativePrepReady({ready=false,multi=false,label=null}){
   // group_cancel ships alpha=0 (the original cross-fades it in), so showing it without lifting opacity renders nothing.
   if(n===source)return{show:true,style:{opacity:1}};
   if(n.name==='pc_key_holder')return{show:false};
-  if(n.name==='frame')return{show:false};
-  if(n.name==='bg'&&n.path.includes('/panel_btn/'))return{style:{borderImage:'none',borderWidth:0,background:ready?'#9f9f9f':'#19bd99',boxShadow:'none'}};
+  // T2 (Fig 1): hide static frame/add overlay and avoid 23px 9-slice crosshair seam on 48x49 ready_bg
+  if(n.name==='frame'||n.name==='add')return{show:false};
+  if(n.name==='bg')return{style:{borderImageSlice:'18 fill',borderImageWidth:'18px'}};
   // The shared refs duplicate the two live states behind the button; they are never shown at the same time.
   if(n.name==='single_ref'||n.name==='multi_ref')return{show:false};
   // text_title ships sizeDelta.x = 0 (BestFit, centred by the pivot); without a width the box collapses to the
@@ -783,10 +814,10 @@ export function NativePrepReady({ready=false,multi=false,label=null}){
 }
 export function NativeShopFunds({value}){
  const host=useRef(null),[scale,setScale]=useState(1),text=String(value);
- useLayoutEffect(()=>{const el=host.current;if(!el)return;const update=()=>setScale(el.clientWidth/58);const observer=new ResizeObserver(update);observer.observe(el);update();return()=>observer.disconnect();},[]);
+ useLayoutEffect(()=>{const el=host.current;if(!el)return;const update=()=>{const next=Math.min(el.clientWidth/58,el.clientHeight/28);if(next>0)setScale(next);};const observer=new ResizeObserver(update);observer.observe(el);update();return()=>observer.disconnect();},[]);
  return h('span',{ref:host,class:'native-shop-funds'},
   h('span',{class:'native-shop-funds__text','aria-hidden':true},text),
-  h('span',{style:{position:'absolute',inset:0,width:'58px',height:'28px',transform:`scale(${scale})`,transformOrigin:'0 0'}},h(NativeNumber,{parts:[text],width:58,height:28,size:Math.max(10,Math.min(28,78/text.length)),color:'#f8c62b'})));
+  h('span',{style:{position:'absolute',left:'50%',top:'50%',width:'58px',height:'28px',transform:`translate(-50%,-50%) scale(${scale})`,transformOrigin:'50% 50%'}},h(NativeNumber,{parts:[text],width:58,height:28,size:Math.max(10,Math.min(28,78/text.length)),color:'#f8c62b'})));
 }
 
 export function NativeShopPrice({value,poor=false,tone='gold',class:cls='',title}){
@@ -1164,4 +1195,80 @@ export function NativeOperatorTabs({active,onChange}){
   return null;
  };
  return h('nav',{ref:host,class:'operator-detail__tabs native-operator-tabs',role:'tablist','aria-label':t('详情'),style:{height:tabHeight*scale+'px'}},h('div',{style:{position:'absolute',left:0,top:0,width:'735px',height:tabHeight+'px',transform:`scale(${scale})`,transformOrigin:'0 0'}},h(NativeNode,{node:source,m,bind,root:true})));
+}
+
+/**
+ * Mount any native prefab layout (or sub-path) and play one or more Unity AnimationClips via WAAPI.
+ * Falls back cleanly when reduced-motion is enabled without skipping caller completion callbacks.
+ */
+export function NativeClipStage({
+ layoutName,
+ subPath=null,
+ steps=[],
+ bind=null,
+ clipRoot=null,
+ stageWidth=1280,
+ stageHeight=720,
+ scale:scaleProp=null,
+ inline=false,
+ className='',
+ stageClassName='',
+ style=null,
+ stageStyle=null,
+ playKey=null,
+ testId=null,
+ guardMarginMs=120,
+ dataAttrs=null,
+ onEvent=null,
+ onComplete=null,
+ children=null,
+}){
+ const m=useNativeUi(),animClips=useNativeClips(),vp=useNativeViewport(),stageRef=useRef(null),motionRef=useRef(null);
+ const cbRef=useRef({onEvent,onComplete});
+ cbRef.current={onEvent,onComplete};
+ const rawLayout=m?.layouts?.[layoutName]||null;
+ const source=rawLayout?(subPath?nativeFind(rawLayout,subPath):rawLayout):null;
+ const stepsRef=useRef(steps);
+ stepsRef.current=steps;
+
+ useLayoutEffect(()=>{
+  const el=stageRef.current;
+  if(!source){
+   if(m&&animClips&&cbRef.current.onComplete){const id=setTimeout(()=>cbRef.current.onComplete?.(),0);return()=>clearTimeout(id);}
+   return undefined;
+  }
+  if(!el||!animClips)return undefined;
+  const rawSteps=typeof stepsRef.current==='function'?stepsRef.current(animClips,source):stepsRef.current;
+  const resolved=(Array.isArray(rawSteps)?rawSteps:[]).map(s=>!s?null:({
+   ...s,
+   clip:typeof s.clip==='string'?animClips[s.clip]:s.clip,
+  })).filter(s=>s&&s.clip);
+  if(!resolved.length){
+   if(cbRef.current.onComplete){const id=setTimeout(()=>cbRef.current.onComplete?.(),0);return()=>clearTimeout(id);}
+   return undefined;
+  }
+  const reduced=!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const defaultRoot=clipRoot||source.path;
+  const ctrl=playNativeClipSequence(el,source,resolved,defaultRoot,{
+   reduced,
+   guardMarginMs,
+   onEvent:ev=>cbRef.current.onEvent?.(ev),
+   onComplete:()=>cbRef.current.onComplete?.(),
+  });
+  motionRef.current=ctrl;
+  return()=>{ctrl.destroy();if(motionRef.current===ctrl)motionRef.current=null;};
+ },[m,source,animClips,clipRoot,guardMarginMs,playKey]);
+
+ const needsClips=typeof steps==='function'||(Array.isArray(steps)&&steps.length>0);
+ if(!m||!source||(needsClips&&!animClips))return null;
+ const scale=scaleProp??Math.min(vp.width/stageWidth,vp.height/stageHeight);
+ const stageBox=inline
+  ?{position:'relative',width:stageWidth+'px',height:stageHeight+'px',transform:scale!==1?`scale(${scale})`:undefined,transformOrigin:'0 0',...stageStyle}
+  :{position:'absolute',left:'50%',top:'50%',width:stageWidth+'px',height:stageHeight+'px',transform:`translate(-50%,-50%) scale(${scale})`,transformOrigin:'50% 50%',...stageStyle};
+ const outerStyle=inline
+  ?{position:'relative',width:stageWidth*scale+'px',height:stageHeight*scale+'px',...style}
+  :{position:'fixed',inset:0,pointerEvents:'none',overflow:'hidden',...style};
+ return h('div',{class:('native-clip-host '+className).trim(),'data-testid':testId||undefined,...dataAttrs,style:outerStyle},
+  h('div',{ref:stageRef,class:('native-clip-stage '+stageClassName).trim(),style:stageBox},
+   h(NativeNode,{node:source,m,bind:bind||(()=>null),root:true}),children));
 }

@@ -2648,6 +2648,8 @@ const FA_P = { x: 0, y: 0, s: 0, depth: 0 };
 const FA_C = { x: 0, y: 0, s: 0, depth: 0 };
 const LG_P = { x: 0, y: 0, s: 0, depth: 0 };
 const HUD_P = { x: 0, y: 0, s: 0, depth: 0 };
+const TUR_C = { x: 0, y: 0, s: 0, depth: 0 };
+const TUR_T = { x: 0, y: 0, s: 0, depth: 0 };
 const ICON_TMP = [];
 
 /**
@@ -2779,6 +2781,13 @@ export class DeviceView {
     this.hpBg = bar(P, this.hud, COLORS.hpBack, 0.85);
     this.hpFill = bar(P, this.hud, this.turret ? COLORS.hpAlly : 0xe0b877);
     this.camVersion = -1;
+    this._headDrawn = false;
+    this._crateDrawn = false;
+    this._lastTurretK = null;
+    this._lastFire = 0;
+    this._lastX = this.x;
+    this._lastY = this.y;
+    this._lastZ = this.z;
   }
   sync(s) {
     if (!s) return;
@@ -2799,7 +2808,7 @@ export class DeviceView {
   setSkill() {}
   setFacing() {}
   die() { if (!this.alive) return; this.alive = false; this.dying = 0.45; this.ctx.fx?.crateBreak?.(this.x, this.y, this.z, this.turret ? 0x6c777d : null); }
-  revive() { this.alive = true; this.dying = 0; this.remove = false; }
+  revive() { this.alive = true; this.dying = 0; this.remove = false; this._headDrawn = false; this._crateDrawn = false; this._lastTurretK = null; this._lastFire = 0; }
   update(dt, cam, t) {
     const shake = this.shake > 0 ? Math.sin(t * 80) * this.shake * 0.05 : 0;
     this.shake = Math.max(0, (this.shake || 0) - dt);
@@ -2817,13 +2826,32 @@ export class DeviceView {
         this.box.mesh.zIndex = zKey;
       }
     }
-    const redraw = !this.box || this.turret || cam.version !== this.camVersion || shake || this.dying > 0 || this._lastShake;
+    let turretDirty = false;
+    if (this.turret && height > 0.05) {
+      let d = this.aimTo - this.aim;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      const prevAim = this.aim, prevFire = this.fire;
+      if (Math.abs(d) > 1e-4) this.aim += d * Math.min(1, dt * 10);
+      else this.aim = this.aimTo;
+      if (this.fire > 0) this.fire = Math.max(0, this.fire - dt * 5);
+      turretDirty = !this._headDrawn || this.aim !== prevAim || this.fire !== prevFire || this.fire !== this._lastFire || this._lastTurretK !== k;
+    } else if (this.turret && this._headDrawn) {
+      turretDirty = true;
+    }
+    const posDirty = this._lastX !== this.x || this._lastY !== this.y || this._lastZ !== this.z;
+    const redraw = (!this.box && !this._crateDrawn) || turretDirty || posDirty || cam.version !== this.camVersion || shake || this.dying > 0 || this._lastShake;
     if (redraw) {
       this.camVersion = cam.version;
       this._lastShake = !!shake;
+      this._crateDrawn = !this.box;
+      this._headDrawn = !!(this.turret && height > 0.05);
+      this._lastTurretK = k;
+      this._lastFire = this.fire;
+      this._lastX = this.x; this._lastY = this.y; this._lastZ = this.z;
       g.clear();
       if (!this.box) drawCrate(g, cam, this.x + shake, this.y, this.z, size, height, 1);
-      if (this.turret && height > 0.05) this._drawHead(g, cam, dt, height, k);
+      if (this.turret && height > 0.05) this._drawHead(g, cam, height, k);
     }
     g.zIndex = zKey + 0.001;
     g.alpha = k;
@@ -2839,18 +2867,13 @@ export class DeviceView {
     this.screen.top = p.y;
   }
   /** Turret head: a squat dome with a barrel aimed at the last target; muzzle flash on attack. */
-  _drawHead(g, cam, dt, height, k) {
-    let d = this.aimTo - this.aim;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    this.aim += d * Math.min(1, dt * 10);
-    this.fire = Math.max(0, this.fire - dt * 5);
+  _drawHead(g, cam, height, k) {
     const z = this.z + height;
-    const c = cam.project(this.x, this.y, z + 0.08);
+    const c = cam.project(this.x, this.y, z + 0.08, TUR_C);
     const s = c.s;
     const ex = Math.cos(this.aim), ey = Math.sin(this.aim);
     const recoil = this.fire * 0.06;
-    const tip = cam.project(this.x + ex * (0.42 - recoil), this.y + ey * (0.42 - recoil), z + 0.12);
+    const tip = cam.project(this.x + ex * (0.42 - recoil), this.y + ey * (0.42 - recoil), z + 0.12, TUR_T);
     g.lineStyle(0);
     g.beginFill(0x1c2124, 0.95 * k); g.drawEllipse(c.x, c.y, s * 0.2, s * 0.13); g.endFill();
     g.lineStyle(Math.max(2, s * 0.07), 0x39444a, k);

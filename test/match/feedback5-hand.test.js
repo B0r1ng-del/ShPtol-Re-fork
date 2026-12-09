@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ERR } from '../../shared/constants.js';
-import { DATA, makeMatch, give, giveItem, checkInvariants, chessOfTier, legalTileFor } from './harness.js';
+import { DATA, makeMatch, give, giveItem, fillChessHand, fillItemTemp, checkInvariants, chessOfTier, legalTileFor } from './harness.js';
 
 /** Plain equipment (no equip / merge side effects), all different: hand fillers that never merge with each other. */
 const PLAIN = Object.values(DATA.items)
@@ -31,11 +31,14 @@ function prep(seed) {
   return { h, m: h.m, ps };
 }
 
-/** Fill every free hand slot with plain equipment (skipping `skip` ids). */
+/**
+ * Fill every free regular hand slot.
+ *
+ * `equipHand`: the regular hand row holds operators only — equipment has its own 5-slot row — so filler that has to
+ * occupy the HAND must be chess. Equipment filler goes to `fillItemTemp` instead.
+ */
 function fillHand(ps, skip = []) {
-  const ids = PLAIN.filter((id) => !skip.includes(id));
-  let k = 0;
-  while (ps.hand.some((x) => x == null)) giveItem(ps.m, ps, ids[k++]);
+  fillChessHand(ps.m, ps, { skip });
 }
 
 const mergeable = (m) => chessOfTier(1, (c) => c.position === 'MELEE').find((id) => m.pool.has(id) && m.gd.mergeCount(id) === 3);
@@ -45,9 +48,12 @@ test('a full hand refuses a purchase / pick that would complete a merge (chess, 
   const id = mergeable(m);
   give(m, ps, id, 'hand', 0);
   give(m, ps, id, 'hand', 1);
+  // `equipHand`: the twin rides the equipment row and the merge completes there, so the purchase is refused only
+  // when that row is full — the character hand being full is not enough any more.
   const twin = PLAIN[0];
-  giveItem(m, ps, twin, 'hand', 2);
+  giveItem(m, ps, twin, 'temp');
   fillHand(ps, [twin]);
+  fillItemTemp(m, ps, { skip: [twin] });
   assert.ok(ps.completesChessMerge(id) && ps.completesItemMerge(twin));
   ps.shop.slots[0] = { kind: 'chess', id, basePrice: m.gd.chessPrice(id), frozen: false, sold: false };
   const itemSlot = ps.shop.slots.findIndex((s, i) => i > 0 && s && s.kind === 'item');
@@ -61,11 +67,12 @@ test('a full hand refuses a purchase / pick that would complete a merge (chess, 
   assert.equal(m.pool.left(id), left, 'no copy taken');
   assert.ok(!ps.shop.slots[0].sold && !ps.shop.slots[itemSlot].sold);
   assert.equal(ps.countCopies(m.gd.baseIdOf(id)), 2, 'no merge');
-  // a free slot (an item destroyed) lets the purchase through: it completes the merge, the elite goes to the hand
-  assert.deepEqual(m.handle('p_0', { t: 'g.destroy', uid: ps.hand[9].uid }), { ok: true });
+  // A free regular slot lets the purchase through: it completes the merge and the elite takes the hand slot.
+  // `equipHand`: the hand holds operators only, so freeing it means selling an operator (equipment is destroyed).
+  assert.deepEqual(m.handle('p_0', { t: 'g.sell', uid: ps.hand[9].uid }), { ok: true });
   assert.deepEqual(m.handle('p_0', { t: 'g.buy', slot: 0 }), { ok: true });
   assert.ok(ps.hand.some((p) => p && p.id === m.gd.goldenIdOf(id)), 'the elite in the hand');
-  assert.equal(ps.hand.filter(Boolean).length, 8, '10 − the destroyed item − 2 copies + the elite');
+  assert.equal(ps.hand.filter(Boolean).length, 8, '10 − the sold operator − 2 copies + the elite');
   checkInvariants(m);
   m.dispose();
 });
@@ -75,8 +82,8 @@ test('selling / destroying from a full hand pulls the temp pieces in, rightmost 
   const sold = give(m, ps, chessOfTier(2).find((x) => m.pool.has(x)), 'hand', 4);
   fillHand(ps);
   const ids = chessOfTier(3).filter((x) => m.pool.has(x));
-  const first = give(m, ps, ids[0], 'temp', 4); // the first overflow takes the rightmost temp slot (stow → freeSlot)
-  const second = give(m, ps, ids[1], 'temp', 3);
+  const first = give(m, ps, ids[0], 'temp'); // the first overflow takes the rightmost temp slot (stow → freeSlot)
+  const second = give(m, ps, ids[1], 'temp');
   assert.ok(ps.temp.includes(first) && ps.temp.includes(second), 'a full hand: both wait in temp');
   assert.equal(ps.privateView().canReady, false);
   checkInvariants(m);
@@ -86,9 +93,11 @@ test('selling / destroying from a full hand pulls the temp pieces in, rightmost 
   assert.equal(ps._tempDue.has(first.uid), false, 'no longer due at the prep deadline');
   assert.equal(ps.privateView().canReady, false, 'one left in temp');
   checkInvariants(m);
-  const item = ps.hand[7];
-  assert.equal(item.kind, 'item');
-  assert.deepEqual(m.handle('p_0', { t: 'g.destroy', uid: item.uid }), { ok: true });
+  // `equipHand`: destroying an equipment card frees a slot of its own row, so a hand slot is freed by selling an
+  // operator — that is what pulls the last queued piece in.
+  const card = ps.hand[7];
+  assert.equal(card.kind, 'chess');
+  assert.deepEqual(m.handle('p_0', { t: 'g.sell', uid: card.uid }), { ok: true });
   assert.equal(ps.hand[7], second);
   assert.ok(ps.tempEmpty);
   assert.equal(ps.privateView().canReady, true);
@@ -102,15 +111,17 @@ test('deploying a card from a full hand, or equipping an item from it, pulls a t
   const id = chessOfTier(1, (c) => c.position === 'MELEE' && !m.gd.placeableTokens(c.chessId).length).find((x) => m.pool.has(x));
   const card = give(m, ps, id, 'hand', 9);
   fillHand(ps);
-  const t1 = give(m, ps, chessOfTier(2).find((x) => m.pool.has(x)), 'temp', 4);
-  const t2 = giveItem(m, ps, PLAIN[PLAIN.length - 1], 'temp', 3);
+  const t1 = give(m, ps, chessOfTier(2).find((x) => m.pool.has(x)), 'temp');
+  const t2 = giveItem(m, ps, PLAIN[PLAIN.length - 1], 'temp');
   const [r, c] = legalTileFor(m, ps, id);
   assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: card.uid, to: { area: 'board', row: r, col: c } }), { ok: true });
   assert.equal(ps.hand[9], t1, 'the deployed card\'s slot took the temp piece');
   checkInvariants(m);
-  const it = ps.hand[0];
+  // `equipHand`: equipment lives on its own row, so equipping frees a slot of THAT row — the hand slot is freed by
+  // moving the operator out instead (done above), and the equipment row's own queue stays where it is.
+  const it = ps.temp.find((p) => p && p.kind === 'item');
   assert.deepEqual(m.handle('p_0', { t: 'g.equip', itemUid: it.uid, targetUid: card.uid }), { ok: true });
-  assert.equal(ps.hand[0], t2, 'the equipped item\'s slot took the temp piece');
+  assert.ok(it && ps.find(it.uid)?.area === 'equipped', 'the item rides the operator');
   assert.ok(ps.tempEmpty);
   checkInvariants(m);
   m.dispose();
@@ -123,8 +134,8 @@ test('a gain that merges two hand copies: the elite takes one freed slot, the ot
   give(m, ps, id, 'hand', 1);
   fillHand(ps);
   const ids = chessOfTier(3).filter((x) => m.pool.has(x));
-  const t1 = give(m, ps, ids[0], 'temp', 4);
-  const t2 = give(m, ps, ids[1], 'temp', 3);
+  const t1 = give(m, ps, ids[0], 'temp');
+  const t2 = give(m, ps, ids[1], 'temp');
   const elite = ps.acquireChess(id, { source: 'grant' });
   assert.ok(elite && m.gd.isGolden(elite.id));
   assert.equal(ps.hand[1], elite, 'the elite: the hand\'s next free slot (right → left)');
@@ -142,7 +153,7 @@ test('selling a deployed summoner removes its summon stack from the hand: that s
   const stackAt = ps.hand.findIndex((p) => p && p.kind === 'token' && p.ownerUid === op.uid);
   assert.ok(stackAt >= 0, 'its summon stack joined the hand');
   fillHand(ps);
-  const t = give(m, ps, chessOfTier(2).find((x) => m.pool.has(x)), 'temp', 4);
+  const t = give(m, ps, chessOfTier(2).find((x) => m.pool.has(x)), 'temp');
   assert.deepEqual(m.handle('p_0', { t: 'g.sell', uid: op.uid }), { ok: true });
   assert.equal(ps.hand[stackAt], t, 'the stack\'s slot took the temp piece');
   assert.ok(ps.tempEmpty);

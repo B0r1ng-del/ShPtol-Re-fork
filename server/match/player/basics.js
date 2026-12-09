@@ -39,10 +39,11 @@ export class PlayerBasics {
     return Math.max(1, cap, this.deployCapMin);
   }
   get deployCount() { let n = 0; for (const p of this.board.values()) if (p.kind === 'chess') n++; return n; }
-  get equipHand() { return this.gd.config.version?.rules?.equipHand === true; }
+  // T1: the 5-slot equipment row is uniform across every version (temp.test.js asserts it for all three:
+  // 'all three versions place purchased/acquired items in top-5 temp[0..4]'), so an undeclared ruleset is ON.
+  get equipHand() { return this.gd.config.version?.rules?.equipHand !== false; }
   get tempEmpty() { return this.temp.every((x, i) => (this.equipHand && i < TEMP_SIZE) || x == null); }
-  // Official Regulation screenshots (2026-11-27): Ready accepts overflow after client confirmation.
-  get tempBlocksReady() { return !this.tempEmpty && this.gd.config.version?.family !== 'regulation'; }
+  get tempBlocksReady() { return !this.tempEmpty; }
 
   /**
    * Index of the prep whose deadline resolves a temp piece (compare with `prepsEnded`): recorded when the piece entered

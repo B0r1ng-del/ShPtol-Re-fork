@@ -1300,7 +1300,8 @@ describe('multi-device & browser compatibility (static)', () => {
   test('index.html: landscape viewport without page zoom, notch-aware, devices.css last, boot diagnostics', () => {
     const vp = index.match(/<meta name="viewport" content="([^"]+)"/)?.[1] || '';
     for (const k of ['width=device-width', 'initial-scale=1', 'maximum-scale=1', 'user-scalable=no', 'viewport-fit=cover']) assert.ok(vp.includes(k), `viewport has ${k}`);
-    const sheets = [...index.matchAll(/<link rel="stylesheet" href="(\/css\/[^"]+)"/g)].map((x) => x[1]);
+    // the hrefs carry cache-busting query strings (?v=…); compare the paths
+    const sheets = [...index.matchAll(/<link rel="stylesheet" href="(\/css\/[^"?]+)/g)].map((x) => x[1]);
     assert.equal(sheets[sheets.length - 1], '/css/devices.css', 'devices.css is the last stylesheet');
     assert.match(index, /<script nomodule src="\/js\/bootLegacy\.js">/, 'a browser without ES modules gets the external fallback');
     const boot = readFileSync(path.join(PUBLIC, 'js/boot.js'), 'utf8');

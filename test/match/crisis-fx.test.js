@@ -572,7 +572,11 @@ test('J6 装备配额 — 基础装备 1 份、进阶 2 份，共用上限', () 
     const ps = [...m.players.values()][0];
     h.drive(() => m.phase === 'PREP', { ready: false });
     const raw = m.gd.raw;
-    const ids = Object.keys(raw.items).filter((k) => raw.items[k] && raw.items[k].itemType === 'EQUIP');
+    // Consume-on-equip built-ins leave play the moment they are equipped, so they cannot stand in for a piece the
+    // quota test counts — the fixture needs six plain items that stay on the carrier.
+    const ids = Object.keys(raw.items).filter((k) => raw.items[k]
+      && raw.items[k].itemType === 'EQUIP'
+      && !String(raw.items[k].kind || '').startsWith('consume'));
     if (fx) m.gd.crisisFx = fx;
     for (let i = 0; i < 6; i++) ps.acquireItem(ids[i]);
     ps.acquireChess(Object.keys(raw.chess)[0]);
@@ -593,10 +597,12 @@ test('J6 装备配额 — 基础装备 1 份、进阶 2 份，共用上限', () 
   assert.equal(base.cost, 0, '无合约不计数');
   // ★ 夹具的 6 件是 _a/_b 交替：_a 计 1 份、_b 计 2 份 ⇒ 序列 1,2,1,2,1,2，累计 1,3,4,6,7,9。
   //   品质判定必须问 gamedata（piece 上没有 golden 字段，原来那版一直按 1 份算，等于没实现进阶 2 份）。
+  // The quota is spent per accepted item, not per attempt: a rejected advanced item costs nothing, so a plain
+  // item behind it still fits. With the fixture's _a/_b alternation the accepted set is [_a(1), _a(1)] = 2.
   const capped = trial({ J6: { cap: 2, tier: 1 } });
-  assert.equal(capped.ok, 1, 'cap=2 只放行第 1 件（进阶即 2 份）');
-  assert.equal(capped.cost, 2, '进阶记 2 份');
-  assert.equal(capped.quotaMsg, 5, '其余 5 件被拒');
+  assert.equal(capped.ok, 2, 'cap=2 fits two plain items; the advanced 2-cost one never lands');
+  assert.equal(capped.cost, 2, 'only accepted items are charged');
+  assert.equal(capped.quotaMsg, 4, 'the four advanced / overflow items are refused');
   const roomy = trial({ J6: { cap: 4, tier: 1 } });
   assert.equal(roomy.ok, 3, 'cap=4 放行 3 件（2 + 1 + 1）');
   assert.equal(roomy.cost, 4, '恰好用满 4 份');
@@ -683,7 +689,7 @@ test('J4 制式限流 — 同名进阶装备每人1件、全队3件', () => {
     const cps = ps.hand.filter((x) => x && x.kind === 'chess');
     const equip = (i) => {
       ps.acquireItem(GOLD);
-      const it = ps.hand.filter((x) => x && x.kind === 'item').pop();
+      const it = ps.itemCards().filter((x) => x && x.kind === 'item').pop();
       return m.handle(ps.playerId, { t: 'g.equip', itemUid: it.uid, targetUid: cps[i].uid });
     };
     assert.equal(equip(0).ok, true, '第1件放行');
@@ -699,7 +705,7 @@ test('J4 制式限流 — 同名进阶装备每人1件、全队3件', () => {
     for (const ps of pss) { ps.acquireChess(chessIds[0]); ps.acquireItem(GOLD); }
     const put = (ps) => {
       const c = ps.hand.find((x) => x && x.kind === 'chess');
-      const it = ps.hand.find((x) => x && x.kind === 'item');
+      const it = ps.itemCards().find((x) => x && x.kind === 'item');
       return m.handle(ps.playerId, { t: 'g.equip', itemUid: it.uid, targetUid: c.uid });
     };
     assert.equal(put(pss[0]).ok, true, 'P1 放行');
@@ -716,7 +722,7 @@ test('J4 制式限流 — 同名进阶装备每人1件、全队3件', () => {
     const cps = ps.hand.filter((x) => x && x.kind === 'chess');
     for (let i = 0; i < 2; i++) {
       ps.acquireItem(GOLD);
-      const it = ps.hand.filter((x) => x && x.kind === 'item').pop();
+      const it = ps.itemCards().filter((x) => x && x.kind === 'item').pop();
       assert.equal(m.handle(ps.playerId, { t: 'g.equip', itemUid: it.uid, targetUid: cps[i].uid }).ok, true, '无合约不受限');
     }
   }

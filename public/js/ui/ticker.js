@@ -102,7 +102,7 @@ export function nextTickerLine(queue, round) {
 }
 
 /** Ticker strip bound to store.ticker. */
-export function Ticker() {
+export function Ticker({ excludeNative = false } = {}) {
   const items = useStore((s) => s.ticker);
   const round = useStore((s) => s.match?.public?.round ?? null);
   const seen = useRef(null);
@@ -122,11 +122,14 @@ export function Ticker() {
     const fresh = list.filter((t) => t && t.id > seen.current && Date.now() - t.at < 30000);
     if (!fresh.length) return;
     seen.current = fresh[fresh.length - 1].id;
-    const r = enqueueTickerLines(queue.current, cur, fresh);
+    // When BattlePromptHost owns the native broadcast_panel strip, suppress duplicate DOM strip + sound.
+    const routed = excludeNative ? [] : fresh;
+    if (!routed.length) return;
+    const r = enqueueTickerLines(queue.current, cur, routed);
     queue.current = r.queue;
     if (r.cur !== cur) show(r.cur); // a player's newer leader-damage line replaces their older one on screen
     else if (!cur) next();
-  }, [items]);
+  }, [items, excludeNative]);
 
   // a new round: the last round's leader-damage lines leave the queue and the strip
   useEffect(() => {

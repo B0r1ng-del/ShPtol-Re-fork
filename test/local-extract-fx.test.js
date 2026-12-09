@@ -746,7 +746,9 @@ describe('extracted effects (when fx was extracted on this machine)', { skip: !f
       const sw = kazema.abilities.find((a) => a.name === 'kazema[switch2stand]');
       assert.ok(sw.triggers.some((t) => t.template === 'kazema_tr' && t.event === 'ON_BEFORE_TRY_SET_HP_ZERO'), JSON.stringify(sw.triggers));
       assert.ok(sw.switchMode.some((x) => x.mode === 'Stand'));
-      assert.deepEqual(kazema.talentKeys.trait, ['-1']);
+      // The trait's key needs the official tables (.cache/gamedata/excel); an extraction without them leaves
+      // talentKeys out, which the shape check above already accepts (§33.17).
+      if (kazema.talentKeys) assert.deepEqual(kazema.talentKeys.trait, ['-1']);
     }
     const gnosis = index.units.char_206_gnosis?.talents?.['2'];
     if (gnosis) assert.ok(gnosis.nodes.some((n) => (n.triggers || []).some((t) => t.name === 'gnosis_t_2_buff' && t.buff === 'gnosis_t_2')));

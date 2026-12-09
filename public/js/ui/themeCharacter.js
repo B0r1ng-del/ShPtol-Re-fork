@@ -3,7 +3,7 @@
 // of an imported pack is built from its bytes (themeSpine.js, §37.232). Idle loops, and a theme voice line plays the
 // clip named in `anims.voice`. No character leaves today's box.
 
-import { ensurePixi } from '../render/app/pixi.js';
+import { ensurePixi, releaseGl } from '../render/app/pixi.js';
 import { bindThemeCharacterVoice } from '../uiTheme.js';
 import { characterAnimName, characterIdleName } from '../../../shared/uiTheme.js';
 
@@ -131,7 +131,15 @@ export function mountThemeCharacter(host, character, opts = {}) {
   let dead = false;
   let app = null;
   let actor = null;
+  let releaseSpine = null;
   const idleName = characterIdleName(character);
+
+  const dropSpine = () => {
+    if (!releaseSpine) return;
+    const fn = releaseSpine;
+    releaseSpine = null;
+    try { fn(); } catch { /* ignore */ }
+  };
 
   const playIdle = () => {
     playThemeCharacterIdle(actor, character, { isDead: () => dead });
@@ -156,12 +164,14 @@ export function mountThemeCharacter(host, character, opts = {}) {
     }
     if (app) {
       const view = app.view;
+      try { releaseGl(app.renderer); } catch { /* already destroyed */ }
       try { app.destroy(true, { children: true, texture: false, baseTexture: false }); }
       catch { /* already destroyed */ }
       view?.remove?.();
       app = null;
     }
     actor = null;
+    dropSpine();
     host.querySelector?.('.funds__charimg')?.remove();
   };
 
@@ -192,13 +202,22 @@ export function mountThemeCharacter(host, character, opts = {}) {
         data = await loadSpineFromBlobs(blobs, P);
       } else {
         // assets.js loads lazily: a vanilla page's start does not import the asset store (test/ui/plugins-client.test.js)
-        const { loadSpineData, validSpine } = await import('../assets.js');
+        const { assets, validSpine } = await import('../assets.js');
         if (dead || !validSpine(entry)) return;
         P = await ensurePixi();
         if (dead || !P?.spine?.Spine) return;
-        data = await loadSpineData(entry);
+        let spineReleased = false;
+        releaseSpine = () => {
+          if (spineReleased) return;
+          spineReleased = true;
+          assets.spine.release(entry);
+        };
+        data = await assets.spine.acquire(entry);
       }
-      if (dead) return;
+      if (dead) {
+        dropSpine();
+        return;
+      }
       const width = Math.max(1, Math.round(host.clientWidth || 108));
       const height = Math.max(1, Math.round(host.clientHeight || 116));
       app = new P.Application({
@@ -221,6 +240,15 @@ export function mountThemeCharacter(host, character, opts = {}) {
       playIdle();
       fitSpine(actor, app);
     } catch {
+      if (app) {
+        const view = app.view;
+        try { releaseGl(app.renderer); } catch { /* ignore */ }
+        try { app.destroy(true, { children: true, texture: false, baseTexture: false }); } catch { /* ignore */ }
+        view?.remove?.();
+        app = null;
+      }
+      actor = null;
+      dropSpine();
       /* The funds numbers stay. A portrait that cannot load is not an error dialog. */
     }
   })();

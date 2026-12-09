@@ -53,11 +53,13 @@ export class FxSystem {
     this.nums = [];
     this._numPools = new Map();   // bitmap font → free number records
     this.auras = new Map();   // unit id → { sprite, ring, t }
+    this.auraFree = [];
     this.rings = [];          // ground rings { sprite, x, y, z, t, dur, r0, r1, tint }
     this.ringFree = [];
     this.pops = [];           // screen-space pops (bond glyphs, coins)
     this.zones = [];          // persistent ground areas (zone / telegraph fx)
     this.labels = [];         // floating '!' / '+n' labels
+    this.labelFree = [];
     this.tileFlashes = [];    // flashing tile sets (telegraphed boxes)
     this.tileGfx = new P.Graphics();
     this.tileGfx.blendMode = P.BLEND_MODES.ADD;
@@ -80,6 +82,12 @@ export class FxSystem {
     this._p = { x: 0, y: 0, s: 0, depth: 0 };
     this._q = { x: 0, y: 0, s: 0, depth: 0 };
     this._g = { x: 0, y: 0, s: 0, depth: 0 };
+    this._beamsDrawn = false;
+    this._tileFlashDrawn = false;
+    this._kazdelDrawn = false;
+    this._kazdelCamVersion = -1;
+    this._kazdelDrawTime = -1;
+    this._kazdelDirty = false;
   }
 
   /** Remove everything (battle reset). */
@@ -95,23 +103,37 @@ export class FxSystem {
     this.nums.length = 0;
     for (const r of this.rings) { r.sp.visible = false; this.ringFree.push(r); }
     this.rings.length = 0;
-    for (const a of this.auras.values()) a.sp.destroy({ children: true });
+    const af = this.auraFree || (this.auraFree = []);
+    for (const a of this.auras.values()) {
+      a.sp.visible = false; a.sp.alpha = 0; a.view = null; a.off = false;
+      if (af.length < 32) af.push(a); else a.sp.destroy({ children: true });
+    }
     this.auras.clear();
     for (const p of this.pops) p.c.destroy({ children: true });
     this.pops.length = 0;
     this.beamList.length = 0;
     this.beams.clear();
+    this._beamsDrawn = false;
     for (const F of this.flames) this._freeFlame(F);
     this.flames.length = 0;
     this.vigT = 0;
     this.vignette.alpha = 0;
     for (const zn of this.zones) this._freeZone(zn);
     this.zones.length = 0;
-    for (const l of this.labels) l.t.destroy();
+    const lf = this.labelFree || (this.labelFree = []);
+    for (const l of this.labels) {
+      l.t.visible = false;
+      if (lf.length < 24) lf.push(l); else l.t.destroy();
+    }
     this.labels.length = 0;
     this.tileFlashes.length = 0;
     this.tileGfx.clear();
+    this._tileFlashDrawn = false;
     this.kazdelWarnings = []; this.kazdelGameTime = 0; this.kazdelGfx.clear();
+    this._kazdelDrawn = false;
+    this._kazdelCamVersion = -1;
+    this._kazdelDrawTime = -1;
+    this._kazdelDirty = false;
     this.tintT = 0; this.tintSprite.alpha = 0;
   }
 
@@ -165,6 +187,12 @@ export class FxSystem {
     this.tintSprite.destroy();
     for (const list of this._numPools.values()) for (const t of list) t.text.destroy();
     this._numPools.clear();
+    for (const a of this.auraFree || []) a.sp.destroy({ children: true });
+    if (this.auraFree) this.auraFree.length = 0;
+    for (const l of this.labelFree || []) l.t.destroy();
+    if (this.labelFree) this.labelFree.length = 0;
+    for (const r of this.ringFree || []) r.sp.destroy();
+    if (this.ringFree) this.ringFree.length = 0;
   }
 }
 

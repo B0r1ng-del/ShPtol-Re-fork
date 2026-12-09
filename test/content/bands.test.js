@@ -186,7 +186,9 @@ test('杜宾 加练！: a 教鞭 every 2 rounds (even rounds)', () => {
   for (let r = 1; r <= 8; r++) {
     prepStart(r);
     if (handIds(ps, 'item').includes('chess_item_6_03_m')) got.push(r);
-    ps.hand.fill(null);
+    // handIds reads the hand AND the equipment row: under equipHand the 教鞭 lands in temp[0..4] and an item there never
+    // expires (tempDue = Infinity), so clearing only the hand would carry one grant into every later round.
+    ps.hand.fill(null); ps.temp.fill(null);
   }
   assert.deepEqual(got, [2, 4, 6, 8]);
   cover('band_doberm');

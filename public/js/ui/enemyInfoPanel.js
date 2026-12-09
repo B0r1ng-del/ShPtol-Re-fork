@@ -16,6 +16,7 @@ import { groupEnemies, factionTypes } from './gameLogic.js';
 import { factionIconUrl } from './assetUrls.js';
 import { data } from '../data.js';
 import { t, tParts, N_ } from '../../../shared/i18n.js';
+import { getLogicalViewport } from './viewportScale.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 const TAG = { boss: N_('领袖'), bounty: N_('悬赏'), escort: N_('护卫') };
@@ -95,7 +96,7 @@ export function EnemyInfoPanel({ pub, priv, anchor = null, onEnemy = () => {} })
    *   left 一并夹在视口内：面板从锚点向右展开，不能让右边界跑出屏幕（实测 1268+420=1688 < 1910 ✅）。
    */
   const W = 420;
-  const vw = globalThis.innerWidth || 0;
+  const vw = getLogicalViewport().width || 0;
   const left = vw > 0 ? Math.max(8, Math.min(anchor.left, vw - W - 12)) : anchor.left;
   const style = { top: anchor.top + 'px', left: left + 'px', width: W + 'px' };
   if (Number.isFinite(anchor.maxHeight) && anchor.maxHeight > 0) style['--einfo-max'] = anchor.maxHeight + 'px';

@@ -178,38 +178,28 @@ test('洛洛 and 焰尾 use the measured eight-item and 10/10/3 subsets; exhaust
   m.dispose();
 });
 
-test('per-match disabled bonds: the official totals in every ordinary mode; weight-0 never drawn; core-surviving ban rule', () => {
-  // config.bans (10443 / its offline copy + the owner's rule, 2026-11-25): 主盟约是「保留 coreKeep 个」，
-  // 不是「禁 N 个」。官方 10 个核心禁 5 ⇒ 保留 5；本项目默认 8 个禁 3 ⇒ 保留 5。
-  // 因此这里断言的是「保留数恒为 5」，而不是「禁 5 个」—— 后者是把推算值当成了常量。
+test('per-match disabled bonds: 5 core + 5 addon in every ordinary mode; 5 special bonds never drawn; core-first rule', () => {
+  const NEVER_BAN = new Set(['maniShip', 'emptyShip', 'soloShip', 'suntShip', 'investShip']);
   for (const modeId of ['mode_multi_hard', 'mode_single_abyss', 'mode_multi_funny', 'mode_single_normal']) {
     const gd = new GameData(DATA, modeId);
-    assert.equal(gd.modeInactiveBonds.size, modeId.endsWith('_funny') ? 10 : 0, `${modeId}: upstream static inactive bonds`);
-    // 本局可用主盟约数（已按启用的内容包过滤）与表里的 coreKeep
-    const availCore = gd.bondIds.filter((b) => gd.bond(b)?.isCore && gd.bond(b).weight > 0 && !gd.modeInactiveBonds.has(b)).length;
-    const coreKeep = gd.bans(gd.difficulty).coreKeep;
+    assert.equal(gd.modeInactiveBonds.size, 0, `${modeId}: no static inactive bonds`);
     for (let seed = 1; seed <= 20; seed++) {
       const { drawn, staticOff, banned, extraBanned } = drawDisabledBonds(gd, createRng(seed));
       const nCore = drawn.filter((b) => DATA.bonds[b].isCore).length;
-      assert.equal(availCore - nCore, coreKeep, `${modeId}: 保留 coreKeep 个主盟约`);
-      assert.equal(drawn.length - nCore, 5, `${modeId} addon`);
-      // ★ 第 114 轮：extraChess 5 → 0（用户选定方案 A，对齐 ban 模拟器 by哲三的 two-step randomBan）。
-      assert.equal(extraBanned.length, 0, `${modeId} extraChess is off (plan A)`);
+      assert.equal(nCore, 5, `${modeId}: ban 5 core bonds`);
+      assert.equal(drawn.length - nCore, 5, `${modeId}: ban 5 addon bonds`);
+      assert.equal(extraBanned.length, 0, `${modeId} extraChess is off`);
       for (const b of drawn) {
         assert.ok(DATA.bonds[b].weight > 0, `${b} has weight 0`);
+        assert.ok(!NEVER_BAN.has(b), `${b} must never be banned`);
         assert.ok(!staticOff.includes(b));
       }
       const off = new Set([...drawn, ...staticOff]);
       for (const id of gd.visibleChess) {
-        // the match's OWN bonds (`chessBondIds` = effectiveBonds): the raw file carries the all-packs-on set, so a
-        // 盟约 a 内容包 contributes is not a reason to ban the piece in a room without that pack
         const bonds = gd.chessBondIds(id);
         if (bonds.length === 0) { assert.ok(!banned.includes(id), id); continue; }
         const cores = bonds.filter((b) => DATA.bonds[b].isCore);
-        // every bond off, OR a core member with no surviving core (`config.bans.rule`), OR an extra ban
-        const expected = bonds.every((b) => off.has(b))
-          || (cores.length > 0 && cores.every((b) => off.has(b)))
-          || extraBanned.includes(id);
+        const expected = cores.length > 0 ? cores.every((b) => off.has(b)) : bonds.every((b) => off.has(b));
         assert.equal(banned.includes(id), expected, id);
       }
     }
@@ -218,9 +208,6 @@ test('per-match disabled bonds: the official totals in every ordinary mode; weig
   const t = drawDisabledBonds(new GameData(DATA, 'mode_training_1'), createRng(1));
   assert.deepEqual(t.staticOff, []);
   assert.deepEqual(t.banned, []);
-  // 一个普通模式确实把很大一部分干员剔除了（owner 的抱怨是「固定只禁 42 个」）。
-  // ★ 新机制下附加盟约禁 5 个、主盟约保留 5 个，数量随种子浮动（同一份数据 40~52），
-  // 所以不能拿一个写死的下限去卡；断言的是「远大于一个零头」这件事。
   const f = drawDisabledBonds(new GameData(DATA, 'mode_multi_funny'), createRng(1), { seats: 4 });
   assert.ok(f.banned.length > 30, `标准模拟 bans many, not a fixed handful: ${f.banned.length}`);
 });
@@ -228,9 +215,7 @@ test('per-match disabled bonds: the official totals in every ordinary mode; weig
 test('the match pool excludes banned chess; m.public lists disabled bonds and banned chess', () => {
   const h = makeMatch({ mode: 'coop', difficulty: 'HARD', humans: 1, bots: 1, seed: 3 }).start();
   const pub = h.lastBc('m.public');
-  // 1 human + 1 bot = 2 seats. 主盟约是「保留 5 个」，与座位数无关（底图 8 核心 ⇒ 禁 3），
-  // 所以就是 3 个主盟约 + 5 个附加盟约 = 8；旧的 11 是「低于十二座禁 6 核心」那把旧尺子量出来的。
-  assert.equal(pub.drawnDisabledBonds.length, 8);
+  assert.equal(pub.drawnDisabledBonds.length, 10);
   assert.ok(pub.bannedChess.length > 0);
   for (const id of pub.bannedChess) assert.ok(!h.m.pool.has(id), `${id} should not be in the pool`);
   // 113 = the visible chess count (see the first test in this file): 丰川祥子 is in, 结城理 was deleted (六.C).

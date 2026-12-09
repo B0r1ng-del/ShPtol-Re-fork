@@ -145,7 +145,7 @@ export function attachAudit(m, { invariants = true, limit = 200 } = {}) {
         for (const p of ps.tempPieces()) if (p && (dueOf(ps).get(p.uid) ?? 0) > endedOf(ps)) dueOf(ps).set(p.uid, endedOf(ps));
         for (const o of ps.offers) if ((offerDueOf(ps).get(o) ?? 0) > endedOf(ps)) offerDueOf(ps).set(o, endedOf(ps));
       }
-      if (res && res.ok && on) check('ready', () => { if (gd.config.version?.family !== 'regulation' && !ps.tempEmpty) fail(`${ps.playerId}: ready with a non-empty temp`); });
+      if (res && res.ok && on) check('ready', () => { if (!ps.tempEmpty) fail(`${ps.playerId}: ready with a non-empty temp`); });
       return res;
     });
     wrap(ps, '_rollChessSlot', function (orig, floor) {

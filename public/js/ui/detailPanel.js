@@ -935,7 +935,8 @@ export function DetailPanel({ detail, editable, snapHp, onClose, onSell, onDestr
   // 的签名里没有它们，`-X theirs` 用了上游签名而函数体的 fork 分支还在 ⇒ 8 个 no-undef。
   itemSell = false, skillPicker = null }) {
   const getter = typeof live === 'function' ? live : null;
-  useTicker(detail && (getter || bondTimers) ? 250 : 0);
+  const snapHpGetter = typeof snapHp === 'function' ? snapHp : null;
+  useTicker(detail && (getter || bondTimers || snapHpGetter) ? 250 : 0);
   // 长按 2 秒解锁拖动（用户要求：点开干员 / 盟约 / 建筑后左侧详情面板可拖）
   const panelRef = useRef(null);
   useLongPressDrag(panelRef, !!detail);
@@ -950,7 +951,9 @@ export function DetailPanel({ detail, editable, snapHp, onClose, onSell, onDestr
   }, [selectKey, selectChar]);
   if (!detail) return null;
   let liveNow = null;
-  try { liveNow = getter ? getter() : live && typeof live === 'object' ? live : null; } catch { liveNow = null; }
+  try { liveNow = getter ? getter() : live && typeof live === 'object' ? live : null; } catch { /* ignore */ }
+  let snapHpNow = null;
+  try { snapHpNow = snapHpGetter ? snapHpGetter() : snapHp; } catch { /* ignore */ }
   const sellIt = async (piece, chess) => {
     const golden = piece.golden || chess?.isGolden;
     if (golden) {
@@ -968,15 +971,15 @@ export function DetailPanel({ detail, editable, snapHp, onClose, onSell, onDestr
     <button type="button" class="dpanel__close" aria-label=${t('关闭')} onClick=${onClose}><${Icon} name="close" /></button>
     <div class="dpanel__scroll">
       ${bondTimers ? html`<${BondTimers} rows=${bondTimers()} />` : null}
-      ${detail.type === 'chess' ? html`<${ChessDetail} chess=${detail.chess} ownerId=${detail.ownerId} skin=${detail.skin} piece=${detail.piece} snapHp=${snapHp} editable=${editable} onSell=${sellIt}
+      ${detail.type === 'chess' ? html`<${ChessDetail} chess=${detail.chess} ownerId=${detail.ownerId} skin=${detail.skin} piece=${detail.piece} snapHp=${snapHpNow} editable=${editable} onSell=${sellIt}
         bonds=${bonds} offBonds=${offBonds} loadout=${loadout} onBond=${onBond} live=${liveNow} hint=${detail.hint || null} unitItems=${detail.unitItems || null}
         standIn=${detail.standIn || null} diy=${detail.diy || null} cultOpts=${detail.cultOpts || { ops }} morphMode=${morphMode} onUnequip=${onUnequip} skillPicker=${skillPicker} />` : null}
       ${detail.type === 'item' ? html`<${ItemDetail} item=${detail.item} piece=${detail.piece} editable=${editable} onDestroy=${destroyIt} offBonds=${offBonds}
         onSell=${itemSell ? onSell : null} sellPrice=${itemSell ? ITEM_SELL_PRICE : null} morphMode=${morphMode} unequipAllowed=${unequipAllowed} />` : null}
-      ${detail.type === 'enemy' ? html`<${EnemyDetail} enemy=${detail.enemy} snapHp=${snapHp} count=${detail.count} live=${liveNow} />` : null}
-      ${detail.type === 'token' ? html`<${TokenDetail} token=${detail.token} piece=${detail.piece} ownerId=${detail.ownerId ?? null} snapHp=${snapHp} live=${liveNow} researchStage=${detail.researchStage} researchState=${detail.researchState} soulState=${detail.soulState} />` : null}
+      ${detail.type === 'enemy' ? html`<${EnemyDetail} enemy=${detail.enemy} snapHp=${snapHpNow} count=${detail.count} live=${liveNow} />` : null}
+      ${detail.type === 'token' ? html`<${TokenDetail} token=${detail.token} piece=${detail.piece} ownerId=${detail.ownerId ?? null} snapHp=${snapHpNow} live=${liveNow} researchStage=${detail.researchStage} researchState=${detail.researchState} soulState=${detail.soulState} />` : null}
       ${detail.type === 'terrain' ? html`<${TerrainDetail} terrain=${detail.terrain} />` : null}
-      ${detail.type === 'device' ? html`<${DeviceDetail} device=${detail.device} snapHp=${snapHp} live=${liveNow} />` : null}
+      ${detail.type === 'device' ? html`<${DeviceDetail} device=${detail.device} snapHp=${snapHpNow} live=${liveNow} />` : null}
     </div>
   </aside>`;
 }

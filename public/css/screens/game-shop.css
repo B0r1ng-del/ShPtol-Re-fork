@@ -35,9 +35,9 @@
 /* 剩余可放置角色: the same plate as the two buttons below it (it sits on the bar, not inside it) */
 .shopbar__remain {
   position: relative; flex-basis: 100%; max-width: fit-content; pointer-events: none;
-  font-size: .16rem; color: var(--text-md); padding: .04rem .14rem;
-  background: rgba(8, 11, 10, .55); -webkit-backdrop-filter: blur(.12rem) saturate(1.6); backdrop-filter: blur(.12rem) saturate(1.6);
-  border-left: 3px solid var(--mint-500);
+  font-size: .16rem; color: var(--text-md); padding: .04rem .18rem;
+  background: transparent; border: 0;
+  -webkit-backdrop-filter: blur(.12rem) saturate(1.6); backdrop-filter: blur(.12rem) saturate(1.6);
 }
 .shopbar__remain > *:not(.shopbar__remain-native) { position: relative; z-index: 1; }
 @supports not (backdrop-filter: blur(1px)) {
@@ -62,7 +62,7 @@
   /* 商店刷新动画的裁切面（任务 G）。`clip` 不建立 BFC、不产生滚动条，`overflow-clip-margin: 8px` 把边界外扩到卡片
      现有溢出的外侧：卡片底边距 row 的 padding 边 10px，卡片自身横向溢 3px、.funds 纵向溢 2px，都小于 8px，所以静止时
      一个像素都不裁（改前改后各元素 rect 与 scrollHeight 实测完全一致，见 PR 报告）。只在卡片组下沉时露出来。 */
-  overflow: clip; overflow-clip-margin: 8px;
+  overflow: clip; overflow-clip-margin: 28px;
   /* ACRYLIC (图三, 需求方 2026-10-17): 图三's bottom layer is the bar that wraps the cards — the cards themselves keep
      their own opaque faces (`.scard` / `.lvcard`, untouched), so the frost shows only in the frame's padding and gaps. */
   background: linear-gradient(180deg, rgba(14, 19, 17, .58), rgba(8, 11, 10, .62));

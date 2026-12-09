@@ -1717,69 +1717,7 @@
   border-radius:0!important;
 }
 
-/* ============================================================
-   G5. 背景替换页（.modal__box.background-picker）
-   ============================================================ */
-.lobby-screen.lobby-home .modal__box.background-picker{
-  background:var(--ef-panel)!important;
-  border:1px solid var(--ef-ink)!important;
-  border-radius:0!important;
-  box-shadow:6px 6px 0 0 var(--ef-ink)!important;
-  color:var(--ef-ink)!important;
-}
-/* ★ 2026-11-28（用户报「背景替换菜单 UI 背景怎么全透明/全变白了」）：G5 把面板、预览区、按钮全部
-   改成了白色系（--ef-panel），却漏了 modal__head —— 它仍由 background-picker.css:5 的 #161f25 深色
-   撑着，而标题文字又被下面这条 `.background-picker *{color:var(--ef-ink)!important}` 压成 #161616。
-   实测：head 背景 rgb(22,31,37) / 标题色 rgb(22,22,22) ⇒ 深字压深底，标题几乎看不见。
-   这里把头部补进同一套白底硬线，与 G4 设置页保持一致。 */
-.lobby-screen.lobby-home .background-picker>.modal__head{
-  background:var(--ef-panel)!important;
-  border-bottom:1px solid var(--ef-ink)!important;
-}
-.lobby-screen.lobby-home .background-picker *{ color:var(--ef-ink)!important; }
-.lobby-screen.lobby-home .background-picker small,
-.lobby-screen.lobby-home .background-picker .t-dim,
-.lobby-screen.lobby-home .background-picker .t-lo{
-  color:var(--ef-ink2)!important;
-  letter-spacing:.14em!important;
-  text-transform:uppercase;
-}
-.lobby-screen.lobby-home .background-picker small::before{ content:"// "; opacity:.7; }
-/* 左预览框 + 右选项区：细线分区，不用圆角与模糊影 */
-.lobby-screen.lobby-home .background-picker__preview,
-.lobby-screen.lobby-home .background-picker__choices,
-.lobby-screen.lobby-home .background-picker__art{
-  background:var(--ef-paper)!important;
-  border:1px solid var(--ef-ink)!important;
-  border-radius:0!important;
-  box-shadow:none!important;
-}
-/* 所有可选缩略/角色卡：选中态用绿描边 + 硬影 */
-.lobby-screen.lobby-home .background-picker button{
-  background:var(--ef-panel)!important;
-  border:1px solid var(--ef-ink)!important;
-  border-radius:0!important;
-  box-shadow:2px 2px 0 0 var(--ef-ink)!important;
-  color:var(--ef-ink)!important;
-  transition:transform .1s,box-shadow .1s,background .1s!important;
-}
-.lobby-screen.lobby-home .background-picker button:hover{
-  background:var(--ef-signal)!important;
-  color:var(--ef-onSignal)!important;
-}
-.lobby-screen.lobby-home .background-picker button:active{
-  transform:translate(2px,2px)!important;
-  box-shadow:0 0 0 0 var(--ef-ink)!important;
-}
-.lobby-screen.lobby-home .background-picker button.is-on,
-.lobby-screen.lobby-home .background-picker button[aria-pressed="true"]{
-  background:var(--ef-signal)!important;
-  color:var(--ef-onSignal)!important;
-  border-color:var(--ef-ink)!important;
-  font-weight:700!important;
-}
-
-/* ---- G6. 补充：设置页 select / 面板标题细线 / 三面板方角滚动条 ---- */
+/* ---- G6. 补充：设置页 select / 面板标题细线 / 设置与音乐面板方角滚动条 ---- */
 .lobby-screen.lobby-home .settings-modal select{
   background:var(--ef-panel)!important;
   border:1px solid var(--ef-ink)!important;
@@ -1794,27 +1732,16 @@
   border-bottom:1px solid var(--ef-ink)!important;
   padding-bottom:6px!important;
 }
-.lobby-screen.lobby-home .background-picker .background-picker__title,
-.lobby-screen.lobby-home .background-picker h2,
-.lobby-screen.lobby-home .background-picker h3{
-  color:var(--ef-ink)!important;
-  font-weight:800!important;
-  border-bottom:1px solid var(--ef-ink)!important;
-  padding-bottom:6px!important;
-}
 .lobby-screen.lobby-home .settings-modal ::-webkit-scrollbar,
-.lobby-screen.lobby-home .background-picker ::-webkit-scrollbar,
 .lobby-screen.lobby-home .home-music-popover ::-webkit-scrollbar{
   width:8px!important; height:8px!important;
 }
 .lobby-screen.lobby-home .settings-modal ::-webkit-scrollbar-thumb,
-.lobby-screen.lobby-home .background-picker ::-webkit-scrollbar-thumb,
 .lobby-screen.lobby-home .home-music-popover ::-webkit-scrollbar-thumb{
   background:var(--ef-ink)!important;
   border-radius:0!important;
 }
 .lobby-screen.lobby-home .settings-modal ::-webkit-scrollbar-track,
-.lobby-screen.lobby-home .background-picker ::-webkit-scrollbar-track,
 .lobby-screen.lobby-home .home-music-popover ::-webkit-scrollbar-track{
   background:var(--ef-chip)!important;
 }
@@ -2011,74 +1938,12 @@
 }
 .settings-veil{ background:rgba(12,18,22,.56)!important; }
 
-/* ============ H3. 背景替换页 .background-picker ============ */
-.modal__box.background-picker{
-  background:var(--ef-panel)!important;
-  border:1px solid var(--ef-ink)!important;
-  border-radius:0!important;
-  box-shadow:6px 6px 0 0 var(--ef-ink)!important;
-  color:var(--ef-ink)!important;
-}
-.background-picker *{ color:var(--ef-ink)!important; }
-.background-picker small,
-.background-picker .t-dim,
-.background-picker .t-lo{
-  color:var(--ef-ink2)!important;
-  letter-spacing:.14em!important;
-  text-transform:uppercase;
-}
-.background-picker small::before{ content:"// "; opacity:.7; }
-.background-picker__preview,
-.background-picker__choices,
-.background-picker__art{
-  background:var(--ef-paper)!important;
-  border:1px solid var(--ef-ink)!important;
-  border-radius:0!important;
-  box-shadow:none!important;
-}
-.background-picker button{
-  background:var(--ef-panel)!important;
-  border:1px solid var(--ef-ink)!important;
-  border-radius:0!important;
-  box-shadow:2px 2px 0 0 var(--ef-ink)!important;
-  color:var(--ef-ink)!important;
-  transition:transform .1s,box-shadow .1s,background .1s!important;
-}
-.background-picker button:hover{
-  background:var(--ef-signal)!important;
-  color:var(--ef-onSignal)!important;
-}
-.background-picker button:hover *{ color:var(--ef-onSignal)!important; }
-.background-picker button:active{
-  transform:translate(2px,2px)!important;
-  box-shadow:0 0 0 0 var(--ef-ink)!important;
-}
-.background-picker button.is-on,
-.background-picker button[aria-pressed="true"]{
-  background:var(--ef-signal)!important;
-  color:var(--ef-onSignal)!important;
-  border-color:var(--ef-ink)!important;
-  font-weight:700!important;
-}
-.background-picker .background-picker__title,
-.background-picker h2,
-.background-picker h3{
-  color:var(--ef-ink)!important;
-  font-weight:800!important;
-  border-bottom:1px solid var(--ef-ink)!important;
-  padding-bottom:6px!important;
-}
-.background-picker-veil{ background:rgba(12,18,22,.56)!important; }
-
-/* ============ H4. 三面板方角滚动条 ============ */
+/* ============ H4. 设置与音乐面板方角滚动条 ============ */
 .settings-modal ::-webkit-scrollbar,
-.background-picker ::-webkit-scrollbar,
 .home-music-popover ::-webkit-scrollbar{ width:8px!important; height:8px!important; }
 .settings-modal ::-webkit-scrollbar-thumb,
-.background-picker ::-webkit-scrollbar-thumb,
 .home-music-popover ::-webkit-scrollbar-thumb{ background:var(--ef-ink)!important; border-radius:0!important; }
 .settings-modal ::-webkit-scrollbar-track,
-.background-picker ::-webkit-scrollbar-track,
 .home-music-popover ::-webkit-scrollbar-track{ background:var(--ef-chip)!important; }
 
 /* ---- H5. 设置页开关内层的 45° 斜线纹要去掉（用户明确反对斜线条） ---- */
@@ -2101,43 +1966,7 @@
 .settings-modal .set-toggle.is-on{ color:var(--ef-onSignal)!important; }
 .settings-modal .set-toggle:not(.is-on){ color:var(--ef-ink)!important; background:var(--ef-panel)!important; }
 
-/* ---- H6. 背景替换页：搜索框 + 三条定位滑块（实测仍为 rgb(59,59,59)） ---- */
-.background-picker input[type="text"],
-.background-picker input[type="search"],
-.background-picker input:not([type="range"]){
-  background:var(--ef-panel)!important;
-  border:1px solid var(--ef-ink)!important;
-  border-radius:0!important;
-  color:var(--ef-ink)!important;
-}
-.background-picker input::placeholder{ color:var(--ef-ink2)!important; }
-.background-picker input:focus{
-  outline:2px solid var(--ef-signal)!important;
-  outline-offset:0!important;
-}
-.background-picker input[type="range"]{
-  -webkit-appearance:none!important;
-  appearance:none!important;
-  background:var(--ef-chip)!important;
-  border:1px solid var(--ef-ink)!important;
-  border-radius:0!important;
-  height:8px!important;
-}
-.background-picker input[type="range"]::-webkit-slider-thumb{
-  -webkit-appearance:none!important;
-  appearance:none!important;
-  width:12px!important;
-  height:16px!important;
-  background:var(--ef-signal)!important;
-  border:1px solid var(--ef-ink)!important;
-  border-radius:0!important;
-  cursor:pointer;
-}
-/* 角色卡内的小字幕不参与抖动 */
-.background-picker .home-actors,
-.background-picker__actors{ background:transparent!important; }
-/* 预览区与选项区之间的竖向分隔 */
-.background-picker__layout{ gap:12px!important; }
+/* 其余 .background-picker 样式统一收敛在 css/background-picker.css 单真源 */
 
 /* ============================================================
    ===== 修 K（2026-11-16）：窗口缩放适配（窄视口全乱）
@@ -2245,9 +2074,9 @@
   }
 }
 
-/* ---------- K4. 超宽（>2000）：封顶，别让卡片拉太长 ---------- */
+/* ---------- K4. 超宽（>2000）：封顶并贴右对齐，别让卡片拉太长或整体左偏 ---------- */
 @media (min-width:2001px){
-  .lobby-screen.lobby-home .home-menu{ max-width:1920px; }
+  .lobby-screen.lobby-home .home-menu{ max-width:1920px; left:auto; right:0; }
 }
 
 /* ---------- K5. 窄屏细节：阴影不再与相邻卡视觉重叠 / 超窄兜底 / 文字不压 ---------- */

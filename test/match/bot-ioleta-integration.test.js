@@ -4,7 +4,7 @@ import { runSteps, arrangeSteps, contactCandidatePlansSteps, levelUp as legacyLe
 import { IOLETA_POLICY, createIoletaPrepSteps } from '../../server/match/botIoleta.js';
 import { getBotStrategy } from '../../server/match/botStrategies.js';
 import { refreshIoletaPlan, ioletaPlan, IOLETA_OPS as O } from '../../server/match/botIoletaPolicy.js';
-import { makeMatch, give, giveItem, checkInvariants, DATA } from './harness.js';
+import { makeMatch, give, giveItem, fillChessHand, checkInvariants, DATA } from './harness.js';
 import { startServer } from '../../server/index.js';
 import { replayTestMatch } from '../../server/match/testReplay.js';
 
@@ -73,9 +73,9 @@ test('failed PlayerState purchase stops the loop without fabricated spending or 
 test('a full item hand preserves resources and finishes cleanup under AI takeover', t => {
   const { m, ps } = setup(t);
   ps.autoplay = true;
-  for (let i = 0; i < ps.gd.benchSize; i++) giveItem(m, ps, 'chess_item_6_03_m');
+  for (let i = 0; i < ps.gd.tempSize; i++) giveItem(m, ps, 'chess_item_6_03_m', 'temp', i);
   ps.funds = 2; ps.shop.upgradePrice = 100;
-  ps.shop.slots = [{ kind: 'chess', id: O.gummy, basePrice: 2, sold: false }, null, null, null];
+  ps.shop.slots = [{ kind: 'item', id: 'chess_item_1_01_e_a', basePrice: 2, sold: false }, null, null, null];
   botPrepBegin(m, ps);
   runSteps(m.bot.prepEnd(m, ps));
   assert.equal(ps.shop.slots[0].sold, false);

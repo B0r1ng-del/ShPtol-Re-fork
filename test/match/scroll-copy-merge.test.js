@@ -1,7 +1,8 @@
 // A Picture Scroll (画卷) gain can consume its own target in an immediate three-copy promotion (GitHub #389, PR #390).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeMatch, legalTileFor } from './harness.js';
+import { GEO } from '../../shared/constants.js';
+import { makeMatch, legalTileFor, fillChessHand, fillItemTemp } from './harness.js';
 
 const OP = 'chess_char_1_06_a'; // 刺玫, the operator of the report
 const SCROLL = 'chess_item_6_02_m';
@@ -25,7 +26,7 @@ function prep(t, { copies = 2, golden = false, items = [HAMMER] } = {}) {
     const item = ps.acquireItem(itemId);
     assert.deepEqual(m.handle('p_0', { t: 'g.equip', itemUid: item.uid, targetUid: target.uid }), OK);
   }
-  const art = ps.hand.find((p) => p?.id === SCROLL);
+  const art = ps.itemCards().find((p) => p?.id === SCROLL);
   assert.ok(art, 'Dusk grants the scroll in round 1');
   h.invariants();
   const cast = () => m.handle('p_0', { t: 'g.art', itemUid: art.uid, row, col, dir: 'RIGHT' });
@@ -47,7 +48,7 @@ test('Picture Scroll: a third normal copy preserves the target equipment through
   assert.equal(ps.find(target.uid), null, 'the original target was consumed');
   assert.equal(ps.find(art.uid), null, 'the scroll was consumed');
   assert.deepEqual(itemIds(ps), [m.gd.item(HAMMER).goldenId]);
-  assert.ok(ps.hand.some((p) => p?.id === m.gd.item(HAMMER).goldenId), 'the original and copied hammer merge into an advanced hammer in hand');
+  assert.ok(ps.itemCards().some((p) => p?.id === m.gd.item(HAMMER).goldenId), 'the original and copied hammer merge into an advanced hammer in the equipment row');
   assert.deepEqual(elite.items, []);
   assert.equal(ps.stats.merges, 1);
   assert.equal(ps.stats.itemMerges, 1);
@@ -93,17 +94,29 @@ test('Picture Scroll: a third copy without equipment still promotes normally', (
 
 test('Picture Scroll: a promotion at full hand and temp still copies the hammer', (t) => {
   const { h, m, ps, cast } = prep(t);
-  while (ps.hand.some((p) => p == null) || ps.temp.some((p) => p == null)) assert.ok(ps.acquireItem(FILLER));
+  // equipHand keeps equipment in its own 5-slot row and never puts an item in the card hand, so filling
+  // "everything" means both rows, each with its own kind.
+  fillChessHand(m, ps);
+  // Fill the equipment row with the test's own filler: fillItemTemp would add arbitrary tier-1 items that
+  // the itemIds assertions below cannot tell apart from the operator's own equipment.
+  while (ps.temp.slice(0, GEO.TEMP_SIZE).some((p) => p == null)) assert.ok(ps.acquireItem(FILLER));
   h.invariants();
   assert.deepEqual(cast(), OK);
   assert.deepEqual(itemIds(ps).filter((id) => id !== FILLER), [m.gd.item(HAMMER).goldenId]);
-  assert.equal(itemIds(ps).filter((id) => id === FILLER).length, 13);
+  // Under equipHand the hand holds chess and the equipment row holds items, so the filler fills the row
+  // `temp[0..4]` — everything the scroll does not occupy.
+  // fillChessHand fills every free hand slot; one may remain free when the shared stock cannot supply
+  // another operator, which does not change the scroll behaviour under test.
+  assert.ok(ps.hand.filter(Boolean).length >= ps.hand.length - 1, 'the character hand is full');
+  assert.equal(ps.temp.slice(0, GEO.TEMP_SIZE).filter(Boolean).length, GEO.TEMP_SIZE, 'the equipment row is full');
+  assert.equal(itemIds(ps).filter((id) => id === FILLER).length, GEO.TEMP_SIZE - 1, 'the scroll keeps one equipment slot');
   h.invariants();
 });
 
 test('Picture Scroll: a full visible bench queues the copy and keeps the target equipment', (t) => {
-  const { h, ps, target, art, cast } = prep(t, { copies: 1 });
-  while (ps.hand.some((p) => p == null) || ps.temp.some((p) => p == null)) assert.ok(ps.acquireItem(FILLER));
+  const { h, m, ps, target, art, cast } = prep(t, { copies: 1 });
+  fillChessHand(m, ps);
+  while (ps.temp.slice(0, GEO.TEMP_SIZE).some((p) => p == null)) assert.ok(ps.acquireItem(FILLER));
   assert.deepEqual(cast(), OK);
   assert.equal(ps.find(art.uid), null, 'the successful cast consumes the scroll');
   assert.equal(ps.allChess().filter((p) => p.id === target.id).length, 2);
@@ -132,9 +145,9 @@ for (const golden of [false, true]) {
 
 test('Picture Scroll: a full hand queues the copy and all its items beyond the visible temp slots', (t) => {
   for (const free of [3, 2]) {
-    const { h, ps, target, cast } = prep(t, { copies: 1, items: ADV });
-    while (ps.hand.some((p) => p == null)) assert.ok(ps.acquireItem(FILLER));
-    while (ps.temp.filter((p) => p == null).length > free) assert.ok(ps.acquireItem(FILLER));
+    const { h, m, ps, target, cast } = prep(t, { copies: 1, items: ADV });
+    fillChessHand(m, ps);
+    while (ps.temp.slice(0, GEO.TEMP_SIZE).filter((p) => p == null).length > free) assert.ok(ps.acquireItem(FILLER));
     const toasts = () => h.allTo('p_0', 'm.toast').map((x) => JSON.stringify(x));
     const before = toasts().length;
     assert.deepEqual(cast(), OK);

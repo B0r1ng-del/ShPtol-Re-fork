@@ -13,7 +13,8 @@ import {html,Modal,Button} from './components.js';
 import {portal as Portal} from './portalLite.js';
 import {loadPref,savePref,useStore} from '../store.js';
 import {t} from '../../../shared/i18n.js';
-import {data,useData} from '../data.js';
+import { getLogicalViewport, toLogicalDelta, toLogicalPoint } from './viewportScale.js';
+import {useData} from '../data.js';
 import {availableSkins,skinsStore,setSkin,clearSkin,SKINS_KEY} from './skins.js';
 
 export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=false}){
@@ -27,59 +28,8 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
  const [interacting,setInteracting]=useState(false);
  const interaction=useRef(null);if(!interaction.current)interaction.current=createAssistantInteraction(setInteracting);
  const [actorQuery,setActorQuery]=useState('');
- // ★ 2026-11-28（第 117 轮·用户要求）：主界面助理分区按星级折叠。
- //   星级来源必须是 data.list('chess')（与名片 picker room.js:818 同一入口），**不能**用 catalog.json ——
- //   它只有 id/name/image/dialogues/dynamic/nativeFx/baseId/dynamicBundle，没有 rarity（实测）。
- // ★ `useData('backups')` 而不是 `useData()`：后者 `names` 是空数组，`names.every(...)` 恒 true、
- //   `subscribe` 里 `names.includes(n)` 永远 false ⇒ **不订阅任何文件的加载**，chat 表到达后本组件
- //   不会重渲染，星级会停在「未知」。这是第 117 轮新增 charRarity 主源时暴露出来的真实缺陷。
+ // ★ `useData('backups')` 让 skinsOfActor 在资源清单就绪后及时重算皮肤列表。
  const gdReady=useData('backups');
-// 阿米娅的三个形态共用 5★：官方 character_table 只登记 char_002_amiya，另两条（1001_amiya2 / 1037_amiya3）
-// 是 418 个 actor 里唯二查不到星级的。放在模块级而不是 useMemo 内，避免每次重算都重建数组。
-const AMIYA_FORMS=Object.freeze(['char_1001_amiya2','char_1037_amiya3']);
- const [foldedStars,setFoldedStars]=useState({});
- const rarityByChar=useMemo(()=>{
-  const by=new Map();
-  for(const c of data.list('chess')||[]){
-   if(!c||typeof c.charId!=='string'||c.isDiy||c.visible===false)continue;
-   const prev=by.get(c.charId);
-   // 与 ui/seatArt.js cardOperators:150-157 同规则：同一 charId 优先取金卡那条
-   if(!prev||(c.isGolden&&!prev.isGolden))by.set(c.charId,c);
-  }
-  const out=new Map();
-  for(const [id,c] of by)if(Number.isInteger(c.rarity)&&c.rarity>0)out.set(id,c.rarity);
-  // ★ 2026-11-28（第 117 轮·用户要求「按星级分类，6 星和 5 星四星分开以此类推」）：以 `backups.charRarity`
-  //   （官方 `character_table` 的全量 charId→TIER_N，由 tools/build-data.mjs 生成）为**主源**覆盖 chess。
-  //
-  //   为什么 chess 不够：棋池只有 149 张可见记录 / 119 个 charId，而主界面助理分区列的是
-  //   `/assets/lobby/catalog.json` 的 **418** 个 actor —— 有立绘能当助理、但不在棋池里的干员占一半以上，
-  //   只靠 chess 会有 241 人掉进「未知」桶，用户要的「以此类推其他星级」就名存实亡。
-  //
-  //   为什么读 backups 而不是 catalog：catalog.json 只有 id/name/image/dialogues（无 rarity），
-  //   且它是 `public/assets/` 下的产物（被 gitignore、由素材流水线生成，本仓没有它的生成器）。
-  //   `backups.charRarity` 是同一份官方事实在**已发布数据表**里的出口 —— 浏览器本来就抓得到它
-  //   （public/js/data.js 的 DATA_FILES 里就有 backups），不新增任何请求、不改任何数据结构。
-  //
-  //   实测覆盖：418 个 actor 命中 416，只差阿米娅的两个形态（char_1001_amiya2 / char_1037_amiya3，
-  //   官方 character_table 里没有这两条，只有基础的 char_002_amiya）。
-  const official=/** @type {Record<string,number>|undefined} */(data.get('backups')?.charRarity);
-  if(official)for(const [id,r] of Object.entries(official)){
-   if(Number.isInteger(r)&&r>0)out.set(id,r);
-  }
-  // ★ 阿米娅兜底：官方 character_table 只登记基础形态 `char_002_amiya`(5★)，没有 `char_1001_amiya2` /
-  //   `char_1037_amiya3` 这两条 —— 它们正是 418 个 actor 里唯二查不到星级的。三个形态按设定同为 5★，
-  //   所以按「同名前缀的已登记形态」兜底。
-  //   ★ 这里**不能**读 `catalog`：它的 useState 在本 useMemo 之后声明（第 75 行），引它会 TDZ 白屏
-  //   （第 117 轮真踩过：chosenSkinId 写在 actorId 之前 ⇒ Cannot access before initialization）。
-  //   改为遍历已查到的 out 里同名前缀项，不碰任何后声明的变量。
-  for(const [bid,br] of [...out]){
-   const m=/^(char_\d+)_([a-z]+)\d+$/.exec(bid);
-   if(!m)continue;
-   // char_002_amiya 的形态 id 形如 char_1001_amiya2 / char_1037_amiya3：同 `_<stem>` 且以数字结尾
-   for(const cand of AMIYA_FORMS)if(!out.has(cand)&&cand.includes('_'+m[2]))out.set(cand,br);
-  }
-  return out;
- },[gdReady]);
  const localSkins=useStore(s=>s[SKINS_KEY],Object.is,skinsStore);
  const speech=useRef(null),talkIndex=useRef(0);if(!speech.current)speech.current=createAssistantPlayback();
  const [catalog,setCatalog]=useState(null);
@@ -101,7 +51,7 @@ const AMIYA_FORMS=Object.freeze(['char_1001_amiya2','char_1037_amiya3']);
  const adjust=(key,value)=>{const next={...position,[key]:Number(value)};setPosition(next);savePref('lobby.assistantPosition',next);};
  const livePosition=editing?.draft||position,scenePose=useRef(livePosition);scenePose.current=livePosition;
  const dragStart=e=>{if(e.button!==0||!editing)return;dragging.current={x:e.clientX,y:e.clientY,position:{...editing.draft}};e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();};
- const dragMove=e=>{const start=dragging.current;if(!start)return;setEditing(current=>current?{...current,draft:{...current.draft,x:Math.min(100,Math.max(0,start.position.x+(e.clientX-start.x)/innerWidth*100)),y:Math.min(50,Math.max(-40,start.position.y+(e.clientY-start.y)/innerHeight*100))}}:current);};
+ const dragMove=e=>{const start=dragging.current;if(!start)return;const vp=getLogicalViewport();setEditing(current=>current?{...current,draft:{...current.draft,x:Math.min(100,Math.max(0,start.position.x+toLogicalDelta(e.clientX-start.x)/Math.max(1,vp.width)*100)),y:Math.min(50,Math.max(-40,start.position.y+toLogicalDelta(e.clientY-start.y)/Math.max(1,vp.height)*100))}}:current);};
  const dragEnd=e=>{dragging.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);};
  const confirmPosition=()=>{if(!editing)return;setPosition(editing.draft);savePref('lobby.assistantPosition',editing.draft);setEditing(null);};
  const host=useRef(null),canvas=useRef(null);
@@ -119,35 +69,24 @@ const AMIYA_FORMS=Object.freeze(['char_1001_amiya2','char_1037_amiya3']);
  // ★ 已选皮肤决定渲染哪条 actor：皮肤在 catalog 里的 id 就是 `char_xxx@skin#n`，命中它就用那条（它的 image 与
  //   dynamic 已经是皮肤资源）；没命中退回基础干员那条。
  const actor=assistantActorFor(catalog?.actors,actorId,chosenSkinId);
- // 选择列表只列基础干员（皮肤形态不进列表，否则同一干员会出现两次）；皮肤通过预览框里的皮肤行切换。
- const listActors=useMemo(()=>catalog?.actors.filter(assistantAllowed)||[],[catalog]);
+ // 仅在菜单选项中过滤保留有动态立绘的助理（26 名基础动态 + 4 名仅皮肤动态 = 30 名）；
+ // 完整 catalog.actors 仍保留给 assistantActorFor，不影响实际游戏与已保存状态。
+ const dynamicSkinSet=useMemo(()=>{
+  const out=new Set();
+  for(const a of catalog?.actors||[])if(a?.id?.includes('@')&&hasDynamicAssistant(a))out.add(a.id);
+  return out;
+ },[catalog]);
+ const dynamicSkinBases=useMemo(()=>{
+  const out=new Set();
+  for(const a of catalog?.actors||[])if(a?.id?.includes('@')&&hasDynamicAssistant(a))out.add(a.baseId||a.id.split('@')[0]);
+  return out;
+ },[catalog]);
+ const listActors=useMemo(()=>{
+  const base=(catalog?.actors||[]).filter(a=>assistantAllowed(a)&&(hasDynamicAssistant(a)||dynamicSkinBases.has(a.id)));
+  return [...base].sort((a,b)=>Number(hasDynamicAssistant(b))-Number(hasDynamicAssistant(a)));
+ },[catalog,dynamicSkinBases]);
  const matchingActors=listActors.filter(a=>!actorQuery||a.name.toLocaleLowerCase().includes(actorQuery.toLocaleLowerCase()));
- // 按星级分桶。未匹配到 rarity 的归 0（显示在最后，标签「未知星级」），绝不静默丢弃 ——
- // 之前实测 418 个 actor 里有 188 个 catalog id 不在 data/assets.json，靠 baseId 兜底后仍有 173 个；
- // 星级数据（character_table，416/418 覆盖）才是可靠来源，但仍会有边界情况，必须留兜底桶。
- // ★ 2026-11-28（用户要求「给阿米娅单独分个女儿分区」）：阿米娅从星级桶里**抽出来**，单独成组放最前。
- //
- //   为什么用**负数 key**（-1）而不是字符串：分组 key 同时被三个地方当数值用 —— 排序比较器 `(y[0]||0)-(x[0]||0)`、
- //   `foldedStars[star]` 的折叠状态表、`key=${star||'none'}` 的 Preact key。字符串会让排序拿到 NaN（顺序塌成
- //   插入序），而 -1 天然排在所有星级（≥1）之前 ⇒ 「最前」是算术结果，不是依赖插入顺序的巧合。
- //
- //   为什么按**名字**而不是按 id 判：阿米娅在官方表里有三个 id（char_002_amiya / char_1001_amiya2 / char_1037_amiya3），
- //   按 id 前缀判会把 `char_1001_*` 这种「1001 号段」的其他干员卷进来；按名字判与用户看到的东西一致，
- //   且新增形态时自动纳入（catalog 的 name 是「阿米娅」，三个形态同名）。
- const isDaughter=a=>/阿米娅/.test(String(a?.name||''));
- const starGroups=useMemo(()=>{
-  const buckets=new Map();
-  for(const a of matchingActors){
-   const r=isDaughter(a)?-1:(rarityByChar.get(a.id)||rarityByChar.get(a.baseId)||0);
-   if(!buckets.has(r))buckets.set(r,[]);
-   buckets.get(r).push(a);
-  }
-  // ★ 排序必须写成 `y[0]-x[0]` 而**不是** `(y[0]||0)-(x[0]||0)`：`||0` 把 `-1`（女儿桶）当成 falsy 抹成 0，
-  //   于是它排到了「未知」旁边而不是最前 —— 实测踩过（6★/5★/4★/女儿 的顺序错了，女儿在最后）。
-  //   key 只可能是整数（星级 ≥1、未知 0、女儿 -1），不存在 undefined，`||0` 本来就多余。
-  return [...buckets.entries()].sort((x,y)=>y[0]-x[0]);
- },[matchingActors,rarityByChar]);
- const toggleStar=r=>setFoldedStars(f=>({...f,[r]:!f[r]}));
+ const bgList=useMemo(()=>(catalog?.backgrounds||[]).filter(s=>(s.category||'scene')===category),[catalog,category]);
  useEffect(()=>{setDialogue(null);talkIndex.current=0;interaction.current.cancel();speech.current?.stop();return()=>{interaction.current.cancel();speech.current?.stop();};},[actorId]);
  const voiceOverridesKey=JSON.stringify(settings.voiceOverrides);
  useEffect(()=>{speech.current?.stop();},[settings.voiceLang,voiceOverridesKey,settings.voiceNative]);
@@ -192,7 +131,7 @@ const AMIYA_FORMS=Object.freeze(['char_1001_amiya2','char_1037_amiya3']);
   //   那是补丁，不是修复 —— 根因已在 frame() 里改对了（先判断 paused 再排队），
   //   move() 就该和离线演示版 :75 一样只记录指针位置。去掉补丁，避免"事件驱动重排"
   //   把 rAF 的生命周期又变成依赖用户动作。
-  const move=e=>{if(profile.mobile)return;px=(e.clientX/w-.5);py=(e.clientY/h-.5);};
+  const move=e=>{if(profile.mobile)return;const pt=toLogicalPoint(e.clientX,e.clientY);px=(pt.x/w-.5);py=(pt.y/h-.5);};
   const reset=()=>{px=0;py=0;};window.addEventListener('pointermove',move,{passive:true});window.addEventListener('blur',reset);
   const frame=now=>{
    // ★ 2026-11-21（第 14 轮·跟随重构）：回到离线演示版 :78 的语义 ——
@@ -297,38 +236,36 @@ const AMIYA_FORMS=Object.freeze(['char_1001_amiya2','char_1037_amiya3']);
      ${actor?html`<img src=${actor.image} alt="" decoding="async" style=${{left:position.x+'%',top:position.y+'%',height:104*position.scale+'%'}}/>`:null}
      <span>${scene?.name}</span>
     </div>
-    <div class="background-picker__current"><small>${t('主界面助理')}</small><strong>${actor?.name||t('隐藏角色')}</strong></div>
-    ${/* ★ 2026-11-28（第 117 轮·用户要求）：皮肤选项位于「干员名字之下、在主界面调整按钮之上」。
-     数据走 ui/skins.js 的 availableSkins(charId)（docs/SKINS.md 的规范入口），它返回的第一行就是
-     {id:'', own:true} 的「默认」，所以不必另造「原皮肤」按钮。
-     皮肤按**干员（charId）**存、不按 chess，故用 actor.id；chosenSkinId 同样按 actor.id 取。
-     没有皮肤时返回空数组 —— 此时整块不渲染，不留空框。 */ null}
-     ${actor&&skinsOfActor.length?html`<div class="background-picker__skins" role="group" aria-label=${t('皮肤')}>
-      <small>${t('皮肤')}</small>
-      ${/* ★ 皮肤**永远**以基础干员 id（actorId）为键，不能用 actor.id ——
-           `actor` 在选中皮肤后指向的是 catalog 里那条 `char_xxx@skin#n`，拿它当键会写进/读不到
-           基础干员那条记录，实测「默认」按钮点了 localStorage 一次都不写（clearSkin 里
-           `if(!(id in next)) return;` 直接返回）。 */''}
-      <div class="background-picker__skinlist">${skinsOfActor.map(s=>html`<button type="button" key=${s.id||'_own'} class=${(chosenSkinId||'')===s.id?'is-on':''} aria-pressed=${(chosenSkinId||'')===s.id} onClick=${()=>{if(s.id)setSkin(actorId,s.id);else clearSkin(actorId);}}>${s.own?t('默认'):s.name}</button>`)}</div>
-     </div>`:null}
+    <div class="background-picker__current">
+     <span class="background-picker__eyebrow">${t('主界面助理')}</span>
+     <div class="background-picker__current-row">
+      <strong>${actor?.name||t('隐藏角色')}</strong>
+      ${actor&&hasDynamicAssistant(actor)?html`<span class="background-picker__badge is-dyn">${t('官方动态')}</span>`:actor&&dynamicSkinBases.has(actorId)?html`<span class="background-picker__badge is-skin">${t('皮肤动态')}</span>`:null}
+     </div>
+    </div>
+    ${actor&&skinsOfActor.length?html`<div class="background-picker__skins" role="group" aria-label=${t('皮肤')}>
+     <span class="background-picker__eyebrow">${t('皮肤')}</span>
+     ${/* 皮肤永远以基础干员 id（actorId）为键，不改实际游戏皮肤存储逻辑。 */''}
+     <div class="background-picker__skinlist">${skinsOfActor.map(s=>html`<button type="button" key=${s.id||'_own'} class=${`${(chosenSkinId||'')===s.id?'is-on':''}${dynamicSkinSet.has(s.id)?' is-dyn-skin':''}`.trim()} aria-pressed=${(chosenSkinId||'')===s.id} onClick=${()=>{if(s.id)setSkin(actorId,s.id);else clearSkin(actorId);}}>${dynamicSkinSet.has(s.id)?html`<i class="background-picker__dot" aria-hidden="true"></i>`:null}<span>${s.own?t('默认'):s.name}</span></button>`)}</div>
+    </div>`:null}
+    <div class="home-position">${[['x','水平位置',0,100,1],['y','垂直位置',-40,50,1],['scale','助理大小',.5,1.8,.05]].map(([key,label,min,max,step])=>html`<label><span>${t(label)}</span><input type="range" min=${min} max=${max} step=${step} value=${position[key]} onInput=${e=>adjust(key,e.currentTarget.value)} /><output>${key==='scale'?`${Math.round(position.scale*100)}%`:`${Math.round(position[key])}%`}</output></label>`)}</div>
+    <div class="background-picker__pose-actions">
      <button type="button" class="background-picker__edit" disabled=${!actor} onClick=${()=>setEditing({draft:{...position}})}>${t('在主界面调整')}</button>
-    <div class="home-position">${[['x','水平位置',0,100,1],['y','垂直位置',-40,50,1],['scale','助理大小',.5,1.8,.05]].map(([key,label,min,max,step])=>html`<label>${t(label)}<input type="range" min=${min} max=${max} step=${step} value=${position[key]} onInput=${e=>adjust(key,e.currentTarget.value)} /></label>`)}<button onClick=${()=>{setPosition({x:29,y:2,scale:1});savePref('lobby.assistantPosition',{x:29,y:2,scale:1});}}>${t('重置位置')}</button></div>
+     <button type="button" class="background-picker__reset" disabled=${!actor} onClick=${()=>{setPosition({x:29,y:2,scale:1});savePref('lobby.assistantPosition',{x:29,y:2,scale:1});}}>${t('重置位置')}</button>
+    </div>
    </aside>
    <section class="background-picker__choices">
     <nav class="background-picker__tabs" role="tablist">
-     <button type="button" role="tab" aria-selected=${pickerTab==='assistant'} onClick=${()=>setPickerTab('assistant')}>${t('主界面助理')}<small>${listActors.length||0}</small></button>
-     <button type="button" role="tab" aria-selected=${pickerTab==='background'} onClick=${()=>setPickerTab('background')}>${t('背景替换')}</button>
+     <button type="button" role="tab" aria-selected=${pickerTab==='assistant'} onClick=${()=>setPickerTab('assistant')}><span>${t('主界面助理')}</span><span class="background-picker__count">${listActors.length||0}</span></button>
+     <button type="button" role="tab" aria-selected=${pickerTab==='background'} onClick=${()=>setPickerTab('background')}><span>${t('背景替换')}</span><span class="background-picker__count">${catalog?.backgrounds?.length||0}</span></button>
     </nav>
-    ${pickerTab==='assistant'?html`<input class="assistant-search" type="search" aria-label=${t('搜索助理')} placeholder=${t('搜索助理')} value=${actorQuery} onInput=${e=>setActorQuery(e.currentTarget.value)}/>
-     ${/* ★ 2026-11-28（第 117 轮·用户要求）：主界面助理分区按星级折叠。「隐藏角色」是 actorId==='' 的独立
-          选项，不属于任何星级，所以固定在分组之上、不参与折叠；下面的星级分组各自可展开/收起。 */ null}
-     <div class="background-picker__hidepick"><button type="button" class=${!actorId?'is-on':''} aria-pressed=${!actorId} data-assistant-id="" onClick=${()=>{setActorId('');savePref('lobby.actor','');}}>${t('隐藏角色')}</button></div>
-     <div class="background-picker__stargroups">${starGroups.map(([star,list])=>html`<section class="background-picker__stargroup" key=${star===-1?'daughter':star===0?'unknown':String(star)}>
-      <button type="button" class=${`background-picker__starhead${foldedStars[star]?'':' is-open'}${star===-1?' is-daughter':''}`} aria-expanded=${!foldedStars[star]} onClick=${()=>toggleStar(star)}><span class="background-picker__starname">${star===-1?t('女儿'):star?`${star}★`:t('未知')}</span><small>${list.length}</small><i aria-hidden="true">${foldedStars[star]?'▸':'▾'}</i></button>
-      ${foldedStars[star]?null:html`<div class="home-actors background-picker__actors">${list.map(a=>html`<button type="button" key=${a.id} data-assistant-id=${a.id} aria-pressed=${a.id===actorId} class=${a.id===actorId?'is-on':''} onClick=${()=>{setActorId(a.id);savePref('lobby.actor',a.id);}}><span>${a.name}</span>${hasDynamicAssistant(a)?html`<small>${t('官方动态')}</small>`:null}</button>`)}</div>`}
-     </section>`)}</div>`:html`
-     <div class="background-picker__categories">${[['scene','场景'],['cg','人物CG']].map(([id,label])=>html`<button type="button" class=${category===id?'is-on':''} aria-pressed=${category===id} onClick=${()=>setCategory(id)}>${t(label)}</button>`)}</div>
-     <div class="home-backgrounds">${catalog?.backgrounds.filter(s=>(s.category||'scene')===category).map(s=>html`<button type="button" key=${s.id} class=${s.id===scene?.id?'is-on':''} data-scene-id=${s.id} onClick=${()=>{setSelected(s.id);savePref('lobby.scene',s.id);}} aria-pressed=${s.id===scene?.id}><img src=${s.thumb} alt="" loading="lazy" decoding="async"/><span>${s.name}</span>${s.weather!=='none'?html`<small>${s.weather==='rain'?t('雨'):t('雪')}</small>`:null}</button>`)}</div>`}
+    ${pickerTab==='assistant'?html`<div class="background-picker__toolbar">
+     <input class="assistant-search" type="search" aria-label=${t('搜索助理')} placeholder=${t('搜索助理')} value=${actorQuery} onInput=${e=>setActorQuery(e.currentTarget.value)}/>
+     <button type="button" class=${`background-picker__hidebtn${!actorId?' is-on':''}`} aria-pressed=${!actorId} data-assistant-id="" onClick=${()=>{setActorId('');savePref('lobby.actor','');}}>${t('隐藏角色')}</button>
+    </div>
+    <div class="home-actors background-picker__actors">${matchingActors.length?matchingActors.map(a=>html`<button type="button" key=${a.id} data-assistant-id=${a.id} aria-pressed=${a.id===actorId} class=${`background-picker__actor${a.id===actorId?' is-on':''}${hasDynamicAssistant(a)?' is-base-dyn':' is-skin-dyn'}`} onClick=${()=>{setActorId(a.id);savePref('lobby.actor',a.id);}}><span class="background-picker__actor-name">${a.name}</span><span class="background-picker__actor-meta"><i class="background-picker__dot" aria-hidden="true"></i>${hasDynamicAssistant(a)?t('官方动态'):t('皮肤动态')}</span></button>`):html`<div class="background-picker__empty">${t('未找到匹配的助理')}</div>`}</div>`:html`
+    <div class="background-picker__categories">${[['scene','场景'],['cg','人物CG']].map(([id,label])=>html`<button type="button" class=${category===id?'is-on':''} aria-pressed=${category===id} onClick=${()=>setCategory(id)}>${t(label)}</button>`)}</div>
+    <div class="home-backgrounds">${bgList.map(s=>html`<button type="button" key=${s.id} class=${s.id===scene?.id?'is-on':''} data-scene-id=${s.id} onClick=${()=>{setSelected(s.id);savePref('lobby.scene',s.id);}} aria-pressed=${s.id===scene?.id}><img src=${s.thumb} alt="" loading="lazy" decoding="async"/><span>${s.name}</span>${s.weather!=='none'?html`<small>${s.weather==='rain'?t('雨'):t('雪')}</small>`:null}</button>`)}</div>`}
    </section>
   </div>
  <//>

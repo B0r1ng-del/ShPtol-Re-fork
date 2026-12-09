@@ -324,9 +324,10 @@ test('特训敌人 tooltip at its icon (§35.18 leftover): the cell keeps the tr
   // the components.js wiring: the anchor, the dialog's box and the leader rects are read when the tip opens
   const c = read('public/js/ui/components.js');
   assert.match(c, /const at = \(anchor && el\.querySelector\(anchor\)\) \|\| el;/);
-  assert.match(c, /rect: at\.getBoundingClientRect\(\)/);
-  assert.match(c, /bounds: box \? box\.getBoundingClientRect\(\) : null, avoid: keepOff,/);
-  assert.match(c, /placeTooltip\(tipState\.rect, b, \{ placement: tipState\.placement, vw: window\.innerWidth, vh: window\.innerHeight,\n\s+bounds: tipState\.bounds, avoid: tipState\.avoid \|\| \[\] \}\)/);
+  assert.match(c, /rect: toLogicalRect\(at\)/);
+  assert.match(c, /bounds: box \? toLogicalRect\(box\) : null, avoid: keepOff,/);
+  assert.match(c, /const \{ width: vw, height: vh \} = getLogicalViewport\(\);/);
+  assert.match(c, /placeTooltip\(tipState\.rect, b, \{ placement: tipState\.placement, vw, vh,\n\s+bounds: tipState\.bounds, avoid: tipState\.avoid \|\| \[\] \}\)/);
 });
 
 test('#484: missing enemy data stays readable and UI labels follow the language', () => {
@@ -355,15 +356,14 @@ test('a real 标准 match (solo and co-op): the greyed bonds are the drawn plus 
     const pub = h.m.publicView();
     assert.equal(pub.modeId, modeId);
     const m = matchInfoModel(pub, SRC(pub.modeId));
-    // ★ 本模式**确实**带静态禁用表：趣味模拟（mode_single_funny / mode_multi_funny）在 data/config.json 里
-    //   有十个「XX舰队」类盟约不参与抽签（lateranoShip … suntShip）；标准以外的其余各档是 `[]`（与上游 10443 同口径）。
-    //   所以这里不硬写「必须为空」，而是对着配置断言 —— 多一个少一个都算错。
+    // 统一禁用规则下，非训练模式均无静态禁用表（inactiveBondIds 为 []），改为随机抽 5 主 + 5 附加。
     const staticOff = new Set(getMode(modeId)?.inactiveBondIds ?? []);
+    assert.equal(staticOff.size, 0, `${modeId}: 无静态禁用盟约`);
     assert.deepEqual([...m.sets.off].sort(), [...staticOff].sort(), `${modeId}: off = 本模式的静态禁用表`);
-    // 抽签禁掉的盟约：既不重复静态表，也不含任何主盟约（本档只禁附加盟约）
     const drawnOff = [...m.sets.drawn].filter((b) => !staticOff.has(b));
     assert.deepEqual([...m.sets.drawn].sort(), drawnOff.sort(), `${modeId}: 抽签结果不重复静态禁用的`);
-    assert.equal([...m.sets.drawn].filter((b) => DATA.bonds[b].isCore).length, 0, `${modeId}: 本档不抽主盟约`);
+    assert.equal([...m.sets.drawn].filter((b) => DATA.bonds[b].isCore).length, 5, `${modeId}: 抽 5 个核心盟约`);
+    assert.equal([...m.sets.drawn].filter((b) => !DATA.bonds[b].isCore).length, 5, `${modeId}: 抽 5 个附加盟约`);
     assert.ok([...m.sets.drawn].every((b) => DATA.bonds[b] && DATA.bonds[b].weight > 0), 'every drawn bond is a real, weighted one');
     // 灰盘 = 抽签禁的 ∪ 本模式静态禁的，按两行分别核对（模型不再自己算第三套规则）
     const greyOf = (rows) => rows.filter((b) => m.stateOf(b.bondId)).map((b) => b.bondId).sort();
@@ -372,14 +372,9 @@ test('a real 标准 match (solo and co-op): the greyed bonds are the drawn plus 
     assert.deepEqual(greyOf(m.addon), expectGrey(m.addon), `${modeId}: 灰掉的附加盟约 = 抽签禁的 ∪ 静态禁的`);
     assert.deepEqual([...m.banned].sort(), [...pub.bannedChess].sort(), 'every banned operator is known');
     assert.deepEqual(m.banned.map((id) => DATA.chess[id].tier), [...m.banned.map((id) => DATA.chess[id].tier)].sort((a, b) => a - b));
-    // The ban rule (config.bans.rule) has THREE separations: every bond gone, a core member with no surviving core, or
-    // an `extraChess` pick — and the third one is invisible in the bond rows by design (those pieces keep a live bond).
-    // The model's job is therefore to report the SERVER's list unchanged (asserted above), which it does. Keeping this
-    // note instead of a per-piece assertion is deliberate: the old every-bond assertion was exactly the bug.
-    // 实测 55 名（灰掉的 3 主 + 12 附加盟约的干员 + extraChess 额外禁用），断言「远远多于一个定数」。
-    assert.ok(m.banned.length > 30, `标准模拟 bans far more than a fixed handful (${m.banned.length})`);
-    // 图例只在「本模式静态禁用了盟约」时才补「或本模式禁用」—— 趣味模拟有，标准以外的档没有
-    assert.match(textOf(MatchLegend({ model: m })), /或本模式禁用/);
+    assert.ok(m.banned.length > 0, `${modeId} bans operators under 5+5 core-first rule (${m.banned.length})`);
+    // 图例只在「本模式静态禁用了盟约」时才补「或本模式禁用」—— 统一禁用规则后各档均为 []
+    assert.doesNotMatch(textOf(MatchLegend({ model: m })), /或本模式禁用/);
     h.m.dispose();
   }
   // 绝境：静态表为空 —— 灰盘全部来自抽签（3 主 + 5 附加），图例不带「或本模式禁用」

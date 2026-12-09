@@ -1,4 +1,5 @@
 import {CURSOR_SHEET} from './protocolCursorSheet.js';
+import {getLogicalViewport, getViewportStage, subscribeViewportScale} from './viewportScale.js';
 const installed = new WeakMap();
 const BLOCKED = ':disabled,[aria-disabled="true"],.is-disabled,.is-taken,[data-sp-cursor="blocked"]';
 const DRAGGABLE = '[draggable="true"],[data-sp-cursor="grab"],.assistant-editor__stage,.ewheel__viewport,.bdps,.steam__cards,.ff-piece.is-draggable,.testconsole__head,input[type="range"]';
@@ -39,7 +40,15 @@ export function installProtocolCursor({doc = globalThis.document, win = globalTh
   let point = null, target = null, down = false, frameRequest = 0, animation = null, animationStart = null;
   let frame = -1, mode = 'default', transform = '', index = 0, active = 0;
   let moves = 0, renders = 0, localStyleWrites = 0, rootTransitions = 0;
-  let bounds = {width:win.innerWidth, height:win.innerHeight};
+  let bounds = getLogicalViewport(win);
+  const isTopPopover = () => topLayer && host.matches?.(':popover-open');
+  const toCursorPoint = (cx, cy) => {
+    const st = getViewportStage();
+    if (!st.active) return {x: cx, y: cy};
+    const s = st.scale || 1;
+    if (isTopPopover()) return {x: cx / s, y: cy / s};
+    return {x: (cx - st.offsetX) / s, y: (cy - st.offsetY) / s};
+  };
   const listen = (node, type, fn, options) => {
     if (!node?.addEventListener) return;
     node.addEventListener(type, fn, options); listeners.push(() => node.removeEventListener(type, fn, options));
@@ -113,7 +122,11 @@ export function installProtocolCursor({doc = globalThis.document, win = globalTh
     if (!visible) {root.classList.add('sp-pointer-rendered'); rootTransitions++; visible = true;}
   }
   const updateBounds = () => {
-    bounds = {width:root.clientWidth || win.innerWidth, height:root.clientHeight || win.innerHeight}; schedule();
+    const st = getViewportStage();
+    if (!st.active) bounds = {width:root.clientWidth || win.innerWidth, height:root.clientHeight || win.innerHeight};
+    else if (isTopPopover()) { const s = st.scale || 1; bounds = {width:(win.innerWidth || root.clientWidth) / s, height:(win.innerHeight || root.clientHeight) / s}; }
+    else bounds = getLogicalViewport(win);
+    schedule();
   };
   const capability = () => {
     enabled = ready && !!fine.matches;
@@ -123,7 +136,7 @@ export function installProtocolCursor({doc = globalThis.document, win = globalTh
   const over = e => {
     if (e.pointerType === 'touch') {clear(); return;}
     moves++;
-    point = {x:e.clientX, y:e.clientY}; target = e.target?.closest ? e.target : null;
+    point = toCursorPoint(e.clientX, e.clientY); target = e.target?.closest ? e.target : null;
     down = !!(e.buttons & 3);
     // Capture-phase input can arrive before other game handlers or an already
     // queued animation tick. Apply the latest position now, without waiting for
@@ -140,7 +153,7 @@ export function installProtocolCursor({doc = globalThis.document, win = globalTh
     const item = nodes[index++ % nodes.length];
     if (item.animation) {item.animation.cancel(); active = Math.max(0, active - 1);}
     item.n.hidden = false; item.art.classList.toggle('is-secondary', e.button === 2);
-    item.n.style.transform = `translate3d(${e.clientX}px,${e.clientY}px,0)`;
+    const pt = toCursorPoint(e.clientX, e.clientY); item.n.style.transform = `translate3d(${pt.x}px,${pt.y}px,0)`;
     if (!item.art.animate) {item.n.hidden = true; return;}
     const frames = reduced.matches ? [{opacity:.75},{opacity:0}] : [{opacity:1,transform:'translate(-50%,-50%) rotate(45deg) scale(.35)'},{opacity:.7,offset:.25},{opacity:0,transform:'translate(-50%,-50%) rotate(45deg) scale(1.6)'}];
     active++;
@@ -159,7 +172,7 @@ export function installProtocolCursor({doc = globalThis.document, win = globalTh
   listen(doc,'pointerdown',press,{passive:true,capture:true}); listen(win,'pointerup',release,{passive:true});
   listen(doc,'pointerout',e=>{if(e.relatedTarget==null)clear();},{passive:true});
   listen(win,'pointercancel',clear,{passive:true}); listen(win,'blur',clear);
-  listen(win,'resize',updateBounds); listen(win.visualViewport,'resize',updateBounds); listen(win.visualViewport,'scroll',clear);
+  listen(win,'resize',updateBounds); listen(win.visualViewport,'resize',updateBounds); listen(win.visualViewport,'scroll',clear); listeners.push(subscribeViewportScale(updateBounds));
   listen(doc,'fullscreenchange',()=>{
     // Fullscreen events can arrive after the first new pointermove. Preserve
     // that last position while resetting press/feedback, then redraw once.

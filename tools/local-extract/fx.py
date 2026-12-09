@@ -51,6 +51,9 @@ import zlib
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from scenes import resolve_bundle_path  # noqa: E402
+
 FX_SUB = 'fx'
 FORMAT_VERSION = 1      # the descriptors and textures.json (§33.4–§33.8)
 MESH_VERSION = 2        # the meshes (§33.9): 2 since Phase 1c — vertex colours 0…1 (version 1 wrote the bytes, 0…255)
@@ -64,7 +67,7 @@ FX_GROUPS = ('fx', 'fx/prefabs', 'fx/tex', 'fx/mesh')   # its groups (§33.1; no
 EFFECT_GLOBS = ('battle/prefabs/effects/*.ab', 'pkgrps/btl_pfb_fx_*.ab')
 # where the CABs an effect bundle depends on live (found by CAB name: their file names change between client versions)
 CAB_DIRS = ('refs/fx', 'shaders', 'anon', 'arts/effects', 'battle/prefabs/effects', 'pkgrps')
-CAB_FILES = ('[uc]shaders.ab', 'arts/maps/effect.ab')
+CAB_FILES = ('[uc]shaders.ab', '[uc]uishaders.ab', 'arts/maps/effect.ab')
 PROJECTILES = 'battle/prefabs/[uc]projectiles.ab'
 # projectile behaviours whose _mainEffect is a line, not the projectile's flying effect (`main`): a chain lightning's
 # (drawn between the chain's targets as the shot reaches them) or a harpoon's rope (from the shooter to the head) —
@@ -633,7 +636,10 @@ def scan_cabs(ab_root, dirs=CAB_DIRS, files=CAB_FILES):
         base = Path(ab_root) / d
         if base.is_dir():
             paths += [p for p in base.rglob('*') if p.is_file() and p.suffix in ('.ab', '.bin')]
-    paths += [Path(ab_root) / f for f in files if (Path(ab_root) / f).is_file()]
+    for f in files:
+        hit = resolve_bundle_path(ab_root, f)
+        if hit is not None:
+            paths.append(hit)
     for p in paths:
         try:
             for name in bundle_nodes(p, lz4.block, decompress_lz4ak):
@@ -709,7 +715,8 @@ class AssetEnv:
         return self.loaded[path]
 
     def load_rel(self, rel):
-        return self.load(self.ab_root / rel)
+        hit = resolve_bundle_path(self.ab_root, rel)
+        return self.load(hit if hit is not None else self.ab_root / rel)
 
     def _index(self):
         def walk(f):
@@ -2894,7 +2901,7 @@ def crawl_units(ab_root, cabs, unit_ids, gd, eff, enemy_idx, token_idx, log):
         try:
             if uid.startswith('char_'):
                 rel = f'charpack/{uid}.ab'
-                u = parse_unit(env, rel, uid, 'char') if (Path(ab_root) / rel).exists() else None
+                u = parse_unit(env, rel, uid, 'char') if resolve_bundle_path(ab_root, rel) is not None else None
             elif uid.startswith('enemy_'):
                 rel = enemy_idx.get(uid)
                 u = parse_unit(env, rel, uid, 'enemy') if rel else None
@@ -2979,7 +2986,7 @@ def crawl_units(ab_root, cabs, unit_ids, gd, eff, enemy_idx, token_idx, log):
             if uid.startswith('char_'):
                 arts = f'chararts/{uid}.ab'
                 pts = skin_points(env, arts, 'defaultskin', u.get('graphic'), container=f'/{uid}/defaultskin.prefab') \
-                    if (Path(ab_root) / arts).exists() else None
+                    if resolve_bundle_path(ab_root, arts) is not None else None
                 src = f'{arts} defaultskin'
             else:
                 pts, src = skin_points(env, rel, uid, None), f'{rel} {uid}'
@@ -3270,7 +3277,12 @@ def export_fx(ab_root, out_root, manifest, log, selection='sample', keys=None, j
     timings['units'] = time.time() - t0
 
     generic = {v for group in FX_GENERIC.values() for v in group.values()}
-    generic |= {k for k, rel in eff.items() if rel in FX_GENERIC_BUNDLES}
+    generic_rels = set(FX_GENERIC_BUNDLES)
+    for g in FX_GENERIC_BUNDLES:
+        hit = resolve_bundle_path(ab_root, g)
+        if hit is not None:
+            generic_rels.add(hit.relative_to(ab_root).as_posix())
+    generic |= {k for k, rel in eff.items() if rel in generic_rels}
     if keys:
         wanted = set(keys)
     else:                         # the used set holds the sample too (a full run never drops a key a sample has)

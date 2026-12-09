@@ -75,7 +75,8 @@ exists. The fork's per-mode rules land on top of it one change at a time, each o
   its own `bans: { core: 0, addon: 0 }` table so the seeded per-match draw of `server/match/pool.js` removed nothing
   and no 干员 ever left the shop. The owner's ruling reverses that — 「六人模式恢复像同盟模拟一样禁用一些盟约，全不禁止
   需要在 Mod 菜单开启」 — so the record carries **no** table of its own and `GameData.bans()` falls back to the
-  difficulty's (`config.bans`, ABYSS = 3 core + 4 add-on), byte-for-byte what `mode_multi_abyss` resolves. 「全不禁止」
+  difficulty's (`config.bans`; every non-training difficulty = 5 core + 5 add-on since [99d6]), byte-for-byte what
+  `mode_multi_abyss` resolves. 「全不禁止」
   is now the Mod 开关 `noBondBan`'s job (四.1): it overrides `bans()` with `{ core: 0, addon: 0 }` and empties
   `modeInactiveBonds` in every mode. The mode's difficulty card lost its 「盟约与干员全部解锁」 line with it, because
   the draw makes that claim false. The mode still has ONE record (`mode_ultimate_abyss`, `ULTIMATE_DIFFICULTY`), so

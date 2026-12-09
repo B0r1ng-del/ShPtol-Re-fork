@@ -41,6 +41,8 @@
 // Programmatic use (tests): `const srv = await startServer({ port: 0, quiet: true }); … await srv.close();`
 // The server only auto-listens when this file is the process entry point.
 
+if (!process.env.UV_THREADPOOL_SIZE) process.env.UV_THREADPOOL_SIZE = '8';
+
 import http from 'node:http';
 import path from 'node:path';
 import { getData, loadData } from './data.js';

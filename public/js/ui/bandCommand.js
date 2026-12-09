@@ -7,6 +7,7 @@ import { toast } from './toasts.js';
 import { data, localAsset } from '../data.js';
 import { t } from '../../../shared/i18n.js';
 import { GEO } from '../../../shared/constants.js';
+import { toLogicalPoint, toLogicalRect } from './viewportScale.js';
 
 export function commandUnlock(c) {
   const [n, count] = c.unlockParam || [];
@@ -196,7 +197,8 @@ export function BandCommand({ command: c, priv, view, editable }) {
       const uid = view?.pieceAtClientPoint(x, y);
       return c.targets.find(t => t.uid === (uid?.uid ?? uid)) || null;
     }
-    return c.targets.find(t => { const geo = view?.tileScreen(t.row, t.col); return geo?.poly && inside(x, y, geo.poly); }) || null;
+    const pt = toLogicalPoint(x, y);
+    return c.targets.find(t => { const geo = view?.tileScreen(t.row, t.col); return geo?.poly && inside(pt.x, pt.y, geo.poly); }) || null;
   };
   /** The tile of a target (a board / hand piece's, or its own), for the orange square. */
   const tileOf = (target) => {
@@ -237,7 +239,7 @@ export function BandCommand({ command: c, priv, view, editable }) {
     if (!canUse) { reject(); return; }
     e.preventDefault(); pointer.current = e.pointerId;
     e.currentTarget.setPointerCapture(e.pointerId); setDrag(true);
-    const r = e.currentTarget.getBoundingClientRect();
+    const r = toLogicalRect(e.currentTarget);
     stopAim();
     aim.current = { el: aimLayer(), from: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, hover: null, cards: [], frame: null, at: null };
   };
@@ -252,7 +254,7 @@ export function BandCommand({ command: c, priv, view, editable }) {
       b.frame = null;
       const target = targetAt(b.at.x, b.at.y);
       showHover(target);
-      if (b.el) drawAim(b.el, b.from, b.at, !!target);
+      if (b.el) drawAim(b.el, b.from, toLogicalPoint(b.at.x, b.at.y), !!target);
     });
   };
   const finish = e => {

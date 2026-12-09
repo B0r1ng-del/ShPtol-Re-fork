@@ -222,4 +222,7 @@ html[data-fit] :is(.app-root, .st, .lo, .guide) {
 .show-scrollbar::-webkit-scrollbar { width: 8px !important; height: 8px !important; display: block !important; }
 .show-scrollbar::-webkit-scrollbar-thumb { display: block !important; background: rgba(255, 255, 255, .28) !important; border-radius: 4px !important; }
 
+/* ---- 6. 全项目窗口等比缩放信箱底幕（ui/viewportScale.js） ---- */
+html[data-vp-letterbox="1"] { background: #000; }
+
 

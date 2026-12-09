@@ -17,6 +17,7 @@
 // eventually disagree with the server and offer a contract create() refuses.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
+import { getLogicalViewport, subscribeViewportScale } from './viewportScale.js';
 import { html } from './components.js';
 import { data, useData, getStage } from '../data.js';
 import { loadPref, savePref } from '../store.js';
@@ -508,12 +509,14 @@ export function CrisisSelect({ skin = 'rekindle', onClose, onCreate, busy = fals
   const [ccScale, setCcScale] = useState(1);
   useEffect(() => {
     const fit = () => {
-      const s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+      const { width, height } = getLogicalViewport();
+      const s = Math.min(width / 1280, height / 720);
       setCcScale(s);
     };
     fit();
+    const offVp = subscribeViewportScale(fit);
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    return () => { offVp(); window.removeEventListener('resize', fit); };
   }, []);
 
   const [mode, setMode] = useState('solo');

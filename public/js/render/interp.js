@@ -212,6 +212,7 @@ export class SnapshotBuffer {
     this.keep = Math.max(0.5, finite(opts.keep, 2.5));
     this.teleport = Math.max(0.5, finite(opts.teleport, 2.5));
     this.snapAfter = Math.max(0.2, finite(opts.snapAfter, 0.75));
+    this._evFree = [];
     this.reset();
   }
 
@@ -224,8 +225,16 @@ export class SnapshotBuffer {
     this.renderT = NaN;
     this.lastNow = NaN;
     this.interval = 0.1 * this.defaultRate / 2; // game s between snapshots (estimated)
-    /** @type {{t:number, ev:any}[]} */
-    this.events = [];
+    if (Array.isArray(this.events)) {
+      for (let i = 0; i < this.events.length; i++) {
+        const e = this.events[i];
+        if (e) { e.ev = null; if (this._evFree.length < 256) this._evFree.push(e); }
+      }
+      this.events.length = 0;
+    } else {
+      /** @type {{t:number, ev:any}[]} */
+      this.events = [];
+    }
     /** @type {Map<number|string, number[]>} Parasite attachment blink times, retained after cosmetic fx is consumed. */
     this.parasiteBlinkTimes = new Map();
     this.meta = null; // latest snapshot's extra fields (dp, killed, total, boss…)
@@ -260,7 +269,14 @@ export class SnapshotBuffer {
     this.meta = s.raw;
     // rate estimate over a ~1.5 s window of arrivals
     this.arrivals.push({ t: s.t, at: now });
-    while (this.arrivals.length > 2 && now - this.arrivals[0].at > 1.5) this.arrivals.shift();
+    let dropArr = 0;
+    while (this.arrivals.length - dropArr > 2 && now - this.arrivals[dropArr].at > 1.5) dropArr++;
+    if (dropArr === 1) this.arrivals.shift();
+    else if (dropArr > 1) {
+      const rest = this.arrivals.length - dropArr;
+      this.arrivals.copyWithin(0, dropArr);
+      this.arrivals.length = rest;
+    }
     if (this.arrivals.length >= 4) {
       const a = this.arrivals[0], b = this.arrivals[this.arrivals.length - 1];
       const dReal = b.at - a.at, dGame = b.t - a.t;
@@ -269,11 +285,21 @@ export class SnapshotBuffer {
     // trim old snapshots (keep at least 2). Trimming never waits for the render clock: while the page is hidden
     // (no animation frames) snapshots keep arriving and must not pile up; a clock left behind is clamped.
     const horizon = s.t - this.keep * this.rate;
-    while (this.snaps.length > 2 && this.snaps[1].t < horizon) this.snaps.shift();
+    let dropSnap = 0;
+    while (this.snaps.length - dropSnap > 2 && this.snaps[dropSnap + 1].t < horizon) dropSnap++;
+    if (dropSnap === 1) this.snaps.shift();
+    else if (dropSnap > 1) {
+      const rest = this.snaps.length - dropSnap;
+      this.snaps.copyWithin(0, dropSnap);
+      this.snaps.length = rest;
+    }
+    const minT = this.snaps[0].t;
     for (const [id, times] of this.parasiteBlinkTimes) {
-      const kept = times.filter((t) => t > this.snaps[0].t);
-      if (kept.length) this.parasiteBlinkTimes.set(id, kept);
-      else this.parasiteBlinkTimes.delete(id);
+      if (times.length && times[0] > minT) continue;
+      let w = 0;
+      for (let i = 0; i < times.length; i++) if (times[i] > minT) times[w++] = times[i];
+      times.length = w;
+      if (!w) this.parasiteBlinkTimes.delete(id);
     }
     if (!Number.isFinite(this.renderT)) this.renderT = Math.max(this.snaps[0].t, s.t - this.delay * this.rate);
     else if (this.renderT < this.snaps[0].t) this.renderT = this.snaps[0].t;
@@ -294,7 +320,10 @@ export class SnapshotBuffer {
     let added = 0;
     for (const ev of evs) {
       if (!Array.isArray(ev) || typeof ev[0] !== 'string') continue;
-      this.events.push({ t: stamp, ev });
+      const rec = this._evFree.pop() || { t: 0, ev: null };
+      rec.t = stamp;
+      rec.ev = ev;
+      this.events.push(rec);
       if (ev[0] === 'fx' && ev[1] === 'teleport' && ev[4]?.kind === 'parasite') {
         const id = ev[4]?.id;
         if ((typeof id === 'number' && Number.isFinite(id)) || (typeof id === 'string' && id)) {
@@ -308,14 +337,30 @@ export class SnapshotBuffer {
     }
     // bounded queue (hidden tab: nothing consumes it) — shed the oldest cosmetic events first
     if (this.events.length > MAX_EVENTS) {
-      const keep = [];
       const excess = this.events.length - MAX_EVENTS;
-      let shed = 0;
-      for (const e of this.events) {
-        if (shed < excess && isCosmeticEvent(e.ev)) { shed++; continue; }
-        keep.push(e);
+      let shed = 0, w = 0;
+      for (let i = 0; i < this.events.length; i++) {
+        const e = this.events[i];
+        if (shed < excess && isCosmeticEvent(e.ev)) {
+          shed++;
+          e.ev = null;
+          if (this._evFree.length < 256) this._evFree.push(e);
+          continue;
+        }
+        this.events[w++] = e;
       }
-      this.events = keep.length > MAX_EVENTS * 2 ? keep.slice(keep.length - MAX_EVENTS * 2) : keep;
+      this.events.length = w;
+      if (this.events.length > MAX_EVENTS * 2) {
+        const drop = this.events.length - MAX_EVENTS * 2;
+        for (let i = 0; i < drop; i++) {
+          const e = this.events[i];
+          e.ev = null;
+          if (this._evFree.length < 256) this._evFree.push(e);
+        }
+        const rest = this.events.length - drop;
+        this.events.copyWithin(0, drop);
+        this.events.length = rest;
+      }
     }
     // keep sorted (batches normally arrive in order; a server stamp may be older)
     if (this.events.length > 1 && this.events[this.events.length - 1].t < this.events[this.events.length - 1 - added]?.t) {
@@ -426,7 +471,7 @@ export class SnapshotBuffer {
     const stamp = A.t;
     for (const [id, a] of A.units) {
       let o = out.get(id);
-      if (!o) { o = { id, x: 0, y: 0, hp: 0, maxHp: 0, sp: 0, spMax: 0, flags: 0, anim: 0, vx: 0, vy: 0, seen: 0, el: null, elFill: 0, elUntil: 0, elDur: 0, ammo: null, wolves: null, neg: 0, motes: null, face: null }; out.set(id, o); }
+      if (!o) { o = { id, x: 0, y: 0, hp: 0, maxHp: 0, sp: 0, spMax: 0, flags: 0, anim: 0, vx: 0, vy: 0, seen: 0, el: null, elFill: 0, elUntil: 0, elDur: 0, ammo: null, wolves: null, coins: null, energy: null, charges: null, layers: 0, neg: 0, motes: null, face: null }; out.set(id, o); }
       const b = B ? B.units.get(id) : null;
       if (b) {
         const dx = b[1] - a[1], dy = b[2] - a[2];
@@ -503,11 +548,15 @@ export class SnapshotBuffer {
     const list = this.events;
     for (let i = 0; i < n; i++) {
       const e = list[i];
-      if (typeof dropCosmeticBefore === 'number' && e.t < dropCosmeticBefore) {
-        if (isCosmeticEvent(e.ev)) continue;
-        if (late) late.set(e.ev, time - e.t);
+      const ev = e.ev;
+      const t = e.t;
+      e.ev = null;
+      if (this._evFree.length < 256) this._evFree.push(e);
+      if (typeof dropCosmeticBefore === 'number' && t < dropCosmeticBefore) {
+        if (isCosmeticEvent(ev)) continue;
+        if (late) late.set(ev, time - t);
       }
-      out.push(e.ev);
+      out.push(ev);
     }
     const rest = list.length - n;
     list.copyWithin(0, n);
@@ -530,7 +579,12 @@ export class SnapshotBuffer {
 
   /** Deliver every queued event now (used before a reset so state events are not lost). */
   flushEvents(out = []) {
-    for (const e of this.events) out.push(e.ev);
+    for (let i = 0; i < this.events.length; i++) {
+      const e = this.events[i];
+      out.push(e.ev);
+      e.ev = null;
+      if (this._evFree.length < 256) this._evFree.push(e);
+    }
     this.events.length = 0;
     return out;
   }

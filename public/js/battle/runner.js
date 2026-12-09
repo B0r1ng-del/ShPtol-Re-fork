@@ -572,7 +572,14 @@ export function createBattleRunner(deps) {
   function frameOf(e) {
     const snap = e.battle.snapshot();
     const { t: gt, ...rest } = snap || {};
-    return { ...rest, t: 'b.snap', fieldId: e.fieldId, gt: Number.isFinite(gt) ? gt : 0 };
+    const rawDp = e.battle?.players?.length ? e.battle.players[0]?.dp : null;
+    return {
+      ...rest,
+      ...(Number.isFinite(rawDp) ? { dpExact: rawDp } : null),
+      t: 'b.snap',
+      fieldId: e.fieldId,
+      gt: Number.isFinite(gt) ? gt : 0,
+    };
   }
 
   /** The steps' events, each batch with its own game time: the sliced ones (stepEntry), then the rest at `gt`. */

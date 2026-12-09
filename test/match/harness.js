@@ -291,7 +291,11 @@ export function give(m, ps, chessId, where = 'hand', at = null) {
     ps.board.set(tileKey(at[0], at[1]), piece);
     ps.grantTokensFor(piece);
   } else if (where === 'temp') {
-    const i = at ?? ps.temp.findIndex((x) => x == null);
+    // `temp[0..4]` is the equipment row under `equipHand`, so a chess piece waits in the overflow area behind it —
+    // the same place `stow(…, { toTemp: true })` puts an operator the hand could not take.
+    const i = at ?? (ps.equipHand
+      ? Math.max(GEO.TEMP_SIZE, ps.temp.findIndex((x, k) => k >= GEO.TEMP_SIZE && x == null), ps.temp.length)
+      : ps.temp.findIndex((x) => x == null));
     ps.temp[i] = piece;
   } else {
     const i = at ?? ps.hand.findIndex((x) => x == null);
@@ -301,6 +305,19 @@ export function give(m, ps, chessId, where = 'hand', at = null) {
   return piece;
 }
 
+/**
+ * Put an item straight into a player's storage for scenario setup.
+ *
+ * Under `equipHand` equipment belongs to its own row, so the default destination is `temp[0..4]` — an item in
+ * the character hand violates the "equipment in the character hand" invariant. Callers may still ask for
+ * `'hand'` explicitly when the point of the test is what happens to an out-of-place piece.
+ */
+/**
+ * Put an item straight into a player's storage for scenario setup.
+ *
+ * The default stays `'hand'` so existing scenarios keep the storage they were written against; a test that wants
+ * the equipment row asks for `'temp'` (the row is `temp[0..4]` under `equipHand`).
+ */
 export function giveItem(m, ps, itemId, where = 'hand', at = null) {
   assert.ok(m.gd.item(itemId), `unknown item ${itemId}`);
   const piece = ps.newPiece('item', itemId);
@@ -319,6 +336,102 @@ export function giveItem(m, ps, itemId, where = 'hand', at = null) {
  */
 export function chessOfTier(tier, filter = () => true) {
   return Object.values(DATA.chess).filter((c) => c.visible && !c.isGolden && !c.packId && c.tier === tier && filter(c)).map((c) => c.chessId).sort();
+}
+
+/** Filler chess ids cheapest tier first: these only exist to occupy slots, so tier 1 is the least disruptive. */
+function fillerChessIds(m) {
+  return Object.values(DATA.chess)
+    .filter((c) => c.visible && !c.isGolden && !c.packId && c.tier === 1 && m.gd.chess(c.chessId))
+    .map((c) => c.chessId)
+    .sort();
+}
+
+/**
+ * Filler item ids that may still be granted without owing the pool, cheapest tier first.
+ * The whole list is used, not just tier 1: distinct ids are needed because two copies of one item merge.
+ */
+function fillerItemIds(m) {
+  return Object.values(DATA.items ?? {})
+    // Consume-on-equip built-ins (盟约之币, 随身身份牌, 人事部文档, 博士投影 …) change funds, layers or a
+    // promotion the moment they are equipped, so they are no filler. Pack items are absent from an all-off room.
+    .filter((it) => it && it.itemType === 'EQUIP' && !it.isGolden && !String(it.kind || '').startsWith('consume'))
+    .sort((a, b) => a.tier - b.tier || a.id.localeCompare(b.id))
+    .map((it) => it.id)
+    .filter((id) => m.gd.item(id));
+}
+
+/**
+ * Fill the whole character hand. Filler buys take real pool copies; when the pool cannot supply any more,
+ * the filler still occupies the slot with a piece that carries no copies — these tests are about the hand
+ * / temp layout, not about how many copies an operator has left, and a half-filled hand silently changes
+ * which slot a returned piece lands in.
+ */
+export function fillChessHand(m, ps, { skip = [], keepFree = 0 } = {}) {
+  const skipSet = new Set(skip);
+  const owned = new Set();
+  for (const p of [...ps.hand, ...ps.temp, ...ps.board.values()]) if (p?.kind === 'chess') owned.add(m.gd.baseIdOf(p.id));
+  const ids = fillerChessIds(m).filter((id) => !skipSet.has(id) && !owned.has(id));
+  let k = 0;
+  const out = [];
+  const lastFree = ps.hand.length - keepFree;
+  for (let i = 0; i < lastFree; i++) {
+    if (ps.hand[i]) continue;
+    while (k < ids.length && m.pool.left(m.gd.baseIdOf(ids[k])) <= 0) k++;
+    // One operator may be bought several times while its pool copies last, so wrap around the id list and
+    // only stop when every tier-1 operator is out of stock.
+    let placed = false;
+    for (let n = 0; n < ids.length && !placed; n++) {
+      const id = ids[(k + n) % ids.length];
+      const left = m.pool.left(m.gd.baseIdOf(id));
+      if (left <= 0) continue;
+      // Fill the slot directly instead of going through `give()`: give() ends in recompute(), whose
+      // _fillHandFromTemp moves queued temp pieces back into the hand and would undo the layout a test
+      // just built. The pool copy is still taken so the shared stock stays honest.
+      const piece = ps.newPiece('chess', id, { poolCopies: m.pool.take(m.gd.baseIdOf(id), 1) });
+      ps.hand[i] = piece;
+      out.push(piece);
+      k = (k + n + 1) % ids.length;
+      placed = true;
+    }
+    if (!placed) break;
+  }
+  // No recompute() here: it runs _fillHandFromTemp, which pulls queued temp pieces back into the free
+  // hand slot a test just opened and undoes the layout the test is constructing.
+  return out;
+}
+
+/**
+ * Fill the equipment row — `temp[0..4]` under `equipHand`, the whole temp row otherwise — with items.
+ * Same rule as the hand: the row must end up genuinely full, so a slot the shared item pool can no longer
+ * supply is filled with a piece that takes no pool copy.
+ */
+export function fillItemTemp(m, ps, { skip = [], keepFree = 0 } = {}) {
+  const skipSet = new Set(skip);
+  const owned = new Set();
+  for (const p of [...ps.hand, ...ps.temp, ...ps.board.values()]) {
+    if (p?.kind === 'item') owned.add(p.id);
+    for (const it of p?.items ?? []) owned.add(it.id);
+  }
+  // `owned` holds base ids of everything already equipped: a filler whose normal version would later merge into
+  // the golden one shifts that count, so the filler never reuses an item the scenario is already playing with.
+  const baseOwned = new Set([...owned].map((id) => m.gd.item(id)?.baseId ?? id));
+  const all = fillerItemIds(m).filter((id) => !skipSet.has(id) && !baseOwned.has(m.gd.item(id)?.baseId ?? id));
+  const rowSize = ps.equipHand ? GEO.TEMP_SIZE : ps.temp.length;
+  let k = 0;
+  const out = [];
+  for (let i = 0; i < rowSize - keepFree; i++) {
+    if (ps.temp[i]) continue;
+    while (k < all.length && !m.itemPool.canGain(all[k])) k++;
+    // One copy per id: two of the same item would merge on the next recompute and trip the
+    // "owns N copies of item … (merges at 2)" invariant instead of testing the row layout.
+    const id = all[k];
+    if (id === undefined || !m.itemPool.canGain(id)) break;
+    out.push(giveItem(m, ps, id, 'temp', i));
+    k++;
+  }
+  // No recompute() here: it runs _fillHandFromTemp, which pulls queued temp pieces back into the free
+  // hand slot a test just opened and undoes the layout the test is constructing.
+  return out;
 }
 
 /** First legal board tile for a chess (reading order). */

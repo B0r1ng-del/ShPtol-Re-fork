@@ -6,6 +6,7 @@ import { GEO } from '../../../shared/constants.js';
 import { RHINE_DEVICES, RHINE_BALANCE, rhineAttack, rhineDeviceStage } from '../../../shared/rhineResearch.js';
 import { researchRange, researchRangeText, energyPulseRange } from '../../../shared/rhineRange.js';
 import { showRange } from './facingWheel.js';
+import { toLogicalPoint } from './viewportScale.js';
 
 export function containsPoint(poly, x, y) {
   if (!Array.isArray(poly) || poly.length < 3) return false;
@@ -87,14 +88,16 @@ export function RhineDock({ research, editable, view, placeCtx, onDeploy, onReca
     const range = researchRange({ ...piece, stage: status?.stage ?? piece?.stage });
     const previewStyle = { group: 'researchPreview', color: 0xff9c33, fill: .36, line: 1 };
     const move = (e) => {
-      const tile = researchTileAt(view, e.clientX, e.clientY);
+      const lp = toLogicalPoint(e.clientX, e.clientY);
+      const tile = researchTileAt(view, lp.x, lp.y);
       if (range && tile && legal.some(([r,c])=>r===tile.row && c===tile.col)) {
         showRange(view, range.grid, tile.row, tile.col, 'RIGHT', previewStyle, range.radius);
       } else view.highlightTiles([], previewStyle);
     };
     const up = (e) => {
       if (e.target?.closest?.('.rhine-dock')) return;
-      const tile = researchTileAt(view, e.clientX, e.clientY);
+      const lp = toLogicalPoint(e.clientX, e.clientY);
+      const tile = researchTileAt(view, lp.x, lp.y);
       if (tile) { onDeploy?.(armed, tile); setArmed(null); }
     };
     const key = (e) => { if (e.key === 'Escape') setArmed(null); };

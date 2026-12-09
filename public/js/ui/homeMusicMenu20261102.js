@@ -6,6 +6,7 @@ import { homeMusic } from '../homeMusic.js';
 import { musicById } from '../musicLibrary.js';
 import { useSettings } from './settings.js';
 import { HomeMusicPlayer } from './homeMusicPlayer.js';
+import { getLogicalViewport, subscribeViewportScale, toLogicalRect } from './viewportScale.js';
 
 /** UI lifetime only: never starts/stops audio, changes a track or seeks when opening/closing. */
 export function HomeMusicMenu() {
@@ -19,10 +20,10 @@ export function HomeMusicMenu() {
     if (!open) return;
     const outside = e => { if (!host.current?.contains(e.target) && !popup.current?.contains(e.target)) setOpen(false); };
     const place = () => {
-      const bar = host.current?.closest('.home-top')?.getBoundingClientRect();
+      const bar = toLogicalRect(host.current?.closest('.home-top'));
       if (bar) {
-        const menu = host.current?.closest('.lobby-home')?.querySelector('.home-menu')?.getBoundingClientRect();
-        const left = Math.max(8,bar.left), viewportWidth = window.visualViewport?.width || innerWidth;
+        const menu = toLogicalRect(host.current?.closest('.lobby-home')?.querySelector('.home-menu'));
+        const left = Math.max(8,bar.left), viewportWidth = getLogicalViewport().width;
         const available = Math.max(160,(menu?.left ?? viewportWidth-16)-left-12);
         setAnchor({left,top:bar.bottom+8,width:Math.max(0,Math.min(390,available,viewportWidth-left-8))});
       }
@@ -36,9 +37,11 @@ export function HomeMusicMenu() {
     };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', key, true);
+    const offVp = subscribeViewportScale(place);
     window.addEventListener('resize', place);
     window.visualViewport?.addEventListener('resize', place);
     return () => {
+      offVp();
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', key, true);
       window.removeEventListener('resize', place);

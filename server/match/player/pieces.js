@@ -28,19 +28,21 @@ export class PlayerPieces {
     this.m.toast(this, 'warn', N_('有空位时自动移入；休整期结束时仍在暂存的单位将被销毁'));
   }
 
-  _stowSplit(piece, { allowTemp = true, preferIdx = null } = {}) {
-    const item = piece.kind === 'item';
-    const row = item ? this.temp : this.hand;
-    const size = item ? TEMP_SIZE : row.length;
-    // [ASSUMED] The equipment row fills right-to-left, like the regular hand.
-    const i = Number.isInteger(preferIdx) && preferIdx >= 0 && preferIdx < size && row[preferIdx] == null
-      ? preferIdx : this.handSlot(piece.kind);
-    if (i >= 0) {
-      if (item) this._putTemp(i, piece);
-      else { row[i] = piece; this._tempDue.delete(piece.uid); }
-      return item ? 'temp' : 'hand';
+  _stowSplit(piece, { allowTemp = true, toTemp = false, preferIdx = null } = {}) {
+    if (!toTemp) {
+      const item = piece.kind === 'item';
+      const row = item ? this.temp : this.hand;
+      const size = item ? TEMP_SIZE : row.length;
+      // [ASSUMED] The equipment row fills right-to-left, like the regular hand.
+      const i = Number.isInteger(preferIdx) && preferIdx >= 0 && preferIdx < size && row[preferIdx] == null
+        ? preferIdx : this.handSlot(piece.kind);
+      if (i >= 0) {
+        if (item) this._putTemp(i, piece);
+        else { row[i] = piece; this._tempDue.delete(piece.uid); }
+        return item ? 'temp' : 'hand';
+      }
+      if (!allowTemp) return null;
     }
-    if (!allowTemp) return null;
     this._putTemp(Math.max(TEMP_SIZE, this.temp.length), piece);
     return 'temp';
   }
@@ -176,7 +178,7 @@ export class PlayerPieces {
    * slot is free (`toTemp`) moves into the hand at the next recompute (_fillHandFromTemp).
    */
   stow(piece, { allowTemp = true, toTemp = false, preferIdx = null } = {}) {
-    if (this.equipHand) return this._stowSplit(piece, { allowTemp, preferIdx });
+    if (this.equipHand) return this._stowSplit(piece, { allowTemp, toTemp, preferIdx });
     if (!toTemp) {
       if (Number.isInteger(preferIdx) && preferIdx >= 0 && preferIdx < this.hand.length && this.hand[preferIdx] == null) {
         this.hand[preferIdx] = piece;

@@ -276,9 +276,15 @@
       26px 保留不回收（余量大不影响画面，反而给后续留空间）。 */
 .gm .shopbar.is-collapsed .funds--reference .funds__hex {
   width: calc(110 * var(--shop-unit));
-  height: calc(37 * var(--shop-unit));
-  aspect-ratio: auto;
+  height: auto;
+  aspect-ratio: 120 / 47;
   top: calc(1 * var(--shop-unit));
+}
+/* T3 (Figs 2-3): clip dark bottom shadow rows (y>=56 of 77px) on freeze/refresh native button plates */
+.gm .shopbar .toolbtn--ice .native-ui-image,
+.gm .shopbar .toolbtn--amber .native-ui-image,
+.gm .shopbar .shopbar__tools .toolbtn::before {
+  clip-path: inset(2.6% 0 27.3% 0);
 }
 .gm .shopbar.is-collapsed .funds--reference .funds__num {
   font-size: calc(24 * var(--shop-unit));

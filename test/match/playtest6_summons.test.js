@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ERR, PHASE } from '../../shared/constants.js';
 import { checkLoadout } from '../../shared/protocol.js';
-import { DATA, makeMatch, give, giveItem, checkInvariants, legalTileFor } from './harness.js';
+import { DATA, makeMatch, give, giveItem, fillChessHand, checkInvariants, legalTileFor } from './harness.js';
 import { botPrep } from '../../server/match/bot.js';
 
 const SILENCE = 'chess_char_2_02_a';
@@ -251,7 +251,11 @@ test('a summon dragged onto an operator swaps it away: that operator\'s other pl
 });
 
 /** Plain equipment (no equip / merge side effects) to fill the hand. */
-const PLAIN = Object.values(DATA.items).filter((i) => i.itemType === 'EQUIP' && !i.isGolden && i.kind === 'passive').map((i) => i.itemId ?? i.id).filter(Boolean);
+// `!i.packId`: the match runs with every 内容包 switch off, so a pack item is not in `m.gd` at all.
+const PLAIN = Object.values(DATA.items)
+  .filter((i) => i.itemType === 'EQUIP' && !i.isGolden && i.kind === 'passive' && !i.packId)
+  .map((i) => i.itemId ?? i.id)
+  .filter(Boolean);
 
 test('a summon stack left in temp at the prep deadline comes back next round (PRTS "干员所属召唤物会于下一回合返还")', () => {
   // co-op of 2 humans: a timed prep whose deadline resolves temp (PlayerState.resolveTemp), FakeBattle
@@ -269,7 +273,7 @@ test('a summon stack left in temp at the prep deadline comes back next round (PR
   const card = stackOf(ps, DEVICE);
   assert.deepEqual(move(m, card.uid, { area: 'board', row: 10, col: 3 }), { ok: true });
   assert.deepEqual(move(m, card.uid, { area: 'board', row: 11, col: 4 }, 'UP'), { ok: true });
-  for (let i = 0; ps.hand.some((x) => x == null); i++) giveItem(m, ps, PLAIN[i]);
+  fillChessHand(m, ps);
   // returning 凯瑟琳's placed devices with a full hand: they overflow into temp as one card of 2 and block Ready
   const d1 = ps.board.get('10,3'), d2 = ps.board.get('11,4');
   ps.board.delete('10,3'); ps.board.delete('11,4');

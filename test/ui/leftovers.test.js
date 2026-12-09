@@ -118,7 +118,9 @@ describe('1. equip-replace dialog', () => {
     const chessId = Object.values(DATA.chess).find((c) => c.visible && !c.isGolden && c.tier === 1).chessId;
     const at = legalTileFor(m, ps, chessId);
     const unit = give(m, ps, chessId, 'board', at);
-    const [a, b, c] = [giveItem(m, ps, A), giveItem(m, ps, B), giveItem(m, ps, C)];
+    // equipHand (the 5-slot equipment row): an item enters temp[0..4], never the hand — giving to the hand trips the
+    // `equipment in the character hand` invariant.
+    const [a, b, c] = [giveItem(m, ps, A, 'temp'), giveItem(m, ps, B, 'temp'), giveItem(m, ps, C, 'temp')];
     assert.equal(m.handle('p_0', { t: 'g.equip', itemUid: a.uid, targetUid: unit.uid }).error, undefined);
     assert.equal(m.handle('p_0', { t: 'g.equip', itemUid: b.uid, targetUid: unit.uid }).error, undefined);
     h.flushAll();
@@ -158,7 +160,9 @@ describe('1. equip-replace dialog', () => {
     const at = legalTileFor(m, ps, chessId);
     const unit = give(m, ps, chessId, 'board', at);
     const tile = { area: 'board', row: at[0], col: at[1] };
-    const [a, b, c] = [giveItem(m, ps, A), giveItem(m, ps, B), giveItem(m, ps, C)];
+    // equipHand (the 5-slot equipment row): an item enters temp[0..4], never the hand — giving to the hand trips the
+    // `equipment in the character hand` invariant.
+    const [a, b, c] = [giveItem(m, ps, A, 'temp'), giveItem(m, ps, B, 'temp'), giveItem(m, ps, C, 'temp')];
     for (const it of [a, b]) assert.equal(m.handle('p_0', { t: 'g.equip', itemUid: it.uid, targetUid: unit.uid }).error, undefined);
     /** Drop `it` on the operator, pick `pick` in the dialog and send the intent; the operator's items after. */
     const dropAndPick = (it, pick) => {

@@ -42,7 +42,7 @@ const SHOW_JOIN_ALLIANCE = false;
 import { TestMark } from '../ui/testConsole.js';
 import { ResumeMatchButton } from '../ui/resumeMatch.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
-import { DIFFICULTIES, DIFFICULTY_NAMES, DIFFICULTY_COLORS, ROOM_CODE_LEN, MAX_SEATS, spectatorSeatLimit, modeIdFor, ERR, ULTIMATE_SEATS, ULTIMATE_DIFFICULTY, APP_VERSION } from '../../../shared/constants.js';
+import { DIFFICULTIES, DIFFICULTY_NAMES, DIFFICULTY_COLORS, ROOM_CODE_LEN, MAX_SEATS, spectatorSeatLimit, modeIdFor, ERR, ULTIMATE_SEATS, ULTIMATE_DIFFICULTY } from '../../../shared/constants.js';
 import { html, confirmDialog, Button, Icon, MicroLabel, AvatarFrame, doctorNo, Modal, PingPill, Spinner, DifficultyIcon, TextField, Panel, Tooltip, useLeaving } from '../ui/components.js';
 import { Sprite, Img } from '../ui/gameComponents.js';
 import { uiUrl } from '../ui/assetUrls.js';
@@ -1065,8 +1065,15 @@ export function LobbyScreen({ loginEntry = false } = {}) {
   // folded the two cases into `m === 'solo' || m === 'ultimate'`, which skipped 选择同盟方式 for 扩展模拟 — the owner's
   // report of 2026-10-25.) The screen also needs to know which mode opened it, so its header and create card can say so.
   const [allyMode, setAllyMode] = useState('coop');
+  // 规程·序列Ⅰ（act3autochess@V3_1）隐藏危机合约入口；其余版本正常显示。
+  const hideCrisis = version === 'act3autochess@V3_1';
+  useEffect(() => {
+    if (!hideCrisis) return;
+    if (crisisEntry) setCrisisEntry(null);
+    if (crisisSkin) setCrisisSkin(null);
+  }, [hideCrisis, crisisEntry, crisisSkin]);
   // 两个危机合约入口（banner 卡）单独取出：它们不跟三张模式卡排一行，而是合并成一条通栏横幅。
-  const crisisCards = MODE_CARDS.filter((c) => c.banner);
+  const crisisCards = hideCrisis ? [] : MODE_CARDS.filter((c) => c.banner);
   /* 浮层互斥：主页七个浮层（同盟方式 / 模拟协议 / 危机入口 / 危机选约 / SWEEP / 成就 / 个人档案）
      原本各管各的 state，没有任何一处负责「先关掉别的」。于是脚本连续点击就能让两个弹窗同时存在，
      实测量到 proto + ally 并存、互相盖住又盖住主页按钮 —— 用户看到的现象是「点不动」。
@@ -1089,8 +1096,8 @@ export function LobbyScreen({ loginEntry = false } = {}) {
     closeLayers();
     if (m === 'solo') { setProtoOpen(m); return; }
     // 危机合约: its own page (ui/crisisSelect.js) — the contract is assembled there, and only a checked one comes back
-    if (m === 'crisis') { setCrisisEntry('main'); return; }
-    if (m === 'crisisArc') { setCrisisEntry('arclight'); return; }
+    if (m === 'crisis') { if (!hideCrisis) setCrisisEntry('main'); return; }
+    if (m === 'crisisArc') { if (!hideCrisis) setCrisisEntry('arclight'); return; }
     setAllyMode(m); setAllyOpen(true);
   };
   /* 三个绕开 openMode 的入口也走同一个收敛点。 */
@@ -1344,7 +1351,6 @@ export function LobbyScreen({ loginEntry = false } = {}) {
         title=${t('Forge 工坊')} aria-label=${t('Forge 工坊')} data-testid="forge-link"><${Icon} name="hammer" class="btn__icon" /><span class="btn__label">${t('工坊')}</span></a>` : null}
       <${GuideButton} class="home-ach-guide" />
     </div>
-    <footer class="home-footer"><span>STRONGHOLD PROTOCOL / ${APP_VERSION}</span><span>${t('非官方同人作品')} · ${t('卫戍协议')}</span></footer>
 
     ${/* 层一：活动入口页（官方 crisisEvent.js 的 CrisisEvent）—— 弧光作战 / 重燃测试作战两个主页，
           用 cc-nav 的两个 tab 互相切换；点主入口大卡才进选择指标。 */''}

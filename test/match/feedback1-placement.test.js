@@ -195,11 +195,13 @@ test('#9 full visible bench: a re-orientation is refused (HAND_FULL); moving the
   const toasts = [];
   const toast = m.toast.bind(m);
   m.toast = (p, kind, text) => { toasts.push(renderMessage(text)); return toast(p, kind, text); }; // string or msg()
-  // One distinct golden per empty slot: goldens do not merge, and each base stays within its shared cap.
+  // One distinct plain chess per empty hand slot, and one distinct golden per visible temp slot.
+  const chessFill = Object.values(DATA.chess).filter((r) => r.visible && !r.isGolden && !r.packId && !m.gd.placeableTokens(r.chessId).length && m.pool.has(r.chessId) && m.pool.left(r.chessId) > 0 && r.chessId !== VIGIL).map((r) => r.chessId);
+  let cn = 0;
+  while (ps.hand.includes(null)) give(m, ps, chessFill[cn++]);
   const fillers = Object.values(DATA.items).filter((r) => r.isGolden && r.itemType === 'EQUIP' && (m.gd.itemPoolCopies(r.id) ?? 0) >= 2).map((r) => r.id);
   let n = 0;
-  while (ps.hand.includes(null)) giveItem(m, ps, fillers[n++]);
-  while (ps.temp.includes(null)) giveItem(m, ps, fillers[n++], 'temp');
+  while (ps.temp.slice(0, m.gd.tempSize).includes(null)) giveItem(m, ps, fillers[n++], 'temp');
   // facing LEFT would leave (11,5) outside her range and the wolf has nowhere to go: refused, nothing changes
   assert.equal(move(m, vigil.uid, board(10, 4), 'LEFT').error, ERR.HAND_FULL);
   assert.equal(ps.board.get('10,4').dir, 'RIGHT');

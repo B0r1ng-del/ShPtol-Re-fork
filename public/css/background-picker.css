@@ -1,80 +1,971 @@
-/* Alliance terminal palette: graphite, silver text, restrained gold selection. */
-.background-picker-veil { background:#060b10ed;-webkit-backdrop-filter:none;backdrop-filter:none; }
-.modal__box.background-picker { --mint-400:#4ed8af;--mint-500:#3fbe99;--line:#38454c;--line-2:#596268;width:min(1960px,94vw);max-width:none;height:92dvh;max-height:92dvh;border:1px solid #697178;background:#10171c;color:#e1e5e6;box-shadow:0 24px 80px #0009; }
-.background-picker>.modal__stripe { background:#4ed8af; }
-.background-picker>.modal__head { flex:none;padding:18px 24px 15px;background:#161f25;border-bottom:1px solid #414b52; }
-.background-picker .modal__title { font-size:24px;letter-spacing:.06em;color:#eff1ef; }
-.background-picker>.modal__body { flex:1;min-height:0;padding:20px;overflow:hidden;background:none; }
-.background-picker>.modal__actions { flex:none;padding:12px 22px;background:#151d23;border-top:1px solid #3e484e; }
-.background-picker>.modal__actions .btn { min-width:130px;min-height:40px;background:#d5d9d7;color:#182229;border-color:#4ed8af; }
-.background-picker__layout { height:100%;min-height:0;display:grid;grid-template-columns:minmax(225px,.78fr) minmax(0,1.65fr);gap:22px; }
-.background-picker__preview { min-height:0;overflow-y:auto;padding-right:18px;border-right:1px solid #3a454c; }
-.background-picker__art { position:relative;aspect-ratio:4/3;overflow:hidden;background-position:center;background-size:cover;border:1px solid #56616a; }
-.background-picker__art>img { position:absolute;width:auto;max-width:none;transform:translateX(-50%);pointer-events:none; }
-.background-picker__art>span { position:absolute;inset:auto 0 0;padding:12px;background:linear-gradient(transparent,#071016ed);color:#e8eaeb;font-size:12px; }
-.background-picker__current { padding:15px 0 8px;display:flex;flex-direction:column;gap:7px; }
-.background-picker__current small { font-size:11px;letter-spacing:.08em;color:#a8b0b5; }
-.background-picker__current strong { font-size:20px;color:#4ed8af;font-weight:500; }
-.background-picker .home-position { display:flex;flex-direction:column;gap:12px;margin:12px 0;color:#c2c9cc; }
-.background-picker .home-position label { min-width:0;flex:none;display:grid;grid-template-columns:66px minmax(0,1fr);align-items:center;gap:10px;font-size:12px; }
-.background-picker .home-position input { width:100%;margin:0;accent-color:#4ed8af; }
-.background-picker .home-position button { min-height:32px;font-size:12px;background:#1c272f;border:1px solid #59636a;color:#d7dcdd;cursor:pointer; }
-.background-picker__choices { display:flex;flex-direction:column;min-width:0;min-height:0; }
-.background-picker__tabs { display:flex;gap:8px;flex:none;padding-bottom:12px;border-bottom:1px solid #3e484e;margin-bottom:12px; }
-.background-picker__tabs>button,.background-picker__categories>button { display:flex;align-items:center;gap:14px;min-height:38px;padding:7px 18px;color:#b8c0c5;background:#19232a;border:1px solid #3f4d56;font-size:15px;cursor:pointer; }
-.background-picker__tabs>button[aria-selected=true],.background-picker__categories>.is-on { background:#16302c;border-color:#4ed8af;color:#4ed8af;box-shadow:inset 0 -2px #4ed8af; }
-.background-picker__tabs small { font-size:11px;opacity:.6; }
-/* ★ 2026-11-28（第 117 轮·用户要求）：星级折叠。「隐藏角色」独立一行，星级分组在其下逐个可折叠。 */
-.background-picker__hidepick { flex:none;display:flex;margin:0 0 8px; }
-.background-picker__hidepick>button { display:flex;align-items:center;justify-content:center;min-height:34px;padding:6px 16px;background:#19232a;border:1px solid #3e4c56;color:#dde2e4;font-size:14px;cursor:pointer; }
-.background-picker__hidepick>button.is-on { color:#4ed8af;background:#16302c;border-color:#4ed8af;box-shadow:inset 3px 0 #4ed8af; }
-.background-picker__stargroups { flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:5px; }
-.background-picker__stargroup { margin:0 0 10px; }
-.background-picker__starhead { display:flex;align-items:center;gap:10px;width:100%;min-height:32px;padding:5px 12px;background:#141d23;border:1px solid #3a4750;color:#c6ced2;font-size:13px;letter-spacing:.04em;cursor:pointer;text-align:left; }
-.background-picker__starhead:hover { background:#1a252c; }
-.background-picker__starhead.is-open { color:#4ed8af;border-color:#37605a; }
-.background-picker__starname { font-weight:500;letter-spacing:.06em; }
-.background-picker__starhead small { font-size:11px;opacity:.7; }
-.background-picker__starhead i { margin-left:auto;font-style:normal;font-size:11px;opacity:.85; }
-/* ★ 2026-12-02（第 161 轮·用户要求「主界面助理的界面无法使用鼠标滚轮翻动」）：
-   下面 :47 的 `.background-picker .home-actors.background-picker__actors{overflow-y:auto;overscroll-behavior:contain}`
-   与本条同为 0,2,1 权重且写在本条之后 ⇒ 它赢，每个星级组内的头像网格自己变成滚动容器、
-   高度撑到 3085px（flex:1 + min-height:0 在 auto 下失效），滚轮落到它身上既不滚动也不冒泡，
-   把外层 .background-picker__stargroups 的滚动彻底堵死。
-   ⇒ 用 !important 把本条钉住，让星级组内的网格永远不自己滚，滚轮交给外层列表。 */
-.background-picker__stargroup .home-actors.background-picker__actors { flex:none;max-height:none;overflow:visible !important;overscroll-behavior:auto !important;margin:8px 0 0; }
-/* ★ 2026-11-28（第 117 轮·用户要求）：皮肤选项 —— 位于「干员名字之下、在主界面调整之上」。 */
-.background-picker__skins { padding:2px 0 10px;border-bottom:1px solid #2f3b43;margin-bottom:10px; }
-.background-picker__skins>small { display:block;font-size:11px;letter-spacing:.08em;color:#a8b0b5;margin-bottom:7px; }
-.background-picker__skinlist { display:flex;flex-wrap:wrap;gap:6px; }
-.background-picker__skinlist>button { min-height:28px;padding:4px 11px;background:#19232a;border:1px solid #3e4c56;color:#cfd6d9;font-size:12px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-.background-picker__skinlist>button.is-on { color:#4ed8af;background:#16302c;border-color:#4ed8af;box-shadow:inset 0 -2px #4ed8af; }
-.background-picker .assistant-search { flex:none;width:100%;height:40px;min-height:40px;margin:0 0 12px;padding:8px 12px;background:#0c141a;border:1px solid #52616c;border-radius:0;color:#e3e6e7;font-size:14px; }
-.background-picker .home-actors.background-picker__actors { flex:1;min-height:0;max-height:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:clamp(66px,4.2vw,84px);align-content:start;gap:8px;margin:0;padding:1px 5px 4px 1px;overflow-y:auto;overscroll-behavior:contain; }
-.background-picker .background-picker__actors>button { display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;margin:0;padding:8px 10px;min-width:0;background:#19232a;border:1px solid #3e4c56;color:#dde2e4;text-align:left;font-size:clamp(15px,1.05vw,21px);cursor:pointer; }
-.background-picker .background-picker__actors>button span { max-width:100%;white-space:normal;line-height:1.25;overflow:hidden; }
-.background-picker .background-picker__actors>button small { font-size:9px;color:#4ed8af; }
-.background-picker .background-picker__actors>button.is-on { color:#4ed8af;background:#16302c;border-color:#4ed8af;box-shadow:inset 3px 0 #4ed8af; }
-.background-picker__categories { display:flex;gap:8px;margin-bottom:12px; }
-.background-picker__categories>button { min-height:30px;font-size:12px;padding:5px 12px; }
-.background-picker .home-backgrounds { flex:1;min-height:0;max-height:none;grid-template-columns:repeat(3,minmax(0,1fr));align-content:start;gap:10px;padding-right:5px;overscroll-behavior:contain; }
-.background-picker .home-backgrounds button { background:#1b252c;border:1px solid #42515a;color:#d8dddf; }
-.background-picker .home-backgrounds button.is-on { border-color:#4ed8af;box-shadow:0 0 0 1px #4ed8af; }
-.background-picker .home-backgrounds span { font-size:12px;padding:8px; }
-@media(max-width:950px) { .background-picker__layout { grid-template-columns:210px minmax(0,1fr);gap:14px; }.background-picker .home-actors.background-picker__actors { grid-template-columns:repeat(3,minmax(0,1fr)); }.background-picker .home-backgrounds { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@media(max-height:500px) { .modal__box.background-picker { width:96vw;height:96dvh;max-height:96dvh; }.background-picker>.modal__head { padding:9px 16px; }.background-picker .modal__title { font-size:18px; }.background-picker>.modal__body { padding:10px 14px; }.background-picker>.modal__actions { padding:7px 14px; }.background-picker>.modal__actions .btn { min-height:30px;font-size:13px; }.background-picker__art { aspect-ratio:2.4; }.background-picker__current { padding:8px 0 3px;gap:3px; }.background-picker__current strong { font-size:15px; }.background-picker .home-position { gap:6px;margin:5px 0; }.background-picker .home-position label { font-size:11px; }.background-picker .home-position button { min-height:27px; }.background-picker__tabs { margin-bottom:8px;padding-bottom:8px; }.background-picker__tabs>button { min-height:31px;font-size:13px;padding:5px 12px; }.background-picker .assistant-search { height:32px;min-height:32px;font-size:12px;margin-bottom:8px; }.background-picker .home-actors.background-picker__actors { grid-auto-rows:48px;gap:6px; }.background-picker .background-picker__actors>button { font-size:12px;padding:5px 8px; }.background-picker__categories { margin-bottom:8px; } }
-@media(max-width:700px) { .background-picker__layout { grid-template-columns:170px minmax(0,1fr);gap:10px; }.background-picker__preview { padding-right:10px; }.background-picker .home-actors.background-picker__actors { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+/* Alliance Endfield minimal palette: crisp ink, warm paper sidebar, white workspace, restrained mint signal. */
+.background-picker-veil {
+  background: rgba(10, 15, 20, 0.58);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
 
-.background-picker__edit { width:100%;min-height:42px;margin-top:10px;background:#d2d6d4;border:1px solid #bca46d;color:#1a252c;font-size:15px;font-weight:700;cursor:pointer; }
-.background-picker__edit:disabled { opacity:.4;cursor:default; }
-.assistant-editor { position:fixed;inset:0;z-index:140; }
-.assistant-editor__stage { position:absolute;inset:0 300px 0 0;touch-action:none;cursor:grab; }
-.assistant-editor__stage:active { cursor:grabbing; }
-.assistant-editor__hint { position:absolute;left:50%;top:28px;transform:translateX(-50%);padding:12px 24px;border:1px solid #4ed8af;background:#111c24ed;color:#4ed8af;font-size:18px;pointer-events:none; }
-.assistant-editor__bounds { position:fixed;width:28vw;height:70vh;border:1px dashed #4ed8af;box-shadow:inset 0 0 0 1px #10181d80;pointer-events:none; }
-.assistant-editor__bounds>span { position:absolute;left:0;top:-29px;padding:5px 12px;background:#101b22de;color:#4ed8af;font-size:14px; }
-.assistant-editor__controls { position:absolute;right:16px;top:16px;bottom:16px;width:266px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px 18px;background:#121c23f5;border:1px solid #4ed8af;box-shadow:0 12px 50px #0008;color:#e5e8e6; }
-.assistant-editor__controls>small { font-size:8px;letter-spacing:1px;color:#4ed8af; }.assistant-editor__controls h2 { font-size:23px;margin:0; }.assistant-editor__controls p { font-size:15px;color:#4ed8af;margin:0; }
-.assistant-editor__controls>label { flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;gap:12px;font-size:15px;color:#b8c1c6; }.assistant-editor__controls label strong { font-size:24px;color:#4ed8af; }.assistant-editor__controls input { writing-mode:vertical-lr;direction:rtl;flex:1;min-height:60px;width:28px;accent-color:#4ed8af; }
-.assistant-editor__actions { display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%; }.assistant-editor__actions button { min-height:44px;padding:8px;background:#23313b;border:1px solid #5c6c77;color:#e2e6e7;font-size:16px;cursor:pointer; }.assistant-editor__actions button:last-child { background:#4ed8af;border-color:#4ed8af;color:#0d241f; }
-@media(max-height:500px) { .background-picker__edit { min-height:30px;font-size:12px;margin-top:4px; }.assistant-editor__stage { right:212px; }.assistant-editor__controls { width:194px;padding:12px 10px;gap:8px;top:8px;bottom:8px;right:8px; }.assistant-editor__controls h2 { font-size:17px; }.assistant-editor__controls p { font-size:12px; }.assistant-editor__controls>small { display:none; }.assistant-editor__controls>label { font-size:12px;gap:5px; }.assistant-editor__controls label strong { font-size:18px; }.assistant-editor__actions button { min-height:32px;font-size:13px; }.assistant-editor__hint { top:10px;font-size:13px;padding:8px 14px; } }
+.modal__box.background-picker {
+  width: min(1320px, 92vw);
+  max-width: none;
+  height: min(820px, 90dvh);
+  max-height: 92dvh;
+  background: var(--ef-panel, #FFFFFF);
+  color: var(--ef-ink, #161616);
+  border: 1px solid var(--ef-ink, #161616);
+  border-radius: 0;
+  box-shadow: 6px 6px 0 0 rgba(22, 22, 22, 0.88);
+}
+
+.background-picker > .modal__stripe {
+  height: 3px;
+  background: var(--ef-signal, #4ED8AF);
+  opacity: 1;
+}
+
+.background-picker > .modal__head {
+  flex: none;
+  padding: 16px 24px;
+  background: var(--ef-panel, #FFFFFF);
+  border-bottom: 1px solid var(--ef-rule, #D9D9D6);
+}
+
+.background-picker .modal__title {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: var(--ef-ink, #161616);
+}
+
+.background-picker > .modal__body {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--ef-panel, #FFFFFF);
+  color: var(--ef-ink, #161616);
+}
+
+.background-picker > .modal__actions {
+  flex: none;
+  padding: 12px 24px;
+  background: var(--ef-panel, #FFFFFF);
+  border-top: 1px solid var(--ef-rule, #D9D9D6);
+}
+
+.background-picker > .modal__actions .btn {
+  min-width: 124px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 22px;
+  background: var(--ef-ink, #161616);
+  color: #FFFFFF;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  cursor: pointer;
+}
+
+.background-picker > .modal__actions .btn::after {
+  content: none;
+}
+
+.background-picker > .modal__actions .btn:not(:disabled):hover {
+  background: var(--ef-signal, #4ED8AF);
+  background-color: var(--ef-signal, #4ED8AF);
+  color: var(--ef-onSignal, #0B1F1A);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.background-picker > .modal__actions .btn:not(:disabled):active {
+  transform: translateY(1px);
+  filter: brightness(.96);
+}
+
+.background-picker__layout {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 336px minmax(0, 1fr);
+  gap: 0;
+}
+
+.background-picker__preview {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 22px;
+  background: var(--ef-paper, #F4F4F2);
+  border: 0;
+  border-right: 1px solid var(--ef-rule, #D9D9D6);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.background-picker__art {
+  position: relative;
+  flex: none;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background-color: #1A2127;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  border: 0;
+}
+
+.background-picker__art > img {
+  position: absolute;
+  width: auto;
+  max-width: none;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.background-picker__art > span {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 18px 12px 9px;
+  background: linear-gradient(transparent, rgba(12, 16, 20, 0.8));
+  color: #F4F4F2;
+  font-size: 12px;
+  letter-spacing: .04em;
+}
+
+.background-picker__current {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.background-picker__eyebrow {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .1em;
+  color: var(--ef-ink2, #5C5C5C);
+  text-transform: uppercase;
+}
+
+.background-picker__current-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.background-picker__current strong {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ef-ink, #161616);
+}
+
+.background-picker__badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+
+.background-picker__badge.is-dyn {
+  background: rgba(78, 216, 175, 0.2);
+  color: #0E5A47;
+}
+
+.background-picker__badge.is-skin {
+  background: #E5E5E0;
+  color: #4A4A46;
+}
+
+.background-picker__skins {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.background-picker__skinlist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.background-picker__skinlist > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 4px 11px;
+  background: #FFFFFF;
+  border: 1px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--ef-ink, #161616);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background .12s, color .12s;
+}
+
+.background-picker__skinlist > button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.background-picker__skinlist > button:hover {
+  background: #EAEAE5;
+}
+
+.background-picker__skinlist > button.is-on {
+  background: var(--ef-ink, #161616);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.background-picker__skinlist > button.is-on .background-picker__dot {
+  background: var(--ef-signal, #4ED8AF);
+}
+
+.background-picker__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #1F9D7A;
+}
+
+.background-picker .home-position {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 2px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--ef-rule, #D9D9D6);
+  color: var(--ef-ink2, #5C5C5C);
+}
+
+.background-picker .home-position label {
+  min-width: 0;
+  flex: none;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--ef-ink2, #5C5C5C);
+}
+
+.background-picker .home-position output {
+  text-align: right;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ef-ink, #161616);
+}
+
+.background-picker .home-position input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  margin: 0;
+  background: var(--ef-chip, #E4E4E0);
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.background-picker .home-position input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 14px;
+  background: var(--ef-ink, #161616);
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+  transition: background .12s;
+}
+
+.background-picker .home-position input[type="range"]:hover::-webkit-slider-thumb {
+  background: var(--ef-signal, #4ED8AF);
+}
+
+.background-picker__pose-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.background-picker__edit {
+  min-height: 36px;
+  padding: 0 14px;
+  background: #FFFFFF;
+  border: 1px solid var(--ef-rule, #D9D9D6);
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--ef-ink, #161616);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+
+.background-picker__edit:not(:disabled):hover {
+  border-color: var(--ef-ink, #161616);
+  background: #FFFFFF;
+}
+
+.background-picker__reset {
+  min-height: 36px;
+  padding: 0 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--ef-ink2, #5C5C5C);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background .12s, color .12s;
+}
+
+.background-picker__reset:not(:disabled):hover {
+  background: var(--ef-chip, #E4E4E0);
+  color: var(--ef-ink, #161616);
+}
+
+.background-picker__edit:disabled,
+.background-picker__reset:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+.background-picker__choices {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 24px 18px;
+  background: var(--ef-panel, #FFFFFF);
+  border: 0;
+}
+
+.background-picker__tabs {
+  display: flex;
+  gap: 24px;
+  flex: none;
+  padding: 0;
+  margin: 0;
+  border-bottom: 1px solid var(--ef-rule, #D9D9D6);
+}
+
+.background-picker__tabs > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px 10px;
+  margin-bottom: -1px;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--ef-ink2, #5C5C5C);
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color .12s, border-color .12s;
+}
+
+.background-picker__tabs > button:hover {
+  color: var(--ef-ink, #161616);
+}
+
+.background-picker__tabs > button[aria-selected="true"] {
+  color: var(--ef-ink, #161616);
+  font-weight: 700;
+  border-bottom-color: var(--ef-ink, #161616);
+}
+
+.background-picker__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 6px;
+  background: var(--ef-paper, #F4F4F2);
+  color: var(--ef-ink2, #5C5C5C);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.background-picker__tabs > button[aria-selected="true"] .background-picker__count {
+  background: var(--ef-signal, #4ED8AF);
+  color: var(--ef-onSignal, #0B1F1A);
+}
+
+.background-picker__toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.background-picker .assistant-search {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 38px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 12px;
+  background: var(--ef-paper, #F4F4F2);
+  border: 1px solid transparent;
+  border-radius: 0;
+  color: var(--ef-ink, #161616);
+  font-size: 13px;
+  transition: background .12s, border-color .12s;
+}
+
+.background-picker .assistant-search::placeholder {
+  color: var(--ef-ink2, #5C5C5C);
+}
+
+.background-picker .assistant-search:focus {
+  background: #FFFFFF;
+  border-color: var(--ef-ink, #161616);
+  outline: none;
+}
+
+.background-picker__hidebtn {
+  flex: none;
+  height: 38px;
+  padding: 0 16px;
+  background: var(--ef-paper, #F4F4F2);
+  border: 1px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--ef-ink, #161616);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .12s, color .12s;
+}
+
+.background-picker__hidebtn:hover {
+  background: #EAEAE6;
+}
+
+.background-picker__hidebtn.is-on {
+  background: var(--ef-ink, #161616);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.background-picker .home-actors.background-picker__actors {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 68px;
+  align-content: start;
+  gap: 10px;
+  margin: 0;
+  padding: 2px 4px 6px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: transparent;
+}
+
+.background-picker .background-picker__actors > .background-picker__actor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--ef-paper, #F4F4F2);
+  border: 1px solid transparent;
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--ef-ink, #161616);
+  text-align: left;
+  cursor: pointer;
+  transition: background .12s, border-color .12s, color .12s;
+}
+
+.background-picker .background-picker__actors > .background-picker__actor:hover {
+  background: #EAEAE6;
+  border-left-color: var(--ef-ink, #161616);
+}
+
+.background-picker .background-picker__actors > .background-picker__actor.is-on {
+  background: var(--ef-signal, #4ED8AF);
+  border-left-color: var(--ef-onSignal, #0B1F1A);
+  color: var(--ef-onSignal, #0B1F1A);
+}
+
+.background-picker__actor-name {
+  width: 100%;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.background-picker__actor-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--ef-ink2, #5C5C5C);
+}
+
+.background-picker__actor.is-skin-dyn .background-picker__dot {
+  background: #7A8288;
+}
+
+.background-picker__actor.is-on .background-picker__actor-meta {
+  color: var(--ef-onSignal, #0B1F1A);
+  font-weight: 600;
+}
+
+.background-picker__actor.is-on .background-picker__dot {
+  background: var(--ef-onSignal, #0B1F1A);
+}
+
+.background-picker__empty {
+  grid-column: 1 / -1;
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--ef-ink2, #5C5C5C);
+  font-size: 13px;
+}
+
+.background-picker__categories {
+  flex: none;
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 3px;
+  margin: 0;
+  background: var(--ef-paper, #F4F4F2);
+}
+
+.background-picker__categories > button {
+  min-height: 30px;
+  padding: 5px 14px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--ef-ink2, #5C5C5C);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .12s, color .12s;
+}
+
+.background-picker__categories > button:hover {
+  color: var(--ef-ink, #161616);
+}
+
+.background-picker__categories > button.is-on {
+  background: var(--ef-ink, #161616);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.background-picker .home-backgrounds {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* max-content, not auto: the thumbnail is wider than 16:9, so an auto row
+     collapses to the caption height and overflow:hidden then shaves the art. */
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 12px;
+  padding: 2px 4px 6px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.background-picker .home-backgrounds button {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  background: var(--ef-paper, #F4F4F2);
+  border: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--ef-ink, #161616);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+
+.background-picker .home-backgrounds button:hover {
+  background: #EAEAE6;
+}
+
+.background-picker .home-backgrounds button:hover img {
+  transform: scale(1.03);
+}
+
+.background-picker .home-backgrounds img {
+  width: 100%;
+  height: auto;
+  /* The thumbnails are 344x116 (a wide lobby strip), not 16:9. Forcing a 16:9
+     box here cropped them into unreadable slivers; let each one keep its own
+     ratio so the card shows the scene as shot. */
+  aspect-ratio: auto;
+  object-fit: contain;
+  display: block;
+  background: #0E1216;
+  transition: transform .22s ease;
+}
+
+.background-picker .home-backgrounds span {
+  display: block;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ef-ink, #161616);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.background-picker .home-backgrounds small {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  background: rgba(14, 18, 22, 0.76);
+  color: #FFFFFF;
+  font-size: 11px;
+  letter-spacing: .06em;
+}
+
+.background-picker .home-backgrounds button.is-on {
+  border-color: var(--ef-signal, #4ED8AF);
+  background: var(--ef-signal, #4ED8AF);
+}
+
+.background-picker .home-backgrounds button.is-on span {
+  color: var(--ef-onSignal, #0B1F1A);
+  font-weight: 700;
+}
+
+.background-picker button:focus-visible {
+  outline: 2px solid var(--ef-signal, #4ED8AF);
+  outline-offset: -2px;
+}
+
+.background-picker ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.background-picker ::-webkit-scrollbar-thumb {
+  background: rgba(22, 22, 22, 0.22);
+  border-radius: 0;
+}
+
+.background-picker ::-webkit-scrollbar-thumb:hover {
+  background: rgba(22, 22, 22, 0.45);
+}
+
+.background-picker ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@media (max-width: 950px) {
+  .background-picker__layout {
+    grid-template-columns: 270px minmax(0, 1fr);
+  }
+  .background-picker .home-actors.background-picker__actors {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .background-picker .home-backgrounds {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-height: 500px) {
+  .modal__box.background-picker {
+    width: 96vw;
+    height: 96dvh;
+    max-height: 96dvh;
+  }
+  .background-picker > .modal__head {
+    padding: 9px 16px;
+  }
+  .background-picker .modal__title {
+    font-size: 16px;
+  }
+  .background-picker__preview {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .background-picker__choices {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  .background-picker > .modal__actions {
+    padding: 7px 16px;
+  }
+  .background-picker > .modal__actions .btn {
+    min-height: 30px;
+    height: 30px;
+    font-size: 13px;
+  }
+  .background-picker__art {
+    aspect-ratio: 2.4;
+  }
+  .background-picker__current strong {
+    font-size: 15px;
+  }
+  .background-picker .home-position {
+    gap: 6px;
+    padding-top: 8px;
+  }
+  .background-picker .home-position label {
+    font-size: 11px;
+  }
+  .background-picker__edit,
+  .background-picker__reset {
+    min-height: 28px;
+    font-size: 12px;
+  }
+  .background-picker__tabs > button {
+    font-size: 13px;
+    padding: 5px 2px 7px;
+  }
+  .background-picker .assistant-search,
+  .background-picker__hidebtn {
+    height: 32px;
+    min-height: 32px;
+    font-size: 12px;
+  }
+  .background-picker .home-actors.background-picker__actors {
+    grid-auto-rows: 52px;
+    gap: 6px;
+  }
+  .background-picker .background-picker__actors > .background-picker__actor {
+    padding: 6px 10px;
+  }
+  .background-picker__actor-name {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 700px) {
+  .background-picker__layout {
+    grid-template-columns: 210px minmax(0, 1fr);
+  }
+  .background-picker__preview {
+    padding: 14px;
+  }
+  .background-picker__choices {
+    padding: 12px 14px;
+  }
+  .background-picker .home-actors.background-picker__actors {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.assistant-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+}
+
+.assistant-editor__stage {
+  position: absolute;
+  inset: 0 300px 0 0;
+  touch-action: none;
+  cursor: grab;
+}
+
+.assistant-editor__stage:active {
+  cursor: grabbing;
+}
+
+.assistant-editor__hint {
+  position: absolute;
+  left: 50%;
+  top: 28px;
+  transform: translateX(-50%);
+  padding: 12px 24px;
+  border: 1px solid #4ed8af;
+  background: #111c24ed;
+  color: #4ed8af;
+  font-size: 18px;
+  pointer-events: none;
+}
+
+.assistant-editor__bounds {
+  position: fixed;
+  width: 28vw;
+  height: 70vh;
+  border: 1px dashed #4ed8af;
+  box-shadow: inset 0 0 0 1px #10181d80;
+  pointer-events: none;
+}
+
+.assistant-editor__bounds > span {
+  position: absolute;
+  left: 0;
+  top: -29px;
+  padding: 5px 12px;
+  background: #101b22de;
+  color: #4ed8af;
+  font-size: 14px;
+}
+
+.assistant-editor__controls {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  bottom: 16px;
+  width: 266px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 18px;
+  background: #121c23f5;
+  border: 1px solid #4ed8af;
+  box-shadow: 0 12px 50px #0008;
+  color: #e5e8e6;
+}
+
+.assistant-editor__controls > small {
+  font-size: 8px;
+  letter-spacing: 1px;
+  color: #4ed8af;
+}
+
+.assistant-editor__controls h2 {
+  font-size: 23px;
+  margin: 0;
+}
+
+.assistant-editor__controls p {
+  font-size: 15px;
+  color: #4ed8af;
+  margin: 0;
+}
+
+.assistant-editor__controls > label {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  color: #b8c1c6;
+}
+
+.assistant-editor__controls label strong {
+  font-size: 24px;
+  color: #4ed8af;
+}
+
+.assistant-editor__controls input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  flex: 1;
+  min-height: 60px;
+  width: 28px;
+  accent-color: #4ed8af;
+}
+
+.assistant-editor__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+}
+
+.assistant-editor__actions button {
+  min-height: 44px;
+  padding: 8px;
+  background: #23313b;
+  border: 1px solid #5c6c77;
+  color: #e2e6e7;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.assistant-editor__actions button:last-child {
+  background: #4ed8af;
+  border-color: #4ed8af;
+  color: #0d241f;
+}
+
+@media (max-height: 500px) {
+  .assistant-editor__stage {
+    right: 212px;
+  }
+  .assistant-editor__controls {
+    width: 194px;
+    padding: 12px 10px;
+    gap: 8px;
+    top: 8px;
+    bottom: 8px;
+    right: 8px;
+  }
+  .assistant-editor__controls h2 {
+    font-size: 17px;
+  }
+  .assistant-editor__controls p {
+    font-size: 12px;
+  }
+  .assistant-editor__controls > small {
+    display: none;
+  }
+  .assistant-editor__controls > label {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .assistant-editor__controls label strong {
+    font-size: 18px;
+  }
+  .assistant-editor__actions button {
+    min-height: 32px;
+    font-size: 13px;
+  }
+  .assistant-editor__hint {
+    top: 10px;
+    font-size: 13px;
+    padding: 8px 14px;
+  }
+}

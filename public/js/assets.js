@@ -55,6 +55,18 @@ import { cosmetics, createCosmeticLayers, EMPTY_MANIFEST } from './cosmetics.js'
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' && v ? v : null);
 const get = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
+const LARGE_IMAGE_RE = /(?:scene|illust|skin|prepareBkg|entry)\/|lm\d+\./i;
+
+function isLowMemoryDevice() {
+  try {
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
+    if (!nav) return false;
+    if (Number.isFinite(nav.deviceMemory) && nav.deviceMemory <= 4) return true;
+    if (typeof nav.userAgent === 'string' && /Mobi|Android|iPhone|iPad|iPod/i.test(nav.userAgent)) return true;
+    if (typeof globalThis.window !== 'undefined' && globalThis.window.matchMedia?.('(pointer: coarse)')?.matches) return true;
+  } catch { /* ignore */ }
+  return false;
+}
 
 // ---- pure URL helpers (manifest first) ---------------------------------------------------------------------
 
@@ -733,6 +745,14 @@ export function spinePages(entry) {
   return skel ? [skel.replace(/\.skel$/, '.png')] : [];
 }
 
+const spineEvictHooks = new Set();
+/** Subscribe to Spine skeleton LRU evictions (before textures are unloaded); returns an unsubscribe fn. */
+export function onSpineEvict(fn) {
+  if (typeof fn !== 'function') return () => {};
+  spineEvictHooks.add(fn);
+  return () => { spineEvictHooks.delete(fn); };
+}
+
 /**
  * Free a skeleton evicted from the LRU: the skeleton asset, its .atlas asset (pixi-spine loads the atlas as a
  * separate cached asset, whose unload disposes the page textures on the GPU) AND the atlas page images: the atlas
@@ -769,8 +789,12 @@ export function unloadSpineData(entry, _value, keep) {
 
 // ---- store ---------------------------------------------------------------------------------------------------
 
+/** Bound 2D decoded image cache entries by device tier (mobile/low-memory vs desktop). */
+export const IMAGE_CACHE_MAX = isLowMemoryDevice() ? 96 : 180;
+/** Spine LRU count cap by device tier. */
+export const SPINE_MAX = isLowMemoryDevice() ? 22 : 42;
 /** Spine LRU memory budget: estimated bytes (`spineDataWeight`) of idle skeletons kept while a scene is shown. */
-export const SPINE_IDLE_BYTES = 48 * 1024 * 1024;
+export const SPINE_IDLE_BYTES = (isLowMemoryDevice() ? 14 : 28) * 1024 * 1024;
 /** How long a released skeleton is safe from the weight budget (a prep ⇄ battle switch re-acquires within it). */
 export const SPINE_IDLE_GRACE_MS = 15000;
 /**
@@ -780,7 +804,7 @@ export const SPINE_IDLE_GRACE_MS = 15000;
  */
 export const SPINE_EVICT_DELAY_MS = 1000;
 /** Nothing referenced (and no scene holding the cache) for this long = no scene on screen (lobby / room): the idle skeletons may all go. */
-export const SPINE_QUIET_DELAY_MS = 3000;
+export const SPINE_QUIET_DELAY_MS = 1500;
 /** Waits (ms) before the manifest is fetched again within one `ready()` after a transient failure (like data.js). */
 export const MANIFEST_RETRY_MS = Object.freeze([600, 2000]);
 /** Waits (ms) before the store tries again by itself after a `ready()` whose fetches all failed transiently. */
@@ -915,10 +939,11 @@ export function createAssets(options) {
       spineEntries.delete(key);
       const keep = new Set();
       for (const [k, other] of spineEntries) if (k !== key && spine.map.has(k)) for (const u of spinePages(other)) keep.add(u);
+      for (const fn of spineEvictHooks) { try { fn(value, e); } catch { /* ignore */ } }
       // the promise (when the unloader returns one) holds back a new load of this skeleton until it has settled
       return (opts.unloadSpine || unloadSpineData)(e, value, keep);
     },
-    max: opts.spineMax ?? 60,
+    max: opts.spineMax ?? SPINE_MAX,
     timeout: opts.spineTimeout ?? 20000,
     concurrency: opts.spineConcurrency ?? 6,
     // memory budget (a parsed skeleton holds ~0.1–12 MB): idle skeletons beyond SPINE_IDLE_BYTES go, and all of
@@ -941,20 +966,39 @@ export function createAssets(options) {
    */
   const failed = (u) => { try { return !!layers?.fail?.(u); } catch { return false; } };
 
-  /** Image element (cached; failures resolve to null — a cosmetic plugin's image that failed falls back: `failed`). */
+  const imageCacheMax = Number.isInteger(opts.imageMax) && opts.imageMax > 0 ? opts.imageMax : IMAGE_CACHE_MAX;
+
+  /** Evict excess completed 2D images: large textures (scene/illust/skin/prepareBkg/entry/lm*) first, then LRU. */
+  function trimImages(maxEntries = imageCacheMax) {
+    if (images.size <= maxEntries) return;
+    for (const [k, rec] of [...images]) {
+      if (images.size <= maxEntries) break;
+      if (rec.done && LARGE_IMAGE_RE.test(k)) images.delete(k);
+    }
+    for (const [k, rec] of [...images]) {
+      if (images.size <= maxEntries) break;
+      if (rec.done) images.delete(k);
+    }
+  }
+
+  /** Image element (cached with LRU cap; failures resolve to null — a cosmetic plugin's image that failed falls back: `failed`). */
   function image(u, { retry = false } = {}) {
     const s = str(u);
     if (!s) return Promise.resolve(null);
     let e = images.get(s);
     if (retry && e?.done && !e.value) { images.delete(s); e = null; }
-    if (!e) {
-      e = { value: null, done: false, promise: null };
-      e.promise = Promise.resolve().then(() => loadImage(s)).then(
-        (img) => { e.value = img; e.done = true; if (!img) failed(s); return img; },
-        () => { e.done = true; failed(s); return null; },
-      );
+    if (e) {
+      images.delete(s);
       images.set(s, e);
+      return e.promise;
     }
+    e = { value: null, done: false, promise: null };
+    e.promise = Promise.resolve().then(() => loadImage(s)).then(
+      (img) => { e.value = img; e.done = true; if (!img) failed(s); trimImages(); return img; },
+      () => { e.done = true; failed(s); trimImages(); return null; },
+    );
+    images.set(s, e);
+    trimImages();
     return e.promise;
   }
 
@@ -1025,6 +1069,7 @@ export function createAssets(options) {
     },
     /** Cached image element promise (null on failure). */
     image,
+    trimImages,
     /**
      * Report a file that failed to load outside this store (a texture another loader made — render/app.js's shadow, an
      * `<img>` of the interface: public/js/content.js): a cosmetic plugin's file falls back. Whether it was one.

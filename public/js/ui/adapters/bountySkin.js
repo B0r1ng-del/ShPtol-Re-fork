@@ -37,11 +37,11 @@ const CSS = `
 .spov__veil {
   position: absolute; inset: 0;
   background:
-    url('/assets/ui/effectChoose/bg_grad.png') top center / 100% 52% no-repeat,
-    linear-gradient(90deg, rgba(6, 8, 8, .82) 0, rgba(6, 8, 8, .84) .5rem, rgba(6, 8, 8, .86));
+    url('/assets/ui/effectChoose/bg_grad.png') top center / 100% 56% no-repeat,
+    linear-gradient(180deg, rgba(6, 10, 12, .72) 0%, rgba(6, 10, 12, .38) 48%, rgba(6, 10, 12, .10) 80%, rgba(6, 10, 12, 0) 100%);
   border-left: 0;
-  -webkit-backdrop-filter: blur(3px) saturate(.75);
-  backdrop-filter: blur(3px) saturate(.75);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* 内层容器重新留出左边距（原来靠 .spov 的 2.8rem 提供，现在遮罩铺满，改由 inner 让位）。
@@ -101,7 +101,7 @@ const CSS = `
 .gm.has-spdraft .spov .spov__grid:not(.spov__grid--3) {
   --sp-gap-x: .6rem;
   --sp-gap-y: .46rem;
-  --sp-head-h: clamp(90px, 11.1vh, 160px);
+  --sp-head-h: clamp(104px, 12.8vh, 172px);
   grid-template-columns: repeat(3, min(clamp(240px, 18.98vw, 460px), calc((100% - 2 * var(--sp-gap-x)) / 3)));
   grid-template-rows: repeat(2, min(clamp(200px, 32.52vh, 420px), calc((100vh - var(--sp-head-h) - var(--sp-gap-y) - .4rem) / 2)));
   column-gap: var(--sp-gap-x);
@@ -143,6 +143,7 @@ const CSS = `
   box-shadow: none;
   outline: none;
 }
+.spov .spcard__glow { display: none; }
 .spov .spcard::before,
 .spov .spcard::after {
   content: none;
@@ -157,42 +158,42 @@ const CSS = `
   background: url('/assets/ui/effectChoose/card_bg_selected.png') center / 100% 100% no-repeat;
   border: 0;
 }
-.spov .spcard.is-taken > :not(.spcard__taker) { opacity: .68; filter: grayscale(.5); }
+.spov .spcard.is-taken > :not(.spcard__taker) { opacity: .95; filter: none; }
+.spov .spcard.is-taken .spcard__icon { filter: grayscale(.25); }
+.spov .spcard.is-taken .spcard__name { color: #1a1e1f; text-shadow: none; }
+.spov .spcard.is-taken .spcard__desc { color: #24292b; text-shadow: none; }
+.spov .spcard.is-taken .rt-vup,
+.spov .spcard.is-taken .rt-note { color: #0b6ea8; text-shadow: none; }
 .spov .spcard.is-mine > :not(.spcard__taker) { opacity: 1; filter: none; }
-/* 选中：官方选中边框 card_select_frame + 光晕 */
+.spov.has-armed .spcard.is-pickable:not(.is-armed) { filter: brightness(.92); }
+/* 选中：官方选中边框 card_select_frame */
 .spov .spcard.is-armed,
 .spov .spcard.is-armed:hover {
-  background: url('/assets/ui/effectChoose/card_bg_normal.png') center / 100% 100% no-repeat;
+  background: url('/assets/ui/effectChoose/card_bg_selected.png') center / 100% 100% no-repeat;
   border: 0;
   transform: translateY(-6px) scale(1.02);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, .6);
+  padding-bottom: clamp(44px, 5.8vh, 66px);
+  box-shadow: 0 0 24px rgba(255, 224, 148, .52), 0 8px 22px rgba(0, 0, 0, .55);
   filter: none;
 }
 .spov .spcard.is-armed::before {
   content: '';
   position: absolute;
-  inset: -4px;
-  z-index: 2;
-  pointer-events: none;
-  border: 7px solid transparent;
-  border-image: url('/assets/ui/effectChoose/card_select_frame.png') 7 / 7px stretch;
-}
-.spov .spcard.is-armed::after {
-  content: '';
-  position: absolute;
-  inset: -14px;
-  z-index: -1;
+  inset: -18px;
+  z-index: 0;
   pointer-events: none;
   background: url('/assets/ui/effectChoose/card_select_glow.png') center / 100% 100% no-repeat;
-  opacity: .85;
+}
+.spov .spcard.is-armed::after {
+  content: none;
 }
 .spov .spcard__confirm {
   position: absolute;
-  left: 6%;
-  right: 6%;
-  bottom: -6%;
+  left: -9%;
+  right: -9%;
+  bottom: -14px;
   z-index: 4;
-  padding: .11rem 0 .13rem;
+  padding: clamp(16px, 2vh, 22px) 0;
   background: url('/assets/ui/effectChoose/card_btn_bg.png') center / 100% 100% no-repeat;
   color: #1b1e1e;
 }
@@ -230,8 +231,8 @@ const CSS = `
      · 标题字 22px(2.34vh)   正文 22px 行高1.3(2.34vh)
      · 图标 76×89 (3.92vw × 9.46vh) */
 .spov .spcard {
-  padding: clamp(10px, 2.34vh, 30px) clamp(8px, .72vw, 22px) clamp(8px, .72vw, 22px);
-  gap: clamp(4px, .6vh, 12px);
+  padding: clamp(14px, 2.5vh, 30px) clamp(14px, 1.15vw, 24px) clamp(14px, 1.5vh, 22px);
+  gap: clamp(8px, 1.1vh, 14px);
 }
 .spov .spcard__name { color: #f2f4f3; font-weight: 800; font-size: clamp(14px, 2.34vh, 30px); line-height: 1.2; }
 .spov .spcard__desc { color: #d2d5d4; font-size: clamp(12px, 2.0vh, 26px); line-height: 1.3; }
@@ -246,10 +247,10 @@ const CSS = `
 .spov .spcard--bounty .spcard__icon img { object-fit: cover; filter: none; }
 /* 图标 76×89 @1939×941 ⇒ 3.92vw × 9.46vh（按视口比例，缩放时跟随） */
 .spov .spov__grid--3 .spcard__icon { width: clamp(44px, 3.92vw, 120px); height: clamp(52px, 9.46vh, 140px); padding: 0; }
-/* 图标右侧留白：参考图约 46px @1939 ⇒ 2.37vw */
-.spov .spcard__head { gap: clamp(8px, 2.37vw, 70px); align-items: flex-start; }
-/* 参考图标题基线位于图标垂直中线偏下，不是贴顶 */
-.spov .spcard__title { padding-top: clamp(10px, 4.4vh, 56px); }
+/* 图标右侧留白 */
+.spov .spcard__head { gap: clamp(10px, 1.3vw, 28px); align-items: flex-start; }
+/* 参考图标题基线位置 */
+.spov .spcard__title { padding-top: clamp(6px, 1.6vh, 22px); }
 
 /* ============================================================
    4. 标题区：按参考图比例定位（原先被 inner 的左内边距推向右下，实测右移 4.4%、下移 7.9%）
@@ -285,11 +286,12 @@ const CSS = `
    ★ 用 calc(.26 * var(--t)) 而不是写死 22px，这样文字缩放设置（data-text）变化时两者同步放大缩小。 */
 .spov .spov__turn {
   position: absolute;
-  right: 220px;
-  top: 40px;
+  right: clamp(195px, 12.2vw, 240px);
+  top: clamp(22px, 3.2vh, 38px);
   left: auto;
   gap: clamp(8px, 1.2vw, 24px);
 }
+.spov:not(.spov--personal) .spov__turn .countdown { display: none; }
 .spov .spov__turntxt { font-size: calc(.26 * var(--t)); }
 .spov .spov__turntxt.is-mine {
   padding: clamp(6px, .8vh, 12px) clamp(20px, 2.2vw, 44px);

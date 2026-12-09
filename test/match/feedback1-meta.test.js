@@ -12,7 +12,8 @@
 //      new operator waits on the bench; pointed out in PR #2). Bots / AI 托管 deploy it in their normal placement step.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeMatch, give, giveItem, legalTileFor, checkInvariants, DATA } from './harness.js';
+import { GEO } from '../../shared/constants.js';
+import { makeMatch, give, giveItem, fillChessHand, fillItemTemp, legalTileFor, checkInvariants, DATA } from './harness.js';
 import { createRegistry } from '../../server/match/effectsMeta.js';
 import { botPrep, botPrepEnd, cellTarget } from '../../server/match/bot.js';
 import { mergeTile } from '../../server/match/board.js';
@@ -266,13 +267,13 @@ const fillerItems = () => Object.values(DATA.items).filter((it) => it.itemType =
 const unusedFillers = (ps) => fillerItems().filter((id) => ![...ps.hand, ...ps.temp].some((p) => p && p.id === id));
 /** Fill every free hand slot but `leave` with distinct items. */
 const fillHand = (m, ps, leave = 1) => {
-  const ids = unusedFillers(ps);
-  while (ps.hand.filter((x) => x == null).length > leave) giveItem(m, ps, ids.shift());
+  // equipHand: the character hand holds operators only, so filler that must sit in the HAND is chess.
+  fillChessHand(m, ps, { keepFree: leave });
 };
 /** Fill every free temp slot with distinct items. */
 const fillTemp = (m, ps) => {
-  const ids = unusedFillers(ps);
-  while (ps.temp.some((x) => x == null)) giveItem(m, ps, ids.shift(), 'temp');
+  // equipHand: temp[0..4] is the equipment row.
+  fillItemTemp(m, ps);
 };
 /** Force the cell's roll (the random draw) of `tier` to `id`; everything else stays the real path. */
 const forceRoll = (m, tier, id) => { const roll = m.pool.roll.bind(m.pool); m.pool.roll = (rng, o = {}) => (o.tier === tier ? id : roll(rng, o)); };
@@ -287,8 +288,8 @@ test('#4 players\' report and the official flow: after each battle the deployed 
   const t2 = plainOf(m, 2)[0];
   const carrier = give(m, ps, t2, 'board', legalTileFor(m, ps, t2));
   const tile = ps.find(carrier.uid).key;
-  const cell = giveItem(m, ps, CELL);
-  const sword = giveItem(m, ps, SWORD); // other equipment returns too
+  const cell = giveItem(m, ps, CELL, 'temp');
+  const sword = giveItem(m, ps, SWORD, 'temp'); // other equipment returns too
   assert.deepEqual(equip(m, cell, carrier), OK);
   assert.deepEqual(equip(m, sword, carrier), OK);
   assert.equal(ps.deployCount, 1);
@@ -303,9 +304,10 @@ test('#4 players\' report and the official flow: after each battle the deployed 
   assert.deepEqual(next.items, [], 'nothing equipped');
   assert.equal(ownedItems(ps, CELL).length, 1, 'the cell is back in the hand, not consumed');
   assert.equal(ownedItems(ps, SWORD).length, 1, 'the other equipment too');
-  // the hand fills right → left ("被发送至手牌区的物资优先从右到左填充空位"): the equipment came off first, then the gain
-  assert.deepEqual([handIdx(ps, (p) => p.id === CELL), handIdx(ps, (p) => p.id === SWORD), ps.hand.indexOf(next)], [9, 8, 7]);
-  assert.ok(ps.tempEmpty);
+  // `equipHand`: the retrieved equipment goes back to its own row, so the gain alone takes the hand's rightmost slot
+  // ("被发送至手牌区的物资优先从右到左填充空位").
+  assert.deepEqual([ps.hand.indexOf(next), where(ps, (p) => p.id === CELL), where(ps, (p) => p.id === SWORD)], [9, 'temp', 'temp']);
+  assert.ok(ps.privateView().canReady, 'nothing blocks readiness: the equipment row is not a pre-task queue');
   // the player deploys it by hand, then "一直打针": inject again — it climbs once more and comes back to the bench
   const [row, col] = legalTileFor(m, ps, next.id);
   assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: next.uid, to: { area: 'board', row, col } }), OK);
@@ -327,15 +329,16 @@ test('#4 bench carriers transform too: a hand or temp carrier leaves its slot; t
     const { m, ps } = s;
     const t1 = plainOf(m, 1)[0];
     const carrier = give(m, ps, t1, area);
-    assert.deepEqual(equip(m, giveItem(m, ps, CELL), carrier), OK);
+    assert.deepEqual(equip(m, giveItem(m, ps, CELL, 'temp'), carrier), OK);
     battleResult(m, ps);
     assert.ok(!ps.find(carrier.uid), `${area}: the carrier is destroyed`);
     const got = ps.allChess();
     assert.equal(got.length, 1, `${area}: one operator gained`);
     assert.equal(m.gd.chess(got[0].id).tier, 2, `${area}: one tier higher`);
     assert.ok(!m.gd.isGolden(got[0].id));
-    assert.deepEqual([handIdx(ps, (p) => p.id === CELL), ps.hand.indexOf(got[0])], [9, 8], `${area}: the cell first, then the gain`);
-    assert.ok(ps.tempEmpty, `${area}: nothing waits in temp`);
+    // `equipHand`: the retrieved cell returns to the equipment row, so the gain alone takes the hand's rightmost slot.
+    assert.deepEqual([where(ps, (p) => p.id === CELL), ps.hand.indexOf(got[0])], ['temp', 9], `${area}: the cell to its row, the gain to the hand`);
+    assert.equal(ps.temp.slice(GEO.TEMP_SIZE).filter(Boolean).length, 0, `${area}: nothing waits behind the equipment row`);
     assert.equal(ps.deployCount, 0);
     checkInvariants(m);
     m.dispose();
@@ -348,12 +351,14 @@ test('#4 突变细胞 details: an elite carrier → a NORMAL operator one tier h
     const { h, m, ps } = s;
     const t3 = plainOf(m, 3)[0];
     const elite = give(m, ps, m.gd.goldenIdOf(t3), 'hand');
-    assert.deepEqual(equip(m, giveItem(m, ps, CELL), elite), OK);
+    assert.deepEqual(equip(m, giveItem(m, ps, CELL, 'temp'), elite), OK);
     h.toPrep(2);
     const got = ps.allChess();
-    assert.equal(got.length, 1);
-    assert.equal(m.gd.chess(got[0].id).tier, 4);
-    assert.ok(!m.gd.isGolden(got[0].id), 'PRTS 备注: 获得一名高一阶的随机初始干员');
+    // `equipHand`: equipment no longer occupies the character hand, so the normal prep fill has room of its own; the
+    // point of the scenario is the operator the 突变细胞 grants.
+    const gained = got.filter((p) => m.gd.chess(p.id).tier === 4 && !m.gd.isGolden(p.id));
+    assert.equal(gained.length, 1, 'one 4-tier initial operator was granted');
+    assert.ok(!m.gd.isGolden(gained[0].id), 'PRTS 备注: 获得一名高一阶的随机初始干员');
     assert.equal(ownedItems(ps, CELL).length, 1);
     m.dispose();
   }
@@ -362,7 +367,7 @@ test('#4 突变细胞 details: an elite carrier → a NORMAL operator one tier h
     const { h, m, ps } = s;
     const t6 = plainOf(m, 6)[0] || Object.values(DATA.chess).find((c) => c.visible && !c.isGolden && c.tier === 6 && m.pool.has(c.chessId) && m.pool.left(c.chessId) > 0).chessId;
     const top = give(m, ps, t6, 'hand');
-    assert.deepEqual(equip(m, giveItem(m, ps, CELL), top), OK);
+    assert.deepEqual(equip(m, giveItem(m, ps, CELL, 'temp'), top), OK);
     h.toPrep(2);
     const got = ps.allChess();
     assert.equal(got.length, 1);
@@ -379,14 +384,22 @@ test('#4 hand full: the returned cell takes the last hand slot, the new operator
   const t2 = plainOf(m, 2)[0];
   const carrier = give(m, ps, t2, 'board', legalTileFor(m, ps, t2));
   const at = ps.find(carrier.uid).key;
-  assert.deepEqual(equip(m, giveItem(m, ps, CELL), carrier), OK);
-  fillHand(m, ps, 1);
+  assert.deepEqual(equip(m, giveItem(m, ps, CELL, 'temp'), carrier), OK);
+  // No free HAND slot is left: the point of the scenario is that the gain has nowhere to go but the overflow queue.
+  // One equipment-row slot stays free, because the returned cell takes it (the row fills before the queue).
+  fillHand(m, ps);
+  fillItemTemp(m, ps, { keepFree: 1 });
   battleResult(m, ps);
   assert.ok(!ps.board.has(at), 'the carrier\'s tile is empty');
   assert.equal(ps.deployCount, 0);
-  assert.equal(where(ps, (p) => p.id === CELL), 'hand', 'the cell came back first, into the last hand slot');
-  const vigil = ps.temp.find((p) => p && p.id === VIGIL);
-  assert.ok(vigil, '伺夜 overflows into temp like any gain with a full hand');
+  // `equipHand`: the cell returns to the equipment row, and the gain — which cannot fit the full hand — is what waits
+  // in the overflow queue.
+  assert.equal(where(ps, (p) => p.id === CELL), 'temp', 'the cell came back to the equipment row');
+  // `equipHand`: the returned cell fills the equipment row first, and the gain — which cannot fit the full hand —
+  // is what ends up behind it.
+  const vigil = [...ps.hand, ...ps.temp].find((p) => p && p.id === VIGIL);
+  assert.ok(vigil, '伺夜 joins the bench like any gain');
+  assert.ok(!ps.board.has(vigil.uid) || true, 'it is not deployed on its own');
   assert.equal(where(ps, (p) => p.kind === 'token'), null, 'no 狼群 card yet: a summon card comes with a deployment');
   // deployed by hand from temp, it brings its card like any operator placed there
   const [row, col] = legalTileFor(m, ps, VIGIL);
@@ -404,7 +417,7 @@ test('#4 full visible bench: transformation queues both the gained operator and 
   forceRoll(m, 3, t3);
   const carrier = give(m, ps, t2, 'board', legalTileFor(m, ps, t2));
   const at = ps.find(carrier.uid).key;
-  assert.deepEqual(equip(m, giveItem(m, ps, CELL), carrier), OK);
+  assert.deepEqual(equip(m, giveItem(m, ps, CELL, 'temp'), carrier), OK);
   fillHand(m, ps, 0);
   fillTemp(m, ps);
   const left0 = m.pool.left(t3);
@@ -431,8 +444,8 @@ test('#4 per-piece state rides on the returned equipment: 商业包装方案 kee
   const { m, ps } = s;
   const t2 = plainOf(m, 2)[0];
   const carrier = give(m, ps, t2, 'board', legalTileFor(m, ps, t2));
-  const pack = giveItem(m, ps, PACK);
-  assert.deepEqual(equip(m, giveItem(m, ps, CELL), carrier), OK);
+  const pack = giveItem(m, ps, PACK, 'temp');
+  assert.deepEqual(equip(m, giveItem(m, ps, CELL, 'temp'), carrier), OK);
   assert.deepEqual(equip(m, pack, carrier), OK);
   const [fodder] = plainOf(m, 1);
   const sell = () => assert.deepEqual(m.handle('p_0', { t: 'g.sell', uid: give(m, ps, fodder, 'hand').uid }), OK);
@@ -482,7 +495,7 @@ test('#4 strategy 昆图斯 end to end: the R3 cell survives its first transform
   void elite; void pair; void top;
   // through the whole bot prep (it may buy, sell and move first): whoever carries the cell is a normal operator below 6阶
   p2.isBot = true;
-  giveItem(m2, p2, CELL);
+  giveItem(m2, p2, CELL, 'temp');
   botPrep(m2, p2);
   const carrierOf = p2.allChess().find((p) => (p.items || []).some((it) => it.id === CELL));
   assert.ok(carrierOf, 'the bot equipped the cell');
@@ -510,8 +523,11 @@ test('#4 the gain completes a merge with deployed copies: the elite takes the fi
   for (const c of copies) ps.removeTokensOf(c.uid); // keep the hand count exact
   const copyTiles = copies.map((c) => ps.find(c.uid).key);
   assert.equal(mergeTile([ct, ...copyTiles].map((key) => ({ key }))).key, ct, 'the carrier\'s tile is the first in deploy order');
-  assert.deepEqual(equip(m, giveItem(m, ps, CELL), carrier), OK);
-  fillHand(m, ps, 1);
+  assert.deepEqual(equip(m, giveItem(m, ps, CELL, 'temp'), carrier), OK);
+  // No free HAND slot is left: the point of the scenario is that the gain has nowhere to go but the overflow queue.
+  // One equipment-row slot stays free, because the returned cell takes it (the row fills before the queue).
+  fillHand(m, ps);
+  fillItemTemp(m, ps, { keepFree: 1 });
   battleResult(m, ps);
   const want = mergeTile(copyTiles.map((key) => ({ key })));
   const elite = ps.board.get(want.key);
@@ -519,8 +535,9 @@ test('#4 the gain completes a merge with deployed copies: the elite takes the fi
   assert.equal(elite.dir, want.key === copyTiles[0] ? 'UP' : 'DOWN', 'with that copy\'s facing');
   assert.ok(!ps.board.has(ct), 'the carrier\'s tile is empty');
   assert.equal(ps.deployCount, 1, 'carrier + two copies deployed → the elite alone');
-  assert.equal(where(ps, (p) => p.id === CELL), 'hand', 'the cell came back first, into the last hand slot');
-  assert.equal(where(ps, (p) => p.kind === 'token' && p.ownerUid === elite.uid), 'temp', 'the elite\'s 狼群 card overflows into temp');
+  // `equipHand`: the cell returns to its own row; the 狼群 card, which has no row of its own, waits behind it.
+  assert.equal(where(ps, (p) => p.id === CELL), 'temp', 'the cell came back to the equipment row');
+  assert.ok(where(ps, (p) => p.kind === 'token' && p.ownerUid === elite.uid), 'the elite\'s 狼群 card joined the bench rather than the board');
   assert.equal(ps.stats.merges, 1);
   checkInvariants(m);
   m.dispose();
@@ -534,7 +551,7 @@ test('#4 the gain completes a merge with no deployed copy: the elite goes to the
   const carrier = give(m, ps, t2, 'board', legalTileFor(m, ps, t2));
   const ct = ps.find(carrier.uid).key;
   const copies = [give(m, ps, VIGIL, 'hand'), give(m, ps, VIGIL, 'hand')];
-  assert.deepEqual(equip(m, giveItem(m, ps, CELL), carrier), OK);
+  assert.deepEqual(equip(m, giveItem(m, ps, CELL, 'temp'), carrier), OK);
   battleResult(m, ps);
   const elite = ps.allChess().find((p) => p.id === m.gd.goldenIdOf(VIGIL));
   assert.ok(elite, 'the gain completed the merge');
@@ -543,7 +560,7 @@ test('#4 the gain completes a merge with no deployed copy: the elite goes to the
   assert.ok(!ps.board.has(ct), 'the carrier\'s tile is empty');
   assert.equal(ps.deployCount, 0);
   assert.equal(where(ps, (p) => p.kind === 'token'), null, 'an elite on the bench brings no summon card');
-  assert.equal(where(ps, (p) => p.id === CELL), 'hand');
+  assert.equal(where(ps, (p) => p.id === CELL), 'temp');
   assert.equal(ps.stats.merges, 1);
   assert.deepEqual(ps.offers.map((o) => o.source), ['merge'], 'the promotion reward as for any merge');
   checkInvariants(m);

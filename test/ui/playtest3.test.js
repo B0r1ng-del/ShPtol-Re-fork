@@ -205,7 +205,11 @@ describe('3: the temp overflow row (临时整备区)', () => {
   const priv = (temp) => ({ alive: true, ready: false, canReady: !temp.some(Boolean), temp });
 
   test('the ready button shows why it is refused, under it, not only on hover', () => {
-    const p = priv([{ uid: 1, kind: 'item', id: 'x' }, { uid: 2, kind: 'chess', id: 'y' }, null, null, null]);
+    // T1 (equipHand, every version now): temp[0..4] is the visible equipment row — an item there is not pending, only a
+    // chess anywhere or an item that overflowed past GEO.TEMP_SIZE is.
+    assert.deepEqual(tempInfo(priv([{ uid: 1, kind: 'item', id: 'x' }, null, null, null, null])), { count: 0, items: 0 },
+      'an item inside the equipment row waits for nothing');
+    const p = priv([null, null, { uid: 2, kind: 'chess', id: 'y' }, null, null, { uid: 1, kind: 'item', id: 'x' }]);
     assert.deepEqual(tempInfo(p), { count: 2, items: 1 });
     assert.match(tempReadyReason(p), /^临时整备区还有 2 个单位：/);
     assert.ok(tempReadyReason(p).includes(TEMP_RULE));

@@ -68,8 +68,12 @@ export function mergeTarget(priv, chessId, getChess = () => null) {
   return { row: board[0].row, col: board[0].col, dir: board[0].dir || 'RIGHT' };
 }
 
-/** Whether every hand slot is taken (the server refuses every purchase / reward pick then: HAND_FULL, GitHub #82). */
-export function handFull(priv) {
+/** Whether every regular slot for `kind` is taken (the server refuses every purchase / reward pick then: HAND_FULL, GitHub #82). */
+export function handFull(priv, kind = 'chess') {
+  if (kind === 'item') {
+    const temp = Array.isArray(priv?.temp) ? priv.temp : [];
+    return temp.length >= GEO.TEMP_SIZE && temp.slice(0, GEO.TEMP_SIZE).every((p) => p != null);
+  }
   const hand = Array.isArray(priv?.hand) ? priv.hand : [];
   return hand.length >= GEO.HAND_SIZE && hand.every((p) => p != null);
 }
@@ -154,7 +158,7 @@ export function shopBlockReason(kind, { priv, editable, slot } = {}) {
     if (!isObj(slot) || slot.sold) return kind === 'reward' ? t('已选择') : t('已售出');
     if ((Number(slot.price) || 0) > funds) return t('资金不足');
     // a full hand refuses every purchase / pick, a merge-completing one too (PRTS 卫戍协议/帮助 §手牌区, GitHub #82)
-    if (handFull(priv)) return t('整备区已满');
+    if (handFull(priv, slot.kind)) return t('整备区已满');
     return null;
   }
   if (kind === 'refresh') return (Number(shop.refreshPrice) || 0) > funds ? t('资金不足') : null;
@@ -176,14 +180,8 @@ export function shopBlockReason(kind, { priv, editable, slot } = {}) {
  * @param {{ ready?: boolean, keptBands?: string[]|null, autoplay?: boolean }} [opts] `ready`: the state asked for
  * @returns {{ title: string, text: string, okText: string, cancelText: string, micro: string } | null}
  */
-export function readyOverflowPrompt(priv, { config = null, ready = true } = {}) {
-  if (!ready || !isObj(priv) || priv.alive === false || priv.ready || config?.version?.family !== 'regulation') return null;
-  const count = config.version.rules?.equipHand === true ? priv.stashCount : (priv.temp || []).filter(Boolean).length;
-  if (!(count > 0)) return null;
-  return {
-    title: t('准备就绪前'), micro: 'BEFORE READY', okText: t('准备就绪'), cancelText: t('继续整备'),
-    text: t('当前仍处于临时整备区的干员和装备，将在进入战斗后自动销毁（召唤物仍会在下个休整期出现）。确定准备就绪吗？'),
-  };
+export function readyOverflowPrompt() {
+  return null;
 }
 
 export function readyFundsPrompt(priv, { ready = true, keptBands = null, autoplay = false } = {}) {

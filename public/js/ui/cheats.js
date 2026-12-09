@@ -25,6 +25,7 @@ import { loadPref, savePref, createStore, useStore } from '../store.js';
 import { CHEAT_KEYS, CHEAT_DEFAULTS, CHEAT_FREE_REFRESH_STEP, CHEAT_BOND_LAYER_STEP } from '../../../shared/constants.js';
 import { html, Icon } from './components.js';
 import { t, N_ } from '../../../shared/i18n.js';
+import { getLogicalViewport, toLogicalDelta, toLogicalRect } from './viewportScale.js';
 
 /** localStorage key (under the app's `sp.pref.` prefix) for the "show the cheat ball at all" preference. */
 export const PREF_CHEATS = 'cheatBall';
@@ -133,15 +134,16 @@ export function CheatBall({ cheats = null, canUse = false, onSet, onAction }) {
     const move = (e) => {
       const d = drag.current;
       if (!d) return;
-      const dx = e.clientX - d.x0;
-      const dy = e.clientY - d.y0;
-      if (!d.moved && Math.hypot(dx, dy) < 6) return;   // below the threshold this is still a tap
+      const dx = toLogicalDelta(e.clientX - d.x0);
+      const dy = toLogicalDelta(e.clientY - d.y0);
+      if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;   // below the threshold this is still a tap
       d.moved = true;
       // keep the ball fully on screen: the fractions map the ball's CENTRE, so clamp with a margin
       const m = 0.02;
+      const vp = getLogicalViewport();
       setPos({
-        x: Math.min(1 - m, Math.max(m, d.px + dx / Math.max(1, window.innerWidth))),
-        y: Math.min(1 - m, Math.max(m, d.py + dy / Math.max(1, window.innerHeight))),
+        x: Math.min(1 - m, Math.max(m, d.px + dx / Math.max(1, vp.width))),
+        y: Math.min(1 - m, Math.max(m, d.py + dy / Math.max(1, vp.height))),
       });
     };
     const up = () => {
@@ -173,9 +175,10 @@ export function CheatBall({ cheats = null, canUse = false, onSet, onAction }) {
     // anchor the drag to where the BALL actually is: with no stored position it sits in the CSS default corner
     // (bottom-right), so assuming a position here would make the first drag jump. The ref is on the button itself, never
     // on the wrapper — the wrapper also holds the open panel, which would drag the measured centre off the ball.
-    const r = ballRef.current ? ballRef.current.getBoundingClientRect() : null;
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const r = ballRef.current ? toLogicalRect(ballRef.current) : null;
+    const vp = getLogicalViewport();
+    const w = Math.max(1, vp.width);
+    const h = Math.max(1, vp.height);
     const px = r ? (r.x + r.width / 2) / w : 1;
     const py = r ? (r.y + r.height / 2) / h : 0.5;
     drag.current = { x0: e.clientX, y0: e.clientY, px, py, moved: false };

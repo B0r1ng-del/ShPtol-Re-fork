@@ -9,7 +9,7 @@
 /* 80% of the native disc pitch; .8 / NativeBondDisc's internal .85 scale. Keep small-screen hit areas usable. */
 .gm .bstrip .native-bond-disc {
   /* 徽标位：--bstrip-tier-h 是阶段数字占的净高，所有圆盘一律预留，阶段升降不会重排整条。 */
-  --bstrip-tier-h: calc(14 * min(.078125vw, .138888889dvh));
+  --bstrip-tier-h: calc(18 * min(.078125vw, .138888889dvh));
   position: relative; cursor: pointer; zoom: .941176471;
   min-width: 46.75px; min-height: 46.75px;
   padding-top: var(--bstrip-tier-h);
@@ -24,9 +24,9 @@
 .gm .bstrip .native-bond-disc__tier {
   position: absolute; left: 0; right: 0; top: 0; z-index: 2;
   display: flex; align-items: center; justify-content: center;
-  height: var(--bstrip-tier-h); pointer-events: none;
-  font: 700 calc(11 * min(.078125vw, .138888889dvh))/1 'NotoSansHans-Medium', var(--font-cjk);
-  letter-spacing: .06em; color: #fff;
+  height: var(--bstrip-tier-h); padding: 0; pointer-events: none;
+  font: 700 calc(15 * min(.078125vw, .138888889dvh))/1 'NotoSansHans-Medium', var(--font-cjk);
+  letter-spacing: 0; text-align: center; color: #fff;
   text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 3px #000e;
 }
 /* 未激活/禁用时不显示阶段（组件已返回 null，这里只兜底空节点）。 */
@@ -223,7 +223,7 @@ html[data-regulation-battle-theme] .gm .bond-status-popup .bpop__disc.is-active 
      条 48.88~129.31 完全包住墨迹），且不触及盘心的盟约图标主体（图标盒 73.55~101.81）。
    ★ 徽标盒高由 --bstrip-tier-h 给出（14 设计 px × zoom），字号只决定盒内文字大小，两者互不影响布局。 */
 .gm .bstrip .native-bond-disc__tier {
-  top: 10px;
+  top: 8px;
   bottom: auto;
   z-index: 3;
 }

@@ -11,7 +11,7 @@ import { registerMeta as coreMeta } from '../../server/sim/content/bonds/core.js
 import { registerMeta as addonMeta } from '../../server/sim/content/bonds/addon/meta.js';
 import { botPrepBegin, botPrepEnd } from '../../server/match/bot.js';
 import { tileKey } from '../../server/match/board.js';
-import { DATA, makeMatch, give, giveItem, legalTileFor, checkInvariants } from './harness.js';
+import { DATA, makeMatch, give, giveItem, fillChessHand, legalTileFor, checkInvariants } from './harness.js';
 
 const VICTORIA = ['chess_char_1_06_a', 'chess_char_2_05_a', 'chess_char_3_08_a']; // 刺玫, 哈洛德, 薄绿
 const VISI = ['chess_char_2_02_a', 'chess_char_5_21_a']; // 赫默, 寒檀 (远见 only)
@@ -178,24 +178,24 @@ test('远见 / 奇迹 (they count the hand): funds owed for layers gained while 
   // [bond, members, layers gathered while off, funds they owe, label, layers of one milestone, funds of one milestone]
   for (const [bond, members, layers, gain, label, step, per] of [['visiShip', VISI, 25, 4, '远见', 10, 2], ['miraShip', MIRA, 100, 20, '奇迹', 100, 20]]) {
     const { m, ps, toasts } = prep();
-    // a full hand of distinct items, the two members waiting in temp (the temp never counts)
-    const items = Object.values(DATA.items).filter((it) => !it.isGolden && it.itemType === 'EQUIP' && m.gd.itemPoolCopies(it.id) > 0).map((it) => it.id).slice(0, ps.hand.length);
-    assert.equal(items.length, ps.hand.length);
-    const filler = items.map((id, i) => giveItem(m, ps, id, 'hand', i));
+    // a full hand of distinct chess, the two members waiting in temp (the temp never counts)
+    const filler = fillChessHand(m, ps, { skip: members });
     for (const id of members) give(m, ps, id, 'temp');
     assert.equal(ps.temp.filter(Boolean).length, 2);
     assert.equal(ps.bonds[bond].active, false);
     assert.equal(ps.addLayers(bond, layers), layers);
     const f0 = ps.funds;
     assert.equal(toasts(COIN_TOAST).length, 0, `${label}: off — owed`);
-    // one freed slot: one member in, still off
-    assert.ok(m.handle('p_0', { t: 'g.destroy', uid: filler[0].uid }).ok);
+    // one freed slot: one member in, still off. `g.sell` also returns the operator's sale price, so the funds are
+    // compared against that income rather than against f0 — only the bond payout moves on top of it.
+    const saleOf = (piece) => m.gd.sellPrice(piece.id);
+    assert.ok(m.handle('p_0', { t: 'g.sell', uid: filler[0].uid }).ok);
     assert.equal(ps.bonds[bond].active, false);
-    assert.equal(ps.funds, f0);
+    assert.equal(ps.funds, f0 + saleOf(filler[0]), `${label}: no payout while off`);
     // the second: on, paid at once
-    assert.ok(m.handle('p_0', { t: 'g.destroy', uid: filler[1].uid }).ok);
+    assert.ok(m.handle('p_0', { t: 'g.sell', uid: filler[1].uid }).ok);
     assert.equal(ps.bonds[bond].active, true, `${label}: lit by the temp → hand move`);
-    assert.equal(ps.funds, f0 + gain, `${label}: the owed funds at that moment`);
+    assert.equal(ps.funds, f0 + saleOf(filler[0]) + saleOf(filler[1]) + gain, `${label}: the owed funds at that moment`);
     assert.deepEqual(toasts(COIN_TOAST).map((t) => t.params.gain), [gain], `${label}: one toast`);
     // off and on again (sold, then the same operator gained again): nothing more for the same milestones
     const member = ps.hand.find((p) => p && p.kind === 'chess' && p.id === members[0]);

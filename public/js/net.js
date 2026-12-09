@@ -180,6 +180,8 @@ export class Net {
     this._receiver = new StateReceiver();
     this._stateRoom = null;
     this._resyncAt = 0;        // epoch ms of the last resync request we sent
+    this._spikeRecheck = false;
+    this._spikeTimer = null;
   }
 
   // ---- events ----------------------------------------------------------------------------------
@@ -374,6 +376,8 @@ export class Net {
     this._receiver?.reset();
     this._stateRoom = null;
     this._resyncAt = 0;
+    this._spikeRecheck = false;
+    this._clearTimer('_spikeTimer', 'clearTimeout');
   }
 
   _clearTimer(field, fn) {
@@ -687,8 +691,31 @@ export class Net {
     if (!Number.isFinite(c)) return;
     const rtt = now - c;
     if (!(rtt >= 0 && rtt < 60000)) return;
-    this.ping = Math.round(rtt);
-    if (Number.isFinite(msg.s)) this._addClockSample(msg.s + rtt / 2 - now, rtt);
+    const prev = this.ping;
+    if (prev == null) {
+      this.ping = Math.round(rtt);
+      if (Number.isFinite(msg.s)) this._addClockSample(msg.s + rtt / 2 - now, rtt);
+    } else if (!this._spikeRecheck && rtt > Math.max(prev * 2 + 40, 110)) {
+      // Single-frame main-thread stall spike guard: damp display (+18ms max) and recheck in 180ms.
+      this.ping = Math.min(Math.round(rtt), prev + 18);
+      this._spikeRecheck = true;
+      this._clearTimer('_spikeTimer', 'clearTimeout');
+      this._spikeTimer = this.timers.setTimeout(() => {
+        this._spikeTimer = null;
+        this._sendPing();
+      }, 180);
+    } else {
+      const wasRecheck = this._spikeRecheck;
+      this._spikeRecheck = false;
+      this._clearTimer('_spikeTimer', 'clearTimeout');
+      if (wasRecheck && rtt <= Math.max(prev * 1.6 + 30, 95)) {
+        this.ping = Math.round(prev * 0.55 + rtt * 0.45);
+      } else {
+        const w = rtt >= prev ? 0.3 : 0.45;
+        this.ping = Math.round(prev * (1 - w) + rtt * w);
+      }
+      if (Number.isFinite(msg.s)) this._addClockSample(msg.s + rtt / 2 - now, rtt);
+    }
     this._emit('ping', this.ping);
     this._emit('status', this.snapshot());
   }

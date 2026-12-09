@@ -4,6 +4,7 @@ import { UnitThumb } from './gameComponents.js';
 import { battleRunner } from '../battle/runner.js';
 import { t, N_ } from '../../../shared/i18n.js';
 import { combatMetricsLayout } from './combatMetricsLayout.js';
+import { getLogicalViewport, subscribeViewportScale, toLogicalDelta, toLogicalRect } from './viewportScale.js';
 
 const TYPES = Object.freeze([
   { id: 'phys', label: N_('物理') }, { id: 'arts', label: N_('法术') },
@@ -37,12 +38,14 @@ export function CombatMetricsPanel({ myId, onClose, runner = battleRunner }) {
     const viewport = window.visualViewport;
     const measure = () => {
       if (!panel || !anchor) return;
-      const rect = anchor.getBoundingClientRect();
+      const rect = toLogicalRect(anchor);
+      if (!rect) return;
+      const vp = getLogicalViewport();
       const rootStyle = getComputedStyle(document.documentElement);
       const layout = combatMetricsLayout({
         cornerBottom: rect.bottom,
-        viewportHeight: viewport?.height || window.innerHeight,
-        viewportTop: viewport?.offsetTop || 0,
+        viewportHeight: vp.height,
+        viewportTop: toLogicalDelta(viewport?.offsetTop || 0),
         rem: parseFloat(rootStyle.fontSize) || 40,
         safeTop: parseFloat(rootStyle.getPropertyValue('--sa-t')) || 0,
         safeBottom: parseFloat(rootStyle.getPropertyValue('--sa-b')) || 0,
@@ -54,10 +57,12 @@ export function CombatMetricsPanel({ myId, onClose, runner = battleRunner }) {
     measure();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     if (anchor) observer?.observe(anchor);
+    const offVp = subscribeViewportScale(measure);
     window.addEventListener('resize', measure);
     viewport?.addEventListener('resize', measure);
     viewport?.addEventListener('scroll', measure);
     return () => {
+      offVp();
       observer?.disconnect();
       window.removeEventListener('resize', measure);
       viewport?.removeEventListener('resize', measure);

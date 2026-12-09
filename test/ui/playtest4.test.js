@@ -91,12 +91,11 @@ describe('2: 机变 cards take two taps (select → confirm), like buying in the
     assert.equal(armedCard(null, s, me), null);
   });
 
-  test('ChoiceView: the selected card lifts with a 确认选择 · 再次点击 strip, the header offers 确认选择; taps go through onTap', () => {
+  test('ChoiceView: the selected card lifts with a 确认选择 strip; taps go through onTap', () => {
     const s = sp();
     const taps = [];
-    let confirmed = 0;
     const v = ChoiceView({ pub: { players: [{ playerId: 'me', seat: 0, name: 'Me' }, { playerId: 'p2', seat: 1, name: 'P2' }], deadline: 0 }, sp: s, ...me,
-      armed: 1, onTap: (i) => taps.push(i), onConfirm: () => { confirmed++; } });
+      armed: 1, onTap: (i) => taps.push(i), onConfirm: () => {} });
     assert.ok(hasClass(v, 'has-armed'));
     const nodes = [...walk(v)];
     const cards = nodes.filter((n) => hasClass(n, 'spcard'));
@@ -104,11 +103,8 @@ describe('2: 机变 cards take two taps (select → confirm), like buying in the
     assert.deepEqual(cards.map((c) => hasClass(c, 'is-armed')), [false, true, false]);
     assert.equal(cards[1].props['aria-pressed'], 'true');
     assert.match(cards[1].props['aria-label'], /已选中，再次点击确认/);
-    assert.equal(textOf(nodes.find((n) => hasClass(n, 'spcard__confirm'))), '确认选择再次点击');
-    const btn = nodes.find((n) => n.type === Button);
-    assert.ok(btn && textOf(btn.props.children).includes('确认选择'), 'the header confirm');
-    btn.props.onClick();
-    assert.equal(confirmed, 1);
+    assert.equal(textOf(nodes.find((n) => hasClass(n, 'spcard__confirm'))), '确认选择');
+    assert.ok(!nodes.some((n) => n.type === Button && hasClass(n, 'spov__confirm')), 'no duplicate top confirm button');
     cards[0].props.onClick();
     cards[1].props.onClick();
     cards[2].props.onClick(); // taken: disabled, never tapped
@@ -133,9 +129,8 @@ describe('2: 机变 cards take two taps (select → confirm), like buying in the
   test('教鞭 ChoiceView: personal heading, no global order or turn; timing follows PREP deadline', () => {
     const s = sp({ name: '教鞭 · 战术特训', desc: '请选择一项战术特训', cards: sp().cards.slice(0, 2) });
     for (const [solo, deadline] of [[false, 0], [true, 123456]]) {
-      let confirmed = false;
       const v = ChoiceView({ pub: { players: [{ playerId: 'me', name: 'Me' }, { playerId: 'p2', name: 'P2' }], deadline }, sp: s,
-        ...me, solo, personal: true, armed: 0, total: 74, onConfirm: () => { confirmed = true; } });
+        ...me, solo, personal: true, armed: 0, total: 74, onConfirm: () => {} });
       const nodes = [...walk(v)];
       assert.equal(v.props['aria-label'], '教鞭选择');
       assert.ok(!nodes.some((n) => hasClass(n, 'spov__order')));
@@ -144,10 +139,7 @@ describe('2: 机变 cards take two taps (select → confirm), like buying in the
       assert.equal(!!clock, deadline > 0);
       if (clock) { assert.equal(clock.props.deadline, deadline); assert.equal(clock.props.total, 74); }
       assert.match(textOf(nodes.find((n) => hasClass(n, 'spov__sub'))), deadline ? /休整期结束时未选择将自动选定/ : /无时间限制/);
-      const btn = nodes.find((n) => n.type === Button);
-      btn.props.onClick();
-      assert.ok(confirmed);
-      assert.match(btn.props.title, /确认选择「A」/);
+      assert.equal(textOf(nodes.find((n) => hasClass(n, 'spcard__confirm'))), '确认选择');
       assert.match(nodes.find((n) => hasClass(n, 'spcard')).props.title, /^A\na$/);
     }
   });
@@ -245,7 +237,7 @@ describe('7: the detail card shows live stats against the base', () => {
     assert.match(src, /battleRunner\.unitStats\(uid, fid\)/);
     assert.match(src, /live=\$\{liveStats\}/);
     const panel = read('public/js/ui/detailPanel.js');
-    assert.match(panel, /useTicker\(detail && \(getter \|\| bondTimers\) \? 250 : 0\)/, 'a getter is re-read 4× a second');
+    assert.match(panel, /useTicker\(detail && \(getter \|\| bondTimers \|\| snapHpGetter\) \? 250 : 0\)/, 'a getter is re-read 4× a second');
     // an own board piece's card opened in prep and left open into the battle turns live (its unit found by uid)
     assert.match(src, /battleRunner\.unitIdOf\(pieceUid, myId, fid\)/);
   });

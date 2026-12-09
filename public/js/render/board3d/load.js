@@ -307,7 +307,36 @@ async function fetchBuffer(url) {
   try { const r = await fetch(url, { cache: 'no-cache' }); return r.ok ? await r.arrayBuffer() : null; } catch { return null; }
 }
 
+function isLowMemoryDevice() {
+  try {
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
+    if (!nav) return false;
+    if (Number.isFinite(nav.deviceMemory) && nav.deviceMemory <= 4) return true;
+    if (typeof nav.userAgent === 'string' && /Mobi|Android|iPhone|iPad|iPod/i.test(nav.userAgent)) return true;
+    if (typeof globalThis.window !== 'undefined' && globalThis.window.matchMedia?.('(pointer: coarse)')?.matches) return true;
+  } catch { /* ignore */ }
+  return false;
+}
+
+const SCENE_CACHE_MAX = isLowMemoryDevice() ? 1 : 2;
+const THEME_CACHE_MAX = 2;
+
 const sceneCache = new Map();
+const themeCache = new Map();
+
+/** Evict oldest cached 3D scene and theme packs down to the requested counts. */
+export function trimSceneCache(keepScenes = 0, keepThemes = 1) {
+  const maxS = Math.max(0, keepScenes | 0);
+  const maxT = Math.max(0, keepThemes | 0);
+  while (sceneCache.size > maxS) {
+    const oldest = sceneCache.keys().next().value;
+    sceneCache.delete(oldest);
+  }
+  while (themeCache.size > maxT) {
+    const oldest = themeCache.keys().next().value;
+    themeCache.delete(oldest);
+  }
+}
 
 /** Does the local-art manifest list the official scene of `stageId`? (manifest only) */
 export async function sceneListed(assets, stageId) {
@@ -325,7 +354,12 @@ export async function sceneListed(assets, stageId) {
  */
 export function loadScenePack(assets, stageId) {
   if (typeof stageId !== 'string' || !stageId) return Promise.resolve(null);
-  if (sceneCache.has(stageId)) return sceneCache.get(stageId);
+  if (sceneCache.has(stageId)) {
+    const hit = sceneCache.get(stageId);
+    sceneCache.delete(stageId);
+    sceneCache.set(stageId, hit);
+    return hit;
+  }
   const pending = (async () => {
     if (!(await sceneListed(assets, stageId)) || typeof assets.image !== 'function') return null;
     const url = (g, n) => { const u = assets.localUrl(g, n); return typeof u === 'string' && u ? encodeURI(u) : null; };
@@ -358,19 +392,24 @@ export function loadScenePack(assets, stageId) {
     return pack;
   });
   sceneCache.set(stageId, pending);
+  trimSceneCache(SCENE_CACHE_MAX, THEME_CACHE_MAX);
   return pending;
 }
 
-const themeCache = new Map();
 /**
  * A stage's own board theme (data/stages.json `board3d.theme`, e.g. 'airship' = 危机合约 #4 滞空焦点): the textures of
  * manifest group `map/<theme>` named `TX_<theme>_D / _N_rgb / _M_rough / _E / _common_D / _common_E / _BG`.
  * → { key, theme, images: { D, N?, R?, E?, common?, commonE?, BG? } }, null when not installed (the stage keeps the
- * official board look). Cached per page.
+ * official board look). Cached per page (bounded LRU).
  */
 export function loadThemePack(assets, theme) {
   if (typeof theme !== 'string' || !/^[a-z0-9_]+$/i.test(theme)) return Promise.resolve(null);
-  if (themeCache.has(theme)) return themeCache.get(theme);
+  if (themeCache.has(theme)) {
+    const hit = themeCache.get(theme);
+    themeCache.delete(theme);
+    themeCache.set(theme, hit);
+    return hit;
+  }
   const names = { D: 'D', N: 'N_rgb', R: 'M_rough', E: 'E', common: 'common_D', commonE: 'common_E', BG: 'BG' };
   const pending = (async () => {
     if (!assets || typeof assets.local !== 'function' || typeof assets.localUrl !== 'function' || typeof assets.image !== 'function') return null;
@@ -388,6 +427,7 @@ export function loadThemePack(assets, theme) {
     return p;
   });
   themeCache.set(theme, pending);
+  trimSceneCache(SCENE_CACHE_MAX, THEME_CACHE_MAX);
   return pending;
 }
 

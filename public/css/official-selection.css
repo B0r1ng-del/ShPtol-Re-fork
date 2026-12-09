@@ -1,13 +1,17 @@
 /* Owned native selection sprites and menu coordinates; only actionable buttons intercept the field. */
 .gm__hud>.uframe.uframe--native{left:0;top:0;width:0;height:0;transform:none;overflow:visible;pointer-events:none}
 .native-selection__plane{position:absolute;width:0;height:0;transform-origin:0 0;pointer-events:none}
-.native-selection__frame{position:absolute;left:0;top:0;transform:translate(-50%,-50%);max-width:none;pointer-events:none}
+.native-selection__frame{position:absolute;left:0;top:0;transform:translate(-50%,-50%);max-width:none;pointer-events:none;filter:drop-shadow(0 6px 14px rgba(0,0,0,.55))}
 .uframe--native .uframe__btn{position:absolute;width:190px;height:190px;min-width:0;min-height:0;display:block;padding:0;border:0;border-radius:0;background:none;box-shadow:none;filter:none;gap:0;transform:translate(-50%,-50%);animation:none;pointer-events:auto}
 .uframe--native .uframe__btn:hover:not(:disabled){filter:brightness(1.12)}
 .uframe--native .uframe__btn:disabled{opacity:.5}
 .native-selection__sell-art{position:absolute;left:50%;top:50%;width:264px;height:118.8px;transform:translate(-50%,-50%);pointer-events:none}
 .native-selection__sell-canvas{position:absolute;left:0;top:0;width:400px;height:180px;transform:scale(.66);transform-origin:0 0;pointer-events:none}
-.native-selection__sell-background{position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat;pointer-events:none}
+.native-selection__sell-background{position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat;pointer-events:none;filter:drop-shadow(0 6px 14px rgba(0,0,0,.55))}
+.uframe--native .uframe__btn--retreat{filter:drop-shadow(0 6px 14px rgba(0,0,0,.55))}
 .native-selection__skill{position:absolute;width:190px;height:190px;transform:translate(-50%,-50%);pointer-events:none}
 .native-selection__skill-icon{display:block;width:100%;height:100%;object-fit:cover;filter:brightness(.75) saturate(.85);pointer-events:none}
 .native-selection__skill-fallback{display:grid;place-items:center;width:100%;height:100%;color:#b6dbe9;font:48px var(--font-display)}
+.native-selection__hotkey{display:inline-grid;place-items:center;background:rgba(14,18,22,.9);border:1.5px solid rgba(255,255,255,.85);color:#fff;font:700 22px/1 var(--font-num);border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.6);pointer-events:none}
+.native-selection__hotkey--retreat{min-width:34px;height:34px;font-size:20px}
+.native-selection__hotkey--sell{min-width:50px;height:50px;font-size:30px}

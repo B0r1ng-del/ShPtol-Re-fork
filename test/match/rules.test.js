@@ -48,7 +48,8 @@ function wearer(h, itemIds) {
   const ps = h.ps('p_0');
   const id = Object.values(DATA.chess).find((c) => c.visible && !c.isGolden && c.tier <= 2 && !c.bonds.includes('victoriaShip') && !c.bonds.includes('yanShip') && !c.bonds.includes('maniShip')).chessId;
   const p = give(m, ps, id, 'hand');
-  for (const itemId of itemIds) ok(m.handle('p_0', { t: 'g.equip', itemUid: giveItem(m, ps, itemId).uid, targetUid: p.uid }));
+  // `equipHand`: equipment is granted into its own row (temp[0..4]); the hand holds operators only.
+  for (const itemId of itemIds) ok(m.handle('p_0', { t: 'g.equip', itemUid: giveItem(m, ps, itemId, 'temp').uid, targetUid: p.uid }));
   return p;
 }
 
@@ -288,10 +289,10 @@ test('morphPairing plus grants only the leftmost bond and does not spend a slot 
   assert.equal(unitBonds(u).includes('victoriaShip'), true);
   assert.equal(Object.hasOwn(buildBattleSpec(opts), 'morphPairing'), false, 'official specs do not gain a key');
   const third = Object.values(DATA.items).find((it) => it.itemType === 'EQUIP' && !it.canGiveBond && it.id !== HAMMER && it.id !== knife.id && !it.isGolden);
-  ok(plus.m.handle('p_0', { t: 'g.equip', itemUid: giveItem(plus.m, plus.ps('p_0'), third.id).uid, targetUid: both.uid }));
+  ok(plus.m.handle('p_0', { t: 'g.equip', itemUid: giveItem(plus.m, plus.ps('p_0'), third.id, 'temp').uid, targetUid: both.uid }));
   assert.equal(both.items.some((it) => it.id === ISO), true, 'the morph is not the replaced item');
   assert.equal(both.items.some((it) => it.id === HAMMER), false, 'the leftmost occupying item was replaced');
-  const again = plus.m.handle('p_0', { t: 'g.equip', itemUid: giveItem(plus.m, plus.ps('p_0'), ISO).uid, targetUid: both.uid });
+  const again = plus.m.handle('p_0', { t: 'g.equip', itemUid: giveItem(plus.m, plus.ps('p_0'), ISO, 'temp').uid, targetUid: both.uid });
   assert.equal(again.error, ERR.BAD_TARGET);
   assert.equal(again.detail, 'morph already equipped');
   plus.invariants();
@@ -316,11 +317,12 @@ test('unequip allow returns the item to the hand, then the visible temp row, and
   const item = p.items[1];
   const stock = () => [m.itemPool.held(HAMMER), m.itemPool.cap(HAMMER), m.itemPool.left(HAMMER), m.itemPool.debtOf(HAMMER)];
   const held = stock();
-  const handAt = ps.hand.findLastIndex((p) => p == null);
+  // `equipHand`: unequipped equipment goes back to its own row (temp[0..4]), never to the character hand.
+  const rowAt = ps.temp.findLastIndex((p, i) => i < GEO.TEMP_SIZE && p == null);
   ok(m.handle('p_0', { t: 'g.unequip', itemUid: item.uid }));
   assert.equal(p.items.length, 1);
-  assert.equal(ps.hand.some((x) => x && x.uid === item.uid), true);
-  assert.equal(ps.hand[handAt], item, 'same object in the rightmost free hand slot');
+  assert.equal(ps.temp.some((x) => x && x.uid === item.uid), true);
+  assert.equal(ps.temp[rowAt], item, 'same object in the rightmost free equipment slot');
   assert.deepEqual(stock(), held, 'stock is unchanged');
   ok(m.handle('p_0', { t: 'g.equip', itemUid: item.uid, targetUid: p.uid }));
   for (let i = 0; i < GEO.HAND_SIZE; i++) if (ps.hand[i] == null) ps.hand[i] = ps.newPiece('chess', INSIDE);

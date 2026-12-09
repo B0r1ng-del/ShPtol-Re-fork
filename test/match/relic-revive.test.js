@@ -17,7 +17,9 @@ test('revival restores a DIY operator from the player stock without touching the
   const slot = 'chess_char_5_diy1_a';
   const diy = { [slot]: { charId: 'char_112_siege', skillIndex: 2, uniEquipId: 'uniequip_002_siege' } };
   const seats = [0, 1].map((seat) => ({ seat, playerId: 'p_' + seat, name: 'P' + seat, isBot: false, connected: true, diy }));
-  const h = setup({ seats, seed: 11 });
+  // Seed 3 keeps 推进之王's slot off the per-match 5 core + 5 add-on ban draw (DESIGN §35.44) — a drawn ban of her bond
+  // empties the DIY slot's stock (diyBanned), which seed 11 does.
+  const h = setup({ seats, seed: 3 });
   try {
     const owner = h.ps('p_0'), target = h.ps('p_1');
     grantRelic(owner, ID);
@@ -153,20 +155,27 @@ test('时光之末：满整备区完整还原，四名补给排队、腾位自�
   try {
     const owner = h.ps('p_0'), target = h.ps('p_1');
     grantRelic(owner, ID);
-    const itemIds = Object.keys(h.m.gd.raw.items).filter((id) => h.m.gd.item(id)?.itemType === 'EQUIP').slice(0, 15);
-    assert.equal(itemIds.length, 15);
+    // T1 (equipHand, every version): the bench is the 10-slot character hand plus the 5-slot equipment row temp[0..4], so
+    // "full" means ten operators in the hand AND five items in the row — filling only the hand leaves the row empty.
+    const itemIds = Object.keys(h.m.gd.raw.items).filter((id) => h.m.gd.item(id)?.itemType === 'EQUIP').slice(0, 5);
+    assert.equal(itemIds.length, 5);
     for (const id of itemIds) target.stow(target.newPiece('item', id));
+    assert.equal(target.temp.slice(0, 5).filter(Boolean).length, 5, 'the equipment row is full');
+    const handChess = Object.keys(h.m.gd.raw.chess).filter((id) => h.m.pool.left(id) >= 1 && !h.m.gd.chess(id).isGolden).slice(0, 15);
+    for (const id of handChess) target.stow(target.newPiece('chess', id));
+    assert.equal(target.hand.filter(Boolean).length, 10, 'the character hand is full');
     kill(target);
     const expected = revivalOperators(target, owner, 4);
+    const before = new Map(expected.ids.map((id) => [id, h.m.pool.entries.get(id).left]));
     for (const id of expected.ids) h.m.pool.entries.get(id).left = 0;
     assert.equal(h.m.handle(owner.playerId, request()).ok, true);
-    assert.equal(target.hand.filter(Boolean).length, 10); assert.equal(target.temp.filter(Boolean).length, 5);
+    assert.equal(target.hand.filter(Boolean).length, 10); assert.equal(target.temp.slice(0, 5).filter(Boolean).length, 5);
     assert.deepEqual(target.relicChessQueue, expected.ids);
-    // 恢复测试池帐目，再腾位；补给自身不重复抽取。
-    for (const id of new Set(expected.ids)) h.m.pool.entries.get(id).left = h.m.pool.entries.get(id).cap;
+    // 恢复测试池帐目（回到抽取前的余额，不是 cap），再腾位；补给自身不重复抽取。
+    for (const [id, left] of before) h.m.pool.entries.get(id).left = left;
     target.ready = false;
     const uid = target.hand.find(Boolean).uid;
-    assert.equal(target.destroy(uid).ok, true);
+    assert.equal(target.sell(uid).ok, true, 'a hand operator is sold to free a slot');
     assert.ok(target.round.gainedChess > 0);
     assert.equal(target.round.gainedChess + target.relicChessQueue.length, 4);
     const wire = target.privateView().relicChessQueue; wire.push('forged');

@@ -300,17 +300,32 @@ export const loadLocalEnemySpines = loadLocalSpines;
  * @param {(m:string)=>void} [o.log]
  * @returns {Promise<{ entries: Map<string, SpineEntry>, problems: string[] }>}
  */
-export async function processModels(models, { root, dl, cachePath, download = true, writable = () => true, log = console.log }) {
+export async function processModels(models, { root, dl, cachePath, download = true, writable = () => true, log = console.log, skipKey = null }) {
   const problems = [];
   const list = [...models.values()];
   const available = (rel) => !dl?.verifier || dl.accepted.has(rel);
+  // A model whose official Spine the local client already provides (spineLocal) is drawn from
+  // there, so its web copies are dead weight. Asking for them anyway is not harmless: the mirrors
+  // reject a repository over 50 MB with HTTP 403 (not 404), so every such model turned a working
+  // local render into a permanent "error" line. skipKey decides per model.
+  const skipped = new Set();
+  let locals = 0;
+  if (skipKey) {
+    for (const m of list) {
+      let why = null;
+      try { why = skipKey(m); } catch { why = null; }
+      if (why) { skipped.add(m.key); locals++; }
+    }
+    if (locals) log(`[spine] ${locals} model(s) drawn from the local client; their web copies are not requested`);
+  }
+  const wanted = list.filter((m) => !skipped.has(m.key));
   if (download) {
     const jobs = [];
-    for (const m of list) jobs.push(m.skel, m.atlas, ...m.pngs);
+    for (const m of wanted) jobs.push(m.skel, m.atlas, ...m.pngs);
     await dl.run(jobs, 'spine');
     // Atlases may reference more pages than the index lists.
     const extra = [];
-    for (const m of list) {
+    for (const m of wanted) {
       if (!available(m.atlas.rel)) continue;
       const text = await readFile(join(root, m.atlas.rel), 'utf8').catch(() => null);
       if (!text) continue;
@@ -337,6 +352,7 @@ export async function processModels(models, { root, dl, cachePath, download = tr
   let ledgerDirty = false;
   const t0 = Date.now();
   for (const m of list) {
+    if (skipped.has(m.key)) continue; // drawn from the local client (spineLocal)
     if (!available(m.skel.rel) || !available(m.atlas.rel)) {
       problems.push(`${m.key}: unverified skel or atlas`);
       continue;
@@ -423,5 +439,5 @@ export async function processModels(models, { root, dl, cachePath, download = tr
   await writeFile(cachePath, JSON.stringify(nextCache));
   if (ledgerDirty && dl?.saveLedger) { try { await dl.saveLedger(); } catch { /* next run re-validates */ } }
   log(`[spine] models ok=${entries.size}/${list.length} (parsed ${parsed}, cached ${cached})`);
-  return { entries, problems };
+  return { entries, problems, locals };
 }

@@ -28,6 +28,7 @@ import { itemIconUrl, tokenAvatarUrl, enemyIconUrl } from './assetUrls.js';
 import { avatarUrlOf, currentAppearanceLookup } from './portraitChain.js';
 import { tileKey, hasFlag, UF, penPlacement, PEN, fieldTile, ownStandIn, ownDiyRecord } from './gameLogic.js';
 import { t } from '../../../shared/i18n.js';
+import { toLogicalPoint, toLogicalRect } from './viewportScale.js';
 import { ownerSkin } from './skins.js';
 
 const DRAG_PX = 6;
@@ -412,9 +413,11 @@ export function createFallbackView(host, opts = {}) {
     }) : null;
     const d = st.drag;
     const ghost = d?.moved ? (() => {
-      const hr = root.getBoundingClientRect();
+      const hr = toLogicalRect(root);
+      const pt = toLogicalPoint(d.x, d.y);
       const src = pieceArt(d.piece);
-      return html`<div class=${cx('ff-ghost', d.piece.golden && 'is-golden')} style=${`left:${d.x - hr.left - L.tile / 2}px;top:${d.y - hr.top - L.tile / 2}px;width:${L.tile}px;height:${L.tile}px`}>
+      if (!hr) return null;
+      return html`<div class=${cx('ff-ghost', d.piece.golden && 'is-golden')} style=${`left:${pt.x - hr.left - L.tile / 2}px;top:${pt.y - hr.top - L.tile / 2}px;width:${L.tile}px;height:${L.tile}px`}>
         ${src ? html`<img src=${src} alt="" />` : null}</div>`;
     })() : null;
     if (st.camera === 'pen') { render(html`${penView()}<div class="ff-badge">SIMPLIFIED VIEW</div>`, root); return; }
@@ -549,12 +552,12 @@ export function createFallbackView(host, opts = {}) {
     },
     pieceScreenRect(uid) {
       const el = root.querySelector(`[data-uid="${Number(uid)}"]`);
-      return el ? el.getBoundingClientRect() : null;
+      return el ? toLogicalRect(el) : null;
     },
     /** Client geometry of a tile: centre, px per tile, corners (board tiles and 整备区 slots of the prep layout). */
     tileScreen(row, col) {
       const L = layout();
-      const br = root.querySelector('.ff-board')?.getBoundingClientRect();
+      const br = toLogicalRect(root.querySelector('.ff-board'));
       if (!br) return null;
       let p = null;
       if (row === GEO.HAND_ROW && col >= 0 && col < GEO.HAND_SIZE && st.mode === 'prep') p = handPos(L, col);

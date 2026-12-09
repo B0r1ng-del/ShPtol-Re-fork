@@ -13,6 +13,7 @@ import { facingSwallows, facingEnter } from './gameLogic/shortcuts.js';
 import { settingsStore } from './settings.js';
 import { t } from '../../../shared/i18n.js';
 import { GEO } from '../../../shared/constants.js';
+import { getLogicalViewport, toLogicalPoint, toLogicalRect } from './viewportScale.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 const rawOf = (view) => (view && view.raw) || view || null;
@@ -39,7 +40,8 @@ export function tileScreen(view, row, col) {
     const canvas = dbg && dbg.app && dbg.app.view;
     if (cam && typeof cam.project === 'function' && canvas && typeof canvas.getBoundingClientRect === 'function') {
       const z = dbg.tiles && typeof dbg.tiles.heightAt === 'function' ? dbg.tiles.heightAt(row, col) : 0;
-      const cr = canvas.getBoundingClientRect();
+      const cr = toLogicalRect(canvas);
+      if (!cr) return null;
       const c = cam.project(col, row, z);
       const corner = (dx, dy) => { const p = cam.project(col + dx, row + dy, z); return [cr.left + p.x, cr.top + p.y]; };
       return { x: cr.left + c.x, y: cr.top + c.y, s: c.s, poly: [corner(-0.5, 0.5), corner(0.5, 0.5), corner(0.5, -0.5), corner(-0.5, -0.5)] };
@@ -127,7 +129,10 @@ export function showRange(view, grid, row, col, dir, style = FACING_STYLE, radiu
   const global = radius === 0 && Array.isArray(grid) && grid.length === 0;
   const tiles = global ? Array.from({ length: GEO.ROWS }, (_, r) => Array.from({ length: GEO.COLS }, (_, c) => [r, c])).flat()
     : grid && (dir || radial) ? rangeTiles(grid, row, col, radial ? 'RIGHT' : dir) : [];
-  try { view.highlightTiles(tiles, radial || global ? { ...style, researchRange: true, ...(global ? { researchGlobal: true } : {}) } : style); } catch { /* cosmetic */ }
+  const nextStyle = radial || global
+    ? { ...style, researchRange: true, ...(global ? { researchGlobal: true } : {}) }
+    : (grid && dir && Number.isInteger(row) && Number.isInteger(col) ? { ...style, origin: { row, col, dir } } : style);
+  try { view.highlightTiles(tiles, nextStyle); } catch { /* cosmetic */ }
   return tiles;
 }
 
@@ -213,19 +218,24 @@ export function FacingWheel({ view, row, col, grid, radius = null, legal = null,
     if (e.button != null && e.button !== 0) { e.preventDefault(); return; }
     if (pointer.current != null || e.target.closest?.('.fwheel__cancel')) return;
     e.preventDefault();
-    const p = local(e.clientX, e.clientY);
+    const pt = toLogicalPoint(e.clientX, e.clientY);
+    const p = local(pt.x, pt.y);
     origin.current = Math.abs(p[0]) + Math.abs(p[1]) > DEPLOY_DIAGONAL * 1.18 ? p : null;
     pointer.current = e.pointerId;
     setDrag(e.pointerId);
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* older browsers */ }
-    choose(e.clientX, e.clientY);
+    choose(pt.x, pt.y);
   };
   const onMove = (e) => {
-    if (pointer.current === e.pointerId) choose(e.clientX, e.clientY);
+    if (pointer.current === e.pointerId) {
+      const pt = toLogicalPoint(e.clientX, e.clientY);
+      choose(pt.x, pt.y);
+    }
   };
   const onUp = (e) => {
     if (pointer.current !== e.pointerId) return;
-    const d = choose(e.clientX, e.clientY);
+    const pt = toLogicalPoint(e.clientX, e.clientY);
+    const d = choose(pt.x, pt.y);
     setDrag(null); origin.current = null;
     finish(d);
   };
@@ -255,7 +265,8 @@ export function FacingWheel({ view, row, col, grid, radius = null, legal = null,
   }, []);
 
   const outline = plane ? deployOutline(plane) : null;
-  const shade = outline ? `M0 0H${globalThis.innerWidth || 1920}V${globalThis.innerHeight || 1080}H0Z M${outline.map(p => p.join(' ')).join('L')}Z` : null;
+  const vp = outline ? getLogicalViewport() : null;
+  const shade = outline ? `M0 0H${vp.width}V${vp.height}H0Z M${outline.map(p => p.join(' ')).join('L')}Z` : null;
   return html`<div ref=${rootRef} tabIndex="-1" class=${cx('fwheel', 'fwheel--native', drag != null && 'is-pressed', dir && ['has-direction', `is-${dir.toLowerCase()}`])}
     role="dialog" aria-label=${name ? t('选择「{name}」的朝向', { name }) : t('选择朝向')}
     onPointerDown=${onDown} onPointerMove=${onMove} onPointerUp=${onUp} onPointerCancel=${onCancelPointer} onLostPointerCapture=${onCancelPointer}
@@ -339,7 +350,8 @@ function Stripes({ tiles, view, row, col }) {
     let raf = 0;
     let last = '';
     const tick = () => {
-      const hr = mount.host.getBoundingClientRect();
+      const hr = toLogicalRect(mount.host);
+      if (!hr) return;
       const polys = stripePolys(view, tiles, hr.left, hr.top);
       const sig = polys.map((p) => p.pts).join('|');
       if (sig !== last) {
@@ -383,10 +395,10 @@ function Stripes({ tiles, view, row, col }) {
   const polys = stripePolys(view, over);
   return html`<svg class="fwheel__stripes" aria-hidden="true">
     <defs>
-      <pattern id="fwheel-stripe" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <pattern id="fwheel-stripe" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
         <rect width="3.5" height="10" fill="rgba(255,178,70,.42)" />
       </pattern>
     </defs>
-    ${polys.map((p) => html`<polygon key=${p.k} points=${p.pts} fill="url(#fwheel-stripe)" stroke="rgba(255,176,70,.9)" stroke-width="1.5" />`)}
+    ${polys.map((p) => html`<polygon key=${p.k} points=${p.pts} fill="url(#fwheel-stripe)" stroke="rgba(255,176,70,.35)" stroke-width="1" />`)}
   </svg>`;
 }

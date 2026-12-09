@@ -106,15 +106,13 @@ test('a mode with an empty inactive set returns null, and those bonds stay in co
   assert.equal(bondList(open, bonds).some((x) => x.off), false);
 });
 
-// Pins the shipped value aligned with upstream: 标准模拟 records ship the ten inactiveBondIds.
-test('标准模拟 ships upstream inactiveBondIds', () => {
-  const expected = ['lateranoShip', 'egirShip', 'kazimierzShip', 'skillfulShip', 'arcaneShip', 'miraShip', 'investShip', 'raidShip', 'soloShip', 'suntShip'];
+// Pins the shipped value after DESIGN §35.44: both 标准模拟 records ship no static inactiveBondIds — a match draws its
+// 5 core + 5 add-on bans per room, so the 「本局禁用」 set comes from the room, not the mode record.
+test('标准模拟 ships no static inactiveBondIds (the 5+5 ban is drawn per match)', () => {
   for (const modeId of ['mode_single_funny', 'mode_multi_funny']) {
-    assert.deepEqual(DATA.config.modes[modeId].inactiveBondIds, expected, modeId);
+    assert.deepEqual(DATA.config.modes[modeId].inactiveBondIds, [], modeId);
     const gd = new GameData(DATA, modeId);
-    assert.equal(gd.modeInactiveBonds.size, expected.length, `${modeId}: ten bonds switched off`);
-    const counts = offBondCounts(gd, state({ board: [piece(RAIDER[0])], hand: [piece(INVESTOR[0])] }));
-    assert.equal(counts.raidShip.count, 1);
-    assert.equal(counts.investShip.count, 1);
+    assert.equal(gd.modeInactiveBonds.size, 0, `${modeId}: nothing switched off by the record`);
+    assert.equal(offBondCounts(gd, state({ board: [piece(RAIDER[0])], hand: [piece(INVESTOR[0])] })), null);
   }
 });

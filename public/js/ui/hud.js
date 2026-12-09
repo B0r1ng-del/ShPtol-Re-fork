@@ -29,7 +29,7 @@
 // (user playtest #3 item 3; the row's own label is ui/underframe.js TempRowNotice).
 
 import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
-import { PHASE } from '../../../shared/constants.js';
+import { PHASE, GEO } from '../../../shared/constants.js';
 import { html, Button, Icon, PingPill, Countdown, Tooltip, MicroLabel, DifficultyTag, Modal, useTicker } from './components.js';
 import { CrisisTagStrip } from './crisisTags.js';
 import { Sprite, LpTower, GIcon, LocalSprite } from './gameComponents.js';
@@ -50,6 +50,8 @@ import { buildDataPatches } from './adapters/nativeTopBarBindings.js';
 import { TestMark } from './testConsole.js';
 // 第 105 轮 · 胶囊四态（原版节点树 + 曲线动画；?capsule4=0 退回旧 CSS 过场）
 import { CapsuleFourState, capsule4Enabled, TRI_TEXT, BOSS_TEXT, CAP_W } from './capsule/CapsuleFourState.js';
+import { NativeCostPanel } from './dynamicUi/NativeCostPanel.js';
+import { getLogicalViewport, subscribeViewportScale, toLogicalRect } from './viewportScale.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -396,8 +398,15 @@ export function pendingTip(lp, pending, { unite = false, cap = 10, left = null }
  * @returns {{ count: number, items: number }}
  */
 export function tempInfo(priv) {
-  const list = (Array.isArray(priv?.temp) ? priv.temp : []).filter((p) => p && typeof p === 'object');
-  return { count: list.length, items: list.filter((p) => p.kind === 'item').length };
+  if (Number.isInteger(priv?.stashCount)) {
+    return {
+      count: Math.max(0, priv.stashCount),
+      items: Number.isInteger(priv?.stashItems) ? Math.max(0, priv.stashItems) : 0,
+    };
+  }
+  const raw = Array.isArray(priv?.temp) ? priv.temp : [];
+  const pending = raw.filter((p, i) => p && typeof p === 'object' && (i >= GEO.TEMP_SIZE || p.kind !== 'item'));
+  return { count: pending.length, items: pending.filter((p) => p.kind === 'item').length };
 }
 
 /** What the temp row asks of the player (the ready button's reason, the row's label). */
@@ -623,9 +632,9 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
    *   按 --einfo-max 撑高，内容少就收短）。
    */
   const measureEnemyBtn = (el) => {
-    if (!el || typeof el.getBoundingClientRect !== 'function') return;
-    const r = el.getBoundingClientRect();
-    const vh = globalThis.innerHeight || 0;
+    const r = toLogicalRect(el);
+    if (!r) return;
+    const vh = getLogicalViewport().height || 0;
     onEnemyAnchor({ top: r.bottom, left: r.left, width: r.width, maxHeight: vh > 0 ? Math.max(0, vh - r.bottom - 12) : null });
   };
   const btnRightRef = useRef(null);
@@ -649,12 +658,22 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
   const [pkt, setPkt] = useState(null);
   // ★ 视口尺寸要跟着窗口变化重算 —— 只在挂载时算一次的话，
   //   窗口缩放后 scale 仍是旧值（实测 1440×810 下仍用 1.2694，应在 1.125），顶栏会明显偏大。
-  const [vp, setVp] = useState(() => ({ w: globalThis.innerWidth || 1280, h: globalThis.innerHeight || 720 }));
+  const [vp, setVp] = useState(() => {
+    const lv = getLogicalViewport();
+    return { w: lv.width || 1280, h: lv.height || 720 };
+  });
   useEffect(() => {
     if (!useNative) return undefined;
-    const onResize = () => setVp({ w: globalThis.innerWidth || 1280, h: globalThis.innerHeight || 720 });
+    const onResize = () => {
+      const lv = getLogicalViewport();
+      setVp({ w: lv.width || 1280, h: lv.height || 720 });
+    };
     globalThis.addEventListener?.('resize', onResize);
-    return () => globalThis.removeEventListener?.('resize', onResize);  // 卸载时清理，避免重复绑定
+    const offVp = subscribeViewportScale(onResize);
+    return () => {
+      globalThis.removeEventListener?.('resize', onResize);  // 卸载时清理，避免重复绑定
+      offVp();
+    };
   }, [useNative]);
   const nativeScale = vp.h / 720;
   useEffect(() => {
@@ -810,11 +829,12 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
 }
 
 /** DP counter shown at the right edge during combat. */
-export function DpCounter({ dp }) {
+export function DpCounter({ dp, maxDp = 99 }) {
   if (!Number.isFinite(dp)) return null;
-  return html`<div class="dpbox" title=${t('部署费用（再部署消耗）')}>
+  const fallback = html`<div class="dpbox" title=${t('部署费用（再部署消耗）')}>
     <${GIcon} name="dp" class="dpbox__icon" /><b class="num">${Math.floor(dp)}</b><${MicroLabel}>COST</${MicroLabel}>
   </div>`;
+  return html`<${NativeCostPanel} dp=${dp} maxDp=${maxDp} fallback=${fallback} />`;
 }
 
 /** Hook: stable callback ref helper. */

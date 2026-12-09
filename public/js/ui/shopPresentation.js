@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
 import { html } from './components.js';
 import { useSkins, selectedSkin } from './skinModel.js';
-import { ensurePixi } from '../render/app/pixi.js';
+import { ensurePixi, releaseGl } from '../render/app/pixi.js';
 import { createAssistantSpine, loadAssistantSpine } from './assistantSpine.js';
 
 const BASE = '/css/battle-shop-ui/20261030-r1/resources/assets/';
@@ -48,8 +48,11 @@ export function ProcurementAssistant() {
       observer?.disconnect();
       document.removeEventListener('visibilitychange', visibility);
       reduced.removeEventListener('change', visibility);
-      app?.destroy(true, { children: true, texture: false, baseTexture: false });
-      app = null;
+      if (app) {
+        try { releaseGl(app.renderer); } catch { /* ignore */ }
+        try { app.destroy(true, { children: true, texture: false, baseTexture: false }); } catch { /* ignore */ }
+        app = null;
+      }
     };
     ensurePixi().then(async (P) => {
       if (!alive) return;

@@ -7,13 +7,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRegistry } from '../../server/match/effectsMeta.js';
 import { registerMeta as coreRegisterMeta } from '../../server/sim/content/bonds/core.js';
-import { makeMatch, give, giveItem, legalTileFor } from './harness.js';
+import { makeMatch, give, giveItem, fillChessHand, fillItemTemp, legalTileFor } from './harness.js';
 import { FakeBattle } from './fakeBattle.js';
 import { tileKey } from '../../server/match/board.js';
 
 const HAMMER = 'chess_item_2_03_e_a'; // 战栗维式重锤
 const GOLDEN = 'chess_item_2_03_e_b';
-const FILLER = 'chess_item_1_01_e_a';
 const OPS = ['chess_char_1_06_a', 'chess_char_2_05_a', 'chess_char_3_08_a'];
 
 function copies(ps, id) {
@@ -69,9 +68,9 @@ function arm(h, { layers, equip = true, fill = false } = {}) {
     assert.equal(ops[0].items[0].uid, equipped.uid);
   }
   if (fill) {
-    for (let i = 0; i < ps.hand.length; i++) if (!ps.hand[i]) giveItem(h.m, ps, FILLER, 'hand', i);
-    for (let i = 0; i < ps.temp.length; i++) if (!ps.temp[i]) giveItem(h.m, ps, FILLER, 'temp', i);
-    assert.ok(ps.hand.every(Boolean) && ps.temp.every(Boolean));
+    fillChessHand(h.m, ps);
+    fillItemTemp(h.m, ps, { skip: [HAMMER] });
+    assert.ok(ps.hand.every(Boolean) && ps.temp.slice(0, h.m.gd.tempSize).every(Boolean));
   }
   return { ps, carrier: ops[0], equipped };
 }

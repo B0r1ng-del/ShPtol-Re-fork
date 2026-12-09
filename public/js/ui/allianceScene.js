@@ -8,6 +8,7 @@
 // together, so nothing here uses an element id).
 import { data } from '../data.js';
 import { t } from '../../../shared/i18n.js';
+import { getLogicalViewport, subscribeViewportScale, toLogicalRect } from './viewportScale.js';
 
 // ★ 本 fork 没有 `resources/cdn.js`（那属于另一个前端实现）。这里只需要一个「资源版本」串拼在图片地址后面
 //   做缓存区分：取 data/assets.json 的 hash —— 资源一更新它就变，浏览器就会重新取图。
@@ -330,10 +331,12 @@ export function mountAllianceBackdrop(host, { motion = true } = {}) {
   const E = refs(stage);
   topoSVG(E.lockTopo);
   const fit = () => {
-    const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight;
+    const vp = getLogicalViewport();
+    const w = host.clientWidth || vp.width, h = host.clientHeight || vp.height;
     stage.style.transform = `translate(-50%,-50%) scale(${Math.max(w / 1280, h / 720)})`;
   };
   fit();
+  const offVp = subscribeViewportScale(fit);
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
   if (ro) ro.observe(host); else addEventListener('resize', fit);
   let raf = 0, timer = 0, dead = false, moving = motion;
@@ -359,6 +362,7 @@ export function mountAllianceBackdrop(host, { motion = true } = {}) {
       dead = true; cancelAnimationFrame(raf); clearTimeout(timer);
       document.removeEventListener('visibilitychange', wake);
       wakers.delete(wake);
+      offVp();
       if (ro) ro.disconnect(); else removeEventListener('resize', fit);
       stage.remove();
     },
@@ -526,12 +530,14 @@ export function mountAllianceIntro(host) {
   const cross = [].concat(E.cross);
   let scale = 1;
   const fit = () => {
-    const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight;
+    const vp = getLogicalViewport();
+    const w = host.clientWidth || vp.width, h = host.clientHeight || vp.height;
     const fitS = Math.min(w / 1280, h / 720), cover = Math.max(w / 1280, h / 720);
     scale = Math.min(cover, fitS * 1.2);
     stage.style.transform = `translate(-50%,-50%) scale(${scale})`;
   };
   fit();
+  const offVp = subscribeViewportScale(fit);
   addEventListener('resize', fit);
 
   // grain
@@ -564,8 +570,8 @@ export function mountAllianceIntro(host) {
     for (const id of NAT_IDS) {
       const e = E[id], d = e.style.display, tf = e.style.transform;
       e.style.display = ''; e.style.transform = 'none';
-      const r = e.getBoundingClientRect();
-      if (r.width > 0) NAT[id] = { w: r.width / scale, h: r.height / scale };
+      const r = toLogicalRect(e);
+      if (r && r.width > 0) NAT[id] = { w: r.width / scale, h: r.height / scale };
       e.style.display = d; e.style.transform = tf;
     }
     lg.style.display = ld;
@@ -682,10 +688,11 @@ export function mountAllianceIntro(host) {
   const readMark = () => {
     const em = document.querySelector('.emblem'), sv = em && em.querySelector('.emblem__svg');
     if (!em || !sv) return null;
-    const hb = host.getBoundingClientRect();
+    const hb = toLogicalRect(host), emR = toLogicalRect(em), svR = toLogicalRect(sv);
+    if (!hb || !emR || !svR) return null;
     const ox = hb.left + hb.width / 2 - 640 * scale, oy = hb.top + hb.height / 2 - 360 * scale;
     const rel = (r) => ({ cx: (r.left + r.width / 2 - ox) / scale, cy: (r.top + r.height / 2 - oy) / scale, w: r.width / scale, h: r.height / scale });
-    return { box: rel(em.getBoundingClientRect()), svg: rel(sv.getBoundingClientRect()) };
+    return { box: rel(emR), svg: rel(svR) };
   };
   function drawGlyph(t, cx, cy, w) {
     if (!dg) return;
@@ -836,6 +843,6 @@ export function mountAllianceIntro(host) {
   measure();
   return {
     stage, render, grain, measure,
-    destroy() { removeEventListener('resize', fit); stage.remove(); },
+    destroy() { offVp(); removeEventListener('resize', fit); stage.remove(); },
   };
 }

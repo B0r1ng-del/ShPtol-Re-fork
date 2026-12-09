@@ -60,8 +60,8 @@ test('缪尔赛思 hands out 变形同构体 on purchase (garrison_76), the boug
   const { m } = h; const ps = h.ps('p_0');
   ps.shop.slots[0] = { kind: 'chess', id: 'chess_char_6_11_a', price: 6, basePrice: 6, sold: false, frozen: false };
   ok(m.handle('p_0', { t: 'g.buy', slot: 0 }));
-  const iso = ps.hand.find((p) => p && p.id === ISO);
-  assert.ok(iso, 'the 变形同构体 is in the hand');
+  const iso = ps.itemCards().find((p) => p && p.id === ISO);
+  assert.ok(iso, 'the 变形同构体 is in the item row');
   const t = give(m, ps, outsider('victoriaShip'), 'hand');
   ok(m.handle('p_0', { t: 'g.equip', itemUid: iso.uid, targetUid: t.uid }));
   ok(m.handle('p_0', { t: 'g.equip', itemUid: giveItem(m, ps, HAMMER).uid, targetUid: t.uid }));

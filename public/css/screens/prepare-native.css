@@ -2981,6 +2981,9 @@
 .prep-si-bond.is-on .prep-si-bond__orb {
   filter: drop-shadow(0 0 calc(10 * var(--pu)) rgba(16, 245, 190, 0.55));
 }
+.prep-si-bond.is-on .prep-si-bond__glyph {
+  filter: brightness(0);
+}
 .prep-si-bond__glyph {
   width: calc(48 * var(--pu));
   height: calc(48 * var(--pu));
@@ -4686,31 +4689,40 @@
   padding: 0 calc(18 * var(--pu)) calc(5 * var(--pu)) calc(46 * var(--pu));
 }
 
-/* -- Fig2 #2: Exact compact width (138x34pu) for "跳过选择" capsule with crisp outline & arrow -- */
+/* -- Fig2 #2: Native 1:1 aspect ratio for "跳过选择" btn_skip (161x46) / btn_skip_disable (151x36) at scale 0.85 -- */
 .prep-band-skip-pill {
-  width: calc(151 * var(--pu));
-  min-width: calc(151 * var(--pu));
-  height: calc(36 * var(--pu));
-  padding: 0 calc(16 * var(--pu)) calc(1 * var(--pu)) calc(42 * var(--pu));
-  background: rgba(24, 30, 34, 0.42);
-  border: calc(1 * var(--pu)) solid rgba(255, 255, 255, 0.28);
-  box-shadow: 0 calc(2 * var(--pu)) calc(8 * var(--pu)) rgba(0, 0, 0, 0.42);
-  border-radius: calc(18 * var(--pu));
+  width: calc(137 * var(--pu));
+  min-width: calc(137 * var(--pu));
+  height: calc(39 * var(--pu));
+  padding: 0 calc(14 * var(--pu)) 0 calc(40 * var(--pu));
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: visible;
+  font-size: calc(13.5 * var(--pu));
+  letter-spacing: 0.04em;
+  color: #edf2f0;
   box-sizing: border-box;
 }
 .prep-band-skip-pill__bg {
   position: absolute;
   inset: 0;
   z-index: 0;
-  opacity: 0.96;
-  filter: brightness(1.35);
+  opacity: 1;
+  filter: none;
 }
 .prep-band-skip-pill.is-disabled,
 .prep-band-skip-pill:disabled {
-  opacity: 0.78;
-  background: rgba(30, 36, 40, 0.72);
-  border-color: rgba(255, 255, 255, 0.28);
-  color: rgba(226, 232, 230, 0.86);
+  width: calc(128 * var(--pu));
+  min-width: calc(128 * var(--pu));
+  height: calc(31 * var(--pu));
+  padding: 0 calc(14 * var(--pu)) 0 calc(35 * var(--pu));
+  opacity: 1;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: rgba(190, 198, 196, 0.82);
 }
 
 /* -- Round M11: Smooth 3.0s 4/4 "协议启动！" entry & fade-out pacing -- */

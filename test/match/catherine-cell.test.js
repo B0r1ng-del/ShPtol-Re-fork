@@ -45,7 +45,7 @@ test('Cathy: after taking a cell, later upgrades exclude it even after destructi
   h.upgrade(); h.pickCell();
   assert.equal(cellsOwned(h.ps), 1);
   assert.ok(!idsOf(h.upgrade()).includes(CELL), 'the second seeded offer used to repeat the cell');
-  const cell = h.ps.hand.find((p) => p?.id === CELL);
+  const cell = h.ps.itemCards().find((p) => p?.id === CELL);
   assert.deepEqual(h.ps.destroy(cell.uid), OK);
   h.m.onDisconnect('p_0'); h.m.onReconnect('p_0');
   h.m.round = 2; h.ps.startRound(2);
@@ -68,11 +68,11 @@ test('Cathy: showing a cell without taking it leaves it eligible on the next upg
 test('Cathy: a refused full-hand pick does not use the allowance', (t) => {
   const h = fixture(t);
   h.upgrade();
-  const hand = h.ps.hand.slice();
-  h.ps.hand = h.ps.hand.map(() => h.ps.newPiece('item', CELL));
+  const temp = h.ps.temp.slice();
+  h.ps.temp = Array.from({ length: h.m.gd.tempSize }, () => h.ps.newPiece('item', CELL));
   const idx = cellIndex(h.ps.offers[0]);
   assert.equal(h.m.handle('p_0', { t: 'g.reward', idx }).error, 'HAND_FULL');
-  h.ps.hand = hand;
+  h.ps.temp = temp;
   assert.ok(idsOf(h.upgrade()).includes(CELL), 'the failed pick leaves the next cell eligible');
   h.pickCell();
   assert.ok(h.ps.offers.every((o) => !idsOf(o).includes(CELL)));

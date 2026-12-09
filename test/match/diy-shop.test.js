@@ -72,7 +72,7 @@ function diyMatch(extra = {}) {
     { seat: 1, playerId: 'p_1', name: 'P1', isBot: false, connected: true, diy: { [T5A]: { charId: SIEGE, skillIndex: 0, uniEquipId: null } } },
     { seat: 2, playerId: 'ai_0', name: 'AI0', isBot: true, connected: true, diy: PICKS },
   ];
-  return makeMatch({ mode: 'coop', seats, seed: 11, ...extra });
+  return makeMatch({ mode: 'coop', seats, seed: 11, mods: { noBondBan: true }, ...extra });
 }
 /** Gain a chess the way the shop does (acquireChess: the player's copy accounting, merges). */
 const gain = (ps, id) => ps.acquireChess(id, { source: 'buy' });
@@ -215,7 +215,7 @@ test('buy → 3 copies merge into the elite (the stock pays the copies); sell / 
 });
 
 test('#650: a solo run keeps the single-player stock (8 at tier 5, 5 at tier 6); co-op doubles it with the shared pool', REAL, () => {
-  const solo = makeMatch({ mode: 'solo', seats: [{ seat: 0, playerId: 'p_0', name: 'P0', isBot: false, connected: true, diy: PICKS }], seed: 11 }).start();
+  const solo = makeMatch({ mode: 'solo', seats: [{ seat: 0, playerId: 'p_0', name: 'P0', isBot: false, connected: true, diy: PICKS }], seed: 11, mods: { noBondBan: true } }).start();
   solo.toPrep(1);
   const sp = solo.ps('p_0');
   assert.deepEqual(sp.diyStock.snapshot(), { [T5A]: 8, [T5B]: 8, [T6A]: 5 });
@@ -248,7 +248,7 @@ test('bans: a 自选 piece whose every bond is off this match has no stock (out 
   //   ② 单独断言「无论哪个种子，协防都不在 disabledBonds 里」—— 这才是它一直在守的不变量。
   let h = null;
   for (let seed = 1; seed < 400 && !h; seed++) {
-    const t = diyMatch({ seed });
+    const t = diyMatch({ seed, mods: {} });
     if (t.m.disabledBonds.includes('victoriaShip')) h = t; else t.m.dispose();
   }
   assert.ok(h, 'a seed banning 维多利亚');
@@ -261,7 +261,7 @@ test('bans: a 自选 piece whose every bond is off this match has no stock (out 
   // ★ 原断言是「协防 IS drawn」（strict 形式）。方案 A 之后 weight=0 让它永不入池，那条前提已不可能成立；
   //   改成它真正要守的方向 —— 协防永不出现在本局禁用里，且这不是本种子侥幸：
   for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
-    const t = diyMatch({ seed });
+    const t = diyMatch({ seed, mods: {} });
     assert.ok(!t.m.disabledBonds.includes('emptyShip'), `seed ${seed}: 协防 is never banned (weight 0 keeps it out of the draw)`);
     t.m.dispose();
   }

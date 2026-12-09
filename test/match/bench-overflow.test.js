@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ERR, GEO } from '../../shared/constants.js';
 import { botPrepEnd } from '../../server/match/bot.js';
 import { registerDslMeta } from '../../server/match/dslMeta.js';
-import { DATA, makeMatch, give, checkInvariants } from './harness.js';
+import { DATA, makeMatch, give, fillChessHand, checkInvariants } from './harness.js';
 
 const FILLER = 'chess_item_2_03_e_b';
 const NORMAL = 'chess_char_1_06_a';
@@ -25,17 +25,17 @@ const fill = (ps, n) => Array.from({ length: n }, () => {
   return p;
 });
 
-test('forty granted operators survive; selling refills the five visible slots in order and purchases stay blocked', (t) => {
+test('forty granted operators survive; selling refills the character hand in order and purchases stay blocked', (t) => {
   const { m, ps } = prep(t);
   const ids = Object.values(DATA.chess).filter((c) => c.visible && !c.isGolden && !c.isDiy && m.pool.has(c.chessId)).slice(0, 40).map((c) => c.chessId);
   assert.equal(ids.length, 40);
   const gained = ids.map((id) => ps.acquireChess(id, { silent: true }));
   assert.ok(gained.every(Boolean));
   assert.equal(ps.hand.filter(Boolean).length, 10);
-  assert.equal(ps.temp.length, 30);
-  assert.deepEqual(ps.temp.slice(0, 5).reverse(), gained.slice(10, 15));
-  assert.deepEqual(ps.temp.slice(5), gained.slice(15));
-  assert.equal(ps.privateView().temp.filter(Boolean).length, 30, 'private state includes the entire queue');
+  assert.equal(ps.temp.length, 35);
+  assert.deepEqual(ps.temp.slice(0, 5), new Array(5).fill(null));
+  assert.deepEqual(ps.temp.slice(5), gained.slice(10));
+  assert.equal(ps.privateView().stashCount, 30, 'private state reports the overflow queue');
   ps.shop.slots[0] = { kind: 'chess', id: ids[0], basePrice: 1, sold: false };
   const buy = () => m.handle(ps.playerId, { t: 'g.buy', slot: 0 });
   const funds = ps.funds;
@@ -44,7 +44,7 @@ test('forty granted operators survive; selling refills the five visible slots in
   assert.deepEqual(ps.setReady(true), { error: ERR.TEMP_NOT_EMPTY });
   assert.deepEqual(ps.sell(gained[12].uid), { ok: true });
   const queued = gained.slice(10).filter((p) => p !== gained[12]);
-  assert.deepEqual(ps.temp.slice(0, 5).reverse(), queued.slice(0, 5));
+  assert.deepEqual(ps.temp.slice(5), queued);
   while (queued.length) {
     const next = queued.shift();
     assert.deepEqual(ps.sell(ps.hand[9].uid), { ok: true });
@@ -62,7 +62,8 @@ test('forty granted operators survive; selling refills the five visible slots in
 
 test('hidden operators and items merge normally without losing adjacent queued resources', (t) => {
   const { m, ps } = prep(t);
-  const original = fill(ps, 24);
+  fillChessHand(m, ps, { skip: [NORMAL] });
+  const original = fill(ps, 14);
   const a = ps.acquireChess(NORMAL, { silent: true });
   const b = ps.acquireChess(NORMAL, { silent: true });
   assert.ok(ps.temp.indexOf(a) >= 5 && ps.temp.indexOf(b) >= 5);
@@ -83,7 +84,7 @@ test('hidden operators and items merge normally without losing adjacent queued r
 
 test('queued prep deadlines survive compaction and late grants receive the next prep', (t) => {
   const { m, ps } = prep(t);
-  fill(ps, 10);
+  fill(ps, 5);
   ps.ready = true;
   const late = fill(ps, 12);
   assert.ok(late.every((p) => ps.tempDue(p) === ps.prepsEnded + 1));
@@ -107,34 +108,37 @@ test('a large deferred equipment batch merges completely beyond the old twenty-m
   fill(ps, 15);
   const gained = Array.from({ length: 60 }, () => ps.acquireItem('chess_item_2_03_e_a', { silent: true, deferMerge: true }));
   assert.ok(gained.every(Boolean));
-  assert.equal(ps.temp.length, 65);
+  assert.equal(ps.temp.length, 75);
   const before = ps.stats.itemMerges;
   ps.checkItemMerges();
   ps.recompute();
   assert.equal(ps.stats.itemMerges - before, 30);
-  assert.equal(ps.temp.length, 35);
-  assert.ok([...ps.hand, ...ps.temp].every((p) => p.id === FILLER));
+  assert.equal(ps.temp.length, 45);
+  assert.ok([...ps.hand, ...ps.temp].filter(Boolean).every((p) => p.id === FILLER));
   checkInvariants(m);
 });
 
 test('reconnect resends hidden overflow and subsequent actions preserve the queue', (t) => {
   const { h, m, ps } = prep(t);
-  fill(ps, 30);
+  fill(ps, 20);
   const before = ps.privateView().temp;
+  const stash0 = ps.temp.slice(GEO.TEMP_SIZE);
   m.onDisconnect(ps.playerId);
   m.onReconnect(ps.playerId);
-  assert.deepEqual(h.lastTo(ps.playerId, 'm.private').temp, before);
-  assert.deepEqual(ps.destroy(ps.hand[0].uid), { ok: true });
+  const view0 = h.lastTo(ps.playerId, 'm.private');
+  assert.deepEqual(view0.temp, before);
+  assert.equal(view0.stashCount, 15);
+  assert.deepEqual(ps.destroy(ps.temp[0].uid), { ok: true });
   h.flushAll();
   const after = h.lastTo(ps.playerId, 'm.private');
-  assert.equal(after.temp.filter(Boolean).length, 19);
-  assert.equal(after.hand[0].uid, before[4].uid);
+  assert.equal(after.stashCount, 14);
+  assert.equal(after.temp[0].uid, stash0[0].uid);
   checkInvariants(m);
 });
 
 test('elimination returns queued pool copies and resets the visible window', (t) => {
   const { m, ps } = prep(t);
-  fill(ps, 20);
+  fillChessHand(m, ps, { skip: [NORMAL] });
   const p = ps.acquireChess(NORMAL, { silent: true });
   const before = m.pool.left(NORMAL);
   const copies = p.poolCopies;

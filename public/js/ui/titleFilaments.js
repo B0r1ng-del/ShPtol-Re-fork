@@ -1,6 +1,7 @@
 import { LoginVitalNetwork } from './loginVitalNetwork20261102.js';
 import { html } from './components.js';
 import { useEffect, useRef } from '../../vendor/hooks.module.js';
+import { getViewportScale, subscribeViewportScale, toLogicalRect } from './viewportScale.js';
 
 /** Projected ribbon rings inspired by the owner's geometric terminal references. */
 export function TitleFilaments({ paused = false, tone = 'dark' } = {}) {
@@ -56,10 +57,14 @@ export function TitleFilaments({ paused = false, tone = 'dark' } = {}) {
     };
     const resize = () => {
       if (disposed) return;
-      const box = el.getBoundingClientRect();width = box.width;height = box.height;
+      const box = toLogicalRect(el);
+      width = box?.width || el.clientWidth || 0;
+      height = box?.height || el.clientHeight || 0;
       const dpr = Math.min(devicePixelRatio || 1, pale ? 1.25 : 1.5);
-      el.width = Math.round(width * dpr);el.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);draw();
+      const effDpr = Math.max(0.25, dpr * getViewportScale());
+      el.width = Math.max(1, Math.round(width * effDpr));
+      el.height = Math.max(1, Math.round(height * effDpr));
+      ctx.setTransform(effDpr, 0, 0, effDpr, 0, 0);draw();
     };
     const tick = now => {
       if (disposed || suspended.current || document.hidden || reduced.matches) { frame = 0; previous = 0; return; }
@@ -76,9 +81,10 @@ export function TitleFilaments({ paused = false, tone = 'dark' } = {}) {
     syncVisibility.current = sync;
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
     if (observer) observer.observe(el); else { window.addEventListener('resize', resize); window.visualViewport?.addEventListener('resize',resize); }
+    const offVp = subscribeViewportScale(resize);
     resize();sync();
     document.addEventListener('visibilitychange', sync);reduced.addEventListener('change', sync);
-    return () => {disposed=true;syncVisibility.current=null;cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener('resize',resize);window.visualViewport?.removeEventListener('resize',resize);document.removeEventListener('visibilitychange', sync);reduced.removeEventListener('change', sync);};
+    return () => {disposed=true;syncVisibility.current=null;cancelAnimationFrame(frame);offVp();observer?.disconnect();window.removeEventListener('resize',resize);window.visualViewport?.removeEventListener('resize',resize);document.removeEventListener('visibilitychange', sync);reduced.removeEventListener('change', sync);};
   }, [pale]);
   return html`<div class="title-filaments" aria-hidden="true">
     ${pale?html`<${LoginVitalNetwork}/>`:null}

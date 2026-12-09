@@ -22,6 +22,9 @@
      background still honours the border radius (it is the element's own background), the log scrolls inside
      `.chat__log`'s own `overflow-y`, and no child paints into a corner. */
   overflow: visible;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  isolation: isolate;
 }
 @supports not (backdrop-filter: blur(1px)) {
   .chat { background: rgba(14, 19, 17, .94); }
@@ -52,6 +55,7 @@
 .chat__log {
   /* the log is what grows: it is capped so a phone in landscape keeps the input on screen */
   max-height: 1.75rem; min-height: .72rem; overflow-y: auto; overscroll-behavior: contain;
+  contain: paint;
   padding: .09rem .12rem; display: flex; flex-direction: column; gap: .08rem;
 }
 .chat__empty { margin: 0; padding: .18rem 0; color: var(--text-dim); font-size: calc(.115 * var(--t)); text-align: center; }

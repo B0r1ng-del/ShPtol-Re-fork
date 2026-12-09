@@ -24,6 +24,7 @@ import { useEffect, useState } from '../../vendor/hooks.module.js';
 import { pwaInstall } from '../pwa.js';
 import { html, Icon, Button } from './components.js';
 import { t } from '../../../shared/i18n.js';
+import { getLogicalViewport, matchLogicalMedia, subscribeViewportScale } from './viewportScale.js';
 
 /** A touch held this long without moving opens the detail (contextmenu) on DOM controls. */
 export const LONG_PRESS_MS = 520;
@@ -118,15 +119,20 @@ export const SHORT_SCREEN_QUERY = '(max-height: 520px)';
  * @param {any} [win]
  */
 export function useMediaQuery(query, win = globalThis) {
-  const [on, setOn] = useState(() => mq(win, query));
+  const [on, setOn] = useState(() => matchLogicalMedia(query, win));
+  useEffect(() => subscribeViewportScale(() => setOn(matchLogicalMedia(query, win))), [query]);
   useEffect(() => {
+    const sync = () => setOn(matchLogicalMedia(query, win));
+    sync();
     let m = null;
     try { m = win.matchMedia?.(query); } catch { m = null; }
     if (!m) return undefined;
-    const sync = () => setOn(!!m.matches);
-    sync();
-    if (typeof m.addEventListener === 'function') { m.addEventListener('change', sync); return () => m.removeEventListener('change', sync); }
-    if (typeof m.addListener === 'function') { m.addListener(sync); return () => m.removeListener(sync); } // Safari < 14
+    if (typeof m.addEventListener === 'function') {
+      m.addEventListener('change', sync); return () => m.removeEventListener('change', sync);
+    }
+    if (typeof m.addListener === 'function') {
+      m.addListener(sync); return () => m.removeListener(sync); // Safari < 14
+    }
     return undefined;
   }, [query]);
   return on;
@@ -300,12 +306,13 @@ export function installDeviceSupport(win = globalThis) {
     else if (typeof m.addListener === 'function') { m.addListener(apply); offs.push(() => m.removeListener(apply)); }  // Safari < 14
   }
 
-  // visible height (the URL bar of mobile browsers comes and goes): --sp-vh = 1 % of the real visible height
+  // visible height (the URL bar of mobile browsers comes and goes): --sp-vh = 1 % of the logical viewport height
   const setVh = () => {
-    const h = win.visualViewport?.height || win.innerHeight || 0;
+    const h = getLogicalViewport(win).height || win.visualViewport?.height || win.innerHeight || 0;
     if (h > 0) root.style.setProperty('--sp-vh', `${h / 100}px`);
   };
   setVh();
+  offs.push(subscribeViewportScale(setVh));
   on(win, 'resize', setVh, { passive: true });
   on(win.visualViewport, 'resize', setVh, { passive: true });
 

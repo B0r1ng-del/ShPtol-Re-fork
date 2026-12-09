@@ -53,7 +53,6 @@ import { GAME_FILES } from './ui/gameComponents.js';
 import { TitleScreen, sanitizeName } from './screens/title.js';
 import { LobbyScreen, rememberRoom, parseRoomParam, joinKnown } from './screens/lobby.js';
 import { RoomScreen, TrustedNotice } from './screens/room.js';
-import { GameScreen } from './screens/game.js';
 import { preloadBootArt } from './ui/protocolBoot.js';
 import { audio, installAudio } from './audio.js';
 import { installClickSound } from './ui/clickSound.js';
@@ -67,12 +66,12 @@ import { installLobbyMedia } from './ui/lobbyMedia.js';
 import { settingsStore } from './ui/settings.js';
 import { GuideHost } from './ui/guide.js';
 import { installDeviceSupport, useFullscreen, useScreenWakeLock, reducedMotion } from './ui/device.js';
+import { installViewportScale, toLogicalRect } from './ui/viewportScale.js';
 import { isCombatPhase } from './ui/gameLogic/phases.js';
 import { registerImportedAssetWorker } from './assetCache.js';
 import { LoadoutHost } from './screens/loadout.js';
 import { StatsHost, useStatsOpen } from './screens/stats.js';
 import { CoveredVersionVote } from './ui/versionVote.js';
-import { installRehearsal } from './battle/rehearsal.js';
 import { recordResult, installStatsRecorder } from './ui/stats.js';
 import { installLoadoutSync, installOwnershipSync, installDiySync, installSkinsSync, installCardSync, installSettingsViews, loadoutStore } from './ui/loadoutSync.js';
 import { startBuildGuard } from './ui/buildGuard.js';
@@ -94,7 +93,122 @@ const JOIN_DELAY_MS = 350;
 const TICKER_KEEP = 20;
 const EMOTE_KEEP = 20;
 
-const SCREENS = { title: TitleScreen, lobby: LobbyScreen, room: RoomScreen, game: GameScreen };
+let gameScreenComp = null;
+let gameScreenPromise = null;
+function loadGameScreen() {
+  if (gameScreenComp) return Promise.resolve(gameScreenComp);
+  if (!gameScreenPromise) {
+    gameScreenPromise = import('./screens/game.js').then((mod) => {
+      gameScreenComp = mod.GameScreen;
+      return gameScreenComp;
+    }).catch((err) => {
+      gameScreenPromise = null;
+      throw err;
+    });
+  }
+  return gameScreenPromise;
+}
+
+function LazyGameScreen(props) {
+  const [Comp, setComp] = useState(() => gameScreenComp);
+  const [loadErr, setLoadErr] = useState(null);
+  useEffect(() => {
+    if (Comp) return undefined;
+    let alive = true;
+    loadGameScreen().then(
+      (C) => { if (alive) setComp(() => C); },
+      (err) => { if (alive) setLoadErr(err || new Error('Failed to load game screen')); },
+    );
+    return () => { alive = false; };
+  }, [Comp]);
+  if (loadErr) throw loadErr;
+  if (!Comp) {
+    return html`<div class="screen gm"><div class="gm__loading"><div class="gload"><${MicroLabel}>${t('正在载入模拟数据…')}</${MicroLabel}></div></div></div>`;
+  }
+  return html`<${Comp} ...${props} />`;
+}
+
+function createLazyRehearsal(net) {
+  let inner = null;
+  let loading = null;
+  let disposed = false;
+  const queued = [];
+  const cancelled = new Set();
+  const handlers = { 'b.rehearsal': null, 'b.rehearsalCancel': null, status: null };
+  const proxyNet = {
+    send: (...args) => net.send(...args),
+    on(ev, fn) {
+      handlers[ev] = fn;
+      return () => { if (handlers[ev] === fn) handlers[ev] = null; };
+    },
+  };
+  const load = () => {
+    if (disposed || inner) return Promise.resolve(inner);
+    if (!loading) {
+      loading = import('./battle/rehearsal.js').then((mod) => {
+        if (disposed) return null;
+        inner = mod.installRehearsal({ net: proxyNet });
+        for (const msg of queued.splice(0)) {
+          if (msg && typeof msg.taskId === 'string' && cancelled.has(msg.taskId)) continue;
+          handlers['b.rehearsal']?.(msg);
+        }
+        cancelled.clear();
+        return inner;
+      }).catch((err) => {
+        loading = null;
+        console.warn('[rehearsal] lazy load failed', err);
+        for (const msg of queued.splice(0)) {
+          if (msg && typeof msg.taskId === 'string' && !cancelled.has(msg.taskId)) {
+            net.send('b.rehearsalResult', { taskId: msg.taskId, error: true });
+          }
+        }
+        cancelled.clear();
+        return null;
+      });
+    }
+    return loading;
+  };
+  const offTask = net.on('b.rehearsal', (msg) => {
+    if (disposed) return;
+    if (inner) { handlers['b.rehearsal']?.(msg); return; }
+    queued.push(msg);
+    load();
+  });
+  const offCancel = net.on('b.rehearsalCancel', (msg) => {
+    if (disposed) return;
+    if (inner) { handlers['b.rehearsalCancel']?.(msg); return; }
+    if (msg && typeof msg.taskId === 'string') cancelled.add(msg.taskId);
+  });
+  const offStatus = net.on('status', (snap) => {
+    if (disposed) return;
+    if (inner) { handlers.status?.(snap); return; }
+    if (!snap || snap.status !== 'online') {
+      queued.length = 0;
+      cancelled.clear();
+    }
+  });
+  return {
+    warm: load,
+    pending: () => (inner ? inner.pending() : queued.length),
+    clear() {
+      queued.length = 0;
+      cancelled.clear();
+      inner?.clear();
+    },
+    dispose() {
+      disposed = true;
+      offTask();
+      offCancel();
+      offStatus();
+      queued.length = 0;
+      cancelled.clear();
+      inner?.dispose();
+      inner = null;
+    },
+  };
+}
+
+const SCREENS = { title: TitleScreen, lobby: LobbyScreen, room: RoomScreen, game: LazyGameScreen };
 
 /** Copy of a server message without transport fields. */
 function payload(msg) {
@@ -179,8 +293,14 @@ function backToLobby() {
   clearTimeout(restoreTimer);
   const s = store.get();
   if (s.room || s.match.public) closeAllDialogs();
-  store.set({ room: null, match: emptyMatch(), ticker: [], emotes: [], chat: [] });
-  store.patch('ui', { restoring: false });
+  store.set((cur) => ({
+    room: null,
+    match: emptyMatch(),
+    ticker: [],
+    emotes: [],
+    chat: [],
+    ui: { ...cur.ui, restoring: false },
+  }));
 }
 
 /** The unofficial plugins a server counts in welcome / /healthz `content.plugins` (absent: none — DESIGN §32 P1a). */
@@ -193,7 +313,15 @@ function onWelcome(msg) {
   const prevId = prev.me.playerId;
   const name = typeof msg.name === 'string' && msg.name ? msg.name : prev.me.name;
   identity.saveName(name);
-  store.set({
+  const isTakeover = msg.takeoverFrom === prevId && prevId != null;
+  const isSessionReset = !isTakeover && prevId != null && prevId !== msg.playerId;
+  const isResumeRestore = !isTakeover && !isSessionReset && !!(prev.room || prev.match.public);
+  const resetNotice = isSessionReset ? sessionResetNotice(prev, msg.playerId) : null;
+  if (isSessionReset) {
+    clearTimeout(restoreTimer);
+    if (prev.room || prev.match.public) closeAllDialogs();
+  }
+  store.set((s) => ({
     me: { playerId: msg.playerId ?? null, name, token: typeof msg.token === 'string' ? msg.token : null },
     // the server's content identity (DESIGN §32): the diagnostics name it (diag.js contentLine)
     content: msg.content && typeof msg.content.vanilla === 'string' ? { vanilla: msg.content.vanilla } : null,
@@ -204,7 +332,13 @@ function onWelcome(msg) {
     // the official versions the server enables (protocol §2; absent: the switch is off — versions.js)
     versions: sanitizeVersions(msg.versions),
     maxSpectators: Number.isSafeInteger(msg.maxSpectators) ? msg.maxSpectators : null,
-  });
+    ...(isSessionReset ? {
+      room: null, match: emptyMatch(), ticker: [], emotes: [], chat: [],
+      ui: { ...s.ui, restoring: false },
+    } : isResumeRestore ? {
+      ui: { ...s.ui, restoring: true },
+    } : null),
+  }));
   welcomeAt = Date.now();
 
   // 内容集摘要（DESIGN §34.2/§34.4）：`welcome.mods` 是「这个进程跑哪份包集合」。记下来，`room.create` /
@@ -225,26 +359,21 @@ function onWelcome(msg) {
   // second one could disagree with what the server says it loaded.
   if (Array.isArray(msg && msg.modPanels) && msg.modPanels.length) modPanels.apply(msg.modPanels);
 
-  if (msg.takeoverFrom === prevId && prevId != null) {
+  if (isTakeover) {
     toast(t('你已接管AI席位，资金、阵容与席位已保留'), 'info');
-  } else if (prevId != null && prevId !== msg.playerId) {
-    // A brand-new server session (the server restarted — crashed / killed, so no room.closed arrived — or this session
-    // expired on it): whatever we showed before is gone — back to the lobby cleanly and say why.
-    const notice = sessionResetNotice(prev, msg.playerId);
-    backToLobby();
-    if (notice) toast(t(notice), 'warn', { ttl: 7000 });
-  } else if (prev.room || prev.match.public) {
+  } else if (isSessionReset) {
+    if (resetNotice) toast(t(resetNotice), 'warn', { ttl: 7000 });
+  } else if (isResumeRestore) {
     // Resumed session: the server re-pushes room/match state; drop whatever it doesn't.
-    store.patch('ui', { restoring: true });
     clearTimeout(restoreTimer);
     restoreTimer = setTimeout(() => {
       const s = store.get();
       if (entryGateBlocked(s)) return;
-      const patch = {};
-      if (s.room && roomStateAt < welcomeAt) patch.room = null;
-      if (s.match.public && matchAt < welcomeAt) patch.match = emptyMatch();
-      store.set(patch);
-      store.patch('ui', { restoring: false });
+      store.set((st) => ({
+        ...(st.room && roomStateAt < welcomeAt ? { room: null } : null),
+        ...(st.match.public && matchAt < welcomeAt ? { match: emptyMatch() } : null),
+        ui: { ...st.ui, restoring: false },
+      }));
     }, RESTORE_GRACE_MS);
   }
   schedulePendingJoin();
@@ -263,11 +392,10 @@ function onRoomState(msg) {
   }
   const prevRoom = store.get().room;
   // A (new) match starts: forget the previous match's state so stale results never show.
-  if (room.inMatch && !(prevRoom && prevRoom.inMatch && prevRoom.code === room.code)) store.set({ match: emptyMatch() });
-  // The room switched its version (DESIGN §35.23): a result still on screen (a settlement, a spectator's view) names the old
-  // version's chess ids, and the server dropped the room's replay — it closes, back to the room.
-  else if (prevRoom && prevRoom.code === room.code && !room.inMatch && roomVersion(prevRoom) !== roomVersion(room) && store.get().match.public) store.set({ match: emptyMatch() });
-  store.set({ room });
+  // Or the room switched its version (DESIGN §35.23): drop stale result of the old version.
+  const resetMatch = (room.inMatch && !(prevRoom && prevRoom.inMatch && prevRoom.code === room.code))
+    || (!room.inMatch && prevRoom && prevRoom.code === room.code && roomVersion(prevRoom) !== roomVersion(room) && store.get().match.public);
+  store.set({ room, ...(resetMatch ? { match: emptyMatch() } : null) });
   identity.rememberMatch(room.inMatch && seats.some((seat) => seat?.playerId === myId)
     ? { name: store.get().me.name, code: room.code || '' } : null);
   if (room.mode === 'coop' && typeof room.code === 'string') rememberRoom(room.code, room.test === true);
@@ -353,7 +481,9 @@ function wireNet() {
     const playerId = typeof msg.playerId === 'string' ? msg.playerId : null;
     // its broadcast priority: the strip plays the highest first (ui/ticker.js enqueueTickerLines)
     const priority = Number.isFinite(msg.priority) ? msg.priority : 0;
-    store.set((s) => ({ ticker: [...s.ticker.slice(-(TICKER_KEEP - 1)), { id: ++seq, text, at: Date.now(), type, playerId, round: s.match?.public?.round ?? null, priority }] }));
+    const broadcastId = typeof msg.id === 'string' ? msg.id : null;
+    const args = Array.isArray(msg.args) ? msg.args : null;
+    store.set((s) => ({ ticker: [...s.ticker.slice(-(TICKER_KEEP - 1)), { id: ++seq, text, at: Date.now(), type, playerId, round: s.match?.public?.round ?? null, priority, broadcastId, args }] }));
   });
   net.on('m.emote', (msg) => {
     store.set((s) => ({ emotes: [...s.emotes.slice(-(EMOTE_KEEP - 1)), { seq: ++seq, playerId: msg.playerId, id: msg.id, at: Date.now() }] }));
@@ -371,6 +501,7 @@ function wireNet() {
     if (s.session.entered && !prev.session.entered) schedulePendingJoin();
     // in a room (co-op or solo, also a resumed one) a match is near: its data starts downloading
     if (s.room && !prev.room) warmGameData();
+    if (selectRoute(s) === 'game' && selectRoute(prev) !== 'game') { loadGameScreen().catch(() => {}); rehearsal?.warm?.(); }
     // the match on screen is over (left, closed, kicked, a new session): a rehearsal task of it is dead, and the frame
     // that cancels it may never arrive (a disposed match sends nothing) — the page stops what it is running itself
     if (selectRoute(prev) === 'game' && selectRoute(s) !== 'game') rehearsal?.clear();
@@ -392,6 +523,8 @@ function warmGameData() {
   // Another official version's room (DESIGN §35.23): its version set brings those files (content.js) — the server's
   // default ones would race it; only the art list the sprites need is fetched.
   const go = () => {
+    loadGameScreen().catch(() => {});
+    rehearsal?.warm?.();
     const room = store.get().room;
     if (room?.content?.vanilla === false) return;
     if (typeof room?.version === 'string') { data.load('assets').then(() => preloadBootArt(), () => {}); return; }
@@ -448,7 +581,7 @@ function startRouteTransition(renderNow) {
   const before = KINDS.map((k) => {
     const el = doc.querySelector(`${from} .vt-${k}`);
     if (!el) return null;
-    const r = el.getBoundingClientRect();
+    const r = toLogicalRect(el);
     return { x: r.x, y: r.y, w: r.width, h: r.height };
   });
 
@@ -470,8 +603,8 @@ function startRouteTransition(renderNow) {
     targets.forEach((el, i) => {
       const a = before[i];
       if (!a) return;
-      const b = el.getBoundingClientRect();
-      if (!b.width || !b.height) return;
+      const b = toLogicalRect(el);
+      if (!b || !b.width || !b.height) return;
       const dx = a.x - b.x;
       const dy = a.y - b.y;
       const sx = a.w / b.width;
@@ -606,6 +739,8 @@ async function boot() {
   installGlobalErrorHandlers();
   // what this page downloads, by category, for the 问题反馈 report's traffic line (diag.js; nothing is sent anywhere)
   installTrafficMeter();
+  // 全项目 UI 等比窗口缩放：先于设备支持与组件挂载建立逻辑桌面舞台与 CSSOM 虚拟视口
+  installViewportScale();
   // touch / hover / fullscreen classes, zoom-gesture blocking, rotation re-layout (ui/device.js, css/devices.css)
   installDeviceSupport();
   // ★ 2026-11-21（第 9 轮·项 3）：位置与离线版 main.js:598 对齐 —— 设备支持之后、素材 worker 之前。
@@ -657,7 +792,7 @@ async function boot() {
   // server): a same-origin module Worker simulates the candidates off the main thread and answers with its pick; a
   // browser that cannot run one answers `error` and the server rehearses itself. Nothing happens while the server
   // does not delegate. A gameplay-plugin room is never offered (the server keeps that rehearsal).
-  rehearsal = installRehearsal({ net });
+  rehearsal = createLazyRehearsal(net);
   net.attachBrowserHooks();
   // Audio: unlock on first gesture, BGM follows the route / match phase (js/audio.js).
   // a cosmetic plugin's sound that will not load falls back like its art (content.js, DESIGN §32 P1a)
@@ -687,7 +822,7 @@ async function boot() {
   });
   // the language (and its UI translations) before the first render: no Chinese flash for an English player
   const langReady = initLang().catch((err) => console.warn('[app] language setup failed', err));
-  await Promise.all([waitForFonts(1200), connectWhenReady, langReady]);
+  await Promise.all([waitForFonts(350), connectWhenReady, langReady]);
   const root = document.getElementById('app');
   appRoot = root;
   render(html`<${App} />`, root);

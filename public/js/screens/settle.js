@@ -30,6 +30,8 @@ import { UnofficialMark, VersionTag, isModdedRoom } from '../ui/pluginTag.js';
 import { shownVersion, seasonOf } from '../versions.js';
 import { TestMark } from '../ui/testConsole.js';
 import { ResultView, resultBonds } from './result.js';
+import { deriveEndingBoard } from '../ui/adapters/dynamicUiAdapter.js';
+import { NativePromptOverlay } from '../ui/dynamicUi/BattlePromptHost.js';
 import { CrisisResult } from '../ui/crisisResult.js';
 import { CrisisArcResult } from '../ui/crisisArcResult.js';
 import { copyText } from '../ui/clipboard.js';
@@ -658,8 +660,18 @@ export function ResultScreen() {
   const myId = useStore((s) => s.me.playerId);
   const hasRoom = useStore((s) => !!s.room);
   const content = useStore((s) => s.room?.content ?? null);
+  const roomCrisis = useStore((s) => s.room?.crisis ?? null);
   // the official version the match played (DESIGN §35.23): the room's, or the last room's once it is gone
   const version = useStore(shownVersion);
+  const gd = useGameData();
+  const [endingDoneKey, setEndingDoneKey] = useState(null);
+  const ending = useMemo(
+    () => (res && !roomCrisis ? deriveEndingBoard(res, pub) : null),
+    [res, pub, roomCrisis],
+  );
+  const endingKey = ending
+    ? `${recordId(res, myId)}:${ending.clip}:${ending.kind || ''}`
+    : null;
   const back = () => store.set({ match: emptyMatch() });
   // 放弃模拟后房间还留着（matchChrome.quitMatch 为了先出结算页没清它），完成时一并丢掉
   const backClean = () => store.set({ room: null, match: emptyMatch() });
@@ -672,7 +684,6 @@ export function ResultScreen() {
   if (!res) return html`<div class="screen result settle" data-testid="settle-wait"><${Spinner} size="lg" /></div>`;
   // 危机合约 gets its own 行动结束 screen (official crisisResult.js): a red-band cut then the settlement, with
   // 指标总计 / 行动时长 / the picked tags instead of the 同盟 flow.
-  const roomCrisis = useStore((s) => s.room?.crisis ?? null);
   if (roomCrisis) {
     // 弧光作战（season 'arc'）有自己的行动结束页（官方 crisisArcResult.js 的 CrisisArcResult）：
     // RESULTS 大字 → 图腾带与雷达 → 终版（分数、指标格、剩余生命值、行动时间）。两个赛季不能共用一页。
@@ -709,6 +720,16 @@ export function ResultScreen() {
       copyText(parts.join(' · '));
     };
     return html`<${CrisisResult} ...${cr} seed=${roomCrisis.seed ?? null} onShare=${onShare} onDone=${() => { backClean(); backToCrisis('rn'); }} onRetry=${() => { backClean(); backToCrisis('rn'); }} />`;
+  }
+  if (ending && endingDoneKey !== endingKey) {
+    return html`<div class="screen result settle settle--ending" data-testid="result-ending-stage">
+      <${NativePromptOverlay}
+        item=${{ ...ending, skippable: false }}
+        gd=${gd}
+        myId=${myId}
+        onComplete=${() => setEndingDoneKey(endingKey)}
+      />
+    </div>`;
   }
   return html`<${SettleFlow} res=${res} pub=${pub} myId=${myId} content=${content} version=${version} backLabel=${hasRoom ? t('返回同盟') : t('返回大厅')} onBack=${back} />`;
 }

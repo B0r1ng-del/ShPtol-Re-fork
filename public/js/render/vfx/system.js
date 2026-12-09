@@ -118,6 +118,7 @@ export class OfficialFx {
     this.ctx = ctx;
     this.P = ctx.P;
     this.renderer = ctx.renderer;
+    this._ownLib = !ctx.lib;
     this.lib = ctx.lib || new FxLibrary({ assets: ctx.assets });
     this.glr = null;
     this.unsupported = false;
@@ -419,10 +420,16 @@ export class OfficialFx {
 
   destroy() {
     this.clear();
+    this.pool.clear();
+    this.warmQueue.length = 0;
+    this.items.ground.length = 0;
+    this.items.over.length = 0;
     try { this.glr?.destroy(); } catch { /* the context may be gone */ }
     this.glr = null;
-    this.ground.destroy();
-    this.over.destroy();
+    if (this._ownLib) this.lib?.dropImages?.();
+    else this.lib?.forgetGpu?.();
+    this.ground?.destroy?.();
+    this.over?.destroy?.();
   }
 }
 

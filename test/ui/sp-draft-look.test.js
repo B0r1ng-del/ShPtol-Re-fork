@@ -74,12 +74,12 @@ test('ChoiceView: no order list in the overlay; the player deciding is named ove
   assert.match(textOf(done), /已完成选择/);
 });
 
-test('the armed card\'s strip is ☑ 确认选择 · 再次点击', () => {
+test('the armed card\'s strip is ☑ 确认选择', () => {
   const v = ChoiceView({ pub: { players, deadline: 0 }, sp: sp(), myId: 'me', solo: false, armed: 1 });
   const strip = [...walk(v)].find((n) => hasClass(n, 'spcard__confirm'));
   assert.ok(strip);
   assert.ok([...walk(strip)].some((n) => hasClass(n, 'spcard__cbox')), 'the check box');
-  assert.equal(textOf(strip), '确认选择再次点击');
+  assert.equal(textOf(strip), '确认选择');
 });
 
 test('the team panel draws the marks; the match screen passes them only for the shared draft (source contract)', () => {

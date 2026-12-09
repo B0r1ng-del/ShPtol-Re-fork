@@ -587,8 +587,9 @@ test('战术决策 prep cards through the handlers: 盟誓 layers (无需激活)
   assert.deepEqual([a.shop.freeRefreshes, b.shop.freeRefreshes], [4, 4], '补给 stacks');
   // 驰援: one random chess of the bond, personal
   // ★ 2026-11-28（第 117 轮）：这 8 张卡各对应一个**不同的核心盟约**（炎/谢拉格/萨尔贡/叙拉古/卡西米尔/拉特兰/维多利亚/阿戈尔，
-  //   8 个全是 isCore=true；核心盟约共 13 个），而 NORMAL 是 `coreKeep: 5` —— 一局只保留 5 个核心，
-  //   必有 8 个核心被随机禁掉。⇒ 「8 张卡都能拿到干员」这个前提**在任何 seed 下都不可能成立**（不是 seed 挑得不好）。
+  //   8 个全是 isCore=true；核心盟约共 13 个），而 NORMAL 每局随机禁 5 个核心（[99d6] 后 `core: 5` 就是「禁 5 个」，
+  //   等价于原来 `coreKeep: 5` 保留 5 个）—— 必有 8 个核心被随机禁掉。⇒ 「8 张卡都能拿到干员」这个前提
+  //   **在任何 seed 下都不可能成立**（不是 seed 挑得不好）。
   //   旧断言在 seed 52 上只对 7_3（萨尔贡）失败、7_1/7_2 都过，正说明是随机禁用抽中的差别。
   //   改法：只断言**本局存活**的盟约能拿到棋子；被禁的那几张必须**一个都不给**（这比原来更强：同时验了禁用生效）。
   const disabled = new Set(m.disabledBonds instanceof Set ? [...m.disabledBonds] : (m.disabledBonds || []));
@@ -614,9 +615,9 @@ test('战术决策 prep cards through the handlers: 盟誓 layers (无需激活)
     if (lowExists) assert.ok(rec.tier <= a.shop.level, `${id}: tier ${rec.tier} ≤ shop level ${a.shop.level}`);
     assert.equal(chessOf(b).length, nb, `${id} is personal`);
   }
-  // ★ 防空转：`coreKeep: 5` 时 13 个核心只留 5 个，极端情况下这 8 个驰援盟约**可能全被禁**，
+  // ★ 防空转：每局禁 5 个核心（13 个里留 8 个，[99d6] 的 `core: 5`），极端情况下这 8 个驰援盟约**可能全被禁**，
   //   那时上面的循环一次都不跑、测试会静默通过。这条守住「至少真的验到 3 个」——
-  //   5 个存活核心最多只能覆盖 8 张驰援卡的 5 张，所以下界取 3 而不是 8。
+  //   存活核心最多只能覆盖 8 张驰援卡里的那几个，所以下界取 3 而不是 8。
   assert.ok(aliveCount >= 3, `至少 3 个驰援盟约本局存活才验得动（实际 ${aliveCount}，禁用集=${[...disabled].join(',') || '空'}）`);
   matchInvariants(m);
   m.dispose();
@@ -685,11 +686,16 @@ test('战术决策 E2E: 火力 / 锐利 evaluate the 手牌区 at every prep end
   }
   // A keeps 3 cards in the 手牌区, B an empty one
   for (let i = 0; i < 3; i++) giveItem(m, A, 'chess_item_1_02_e_a');
+  // T1 (DESIGN §35, equipHand ON by default in every version): an item lives in the 5-slot equipment row
+  // (temp[0..4]), never in the character hand — 'temp' is therefore the only legal destination, and the invariant
+  // checker (server/match/invariants.js) rejects equipment found in the character hand.
   A.hand.fill(null);
-  giveItem(m, A, 'chess_item_1_01_e_a');
-  giveItem(m, A, 'chess_item_1_02_e_a');
-  giveItem(m, A, 'chess_item_1_05_e_a');
+  A.temp = new Array(A.temp.length).fill(null);
+  giveItem(m, A, 'chess_item_1_01_e_a', 'temp');
+  giveItem(m, A, 'chess_item_1_02_e_a', 'temp');
+  giveItem(m, A, 'chess_item_1_05_e_a', 'temp');
   B.hand.fill(null);
+  B.temp = new Array(B.temp.length).fill(null);
   B.recompute();
   runTo(h, () => m.phase === 'ROUND_START' && m.round === 4);
   const inputOf = (round, pid) => FakeBattle.instances.find((f) => f.round === round && f.kind === 'normal' && f.players.includes(pid)).opts.players[0];
@@ -700,7 +706,7 @@ test('战术决策 E2E: 火力 / 锐利 evaluate the 手牌区 at every prep end
   assert.equal(okOf(inputOf(3, b), 'allybuff_select_19'), true, 'B: empty ⇒ 锐利 on');
   // the next prep end re-evaluates: B now holds 3 cards
   runTo(h, () => m.phase === 'PREP' && m.round === 4);
-  for (const id of ['chess_item_1_01_e_a', 'chess_item_1_02_e_a', 'chess_item_1_05_e_a']) giveItem(m, B, id);
+  for (const id of ['chess_item_1_01_e_a', 'chess_item_1_02_e_a', 'chess_item_1_05_e_a']) giveItem(m, B, id, 'temp');
   runTo(h, () => m.phase === 'ROUND_START' && m.round === 5);
   assert.equal(okOf(inputOf(4, b), 'allybuff_select_13'), true, 'B R4: 火力 on');
   assert.equal(okOf(inputOf(4, b), 'allybuff_select_19'), false, 'B R4: 锐利 off');

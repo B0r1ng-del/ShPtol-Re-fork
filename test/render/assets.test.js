@@ -467,13 +467,13 @@ describe('spineDataWeight', () => {
     assert.equal(d.spine.cache.idleGrace, SPINE_IDLE_GRACE_MS);
     assert.ok(SPINE_IDLE_BYTES <= 64 * 1024 * 1024 && SPINE_IDLE_GRACE_MS >= 5000);
     const c = clock(), unloads = [];
-    const big = { animations: [{ timelines: [{ frames: new Float32Array(5 * 1024 * 1024) }] }] }; // ~20 MB parsed
+    const big = { animations: [{ timelines: [{ frames: new Float32Array(2.5 * 1024 * 1024) }] }] }; // ~10 MB parsed
     const a = createAssets({ manifest: M, loadSpine: async () => big, unloadSpine: (e) => unloads.push(e.skel), spineNow: c.now, spineTimers: c.timers });
     const e1 = a.spineEntry('char_002_amiya'), e2 = a.spineEntry('char_010_chen'), e3 = a.spineEntry('enemy_1007_slime'), keep = a.spineEntry('token_a');
     for (const e of [e1, e2, e3, keep]) await a.spine.acquire(e);
     for (const e of [e1, e2, e3]) a.spine.release(e);
     c.advance(SPINE_IDLE_GRACE_MS + 10);
-    assert.deepEqual(unloads, [e1.skel], '3 × 20 MB idle > 48 MB: the oldest goes although the count cap (60) is far');
+    assert.deepEqual(unloads, [e1.skel], '3 × 10 MB idle > 28 MB: the oldest goes although the count cap is far');
     assert.ok(a.spine.stats().idleWeight <= SPINE_IDLE_BYTES);
     a.spine.release(keep);
     c.advance(SPINE_IDLE_GRACE_MS + 10);

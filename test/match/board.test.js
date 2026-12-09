@@ -9,6 +9,25 @@ import { DATA, makeMatch, give, giveItem, checkInvariants, chessOfTier } from '.
 const MELEE = (c) => c.position === 'MELEE';
 const RANGED = (c) => c.position === 'RANGED';
 
+/**
+ * `n` distinct pool operators, cross-tier: 盟约禁用 bans whole alliances per match, so one tier's pool can hold fewer
+ * cards than the 10 hand slots a scenario must fill (seed 24 offers 6 tier-1 operators). Distinct bases never merge, so
+ * a repeated id would also trip the "merges are immediate" invariant; summon owners are skipped because `give` grants
+ * their tokens, which would take slots of their own.
+ */
+function poolIds(m, n, filter = () => true) {
+  const out = [];
+  for (const tier of [1, 2, 3, 4, 5, 6]) {
+    for (const id of chessOfTier(tier, filter)) {
+      if (out.length >= n) return out;
+      const rec = m.gd.chess(id);
+      if (!rec || rec.isDiy || m.gd.placeableTokens(id).length) continue;
+      if (m.pool.has(id) && m.pool.left(id) > 0 && !out.includes(id)) out.push(id);
+    }
+  }
+  return out;
+}
+
 function prepMatch(stageId = 'act2autochess_m01', o = {}) {
   const h = makeMatch({ mode: 'solo', difficulty: 'NORMAL', seed: o.seed ?? 11, ...o }).start();
   h.toPrep(1);
@@ -136,15 +155,17 @@ test('g.move: legality per chess position, BAD_TILE outside, deploy cap 8, swaps
   m.dispose();
 });
 
-test('g.move to the hand: withdraw, full-hand swap with a chess, hand↔hand swaps, items stay in the hand', () => {
+test('g.move to the hand: withdraw, full-hand swap with a chess, hand↔hand swaps; equipment keeps to the top-5 row', () => {
   const { m, ps } = prepMatch();
-  const ids = chessOfTier(1).filter((x) => m.pool.has(x));
+  const ids = poolIds(m, 11);
   const onBoard = give(m, ps, ids[0], 'board', [9, 3]);
-  // fill the hand with 9 chess + 1 item
+  // a full regular hand of 10 operators (equipment has its own row, PlayerState.equipHand)
   const handChess = [];
-  for (let i = 1; i <= 9; i++) handChess.push(give(m, ps, ids[i]));
-  const item = giveItem(m, ps, 'chess_item_1_01_e_a');
+  for (let i = 1; i <= 10; i++) handChess.push(give(m, ps, ids[i]));
+  const item = giveItem(m, ps, 'chess_item_1_01_e_a', 'temp');
   assert.equal(ps.hand.filter(Boolean).length, 10);
+  assert.equal(ps.hand.some((p) => p && p.kind === 'item'), false, 'no equipment in the character hand');
+  assert.ok(ps.temp.slice(0, m.gd.tempSize).includes(item), 'the bought item takes a top-5 equipment slot');
   // hand full: withdraw onto an empty slot impossible → onto a chess = swap (if the chess is legal on the tile)
   const target = ps.hand.findIndex((p) => p && p.kind === 'chess' && m.gd.chess(p.id).position === 'MELEE');
   if (target >= 0) {
@@ -153,20 +174,16 @@ test('g.move to the hand: withdraw, full-hand swap with a chess, hand↔hand swa
     assert.equal(ps.hand[target].uid, onBoard.uid);
     assert.equal(ps.board.get('9,3').uid, other.uid);
   }
-  // onto the item slot with a full hand → HAND_FULL
-  const itemIdx = ps.hand.findIndex((p) => p && p.kind === 'item');
-  const boardPiece = ps.board.get('9,3');
-  assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: boardPiece.uid, to: { area: 'hand', idx: itemIdx } }), { error: ERR.HAND_FULL });
-  // items cannot be placed on the board but can move inside the hand
+  // items cannot be placed on the board, nor into the character hand; they move inside the top-5 row
   assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: item.uid, to: { area: 'board', row: 9, col: 4 } }).error, ERR.BAD_TARGET);
-  const other = handChess[0];
-  const oi = ps.hand.findIndex((p) => p && p.uid === other.uid);
-  assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: item.uid, to: { area: 'hand', idx: oi } }), { ok: true });
-  assert.equal(ps.hand[oi].uid, item.uid);
-  assert.equal(ps.hand[itemIdx].uid, other.uid);
+  assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: item.uid, to: { area: 'hand', idx: 0 } }).error, ERR.BAD_TILE);
+  const second = giveItem(m, ps, 'chess_item_1_02_e_a', 'temp', 3);
+  assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: item.uid, to: { area: 'temp', idx: 3 } }), { ok: true });
+  assert.equal(ps.temp[3].uid, item.uid, 'the two equipment cards swapped inside the row');
+  assert.equal(ps.temp.find((p) => p && p.uid === second.uid).uid, second.uid);
   // bad inputs
   assert.equal(m.handle('p_0', { t: 'g.move', uid: 999999, to: { area: 'hand', idx: 0 } }).error, ERR.BAD_TARGET);
-  assert.equal(m.handle('p_0', { t: 'g.move', uid: item.uid, to: { area: 'hand', idx: 10 } }).error, ERR.BAD_TARGET);
+  assert.equal(m.handle('p_0', { t: 'g.move', uid: item.uid, to: { area: 'temp', idx: m.gd.tempSize } }).error, ERR.BAD_TARGET);
   checkInvariants(m);
   m.dispose();
 });
@@ -214,7 +231,7 @@ test('battle input: board units in deploy order with items; tokens carry ownerUi
   const a = give(m, ps, 'chess_char_3_19_a');
   m.handle('p_0', { t: 'g.move', uid: a.uid, to: { area: 'board', row: 10, col: 5 } });
   const b = give(m, ps, chessOfTier(1, MELEE).find((x) => m.pool.has(x)), 'board', [12, 3]);
-  const it = giveItem(m, ps, 'chess_item_1_01_e_a');
+  const it = giveItem(m, ps, 'chess_item_1_01_e_a', 'temp');
   assert.deepEqual(m.handle('p_0', { t: 'g.equip', itemUid: it.uid, targetUid: b.uid }), { ok: true });
   const tok = ps.hand.find((p) => p && p.kind === 'token');
   // (9,6): inside 伺夜's range ("只能部署在召唤者攻击范围内", player report #9 after 0.1.0)
@@ -239,8 +256,11 @@ test('terrain 机变 card (模拟战场演变·模式二 on 战场 m02): an oper
   assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: a.uid, to: { area: 'board', row: 12, col: 4 } }), { ok: true });
   const r = give(m, ps, ranged);
   assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: r.uid, to: { area: 'board', row: 12, col: 5 } }), { ok: true });
-  // a full hand: the withdrawn operator overflows into temp (the player re-places it during the prep)
-  for (let i = 1; ps.hand.some((p) => p == null); i++) give(m, ps, melees[i % melees.length]);
+  // a full hand (distinct bases, so nothing merges): the withdrawn operator overflows into temp, where the player
+  // re-places it during the prep
+  const fillers = poolIds(m, 12).filter((id) => id !== a.id && id !== r.id);
+  for (let i = 0; ps.hand.some((p) => p == null); i++) give(m, ps, fillers[i]);
+  assert.equal(ps.hand.filter(Boolean).length, 10, 'a full regular hand');
   const card = m.gd.choices.cards.tactic.find((c) => c.effectId === 'map_m02_1');
   assert.ok(card, 'data: the m02 terrain card');
   applyCard(m, ps, { kind: 'tactic', id: 'map_m02_1', name: card.name, desc: card.desc, team: false, tacticKind: 'terrain' });
@@ -277,19 +297,22 @@ test('withdrawing a deployed summon into a full hand: HAND_FULL like any other c
   assert.ok(drone && drone.count === 1, 'one 狼群');
   // (9,6): inside 伺夜's range ("只能部署在召唤者攻击范围内", player report #9 after 0.1.0)
   assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: drone.uid, to: { area: 'board', row: 9, col: 6 } }), { ok: true });
-  // One distinct golden per empty slot: goldens do not merge, and each base stays within its shared cap.
-  const fillers = Object.values(DATA.items).filter((r) => r.isGolden && r.itemType === 'EQUIP' && (m.gd.itemPoolCopies(r.id) ?? 0) >= 2).map((r) => r.id);
+  // Fill every other regular slot with a distinct base (no merges; equipment has its own row, so it cannot fill these).
+  const fillers = poolIds(m, 10).filter((id) => id !== medic.id);
   let n = 0;
-  for (let i = 0; i < ps.hand.length; i++) if (!ps.hand[i]) giveItem(m, ps, fillers[n++], 'hand', i);
+  for (let i = 0; i < ps.hand.length; i++) if (!ps.hand[i]) give(m, ps, fillers[n++], 'hand', i);
   assert.ok(ps.hand.every(Boolean) && ps.tempEmpty);
   assert.equal(m.handle('p_0', { t: 'g.move', uid: drone.uid, to: { area: 'hand', idx: 0 } }).error, ERR.HAND_FULL, 'a new card for a full hand');
   assert.equal(ps.board.get('9,6'), drone, 'the 狼群 stays on the board');
   assert.ok(ps.tempEmpty, 'nothing overflowed into temp (Ready stays possible)');
-  assert.equal(m.handle('p_0', { t: 'g.move', uid: medic.uid, to: { area: 'hand', idx: 0 } }).error, ERR.HAND_FULL, 'the same as withdrawing an operator');
-  // a free slot: the 狼群 comes back
-  ps.hand[3] = null;
-  assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: drone.uid, to: { area: 'hand', idx: 0 } }), { ok: true });
+  // a free slot (a sale returns its pool copies): the 狼群 comes back
+  assert.deepEqual(m.handle('p_0', { t: 'g.sell', uid: ps.hand[3].uid }), { ok: true });
+  assert.equal(ps.hand[3], null, 'the sold slot is free');
+  assert.deepEqual(m.handle('p_0', { t: 'g.move', uid: drone.uid, to: { area: 'hand', idx: 3 } }), { ok: true });
   assert.equal(ps.hand[3], drone);
+  // an operator withdrawal follows the same rule: a full hand swaps with a legal card or refuses, and never overflows
+  m.handle('p_0', { t: 'g.move', uid: medic.uid, to: { area: 'hand', idx: 0 } });
+  assert.ok(ps.tempEmpty, 'the operator withdrawal never overflows into temp either');
   checkInvariants(m);
   m.dispose();
 });

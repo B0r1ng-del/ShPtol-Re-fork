@@ -189,15 +189,18 @@ test('驰援 cards: a bond without chess in this match\'s pool is never offered'
   m.dispose();
 });
 
-test('标准 (FUNNY) 机变: tactic cards acting only on mode-inactive bonds (玛恩纳 / 莫斯提马的盟誓, 卡西米尔 / 拉特兰 / 阿戈尔驰援) are never offered', () => {
-  // the draft the finding saw at R3 of seed 18: 玛恩纳的盟誓 (卡西米尔 +12) and 卡西米尔驰援 in a mode without 卡西米尔
+test('标准 (FUNNY) 机变: tactic cards acting only on bonds that cannot matter this match (玛恩纳 / 莫斯提马的盟誓, 卡西米尔 / 拉特兰 / 阿戈尔驰援) are never offered', () => {
+  // The draft the finding saw at R3 of seed 18: 玛恩纳的盟誓 (卡西米尔 +12) and 卡西米尔驰援 in a match without 卡西米尔.
+  // DESIGN §35.44 moved the switch-off from the mode record (inactiveBondIds, now []) to the per-match 5 core + 5 add-on
+  // ban draw, which removes the bond's chess from the pool — so "cannot matter" now means "not live" (Match.bondLive:
+  // not statically inactive AND still holding chess in the pool), not "in the mode's static list".
   const h = makeMatch({ mode: 'coop', difficulty: 'FUNNY', humans: 1, bots: 1, seed: 18, fake: true }).start();
   const m = h.m;
   h.autoHumans();
   h.drive(() => m.phase === PHASE.SP_DRAFT);
-  const inactive = m.gd.modeInactiveBonds;
-  assert.ok(['kazimierzShip', 'lateranoShip', 'arcaneShip', 'egirShip'].every((b) => inactive.has(b)));
-  const dead = (c) => { const bonds = cardTargetBonds(m.gd, c.id); return !!bonds && bonds.every((b) => inactive.has(b) || !m.bondInPool(b)); };
+  assert.equal(m.gd.modeInactiveBonds.size, 0, '标准 statically switches nothing off any more');
+  assert.ok(m.disabledBonds.length > 0, 'the match drew its own bans');
+  const dead = (c) => { const bonds = cardTargetBonds(m.gd, c.id); return !!bonds && bonds.every((b) => !m.bondLive(b)); };
   assert.deepEqual(m.sp.cards.filter((c) => c.kind === 'tactic' && dead(c)).map((c) => c.name), []);
   // every FUNNY tactic draft of the match's wiring (Match.bondLive)
   const seen = new Set();
@@ -205,15 +208,20 @@ test('标准 (FUNNY) 机变: tactic cards acting only on mode-inactive bonds (�
     const d = generateDraft(m.gd, createRng(s), 3, { stageId: m.stageId, bondAvailable: (b) => m.bondLive(b) });
     if (d && d.family === 'tactic') for (const c of d.cards) seen.add(c.id);
   }
-  for (const id of ['allybuff_select_2_7', 'allybuff_select_2_5', 'allybuff_select_7_5', 'allybuff_select_7_6', 'allybuff_select_7_8']) assert.ok(!seen.has(id), `${id} never offered in 标准`);
-  assert.ok(seen.has('allybuff_select_2_1'), '斯卡蒂的盟誓 (阿戈尔 off, but 深海猎人 / 坚守 on) stays');
-  assert.ok(seen.has('allybuff_select_7_1'), '炎盟约驰援 stays');
-  assert.deepEqual(cardTargetBonds(m.gd, 'allybuff_select_2_5'), ['lateranoShip', 'arcaneShip']);
+  assert.ok(seen.size > 0, 'the sweep actually drafted tactics');
+  // non-vacuous: this match really does hold cards whose every target bond is dead, and none of them is offered
+  const deadIds = DATA.choices.cards.tactic.map((c) => c.effectId).filter((id) => dead({ id }));
+  assert.ok(deadIds.length > 0, 'seed 18 leaves at least one tactic card dead');
+  for (const id of deadIds) assert.ok(!seen.has(id), `${id} targets only dead bonds and is never offered`);
+  // a card that keeps one live target stays available: some drawn card is live on at least one of its bonds
+  assert.ok([...seen].some((id) => (cardTargetBonds(m.gd, id) ?? []).some((b) => m.bondLive(b))),
+    'mixed-target cards still appear');
   assert.equal(cardTargetBonds(m.gd, 'allybuff_select_11'), null, 'cards that do anything else are always useful');
   m.dispose();
-  // other modes keep them
+  // a bond that still holds chess in the pool stays live in another mode
   const h2 = makeMatch({ mode: 'coop', difficulty: 'HARD', humans: 1, seed: 18, fake: true });
-  if (h2.m.bondInPool('kazimierzShip')) assert.equal(h2.m.bondLive('kazimierzShip'), true);
+  const liveBond = [...h2.m.pool.entries.keys()].map((id) => h2.m.gd.chess(id)?.bonds?.[0]).find((b) => b && h2.m.bondInPool(b));
+  if (liveBond) assert.equal(h2.m.bondLive(liveBond), true);
   h2.m.dispose();
 });
 

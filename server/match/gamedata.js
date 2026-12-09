@@ -60,18 +60,16 @@ export const DEFAULTS = Object.freeze({
   dp: { init: 10, perSec: 1, max: 99 },
   unite: { maxHelpers: 2, templates: { 1: 'act1autochess_escaped_single', 2: 'act1autochess_escaped_multi' } },
   timers: { infoCheck: 25, bandDraft: 50, bandTurn: 30, battleCheck: 3, spFirst: 30, spTurn: 16 },
-  // 官方四难度的禁用数一致 (10443 data/config.json; v024 的 0/1 · 3/4 是错的机制). 只在
-  // config.bans 缺失时作为兑底。
-  // ★ 主盟约保留数 coreKeep：不是「禁几个」，是「保留几个」。官方 10 个核心禁 5 = 保留 5；
-  // 本项目默认 8 个核心禁 3 = 保留 5；每开一个核心 mod 包多禁 1 个，保留数不变。
-  // ★ 第 114 轮（用户选定方案 A，对齐 ban 模拟器 by哲三）：extraChess 5 → 0。模拟器的 randomBan 只有
-  // 「禁 N 主盟约 + N 附加」两步，没有「再禁 N 名低等阶」的第三步。这里与 tools/build-data.mjs 的
-  // bans 表必须同步 —— 本表是 config.bans 缺失时的兜底，不同步会让「坏表回退」路径退回旧值。
+  // ★ [99d6] 的契约（2026-12-06 owner 定案）：`core` / `addon` 是**禁几个**，不是「保留几个」。
+  //   所有非入门难度统一 5 主盟约 + 5 附加；与座位数无关（原来的 coreUnder12 分支已随 coreKeep 一起退役）。
+  //   模拟器 by哲三 的 randomBan 只有「禁 core + 禁 addon」两步，没有第三步禁低等阶干员，故 extraChess 恒 0。
+  //   本表只在 config.bans 缺失时兜底，必须与 tools/build-data.mjs 的 bans 表逐字一致。
   bans: {
-    FUNNY: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
-    NORMAL: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
-    HARD: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
-    ABYSS: { core: 5, coreKeep: 5, addon: 5, extraChess: 0, coreUnder12: 6 },
+    FUNNY: { core: 5, addon: 5 },
+    NORMAL: { core: 5, addon: 5 },
+    HARD: { core: 5, addon: 5 },
+    ABYSS: { core: 5, addon: 5 },
+    TRAINING: { core: 0, addon: 0 },
   },
   bandDraft: { skipsPerPlayer: 1, timeoutBandId: 'band_bldsk' },
   leftoverFundsKeptByBands: ['band_cannot'],
@@ -79,6 +77,21 @@ export const DEFAULTS = Object.freeze({
 
 /** Every ban count left out of a table: nothing banned. `bans()` spreads it for the four official numbers. */
 const EMPTY_BANS = Object.freeze({ core: 0, coreKeep: 0, addon: 0, extraChess: 0, coreUnder12: 0 });
+
+/**
+ * Normalize a ban table to the one shape every caller reads. `core` / `addon` are **how many to ban** ([99d6]);
+ * `coreKeep` / `extraChess` / `coreUnder12` are the retired "keep N / ban N more low-tier" numbers and are always 0,
+ * because drawDisabledBonds only ever performs the simulator's two randomBan steps. Keys a table leaves out mean 0 —
+ * a table that speaks says what it wants; `d` is only the whole-table fallback (absent / malformed).
+ */
+function spreadBans(b, d) {
+  // The fallback is spread over EMPTY_BANS too: a DEFAULTS entry may carry only the two live numbers, and every caller
+  // reads the same five keys (pool.js reads core/addon, but a partial object would be a silent trap).
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return { ...EMPTY_BANS, ...d };
+  return {
+    core: count(b.core, d.core), coreKeep: 0, addon: count(b.addon, d.addon), extraChess: 0, coreUnder12: 0,
+  };
+}
 
 /** A ban count from a table entry, or `fallback` when the entry is not a non-negative integer. */
 function count(v, fallback) { return Number.isInteger(v) && v >= 0 ? v : fallback; }
@@ -1468,20 +1481,20 @@ export class GameData {
     return typeof id === 'string' && this.bond(id) ? id : null;
   }
   bans(difficulty) {
-    // 特训/TRANNING keeps the official 「practice keeps fixed exclusions」 path: no 盟约 is drawn out of play, so the
+    // 特训/TRAINING keeps the official 「practice keeps fixed exclusions」 path: no 盟约 is drawn out of play, so the
     // table's zeroes must stay zeroes. `noBondBan` is the fork's own switch and means the same thing for every mode.
-    if (this.mods.noBondBan) return { core: 0, coreKeep: 0, addon: 0, extraChess: 0, coreUnder12: 0 };
+    if (this.mods.noBondBan || difficulty === 'TRAINING') return { ...EMPTY_BANS };
+    // A mode record's own table still wins over the difficulty's — that mechanism is what 二.1 used before the owner
+    // reversed it, and every other mode may use it. A partial table means 0 for the numbers it leaves out (never the
+    // difficulty default: the mode said what it wants).
     const own = this.mode && typeof this.mode.bans === 'object' && this.mode.bans !== null && !Array.isArray(this.mode.bans) ? this.mode.bans : null;
-    const b = own || (this.config.bans && this.config.bans[difficulty]);
-    const d = own ? EMPTY_BANS : (DEFAULTS.bans[difficulty] || EMPTY_BANS);
-    if (!b || typeof b !== 'object') return { ...d };
-    // ★ `extraChess` / `coreUnder12` travel with `core`/`addon`: they are the official table's other two numbers (10443
-    // data/config.json, 2026-11-25 owner reference) and only pool.js drawDisabledBonds consumes them. A table that leaves
-    // them out means 0 — never the difficulty default, same rule as core/addon above.
-    return {
-      core: count(b.core, d.core), coreKeep: count(b.coreKeep, d.coreKeep), addon: count(b.addon, d.addon),
-      extraChess: count(b.extraChess, d.extraChess), coreUnder12: count(b.coreUnder12, d.coreUnder12),
-    };
+    if (own) return spreadBans(own, EMPTY_BANS);
+    const table = this.config.bans && this.config.bans[difficulty];
+    // A difficulty this data set does not carry (a caller mixing a v3_1 difficulty such as FAST with the default set)
+    // still gets the ordinary number: TRAINING already returned above, so "everything else bans 5 + 5" is the rule
+    // every non-training difficulty follows — never 0, which would silently lift the draw.
+    const d = DEFAULTS.bans[difficulty] || DEFAULTS.bans.NORMAL || EMPTY_BANS;
+    return spreadBans(table, d);
   }
   get bandDraft() {
     const b = this.config.bandDraft && typeof this.config.bandDraft === 'object' ? this.config.bandDraft : {};
@@ -1513,10 +1526,10 @@ export class GameData {
   }
   bondsExclude(rec, off) {
     const bonds = Array.isArray(rec?.bonds) ? rec.bonds : [];
-    if (!this.regulationBondDraw) return bonds.length > 0 && bonds.every((b) => off.has(b));
+    if (bonds.length === 0) return false;
     const core = bonds.filter((b) => this.bond(b)?.isCore);
     const relevant = core.length ? core : bonds;
-    return relevant.length > 0 && relevant.every((b) => off.has(b));
+    return relevant.every((b) => off.has(b));
   }
 
   /** Band usable in this mode type. */

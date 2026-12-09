@@ -244,7 +244,11 @@ describe('full hand: shop and promotion cards', () => {
   const MELEE = 'chess_char_1_02_a';
   const other = Object.values(DATA.chess).find((c) => c.visible && !c.isGolden && c.tier === 1 && c.chessId !== MELEE).chessId;
   const fullHand = (pieces) => { const h = new Array(GEO.HAND_SIZE).fill(null).map((_, i) => pieces[i] || { uid: 100 + i, kind: 'item', id: 'chess_item_1_01_e_a' }); return h; };
-  const privFull = { alive: true, ready: false, funds: 20, board: [], temp: new Array(GEO.TEMP_SIZE).fill(null), shop: {},
+  // T1 (equipHand, every version now): the equipment row is temp[0..4], so "an item cannot be taken" means a full row
+  // there — the chess hand verdict still reads the character hand.
+  const fillerItems = Object.keys(DATA.items).filter((id) => DATA.items[id].itemType === 'EQUIP' && id !== 'chess_item_1_01_e_a').slice(0, GEO.TEMP_SIZE);
+  const privFull = { alive: true, ready: false, funds: 20, board: [], shop: {},
+    temp: fillerItems.map((id, i) => ({ uid: 200 + i, kind: 'item', id })),
     hand: fullHand([{ uid: 1, kind: 'chess', id: MELEE, items: [] }, { uid: 2, kind: 'chess', id: MELEE, items: [] }]) };
   const o = { priv: privFull, editable: true, getChess, getItem };
   test('every card is blocked with 整备区已满, one completing a merge too (PRTS 卫戍协议/帮助 §手牌区, GitHub #82)', () => {

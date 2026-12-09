@@ -16,7 +16,7 @@
 // when the request settles, ≤ 8 s, or the phase moves on). Untimed drafts (solo, a single-human match: sp.untimed) show
 // no countdown and say so. The selected card's frame and its ☑ 确认选择 strip are white, as in the event's video (10:16).
 
-import { useEffect, useState } from '../../vendor/hooks.module.js';
+import { useCallback, useEffect, useRef, useState } from '../../vendor/hooks.module.js';
 import { html, Icon, TierChip, Countdown, Button, MicroLabel } from './components.js';
 import { Img, RichText, PlayerAvatar, GIcon } from './gameComponents.js';
 import { itemIconUrl, enemyIconUrl, uiUrl } from './assetUrls.js';
@@ -25,6 +25,8 @@ import { sortedPlayers } from './gameLogic.js';
 import { data } from '../data.js';
 import { t, tName } from '../../../shared/i18n.js';
 import { sentText } from './lang.js';
+import { reducedMotion } from './device.js';
+import { useNativeUi } from './nativeAutocheUi.js';
 // 第 25 轮 · 悬赏界面试点（线上 0.4.3 皮肤层）。
 // ⚠ 原生外壳（nativeAutocheUi.js:212 NativeChoiceLayout / :229 NativeChoiceCard）**本轮不接**：
 //   它依赖线上 0.4.3 的整套主题链（regulationNativeChoice20261114 → regulationBattleTheme → 音频/媒体/Spine），
@@ -149,34 +151,254 @@ export function armedCard(armed, sp, o) {
   return cardPickable(sp, card, o) ? armed : null;
 }
 
+/** 原版 card_small_select 动画在 0.317s 内置 btn_certain.m_Interactable=0 以防连点误选。 */
+export const CHOICE_ARM_LOCK_MS = 317;
+
+/**
+ * 判定预选确认锁是否仍处于防误触窗口内。
+ * @param {number} lockedUntil
+ * @param {number} [now]
+ */
+export function isArmConfirmLocked(lockedUntil, now = Date.now()) {
+  return Number.isFinite(lockedUntil) && now < lockedUntil;
+}
+
+function runWaapi(el, keyframes, options) {
+  if (!el || typeof el.animate !== 'function') return null;
+  try {
+    return el.animate(keyframes, options);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The overlay: keeps the two-tap selection and renders ChoiceView. `onPick(idx)` sends the confirmed card (g.choice).
- * @param {{ pub:any, sp:any, myId:string, solo:boolean, personal?:boolean, onPick:(idx:number)=>void, busyIdx?:number|null, total?:number|null }} props
+ * @param {{ pub:any, sp:any, myId:string, solo:boolean, personal?:boolean, onPick:(idx:number)=>void, busyIdx?:number|null, total?:number|null, armLockMs?:number, onCollapseChange?:((collapsed:boolean)=>void)|null }} props
  */
 export function ChoiceOverlay(props) {
-  const { sp, myId, solo, busyIdx = null, onPick } = props;
+  const { sp, myId, solo, busyIdx = null, onPick, armLockMs = CHOICE_ARM_LOCK_MS, onCollapseChange = null } = props;
+  const m = useNativeUi();
   const [sel, setSel] = useState(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const [armLocked, setArmLocked] = useState(false);
+  useEffect(() => { onCollapseChange?.(collapsed); }, [collapsed, onCollapseChange]);
+  useEffect(() => () => { onCollapseChange?.(false); }, [onCollapseChange]);
+
+  const armLockUntilRef = useRef(0);
+  const armTimerRef = useRef(0);
+  const prevArmedRef = useRef(null);
+  const prevCollapsedRef = useRef(false);
+  const cardRefs = useRef(new Map());
+  const cardAnimsRef = useRef(new Map());
+  const bgRef = useRef(null);
+  const panelRef = useRef(null);
+  const headRef = useRef(null);
+  const gridRef = useRef(null);
+  const hiddenBarRef = useRef(null);
+  const closeBtnRef = useRef(null);
+
+  const draftKey = sp ? `${sp.family || ''}:${sp.round ?? ''}:${sp.id ?? ''}:${sp.cards?.length ?? 0}` : '';
+  const myTurn = !!(sp && (solo || sp.parallel || sp.turnPid === myId));
+  const prevMyTurnRef = useRef(myTurn);
+
   // 悬赏皮肤层：挂载时注入一次（幂等，只在悬赏浮层真正出现时才发生，不影响其他页面）。
   useEffect(() => { installBountySkin(); }, []);
+  useEffect(() => () => {
+    clearTimeout(armTimerRef.current);
+    for (const list of cardAnimsRef.current.values()) {
+      for (const a of list || []) {
+        try { a?.cancel(); } catch { /* ignore */ }
+      }
+    }
+    cardAnimsRef.current.clear();
+  }, []);
+
+  // 新一轮机变或多人轮到当前玩家决策时自动恢复展开。
+  useEffect(() => {
+    setCollapsed(false);
+    prevCollapsedRef.current = false;
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (myTurn && !prevMyTurnRef.current) setCollapsed(false);
+    prevMyTurnRef.current = myTurn;
+  }, [myTurn]);
+
   const armed = armedCard(sel, sp, { myId, solo, busyIdx });
   // a selection whose card cannot be picked any more (taken, the turn moved on, a pick in flight) is dropped
   useEffect(() => { if (sel != null && armed == null) setSel(null); }, [sel, armed]);
+  useEffect(() => {
+    if (armed == null) {
+      armLockUntilRef.current = 0;
+      clearTimeout(armTimerRef.current);
+      setArmLocked(false);
+    }
+  }, [armed]);
+
   useEffect(() => {
     if (armed == null) return undefined;
     const onKey = (e) => { if (e.key === 'Escape') setSel(null); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [armed]);
+
+  // special_stage_in 入场动画（67ms 背景 + 200ms 标题 + 433ms 卡片上滑入场）。
+  useEffect(() => {
+    if (!sp || collapsed || reducedMotion()) return undefined;
+    const anims = [
+      runWaapi(bgRef.current, [{ opacity: 0 }, { opacity: 1 }], { duration: 67, fill: 'forwards' }),
+      runWaapi(headRef.current, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: 'forwards' }),
+      runWaapi(gridRef.current, [
+        { opacity: 0, transform: 'translateY(100px)' },
+        { opacity: 1, transform: 'translateY(21.6px)', offset: 133 / 433 },
+        { opacity: 1, transform: 'translateY(0px)', offset: 1 },
+      ], { duration: 433, easing: 'linear', fill: 'forwards' }),
+    ];
+    return () => {
+      for (const a of anims) {
+        try { a?.cancel(); } catch { /* ignore */ }
+      }
+    };
+  }, [draftKey]);
+
+  // special_stage_hide / special_stage_show 收起与展开动画。
+  useEffect(() => {
+    const prev = prevCollapsedRef.current;
+    prevCollapsedRef.current = collapsed;
+    if (!sp || prev === collapsed || reducedMotion()) return undefined;
+    const anims = collapsed
+      ? [
+          runWaapi(bgRef.current, [{ opacity: 1 }, { opacity: 0 }], { duration: 167, fill: 'forwards' }),
+          runWaapi(panelRef.current, [{ opacity: 1 }, { opacity: 0 }], { duration: 167, fill: 'forwards' }),
+          runWaapi(gridRef.current, [{ transform: 'translateY(0px)' }, { transform: 'translateY(80px)' }], { duration: 167, fill: 'forwards' }),
+          runWaapi(hiddenBarRef.current, [
+            { opacity: 0, transform: 'translateY(35.2px)' },
+            { opacity: 1, transform: 'translateY(5.5px)', offset: 167 / 333 },
+            { opacity: 1, transform: 'translateY(0px)', offset: 1 },
+          ], { duration: 333, easing: 'linear', fill: 'forwards' }),
+        ]
+      : [
+          runWaapi(hiddenBarRef.current, [{ opacity: 1 }, { opacity: 0 }], { duration: 83, fill: 'forwards' }),
+          runWaapi(bgRef.current, [{ opacity: 0 }, { opacity: 1 }], { duration: 67, fill: 'forwards' }),
+          runWaapi(panelRef.current, [{ opacity: 0 }, { opacity: 1 }], { duration: 67, fill: 'forwards' }),
+          runWaapi(headRef.current, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: 'forwards' }),
+          runWaapi(gridRef.current, [
+            { opacity: 0, transform: 'translateY(100px)' },
+            { opacity: 1, transform: 'translateY(21.6px)', offset: 133 / 433 },
+            { opacity: 1, transform: 'translateY(0px)', offset: 1 },
+          ], { duration: 433, easing: 'linear', fill: 'forwards' }),
+        ];
+    return () => {
+      for (const a of anims) {
+        try { a?.cancel(); } catch { /* ignore */ }
+      }
+    };
+  }, [collapsed]);
+
+  // card_small_select / card_small_unselect 预选上抬、光晕与回落切换动画。
+  useEffect(() => {
+    const prevArmed = prevArmedRef.current;
+    prevArmedRef.current = armed;
+    if (prevArmed === armed) return undefined;
+
+    const cancelCardAnims = (idx) => {
+      const list = cardAnimsRef.current.get(idx);
+      if (!list) return;
+      for (const a of list) {
+        try { a?.cancel(); } catch { /* ignore */ }
+      }
+      cardAnimsRef.current.delete(idx);
+    };
+
+    if (prevArmed != null) {
+      cancelCardAnims(prevArmed);
+      if (!reducedMotion()) {
+        const prevEl = cardRefs.current.get(prevArmed);
+        const a = runWaapi(prevEl, [
+          { transform: 'translateY(-21px)' },
+          { transform: 'translateY(-3px)', offset: 67 / 167 },
+          { transform: 'translateY(0px)', offset: 1 },
+        ], { duration: 167, easing: 'linear', fill: 'none' });
+        if (a) cardAnimsRef.current.set(prevArmed, [a]);
+      }
+    }
+
+    if (armed != null && !reducedMotion()) {
+      cancelCardAnims(armed);
+      const curEl = cardRefs.current.get(armed);
+      if (curEl) {
+        const glowEl = curEl.querySelector?.('.spcard__glow') || null;
+        const confirmEl = curEl.querySelector?.('.spcard__confirm') || null;
+        const list = [
+          runWaapi(curEl, [
+            { transform: 'translateY(0px)' },
+            { transform: 'translateY(-16.46px)', offset: 67 / 333 },
+            { transform: 'translateY(-21px)', offset: 1 },
+          ], { duration: 333, easing: 'linear', fill: 'forwards' }),
+          runWaapi(glowEl, [{ opacity: 0 }, { opacity: 0.3 }], { duration: 100, fill: 'forwards' }),
+          runWaapi(confirmEl, [
+            { opacity: 0, transform: 'translateY(-18px)' },
+            { opacity: 1, transform: 'translateY(-3.89px)', offset: 67 / 333 },
+            { opacity: 1, transform: 'translateY(0px)', offset: 1 },
+          ], { duration: 333, easing: 'linear', fill: 'forwards' }),
+        ].filter(Boolean);
+        cardAnimsRef.current.set(armed, list);
+      }
+    }
+    return undefined;
+  }, [armed]);
+
+  const bindCard = useCallback((idx) => (el) => {
+    if (el) cardRefs.current.set(idx, el);
+    else cardRefs.current.delete(idx);
+  }, []);
+
+  const refs = useMemoRefs(bgRef, panelRef, headRef, gridRef, hiddenBarRef, closeBtnRef, bindCard);
+
   if (!sp) return null;
   const tap = (idx) => {
+    if (armed != null && idx === armed && isArmConfirmLocked(armLockUntilRef.current, Date.now())) {
+      return;
+    }
     const card = sp.cards.find((c) => c && c.idx === idx);
     const r = spTap(armed, idx, cardPickable(sp, card, { myId, solo, busyIdx }));
+    if (r.armed != null && r.armed !== armed) {
+      const dur = Math.max(0, Number(armLockMs) || 0);
+      if (dur > 0) {
+        armLockUntilRef.current = Date.now() + dur;
+        setArmLocked(true);
+        clearTimeout(armTimerRef.current);
+        armTimerRef.current = setTimeout(() => setArmLocked(false), dur);
+      } else {
+        armLockUntilRef.current = 0;
+        setArmLocked(false);
+      }
+    }
     setSel(r.armed);
     if (r.pick != null) onPick(r.pick);
   };
-  return html`<${ChoiceView} ...${props} armed=${armed} onTap=${tap}
+  const collapseSprites = m?.sprites ? {
+    close: m.sprites.hide_ui_1177687545222236514?.url || null,
+    open: m.sprites['btn_open_arrow_-6094718058416966277']?.url || null,
+  } : null;
+
+  return html`<${ChoiceView} ...${props} armed=${armed} armLocked=${armLocked}
+    collapsed=${collapsed} onToggleCollapse=${setCollapsed}
+    refs=${refs} collapseSprites=${collapseSprites}
+    onTap=${tap}
     onConfirm=${() => { if (armed != null) tap(armed); }} onDisarm=${() => setSel(null)}
     onRandom=${props.onRandom || null} />`;
+}
+
+function useMemoRefs(bgRef, panelRef, headRef, gridRef, hiddenBarRef, closeBtnRef, bindCard) {
+  const ref = useRef(null);
+  if (!ref.current) {
+    ref.current = { bgRef, panelRef, headRef, gridRef, hiddenBarRef, closeBtnRef, bindCard };
+  } else {
+    ref.current.bindCard = bindCard;
+  }
+  return ref.current;
 }
 
 /**
@@ -198,9 +420,10 @@ export function spMarks(sp, { solo }) {
 /**
  * The overlay's view (pure: no hooks — test/ui renders it as a function).
  * @param {{ pub:any, sp:any, myId:string, solo:boolean, personal?:boolean, busyIdx?:number|null, total?:number|null, armed?:number|null,
- *   onTap?:(idx:number)=>void, onConfirm?:()=>void, onDisarm?:()=>void, onRandom?:(()=>void)|null }} props
+ *   onTap?:(idx:number)=>void, onConfirm?:()=>void, onDisarm?:()=>void, onRandom?:(()=>void)|null,
+ *   collapsed?:boolean, onToggleCollapse?:((next:boolean)=>void)|null, armLocked?:boolean, refs?:any, collapseSprites?:any }} props
  */
-export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = null, total = null, armed = null, onTap = () => {}, onConfirm = () => {}, onDisarm = () => {}, onRandom = null }) {
+export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = null, total = null, armed = null, onTap = () => {}, onConfirm = () => {}, onDisarm = () => {}, onRandom = null, collapsed = false, onToggleCollapse = null, armLocked = false, refs = null, collapseSprites = null }) {
   if (!sp) return null;
   // 我据以渲染的那一份：本地无分队语义 ⇒ 恒等 sp（见 adapters/bountyAdapter.js）。
   // 统一走 resolveGroupView 而不直接读 sp.groups：将来本地若补分队，这里不用改。
@@ -222,8 +445,6 @@ export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = nu
   const votesNeeded = Math.max(1, Math.ceil(aliveCount / 2));
   const special = /_s$/.test(String(sp.family || ''));
   const timed = personal ? pub?.deadline > 0 : !solo && !sp.untimed;
-  const armedCardRec = armed != null ? sp.cards.find((c) => c && c.idx === armed) : null;
-  const armedName = armedCardRec ? resolveSpCard(armedCardRec, sp.family).name : null;
   // ⚠ 决策顺序**不在浮层里画**：本地原设计把它放在队伍面板上（teamPanel.js 的 team__spmark
   //   is-done / is-turn，由 game.js 传 spMarks=spMarks(sp,{solo})），test/ui/sp-draft-look.test.js:61
   //   明写「the order lives on the team panel」。曾经试过在浮层里补一条 .spov__order，属重复实现，已撤回。
@@ -231,16 +452,17 @@ export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = nu
   const onDown = (e) => {
     if (armed == null) return;
     const t = e.target;
-    if (t && typeof t.closest === 'function' && t.closest('.spcard, .spov__confirm')) return;
+    if (t && typeof t.closest === 'function' && (t.closest('.spcard, .spov__confirm') || t.closest('.spov__collapse, .spov__hidden-bar'))) return;
     onDisarm();
   };
   // the official header (the event's 悬赏决策, video 9:59): 「悬赏决策 |」 with the description and the timing line stacked
   // beside the bar; on the right the player deciding (name over 正在决策…, an hourglass) or 当前轮到你决策, then the
   // countdown. The pick order lives on the team panel (✓ / ••• on the portraits, ui/teamPanel.js spMarks).
-  return html`<div class=${cx('spov', armed != null && 'has-armed', personal && 'spov--personal')} role="dialog" aria-label=${personal ? t('教鞭选择') : t('机变阶段')} onPointerDown=${onDown}>
+  return html`<div class=${cx('spov', armed != null && 'has-armed', personal && 'spov--personal', collapsed && 'is-collapsed')} role="dialog" aria-label=${personal ? t('教鞭选择') : t('机变阶段')} onPointerDown=${onDown}>
+    <div class="spov__bg" ref=${refs?.bgRef} aria-hidden="true"></div>
     <div class="spov__veil" aria-hidden="true"></div>
-    <div class="spov__inner">
-      <header class="spov__head">
+    <div class="spov__inner" ref=${refs?.panelRef}>
+      <header class="spov__head" ref=${refs?.headRef}>
         <div class="spov__titles">
           <i class="spov__deco" aria-hidden="true"></i>
           <h2 class=${cx('spov__title', special && 'is-special')}><span class="spov__name">${sentText(sp.name, rawFam?.name, fam?.name) || fam?.name || t('机变')}</span><span class="spov__bar">|</span><span class="spov__desc"><${RichText} text=${sentText(sp.desc, rawFam?.desc, fam?.desc) || fam?.desc || t('选择一项')} /></span></h2>
@@ -256,12 +478,10 @@ export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = nu
           ${voteOffered ? html`<span class="spov__votes num" title=${t('达到半数票后由系统随机分配（覆盖个人选择）')}>${t('随机票')} <b class="num">${votes}</b>/${votesNeeded}</span>` : null}
           ${canVote ? html`<${Button} variant="secondary" size="lg" icon="dots" class="spov__random" data-testid="sp-random"
               title=${t('投票给「随机分配」：达到半数票后由系统把卡牌随机发放给每名博士（覆盖个人选择）')} onClick=${onRandom}>${t('随机分配')}<//>` : null}
-          ${armed != null ? html`<${Button} variant="primary" size="lg" icon="check" class="spov__confirm" data-testid="sp-confirm"
-              title=${armedName ? t('确认选择「{armedName}」（再次点击卡牌亦可）', { armedName }) : t('确认选择')} onClick=${onConfirm}>${t('确认选择')}<//>` : null}
           ${timed ? html`<${Countdown} deadline=${pub?.deadline} total=${total ?? undefined} size="md" />` : null}
         </div>
       </header>
-      <div class=${cx('spov__grid', view.cards.length <= 3 && 'spov__grid--3')}>
+      <div class=${cx('spov__grid', view.cards.length <= 3 && 'spov__grid--3')} ref=${refs?.gridRef}>
         ${view.cards.map((card) => {
           const r = resolveSpCard(card, sp.family);
           const taker = card.takenBy ? players.get(card.takenBy) : null;
@@ -269,7 +489,7 @@ export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = nu
           const busy = pickBusy(busyIdx, card, mine);
           const isArmed = can && armed === card.idx;
           const takerName = taker ? (card.takenBy === myId ? t('你') : taker.name) : null;
-          const legacy = html`<button key=${card.idx} type="button" class=${cx('spcard', `spcard--${r.kind}`, (card.takenBy || card.soldOut) && 'is-taken', card.takenBy === myId && 'is-mine', can && 'is-pickable', isArmed && 'is-armed', busy && 'is-busy')}
+          const legacy = html`<button key=${card.idx} ref=${refs?.bindCard?.(card.idx)} type="button" class=${cx('spcard', `spcard--${r.kind}`, (card.takenBy || card.soldOut) && 'is-taken', card.takenBy === myId && 'is-mine', can && 'is-pickable', isArmed && 'is-armed', isArmed && armLocked && 'is-arm-locked', busy && 'is-busy')}
               aria-busy=${busy ? 'true' : undefined} aria-pressed=${can ? String(isArmed) : undefined} disabled=${!can} onClick=${() => can && onTap(card.idx)}
               aria-label=${isArmed ? t('{name}，已选中，再次点击确认', { name: r.name }) : takerName ? t('{name}，{takerName}已选择', { name: r.name, takerName }) : r.name} title=${`${r.name}\n${richTextPlain(r.desc)}`}>
             <span class="spcard__glow" aria-hidden="true"></span>
@@ -287,7 +507,7 @@ export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = nu
             ${card.soldOut && !taker ? html`<span class="spcard__busy" role="status">${t('库存不足')}</span>` : null}
             ${r.tier ? html`<${TierChip} tier=${r.tier} size="md" class="spcard__tier" />` : null}
             ${taker ? html`<span class="spcard__taker" title=${t('{name} 已选择', { name: taker.name })}><${PlayerAvatar} player=${taker} size="sm" /></span>` : null}
-            ${isArmed ? html`<span class="spcard__confirm" role="status"><span class="spcard__cbox"><${Icon} name="check" /></span><b>${t('确认选择')}</b><small>${t('再次点击')}</small></span>` : null}
+            ${isArmed ? html`<span class="spcard__confirm" role="status"><span class="spcard__cbox"><${Icon} name="check" /></span><b>${t('确认选择')}</b></span>` : null}
             ${busy ? html`<span class="spcard__busy" role="status">${t('选择中')}</span>` : null}
           </button>`;
           // 原生外壳（NativeChoiceCard）**本轮不接**：本地缺少线上 0.4.3 的整套主题链
@@ -299,5 +519,36 @@ export function ChoiceView({ pub, sp, myId, solo, personal = false, busyIdx = nu
         })}
       </div>
     </div>
+    ${onToggleCollapse ? html`<button
+      type="button"
+      ref=${refs?.closeBtnRef}
+      class=${cx('spov__collapse', collapsed && 'is-collapsed')}
+      data-testid="sp-collapse"
+      aria-expanded=${!collapsed}
+      aria-label=${collapsed ? t('展开决策面板') : t('收起查看战局')}
+      title=${collapsed ? t('展开决策面板') : t('收起查看战局')}
+      onPointerDown=${(e) => e.stopPropagation()}
+      onClick=${(e) => { e.stopPropagation(); onToggleCollapse(!collapsed); }}
+    >
+      <span class="spov__collapse-face spov__collapse-face--close" aria-hidden=${collapsed ? 'true' : undefined}>
+        <img class="spov__collapse-art" src=${collapseSprites?.close || '/assets/ui/effectChoose/btn_close.png'} alt="" />
+        <span class="spov__collapse-label">${t('收起')}</span>
+      </span>
+      <span class="spov__collapse-face spov__collapse-face--show" aria-hidden=${collapsed ? undefined : 'true'}>
+        <img class="spov__collapse-art" src=${collapseSprites?.open || '/assets/ui/effectChoose/btn_open.png'} alt="" />
+        <span class="spov__collapse-label">${t('展开')}</span>
+      </span>
+    </button>` : null}
+    ${(onToggleCollapse || collapsed) ? html`<div
+      ref=${refs?.hiddenBarRef}
+      class=${cx('spov__hidden-bar', collapsed && 'is-visible')}
+      data-testid="sp-hidden-bar"
+      aria-hidden=${collapsed ? undefined : 'true'}
+    >
+      <span class="spov__hidden-title">${sentText(sp.name, rawFam?.name, fam?.name) || fam?.name || t('机变')}</span>
+      <span class="spov__hidden-status">${mine != null ? t('已完成选择') : myTurn ? t('当前轮到你决策') : t('{name}正在决策…', { name: turnName })}</span>
+      ${timed ? html`<${Countdown} deadline=${pub?.deadline} total=${total ?? undefined} size="sm" />` : null}
+      ${onToggleCollapse ? html`<button type="button" class="spov__hidden-btn" onClick=${(e) => { e.stopPropagation(); onToggleCollapse(false); }}>${t('展开选择')}</button>` : null}
+    </div>` : null}
   </div>`;
 }

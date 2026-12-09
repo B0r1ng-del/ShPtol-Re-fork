@@ -37,6 +37,10 @@ const plain = (pred = () => true) => Object.values(DATA.chess)
   .filter((c) => c.visible && !c.isGolden && c.goldenId && (c.garrisonIds || []).every((g) => DATA.garrisons[g].eventType === 'IN_BATTLE') && pred(c))
   .map((c) => c.chessId).sort();
 const owned = (ps) => [...ps.board.values(), ...ps.hand, ...ps.temp].filter((p) => p && p.kind === 'chess');
+/** `plain` reduced to what THIS match's pool holds (the per-match 5 core + 5 add-on ban draw, DESIGN §35.44, removes whole
+ *  alliances: a fixed index into the global list can name a card seed N banned). `minLeft` asks for that many free copies
+ *  (an elite gift takes `gd.goldenCopies`). */
+const plainIn = (m, pred, minLeft = 1) => plain(pred).filter((id) => m.pool.left(id) >= minLeft);
 const ofBase = (m, ps, base) => owned(ps).filter((p) => m.gd.baseIdOf(p.id) === base);
 const gifts = (ps) => ps.effects.filter((e) => e.key === 'effect:builtin_gift');
 /** `ps` drops to 1 LP and every field leaks one enemy (nobody perfect: no 联防), so `ps` is eliminated at the settle. */
@@ -46,7 +50,8 @@ const deploy = (m, ps, id) => give(m, ps, id, 'board', legalTileFor(m, ps, id));
 test('信标 on an elite: the teammate receives that elite with its 3 pool copies, not the normal card (community report #6)', () => {
   const { h, m, equip } = setup({ seed: 31 });
   const p0 = h.ps('p_0'), p1 = h.ps('p_1');
-  const cid = plain((c) => c.tier === 3 && c.bonds.length)[0];
+  const cid = plainIn(m, (c) => c.tier === 3 && c.bonds.length, m.gd.goldenCopies)[0];
+  assert.ok(cid, 'fixture: this seed must offer a plain tier-3 operator with a full elite');
   const gid = DATA.chess[cid].goldenId;
   const t = give(m, p0, gid, 'hand');
   assert.equal(t.poolCopies, m.gd.goldenCopies);
@@ -82,7 +87,8 @@ test('信标 on a normal operator still sends the normal card', () => {
 test('信标: the gift still arrives when its sender is eliminated before the next round start (GitHub #86)', () => {
   const { h, m, equip } = setup({ seed: 33 });
   const p0 = h.ps('p_0'), p1 = h.ps('p_1');
-  const cid = plain((c) => c.tier === 3 && c.bonds.length)[1];
+  const cid = plainIn(m, (c) => c.tier === 3 && c.bonds.length, m.gd.goldenCopies)[1];
+  assert.ok(cid, 'fixture: this seed must offer a second plain tier-3 operator with a full elite');
   const gid = DATA.chess[cid].goldenId;
   assert.deepEqual(equip(giveItem(m, p0, BEACON), give(m, p0, gid, 'hand')), OK);
   knockOut(p0);
@@ -99,7 +105,8 @@ test('信标: the gift still arrives when its sender is eliminated before the ne
 test('信标: a grant that fails (no copy left in the pool) keeps the gift for the next round start', () => {
   const { h, m, equip } = setup({ seed: 37 });
   const p0 = h.ps('p_0'), p1 = h.ps('p_1');
-  const cid = plain((c) => c.tier === 2 && c.bonds.length)[1];
+  const cid = plainIn(m, (c) => c.tier === 2 && c.bonds.length, 2)[1];
+  assert.ok(cid, 'fixture: this seed must offer a second plain tier-2 operator with spare copies');
   assert.deepEqual(equip(giveItem(m, p0, BEACON), give(m, p0, cid, 'hand')), OK);
   // every copy taken by "other players" before the round start
   const held = m.pool.take(cid, 99);
@@ -117,9 +124,10 @@ test('信标: a grant that fails (no copy left in the pool) keeps the gift for t
 test('信标: a receiver eliminated before the round start is replaced by the living teammate with the most bond members [ASSUMED]', () => {
   const { h, m, equip } = setup({ humans: 3, seed: 39 });
   const p0 = h.ps('p_0'), p1 = h.ps('p_1'), p2 = h.ps('p_2');
-  const cid = plain((c) => c.tier === 3 && c.bonds.length === 1)[0];
+  const cid = plainIn(m, (c) => c.tier === 3 && c.bonds.length === 1)[0];
+  assert.ok(cid, 'fixture: this seed must offer a plain tier-3 single-bond operator');
   const bond = DATA.chess[cid].bonds[0];
-  const mates = plain((c) => c.bonds.includes(bond) && c.chessId !== cid);
+  const mates = plainIn(m, (c) => c.bonds.includes(bond) && c.chessId !== cid);
   deploy(m, p1, mates[0]);
   deploy(m, p1, mates[1]); // p1 fields the most members → picked at equip time
   deploy(m, p2, mates[2]);

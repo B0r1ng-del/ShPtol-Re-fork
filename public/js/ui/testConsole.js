@@ -16,6 +16,7 @@ import { net } from '../net.js';
 import { toast } from './toasts.js';
 import { t } from '../../../shared/i18n.js';
 import { actionForKey } from './gameLogic/shortcuts.js';
+import { getLogicalViewport, subscribeViewportScale, toLogicalPoint, toLogicalRect } from './viewportScale.js';
 import { settingsStore } from './settings.js';
 import { formatAuditLine, newestFirst, testRefusalText } from './testAudit.js';
 import { clampDock, dockHome, dockMetricsFromStyle, DOCK_REM, readDockPos, writeDockPos } from './testDock.js';
@@ -113,8 +114,7 @@ export function TestConsole() {
   const dragRef = useRef(null);
   useEffect(() => {
     const place = () => {
-      const vw = window.innerWidth || 0;
-      const vh = window.innerHeight || 0;
+      const { width: vw, height: vh } = getLogicalViewport();
       if (vw <= 720) { setSheet(true); setBox(null); return; }
       let metrics = DOCK_REM;
       try {
@@ -132,8 +132,9 @@ export function TestConsole() {
       setBox({ x: pos.x, y: pos.y, width: home.width, height: home.height });
     };
     place();
+    const offVp = subscribeViewportScale(place);
     window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
+    return () => { offVp(); window.removeEventListener('resize', place); };
   }, []);
   const setOpen = (next) => {
     setOpenState((cur) => {
@@ -247,9 +248,10 @@ export function TestConsole() {
     if (sheet || !boxRef.current || (e.button != null && e.button !== 0)) return;
     const target = e.target;
     if (target && typeof target.closest === 'function' && target.closest('button, a, input, select, textarea')) return;
-    const rect = dock.current?.getBoundingClientRect();
+    const rect = toLogicalRect(dock.current);
     if (!rect) return;
-    dragRef.current = { id: e.pointerId, dx: e.clientX - rect.left, dy: e.clientY - rect.top };
+    const pt = toLogicalPoint(e.clientX, e.clientY);
+    dragRef.current = { id: e.pointerId, dx: pt.x - rect.left, dy: pt.y - rect.top };
     e.currentTarget.setPointerCapture?.(e.pointerId);
     e.preventDefault();
   };
@@ -258,9 +260,11 @@ export function TestConsole() {
     const cur = boxRef.current;
     if (!d || e.pointerId !== d.id || !cur) return;
     const height = dock.current?.offsetHeight || cur.height;
+    const pt = toLogicalPoint(e.clientX, e.clientY);
+    const vp = getLogicalViewport();
     const pos = clampDock(
-      { x: e.clientX - d.dx, y: e.clientY - d.dy },
-      { width: window.innerWidth, height: window.innerHeight },
+      { x: pt.x - d.dx, y: pt.y - d.dy },
+      { width: vp.width, height: vp.height },
       { width: cur.width, height },
     );
     setBox({ ...cur, x: pos.x, y: pos.y });

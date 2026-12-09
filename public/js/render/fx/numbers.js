@@ -393,23 +393,46 @@ export class FxNumbers {
     }
   }
 
-  /** Floating label ('!', '+10') at a screen point, using the damage-number pool. */
+  /** Floating label ('!', '+10') at a screen point, using the label pool. */
   numberAt(x, y, label, tint, life = 0.8) {
     const P = this.P;
-    if (this.labels.length >= 24) { const o = this.labels.shift(); o.t.destroy(); }
-    const t = new P.BitmapText(String(label), { fontName: DMG_STYLE.true.font, fontSize: 26, align: 'center' });
-    t.anchor.set(0.5, 1);
-    t.tint = tint;
-    t.position.set(x, y);
-    this.ctx.layers.text.addChild(t);
-    this.labels.push({ t, y0: y, life: 0, max: life });
+    const free = this.labelFree || (this.labelFree = []);
+    if (this.labels.length >= 24) {
+      const o = this.labels.shift();
+      o.t.visible = false;
+      if (free.length < 24) free.push(o); else o.t.destroy();
+    }
+    const str = String(label);
+    let l = free.pop();
+    if (!l) {
+      const t = new P.BitmapText(str, { fontName: DMG_STYLE.true.font, fontSize: 26, align: 'center' });
+      t.anchor.set(0.5, 1);
+      this.ctx.layers.text.addChild(t);
+      l = { t, y0: y, life: 0, max: life };
+    } else {
+      l.t.text = str;
+      l.t.visible = true;
+      l.t.alpha = 1;
+      l.t.scale.set(1);
+      l.y0 = y;
+      l.life = 0;
+      l.max = life;
+    }
+    l.t.tint = tint;
+    l.t.position.set(x, y);
+    this.labels.push(l);
   }
 
   _updateLabels(dt) {
+    const free = this.labelFree || (this.labelFree = []);
     let w = 0;
     for (const l of this.labels) {
       l.life += dt;
-      if (l.life >= l.max) { l.t.destroy(); continue; }
+      if (l.life >= l.max) {
+        l.t.visible = false;
+        if (free.length < 24) free.push(l); else l.t.destroy();
+        continue;
+      }
       const k = l.life / l.max;
       l.t.position.y = l.y0 - 22 * easeOut(k);
       l.t.alpha = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1;

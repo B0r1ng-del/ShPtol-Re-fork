@@ -60,34 +60,34 @@ describe('WebSocket permessage-deflate', () => {
     assert.match(response, /sec-websocket-extensions: permessage-deflate/i);
     assert.doesNotMatch(response, /server_no_context_takeover/);
     assert.match(response, new RegExp(`server_max_window_bits=${WS_DEFLATE.serverMaxWindowBits}`));
-    assert.equal(WS_DEFLATE.threshold, 1024);
+    assert.equal(WS_DEFLATE.threshold, 384);
 
     const [small, big] = frames;
     assert.equal(small.text, SMALL, 'a small payload arrives intact');
-    assert.equal(small.rsv1, false, 'under 1 KB: no compressed bit, even with the context kept');
-    assert.ok(small.bytes < 1024, `and it is not inflated: ${small.bytes} B`);
+    assert.equal(small.rsv1, false, 'under 384 B: no compressed bit, even with the context kept');
+    assert.ok(small.bytes < 384, `and it is not inflated: ${small.bytes} B`);
     assert.equal(big.text, BIG, 'a large payload arrives intact');
-    assert.equal(big.rsv1, true, 'from 1 KB up: compressed');
+    assert.equal(big.rsv1, true, 'from 384 B up: compressed');
     assert.ok(BIG.length > 10000);
     assert.ok(big.bytes < BIG.length / 4, `compressed on the wire: ${big.bytes} B for ${BIG.length} of payload`);
   });
 
-  test('the 1 KB threshold is decided on UTF-8 bytes: 1,023 stays plain, 1,024 is compressed', async () => {
+  test('the 384 B threshold is decided on UTF-8 bytes: 383 stays plain, 384 is compressed', async () => {
     const exact = (n) => {
       const head = '{"t":"pad","s":"';
       const tail = '"}';
       return head + 'x'.repeat(n - Buffer.byteLength(head) - Buffer.byteLength(tail)) + tail;
     };
-    const under = exact(1023);
-    const at = exact(1024);
-    assert.equal(Buffer.byteLength(under, 'utf8'), 1023);
-    assert.equal(Buffer.byteLength(at, 'utf8'), 1024);
+    const under = exact(383);
+    const at = exact(384);
+    assert.equal(Buffer.byteLength(under, 'utf8'), 383);
+    assert.equal(Buffer.byteLength(at, 'utf8'), 384);
     const { frames } = await exchange(srv, [under, at]);
     assert.equal(frames[0].text, under);
-    assert.equal(frames[0].rsv1, false, '1,023 B: below the threshold, no compressed bit');
-    assert.equal(frames[0].bytes, 1023 + 4, 'and sent as-is (2 + 2 bytes of header)');
+    assert.equal(frames[0].rsv1, false, '383 B: below the threshold, no compressed bit');
+    assert.equal(frames[0].bytes, 383 + 4, 'and sent as-is (2 + 2 bytes of header)');
     assert.equal(frames[1].text, at);
-    assert.equal(frames[1].rsv1, true, '1,024 B: at the threshold, compressed');
+    assert.equal(frames[1].rsv1, true, '384 B: at the threshold, compressed');
   });
 
   test('the window is kept across frames: the same frame twice costs less the second time', async () => {
@@ -95,9 +95,9 @@ describe('WebSocket permessage-deflate', () => {
     assert.equal(frames[0].text, BIG);
     assert.equal(frames[1].text, BIG);
     // The stated comparison is against the same frame with the window reset (next test): there the repeat costs what
-    // the first copy did, here it is a fraction. 0.75 is far from both sides of that gap.
+    // the first copy did, here it is a fraction. 0.85 is far from the ~1.0 no-context-takeover baseline at level 2.
     const r = repeatRatio(frames);
-    assert.ok(r < 0.75, `the repeated frame reuses the window: ${frames[0].bytes} B then ${frames[1].bytes} B (ratio ${r.toFixed(2)})`);
+    assert.ok(r < 0.85, `the repeated frame reuses the window: ${frames[0].bytes} B then ${frames[1].bytes} B (ratio ${r.toFixed(2)})`);
   });
 
   test('a client that requires server_no_context_takeover gets no saving (the assertion above is not a tautology)', async () => {

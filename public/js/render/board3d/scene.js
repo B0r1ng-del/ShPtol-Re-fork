@@ -36,6 +36,8 @@ import { syncThreeCamera } from '../projection.js';
 import { mergeSceneChunks, sceneMaterialKey, sceneWaterInfo, isSceneWater } from './load.js';
 import { sceneryPlan, sceneryChunks } from './scenery.js';
 
+const ANIM_MATS = Object.freeze(['water', 'mire', 'infection', 'smog']);
+
 /** Lighting rig (tuned against the official screenshots: bright even tops, darker sides, soft shadows). */
 export const LIGHTING = Object.freeze({
   key: { color: 0xfff1df, intensity: 2.6, dir: [-5.2, -3.4, 10] },
@@ -235,6 +237,7 @@ export class BoardScene {
     this.dynamic = new T.Group();
     this.scene.add(this.root, this.dynamic);
     this.stageKey = null;
+    this._compiledKey = null;
     this.stage = null;
     this.scenePacks = new Map();   // stage id → official scene pack (setScenePack)
     this.themes = new Map();       // board theme → { pack, tex, mat } (setThemePack)
@@ -288,6 +291,7 @@ export class BoardScene {
       ch.traverse?.((o) => { if (o.geometry) o.geometry.dispose(); });
     }
     this.meshes = {};
+    this._compiledKey = null;
   }
 
   /** The old atlas box: kept for mounds and missing-art installs (including the procedural-box fallback). */
@@ -400,6 +404,21 @@ export class BoardScene {
     if (!this.official) this._buildBackground(board);
     this._fitShadow(board);
     this.renderer.shadowMap.needsUpdate = true;
+    this.prewarm();
+  }
+
+  /** Pre-compile active stage shaders once per stageKey to avoid first-frame pipeline stalls. */
+  prewarm() {
+    if (this.destroyed || this.lost || !this.stage || !this.stageKey) return false;
+    if (this._compiledKey === this.stageKey) return false;
+    if (typeof this.renderer?.compile !== 'function') return false;
+    this._compiledKey = this.stageKey;
+    try {
+      this.renderer.compile(this.scene, this.camera);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -769,6 +788,8 @@ export class BoardScene {
     R.shadowMap.enabled = on;
     this.key.castShadow = on;
     R.shadowMap.needsUpdate = true;
+    this._compiledKey = null;
+    this.prewarm();
     return true;
   }
 
@@ -805,8 +826,9 @@ export class BoardScene {
     if (this.mat.gateEndAb) this.mat.gateEndAb.uniforms.uAlpha.value = gatePulse(t, GATE_TINT.endAb.alpha);
     let flash = 0;
     for (let i = this.flashes.length - 1; i >= 0; i--) { const f = this.flashes[i]; f.t += dt; if (f.t > 1.2) this.flashes.splice(i, 1); else flash = Math.max(flash, 1 - f.t / 1.2); }
-    for (const m of [this.mat.gateEndAdd, this.mat.gateEndAb]) if (m) m.uniforms.uFlash.value.setRGB(flash, flash * 0.12, flash * 0.1);
-    for (const k of ['water', 'mire', 'infection', 'smog']) this.mat[k].uniforms.uTime.value = t;
+    if (this.mat.gateEndAdd) this.mat.gateEndAdd.uniforms.uFlash.value.setRGB(flash, flash * 0.12, flash * 0.1);
+    if (this.mat.gateEndAb) this.mat.gateEndAb.uniforms.uFlash.value.setRGB(flash, flash * 0.12, flash * 0.1);
+    for (let i = 0; i < ANIM_MATS.length; i++) this.mat[ANIM_MATS[i]].uniforms.uTime.value = t;
     if (this.official) for (const m of this.sceneWater || []) m.uniforms.uTime.value = t;
     this.renderer.render(this.scene, this.camera);
     this.frames++;

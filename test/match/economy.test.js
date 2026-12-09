@@ -1,17 +1,9 @@
 // Income, upgrade price math, shop slots, buy/sell, refresh, freeze, ready gating (research 00-INDEX §3, 01 A1).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ERR, PHASE } from '../../shared/constants.js';
+import { ERR, GEO, PHASE } from '../../shared/constants.js';
 import { GameData } from '../../server/match/gamedata.js';
-import { DATA, makeMatch, give, giveItem, checkInvariants, chessOfTier } from './harness.js';
-
-/** Fill every free hand slot with distinct plain equipment (nothing merges), so a piece put into temp stays there. */
-function fillHand(ps) {
-  const plain = Object.values(DATA.items).filter((i) => i.itemType === 'EQUIP' && !i.isGolden && i.kind === 'passive').map((i) => i.itemId ?? i.id);
-  let k = 0;
-  for (let i = 0; i < ps.hand.length; i++) if (ps.hand[i] == null) ps.hand[i] = ps.newPiece('item', plain[k++]);
-  ps.recompute();
-}
+import { DATA, makeMatch, give, giveItem, fillChessHand, checkInvariants, chessOfTier } from './harness.js';
 
 test('income = min(3 + r, 12) in every mode; funds are lost at prep end (band_cannot keeps them)', () => {
   for (const modeId of ['mode_single_funny', 'mode_multi_normal', 'mode_multi_abyss']) {
@@ -109,12 +101,16 @@ test('shop slots per level (+ the item slot), buy prices by tier, SOLD_OUT, NO_F
   assert.deepEqual(m.handle('p_0', { t: 'g.buy', slot: 1 }), { ok: true });
   assert.equal(m.pool.entries.get(s1.id).left, -1);
   m.pool.give(s1.id, taken);
-  // full hand blocks buys
+  // full hand blocks chess buys; full top-5 temp[0..4] blocks item buys
   const fillers = chessOfTier(3).filter((x) => m.pool.has(x) && x !== s1.id);
   for (let i = 0; ps.hand.some((x) => x == null); i++) give(m, ps, fillers[i]);
   ps.shop.slots[1] = { ...s1, sold: false };
   assert.deepEqual(m.handle('p_0', { t: 'g.buy', slot: 1 }), { error: ERR.HAND_FULL });
   const itemSlot = ps.shop.slots.findIndex((s) => s && s.kind === 'item');
+  const itemFill = Object.values(DATA.items)
+    .filter((i) => i.itemType === 'EQUIP' && !i.isGolden && i.kind === 'passive' && !i.packId && (i.itemId ?? i.id) !== ps.shop.slots[itemSlot]?.id)
+    .map((i) => i.itemId ?? i.id);
+  for (let i = 0; i < GEO.TEMP_SIZE; i++) giveItem(m, ps, itemFill[i], 'temp', i);
   assert.deepEqual(m.handle('p_0', { t: 'g.buy', slot: itemSlot }), { error: ERR.HAND_FULL });
   checkInvariants(m);
   m.dispose();
@@ -178,7 +174,7 @@ test('refresh: 1 fund, free refreshes first, rerolls every slot; freeze: one tog
   m.dispose();
 });
 
-test('selling: +1 (normal and elite, board or hand), items return to the hand, items and tokens are not sellable', () => {
+test('selling: +1 (normal and elite, board or hand), items return to temp[0..4], items and tokens are not sellable', () => {
   const h = makeMatch({ mode: 'solo', seed: 9 }).start();
   h.toPrep(1);
   const m = h.m;
@@ -192,19 +188,20 @@ test('selling: +1 (normal and elite, board or hand), items return to the hand, i
   assert.deepEqual(m.handle('p_0', { t: 'g.sell', uid: it.uid }).error, ERR.BAD_TARGET);
   assert.deepEqual(m.handle('p_0', { t: 'g.sell', uid: a.uid }), { ok: true });
   assert.equal(ps.funds, 1);
-  assert.ok(ps.hand.some((p) => p && p.uid === it.uid), 'equipment returned to the hand');
+  assert.ok(ps.temp.slice(0, GEO.TEMP_SIZE).some((p) => p && p.uid === it.uid), 'equipment returned to top-5 temp[0..4]');
   assert.equal(m.pool.left(id), m.pool.cap(id));
   assert.deepEqual(m.handle('p_0', { t: 'g.destroy', uid: it.uid }), { ok: true });
-  assert.ok(!ps.hand.some((p) => p && p.uid === it.uid));
+  assert.ok(!ps.temp.some((p) => p && p.uid === it.uid));
   assert.equal(ps.funds, 1, 'destroying pays nothing');
   assert.deepEqual(m.handle('p_0', { t: 'g.sell', uid: 424242 }).error, ERR.BAD_TARGET);
-  // Returned equipment queues even when the visible bench cannot fit both items.
+  // Returned equipment queues even when the visible 5-slot equipment row cannot fit both items.
   const b = give(m, ps, chessOfTier(4).find((x) => m.pool.has(x)), 'board', [10, 3]);
   b.items.push(ps.newPiece('item', 'chess_item_1_01_e_a'), ps.newPiece('item', 'chess_item_3_03_e_a'));
-  const fill = chessOfTier(1).filter((x) => m.pool.has(x));
-  for (let i = 0; ps.hand.some((p) => p == null); i++) give(m, ps, fill[i]);
-  const fill2 = chessOfTier(2).filter((x) => m.pool.has(x));
-  for (let i = 0; i < 4; i++) give(m, ps, fill2[i], 'temp');
+  fillChessHand(m, ps, { skip: [b.id] });
+  const itemFill = Object.values(DATA.items)
+    .filter((i) => i.itemType === 'EQUIP' && !i.isGolden && i.kind === 'passive' && !i.packId && !['chess_item_1_01_e_a', 'chess_item_3_03_e_a'].includes(i.itemId ?? i.id))
+    .map((i) => i.itemId ?? i.id);
+  for (let i = 0; i < 4; i++) giveItem(m, ps, itemFill[i], 'temp', i);
   const returned = [...b.items];
   assert.deepEqual(m.handle('p_0', { t: 'g.sell', uid: b.uid }), { ok: true });
   assert.equal(ps.temp.filter(Boolean).length, 6, 'both items retained beyond the five visible slots');
@@ -218,14 +215,15 @@ test('ready gating: temp must be empty (a freed hand slot pulls the temp piece i
   h.toPrep(1);
   const m = h.m;
   const a = h.ps('p_0');
-  fillHand(a);
-  const t = give(m, a, chessOfTier(1).find((x) => m.pool.has(x)), 'temp');
+  const id = chessOfTier(1).find((x) => m.pool.has(x));
+  fillChessHand(m, a, { skip: [id] });
+  const t = give(m, a, id, 'temp');
   assert.ok(a.temp.includes(t), 'a full hand: it waits in temp');
   assert.equal(a.privateView().canReady, false);
   assert.deepEqual(m.handle('p_0', { t: 'g.ready', ready: true }), { error: ERR.TEMP_NOT_EMPTY });
-  // destroying a hand item frees its slot: the temp piece moves in by itself (PRTS 卫戍协议/帮助 §手牌区, GitHub #82)
+  // selling a hand operator frees its slot: the temp piece moves in by itself (PRTS 卫戍协议/帮助 §手牌区, GitHub #82)
   const freed = a.hand[3];
-  assert.deepEqual(m.handle('p_0', { t: 'g.destroy', uid: freed.uid }), { ok: true });
+  assert.deepEqual(m.handle('p_0', { t: 'g.sell', uid: freed.uid }), { ok: true });
   assert.equal(a.hand[3], t);
   assert.ok(a.tempEmpty);
   assert.equal(a.privateView().canReady, true);
@@ -261,7 +259,7 @@ test('prep deadline (co-op): unready players are auto-readied and their temp is 
   const left = m.pool.left(id);
   const art = giveItem(m, a, 'chess_item_6_03_m');
   assert.deepEqual(a.useArt(art.uid, 10, 5), { ok: true });
-  fillHand(a);
+  fillChessHand(m, a, { skip: [id] });
   give(m, a, id, 'temp');
   assert.ok(!a.tempEmpty, 'a full hand: it waits in temp');
   const endPrep = m.endPrep.bind(m);

@@ -50,7 +50,139 @@
 // skill with its own idle clip (those attacks go straight back to that idle). The skill's end clip closes the skill,
 // not each attack while it runs.
 
+import { onSpineEvict } from '../assets.js';
+
 const clampN = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+/** Per-skeleton cap for pooled PIXI.spine.Spine instances (reduces Skeleton/SlotContainer/Mesh allocations). */
+export const SPINE_POOL_PER_DATA = 8;
+/** Global cap across all skeletons for pooled PIXI.spine.Spine instances. */
+export const SPINE_POOL_MAX = 48;
+
+const spinePool = new Map(); // spineData → Array<{ sp, ctor }>
+let spinePoolCount = 0;
+
+function _destroyRawSpine(sp) {
+  if (!sp) return;
+  sp._clipOwner = null;
+  try {
+    if (!sp.destroyed && typeof sp.destroy === 'function') sp.destroy({ children: true, texture: false, baseTexture: false });
+  } catch { /* ignore */ }
+}
+
+function _resetSpineInstance(sp) {
+  if (sp.parent && typeof sp.parent.removeChild === 'function') sp.parent.removeChild(sp);
+  try { sp.state?.clearListeners?.(); } catch { /* ignore */ }
+  try { sp.state?.clearTracks?.(); } catch { /* ignore */ }
+  if (Array.isArray(sp.state?.tracks)) sp.state.tracks.length = 0;
+  if (sp.state) sp.state.timeScale = 1;
+  const sk = sp.skeleton;
+  if (sk) {
+    try {
+      if (typeof sk.setToSetupPose === 'function') sk.setToSetupPose();
+      else { sk.setBonesToSetupPose?.(); sk.setSlotsToSetupPose?.(); }
+    } catch { /* ignore */ }
+    if ('x' in sk) sk.x = 0;
+    if ('y' in sk) sk.y = 0;
+    if ('scaleX' in sk) sk.scaleX = 1;
+    if ('scaleY' in sk) sk.scaleY = 1;
+    if (sk.color) { sk.color.r = 1; sk.color.g = 1; sk.color.b = 1; sk.color.a = 1; }
+  }
+  sp.autoUpdate = false;
+  sp.visible = true;
+  sp.renderable = true;
+  sp.alpha = 1;
+  sp.tint = 0xffffff;
+  sp.rotation = 0;
+  sp.zIndex = 0;
+  sp.filters = null;
+  sp.mask = null;
+  if (typeof sp.position?.set === 'function') sp.position.set(0, 0);
+  if (typeof sp.scale?.set === 'function') sp.scale.set(1, 1);
+  if (typeof sp.pivot?.set === 'function') sp.pivot.set(0, 0);
+  if (typeof sp.skew?.set === 'function') sp.skew.set(0, 0);
+  sp._clipOwner = null;
+}
+
+function _acquireSpineInstance(spineData, P) {
+  const ctor = P?.spine?.Spine;
+  const list = spineData && typeof spineData === 'object' ? spinePool.get(spineData) : null;
+  if (list) {
+    while (list.length) {
+      const rec = list.pop();
+      spinePoolCount = Math.max(0, spinePoolCount - 1);
+      if (rec?.sp && !rec.sp.destroyed && rec.ctor === ctor) {
+        if (!list.length) spinePool.delete(spineData);
+        return rec.sp;
+      }
+      _destroyRawSpine(rec?.sp);
+    }
+    spinePool.delete(spineData);
+  }
+  return new ctor(spineData);
+}
+
+function _releaseSpineInstance(spineData, sp, ctor) {
+  if (!spineData || typeof spineData !== 'object' || !sp || sp.destroyed || !ctor || !sp.skeleton || !sp.state) {
+    _destroyRawSpine(sp);
+    return false;
+  }
+  _resetSpineInstance(sp);
+  let list = spinePool.get(spineData);
+  if (list && list.length >= SPINE_POOL_PER_DATA) {
+    _destroyRawSpine(sp);
+    return false;
+  }
+  while (spinePoolCount >= SPINE_POOL_MAX) {
+    const first = spinePool.entries().next();
+    if (first.done) break;
+    const [oldestKey, oldestList] = first.value;
+    const dropped = oldestList.shift();
+    if (!oldestList.length) spinePool.delete(oldestKey);
+    if (dropped) {
+      spinePoolCount = Math.max(0, spinePoolCount - 1);
+      _destroyRawSpine(dropped.sp);
+    }
+  }
+  if (!list) list = [];
+  else spinePool.delete(spineData);
+  spinePool.set(spineData, list);
+  list.push({ sp, ctor });
+  spinePoolCount++;
+  return true;
+}
+
+/** Destroy all pooled PIXI.spine.Spine instances belonging to an evicted skeleton data. */
+export function purgeSpinePool(spineData) {
+  if (!spineData || typeof spineData !== 'object') return 0;
+  const list = spinePool.get(spineData);
+  if (!list) return 0;
+  spinePool.delete(spineData);
+  spinePoolCount = Math.max(0, spinePoolCount - list.length);
+  for (const rec of list) _destroyRawSpine(rec?.sp);
+  return list.length;
+}
+
+/** Destroy every pooled PIXI.spine.Spine instance (called on battle/stage renderer teardown). */
+export function clearSpinePool() {
+  let dropped = 0;
+  for (const list of spinePool.values()) {
+    for (const rec of list) {
+      _destroyRawSpine(rec?.sp);
+      dropped++;
+    }
+  }
+  spinePool.clear();
+  spinePoolCount = 0;
+  return dropped;
+}
+
+/** Current pooled PIXI.spine.Spine count and skeleton key count (tests / diagnostics). */
+export function spinePoolStats() {
+  return { total: spinePoolCount, keys: spinePool.size };
+}
+
+onSpineEvict((data) => purgeSpinePool(data));
 
 /** Longest wind-up compression (× the rhythm speed) when the look-ahead is shorter than the natural wind-up. */
 export const MAX_WIND_SPEEDUP = 2.5;
@@ -420,7 +552,9 @@ export class SpineActor {
     this.entry = entry;
     this.roles = entry.anims || {};
     this.durations = entry.animations || {};
-    this.spine = new P.spine.Spine(spineData);
+    this._spineData = spineData;
+    this._pooledCtor = P?.spine?.Spine || null;
+    this.spine = _acquireSpineInstance(spineData, P);
     this.spine.autoUpdate = false;
     this.names = new Set((spineData.animations || []).map((a) => a.name));
     /**
@@ -433,8 +567,20 @@ export class SpineActor {
     this._clipHidden = new Set(); // slot indexes the eyelid fallback hid in its last pass (_eyeMaskFallback)
     if (this.clipped) {
       const sp = this.spine;
-      const orig = typeof sp.createGraphics === 'function' ? sp.createGraphics.bind(sp) : null;
-      if (orig) sp.createGraphics = (slot, att) => { const g = orig(slot, att); if (!this.clipOn && slot.clippingContainer) { slot.clippingContainer.mask = null; g.renderable = false; } return g; };
+      sp._clipOwner = this;
+      if (!sp._clipWrapped && typeof sp.createGraphics === 'function') {
+        const orig = sp.createGraphics.bind(sp);
+        sp._clipWrapped = true;
+        sp.createGraphics = (slot, att) => {
+          const g = orig(slot, att);
+          const owner = sp._clipOwner;
+          if (owner && !owner.clipOn && slot.clippingContainer) {
+            slot.clippingContainer.mask = null;
+            g.renderable = false;
+          }
+          return g;
+        };
+      }
     }
     try { this.spine.stateData.defaultMix = 0.12; } catch { /* ignore */ }
     this.base = 'idle';
@@ -1196,7 +1342,19 @@ export class SpineActor {
 
   destroy() {
     if (this._bounds) { useBounds(this._bounds, -1); this._bounds = null; }   // the last user gone: its queue entry goes
-    try { this.spine.destroy({ children: true, texture: false, baseTexture: false }); } catch { /* ignore */ }
+    const sp = this.spine;
+    if (sp) {
+      if (this.clipped && !this.clipOn) {
+        try { this.setClipping(true); } catch { /* ignore */ }
+      } else if (this._clipHidden?.size) {
+        try { this._showClipHidden(); } catch { /* ignore */ }
+      }
+      sp._clipOwner = null;
+      if (this._pooledCtor && this._spineData) _releaseSpineInstance(this._spineData, sp, this._pooledCtor);
+      else _destroyRawSpine(sp);
+    }
     this.spine = null;
+    this._spineData = null;
+    this._pooledCtor = null;
   }
 }

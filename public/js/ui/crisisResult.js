@@ -9,6 +9,7 @@ import { chessAvatarUrl, chessPortraitUrl } from './assetUrls.js';
 import { CARD_PREF, cardOperators } from './seatArt.js';
 import { t } from '../../../shared/i18n.js';
 import { seedCode } from '../../../shared/crisisSeed.js';
+import { getLogicalViewport, subscribeViewportScale } from './viewportScale.js';
 
 const CC_UI = '/assets/local/sp-crisis-20261021-a94f75cbeb5d/ui/';
 const T_LAND = 730;    // the count lands as the red block hits
@@ -22,10 +23,14 @@ const cx = (...p) => p.filter(Boolean).join(' ');
 export function useStageScale() {
   const [s, setS] = useState(1);
   useEffect(() => {
-    const fit = () => setS(Math.min(window.innerWidth / 1280, window.innerHeight / 720));
+    const fit = () => {
+      const { width, height } = getLogicalViewport();
+      setS(Math.min(width / 1280, height / 720));
+    };
     fit();
+    const offVp = subscribeViewportScale(fit);
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    return () => { offVp(); window.removeEventListener('resize', fit); };
   }, []);
   return s;
 }

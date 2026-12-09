@@ -139,8 +139,10 @@ test('★ 卡片视图滚动偏移按容器量（不许用 offsetLeft）', () =>
   assert.ok(i > 0, 'DeckView 在');
   const end = src.indexOf('function DiyDeckCard(', i);
   const body = src.slice(i, end > 0 ? end : i + 6000);
-  assert.match(body, /sec\.getBoundingClientRect\(\)\.left - el\.getBoundingClientRect\(\)\.left \+ el\.scrollLeft/,
+  assert.match(body, /const secR = toLogicalRect\(sec\), elR = toLogicalRect\(el\);/);
+  assert.match(body, /const left = secR\.left - elR\.left \+ el\.scrollLeft;/,
     '按滚动容器量偏移');
+  assert.doesNotMatch(body, /\.offsetLeft\b/, '不许用 .offsetLeft');
   assert.match(body, /el\.scrollTo\(\{ left: Math\.max\(0, left - 12\)/, '真的滚动容器');
   // the scroll targets the tier section by data-tier, not by DOM order
   assert.match(body, /querySelector\(`\.lo-tgroup\[data-tier="\$\{jumpTo\.tier\}"\]`\)/, '按阶位找 section');

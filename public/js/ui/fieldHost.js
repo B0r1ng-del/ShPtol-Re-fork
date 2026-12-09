@@ -14,6 +14,7 @@ import { data } from '../data.js';
 import { audio } from '../audio.js';
 import { store } from '../store.js';
 import { settingsStore } from './settings.js';
+import { toLogicalRect } from './viewportScale.js';
 
 const LOAD_TIMEOUT_MS = 12000;
 // [ASSUMED] Two automatic retries; keep the existing two event retries available for a later network/tab recovery.
@@ -98,13 +99,13 @@ export function hudBands(kind, size, opts) {
   try {
     rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 100;
     // 异形屏适配 (ui/screenFit.js): the board's host may not start at the viewport's top — the HUD rects are measured from it
-    const oy = document.querySelector('.gm__field')?.getBoundingClientRect()?.top || 0;
+    const oy = toLogicalRect(document.querySelector('.gm__field'))?.top || 0;
     // the HUD layer starts below the top safe-area inset and ends above the bottom one (css/devices.css .gm__hud)
-    const hud = document.querySelector('.gm__hud')?.getBoundingClientRect();
+    const hud = toLogicalRect(document.querySelector('.gm__hud'));
     safeTop = Math.max(0, (hud?.top || 0) - oy);
     // #678 adds 44 px arrows; a native scrollbar can make the strip taller still.
     // Keep the same minimum band before mount and while collapsed, so toggling cannot shrink it.
-    const bonds = document.querySelector('.gm__bonds')?.getBoundingClientRect();
+    const bonds = toLogicalRect(document.querySelector('.gm__bonds'));
     if (bonds?.height > 0) bondsBottom = Math.max(0, bonds.bottom - oy);
     if (folded) {
       if (hud && hud.bottom - oy > 0) safeBottom = Math.max(0, h - (hud.bottom - oy));
@@ -139,7 +140,7 @@ function cornerBand(h, oy = 0) {
   const tap = root?.classList?.contains('sp-coarse') ? parseFloat(getComputedStyle(root).getPropertyValue('--tap-min')) || 0 : 0;
   let top = Infinity;
   for (const b of btns) {
-    const r = b.getBoundingClientRect();
+    const r = toLogicalRect(b);
     if (r && r.height > 0) top = Math.min(top, r.top + r.height / 2 - Math.max(r.height, tap) / 2);
   }
   if (top < Infinity) return Math.max(0, h - (top - oy));
@@ -147,7 +148,7 @@ function cornerBand(h, oy = 0) {
   // scrolled out of view: reserve that surface too, so the collapsed camera never puts the bench under it
   const win = document.querySelector('.chat');
   if (!win) return 0;
-  const wr = win.getBoundingClientRect();
+  const wr = toLogicalRect(win);
   return wr && wr.height > 0 ? Math.max(0, h - (wr.top - oy)) : 0;
 }
 

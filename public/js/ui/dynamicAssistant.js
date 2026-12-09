@@ -1,7 +1,7 @@
 import { packReady } from '../resourcePacks.js';
 import {useEffect,useRef} from '../../vendor/hooks.module.js';
 import {html} from './components.js';
-import { ensurePixi as runtime } from '../render/app/pixi.js';
+import { ensurePixi as runtime, releaseGl } from '../render/app/pixi.js';
 import { createAssistantSpine, loadAssistantSpine } from './assistantSpine.js';
 import { AssistantEffects } from './assistantEffects.js';
 import { loadPref } from '../store.js';
@@ -17,7 +17,8 @@ export function DynamicAssistant({actor,position,onReady,paused=false}){
   let alive=true,app=null,observer=null,effects=null,stopVisibility=null,stopInteract=null;
   const dispose=()=>{
    observer?.disconnect();observer=null;stopVisibility?.();stopVisibility=null;stopInteract?.();stopInteract=null;
-   effects?.destroy();effects=null;app?.destroy(true,{children:true,texture:false,baseTexture:false});app=null;
+   effects?.destroy();effects=null;
+   if(app){try{releaseGl(app.renderer);}catch{/* ignore */}try{app.destroy(true,{children:true,texture:false,baseTexture:false});}catch{/* ignore */}app=null;}
    el._backdrop?.remove?.();
    delete el._app;delete el._spine;delete el._effects;delete el._backdrop;
   };

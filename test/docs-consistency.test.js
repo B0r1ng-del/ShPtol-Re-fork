@@ -36,6 +36,7 @@ import { SOLO_RECONNECT_FALLBACK_SEC } from '../server/lobby.js';
 import { moduleTypeIconUrl } from '../public/js/ui/assetUrls.js';
 import { validateC2S } from '../shared/protocol.js';
 import { ERR, PHASE } from '../shared/constants.js';
+import { TEMP_SIZE } from '../server/match/player/common.js';
 import { PROJECTILE_SPEEDS, BOOMERANG_RETURN_SPEED, ELEMENT, ELEMENT_ORDER, DOWN_STATE, BLOCK_RADIUS, FORCED_EXIT, ASPD_MIN, BOSS_POOL_MIN_HP, AUTO_OP_COOLDOWN, ALLY_COLLIDER_RADIUS } from '../server/sim/constants.js';
 import { SKILL_SUMMON_START_DEPLOY, BOND_LAYER_CAP, BOSS_HIT_LIMIT, layerGainRoom } from '../shared/constants.js';
 import * as SIM_CONST from '../server/sim/constants.js';
@@ -238,10 +239,17 @@ test('temp overflow (user playtest #3 item 3): kept through the round start, res
   assert.ok(plain.length > ps.hand.length);
   h.toPrep(1);
   assert.ok(h.drive(() => m.phase === PHASE.SETTLE && m.round === 1), 'SETTLE of R1');
+  // T1 (DESIGN §35, equipHand ON by default in every version): items live in the 5-slot equipment row (temp[0..4]),
+  // not in hand. A full item hand therefore means a full EQUIPMENT ROW: fill temp[0..4] first, and the next item is the
+  // one that overflows into the hidden queue (temp[TEMP_SIZE..]), which is the only region with a prep deadline.
+  assert.equal(TEMP_SIZE, 5);
   ps.hand.fill(null);
-  plain.slice(0, ps.hand.length).forEach((id, i) => { ps.hand[i] = ps.newPiece('item', id); });
-  const late = ps.newPiece('item', plain[ps.hand.length]);
-  assert.equal(ps.stow(late), 'temp', 'a gain after the battle with a full hand overflows into temp');
+  ps.temp = new Array(TEMP_SIZE).fill(null);
+  plain.slice(0, TEMP_SIZE).forEach((id, i) => { ps.temp[i] = ps.newPiece('item', id); });
+  assert.ok(ps.temp.every((p, i) => i >= TEMP_SIZE || p?.kind === 'item'), 'fixture: the equipment row is full');
+  assert.equal(ps.handSlot('item'), -1, 'fixture: no free equipment row slot left');
+  const late = ps.newPiece('item', plain[TEMP_SIZE]);
+  assert.equal(ps.stow(late), 'temp', 'a gain after the battle with a full equipment row overflows into temp');
   h.toPrep(2);
   assert.ok(ps.temp.includes(late), 'not wiped at the round start');
   assert.equal(ps.tempDue(late), ps.prepsEnded, 'due at the end of this prep — the first one its player can act in');
@@ -278,9 +286,9 @@ test('回环射手 boomerang and 蕾缪安 S3 shells (user playtest #3 items 4�
 test('lost models, live LP, detail card order, static game data (user playtest #3): code and DESIGN §17 agree', () => {
   assert.match(DESIGN, /### 17\.2 Picking and the drag target \(#7\) — superseded by §18\.1/);
   assert.equal(SPINE_EVICT_DELAY_MS, 1000);
-  assert.equal(SPINE_QUIET_DELAY_MS, 3000);
+  assert.equal(SPINE_QUIET_DELAY_MS, 1500);
   assert.match(DESIGN, /`SPINE_EVICT_DELAY_MS` \(1 s\)/);
-  assert.match(DESIGN, /`SPINE_QUIET_DELAY_MS` \(3 s\)/);
+  assert.match(DESIGN, /`SPINE_QUIET_DELAY_MS` \(1\.5 s\)/);
   assert.deepEqual([...RETRY_DELAYS_MS], [600, 2000]);
   assert.match(DESIGN, /after 600 ms and 2 s \(`RETRY_DELAYS_MS`\)/);
   const panel = readFileSync(join(ROOT, 'public/js/ui/detailPanel.js'), 'utf8');

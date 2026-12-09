@@ -20,6 +20,10 @@ export class FxBeams {
 
   _updateBeams(dt) {
     const g = this.beams;
+    if (!this.beamList.length && !this.flames.length) {
+      if (this._beamsDrawn) { g.clear(); this._beamsDrawn = false; }
+      return;
+    }
     g.clear();
     let w = 0;
     const p = this._p, q = this._q;
@@ -46,6 +50,7 @@ export class FxBeams {
       this.beamList[w++] = bm;
     }
     this.beamList.length = w;
+    this._beamsDrawn = w > 0;
   }
 
   // ---- fire jets (炎佑 祛恶之焰) ---------------------------------------------------------------------------------
@@ -168,5 +173,6 @@ export class FxBeams {
       this.flames[w++] = F;
     }
     this.flames.length = w;
+    if (w > 0) this._beamsDrawn = true;
   }
 }

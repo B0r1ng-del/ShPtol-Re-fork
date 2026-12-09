@@ -26,6 +26,7 @@ const BY_NAME = {
   'Torappu/Particles/ZDistort/Additive': 'basic', 'Torappu/Particles/ZDistort/AlphaBlend': 'basic', 'Torappu/Particles/Cutout': 'basic',
   'Torappu/Particles/Common': 'basic',
   'Legacy Shaders/Particles/Alpha Blended Premultiply': 'legacyPremul', 'Legacy Shaders/Particles/Alpha Blended': 'legacyAlpha',
+  'Legacy Shaders/Particles/Additive': 'legacyAlpha',
   'Particles/Standard Unlit': 'stdUnlit',
   'Torappu/Particles/Dissolve/Dissolve AB': 'dissolve', 'Torappu/Particles/Dissolve/Dissolve Add': 'dissolve',
   'Torappu/Particles-L2D/Dissolve/Dissolve AB': 'dissolve', 'Torappu/Particles-L2D/Dissolve/Dissolve Add': 'dissolve',

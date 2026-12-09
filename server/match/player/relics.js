@@ -26,7 +26,8 @@ export class PlayerRelics {
     try {
       while (this.relicChessQueue.length) { // loop-cap: one queue entry per pass (shift() at the end; breaks when no slot frees)
         const id = this.relicChessQueue[0];
-        if (freeSlot(this.hand) < 0 && freeSlot(this.temp) < 0 && !this.completesChessMerge(id)) break;
+        const hasRoom = this.equipHand ? this.handSlot('chess') >= 0 : (freeSlot(this.hand) >= 0 || freeSlot(this.temp) >= 0);
+        if (!hasRoom && !this.completesChessMerge(id)) break;
         this.relicChessQueue.shift();
         if (!this.acquireChess(id, { source: 'relic-revive' })) { this.relicChessQueue.unshift(id); break; }
       }

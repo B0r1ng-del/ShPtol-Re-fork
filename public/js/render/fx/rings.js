@@ -85,16 +85,28 @@ export class FxRings {
     let a = this.auras.get(view.id);
     if (on) {
       if (!a) {
-        // the root is squashed onto the ground; the hex turns inside it (so it turns in the ground plane)
-        const root = new P.Container();
-        const disc = new P.Sprite(this.tex.soft);
-        disc.anchor.set(0.5); disc.blendMode = P.BLEND_MODES.ADD; disc.tint = SKILL_GOLD;
-        const hex = new P.Sprite(this.tex.hex);
-        hex.anchor.set(0.5); hex.blendMode = P.BLEND_MODES.ADD; hex.tint = 0xffc94a;
-        root.addChild(disc, hex);
-        root.alpha = 0;
-        this.ctx.layers.groundFx.addChild(root);
-        a = { sp: root, disc, hex, view, t: 0, mote: 0 };
+        const free = this.auraFree || (this.auraFree = []);
+        a = free.pop();
+        if (a) {
+          a.sp.visible = true;
+          a.sp.alpha = 0;
+          a.hex.rotation = 0;
+          a.hex.alpha = 1;
+          a.disc.alpha = 1;
+          a.t = 0;
+          a.mote = 0;
+        } else {
+          // the root is squashed onto the ground; the hex turns inside it (so it turns in the ground plane)
+          const root = new P.Container();
+          const disc = new P.Sprite(this.tex.soft);
+          disc.anchor.set(0.5); disc.blendMode = P.BLEND_MODES.ADD; disc.tint = SKILL_GOLD;
+          const hex = new P.Sprite(this.tex.hex);
+          hex.anchor.set(0.5); hex.blendMode = P.BLEND_MODES.ADD; hex.tint = 0xffc94a;
+          root.addChild(disc, hex);
+          root.alpha = 0;
+          this.ctx.layers.groundFx.addChild(root);
+          a = { sp: root, disc, hex, view, t: 0, mote: 0, off: false };
+        }
         this.auras.set(view.id, a);
       }
       a.view = view;
@@ -107,13 +119,19 @@ export class FxRings {
     const cam = this.ctx.cam();
     const p = this._p, q = this._q;
     const rich = this.rich;
+    const free = this.auraFree || (this.auraFree = []);
     for (const [id, a] of this.auras) {
       a.t += dt;
       const v = a.view;
       const ending = a.off || !v || v.destroyed || v.alive === false;
       if (ending) {
         a.sp.alpha -= dt * 3;
-        if (a.sp.alpha <= 0) { a.sp.destroy({ children: true }); this.auras.delete(id); continue; }
+        if (a.sp.alpha <= 0) {
+          a.sp.visible = false; a.sp.alpha = 0; a.view = null; a.off = false;
+          if (free.length < 32) free.push(a); else a.sp.destroy({ children: true });
+          this.auras.delete(id);
+          continue;
+        }
       } else a.sp.alpha = Math.min(1, a.sp.alpha + dt * 5);
       if (!v || v.destroyed) continue;
       const z = (v.z || 0) + 0.01;
