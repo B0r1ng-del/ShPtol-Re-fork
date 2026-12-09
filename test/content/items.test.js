@@ -728,8 +728,8 @@ test('lendItemEffects (萨尔贡 × 娜仁图亚): tier ≤ V battle effects len
 // ---------------------------------------------------------------------------------------------------------------
 // prep side
 
-function setup({ mode = 'solo', humans = 1, seed = 41 } = {}) {
-  const h = makeMatch({ mode, humans, seed, registry: REG, fake: true }).start();
+function setup({ mode = 'solo', humans = 1, seed = 41, mods = null } = {}) {
+  const h = makeMatch({ mode, humans, seed, registry: REG, fake: true, ...(mods ? { mods } : {}) }).start();
   h.toPrep(1);
   const m = h.m;
   for (const ps of m.players.values()) {
@@ -776,6 +776,10 @@ const OK = { ok: true };
 const sameBondPool = (m, cid, maxTier) => Object.values(DATA.chess)
   .filter((c) => c.visible && !c.isGolden && c.tier <= maxTier && c.bonds.some((b) => DATA.chess[cid].bonds.includes(b)) && m.pool.has(c.chessId) && m.pool.left(c.chessId) > 0)
   .map((c) => c.chessId);
+// 关闭盟约禁用 for the fixtures below that need the WHOLE pool: the per-match 5+5 draw is seeded, and a seed that draws a
+// bond empties every operator of it out of the pool — then "pick an operator sharing a bond with X" has no candidate and
+// the item rule under test never shows itself. The ban is a different feature (test/match/feedback3-off-bonds.test.js).
+const NO_BOND_BAN = { noBondBan: true };
 /** A plain chess of `tier` whose bonds have ≥ `need` pool candidates of tier ≤ maxTier in this match. */
 const targetWithCandidates = (m, tier, maxTier, need, skip = 0) => plain((c) => c.tier === tier && c.bonds.length)
   .filter((cid) => sameBondPool(m, cid, maxTier).length >= need)[skip];
@@ -869,7 +873,7 @@ test('精打细算玩偶 +1 / +2 funds at every later round start; 见钱眼开�
 test('简易通讯机: 1 / 2 random operators sharing a bond with the target, tier ≤ shop level', () => {
   for (const [id, n] of [[A('2_06'), 1], [B('2_06'), 2]]) {
     for (let k = 0; k < 4; k++) {
-      const { m, ps, equip } = setup({ seed: 17 + k });
+      const { m, ps, equip } = setup({ seed: 17 + k, mods: NO_BOND_BAN });
       ps.shop.level = 2;
       const cid = targetWithCandidates(m, 2, 2, 3, k % 2);
       assert.ok(cid, 'a target with candidates');
@@ -1073,7 +1077,7 @@ test('商业包装方案: every 8 / 7 operators sold ⇒ 1 normal operator shari
 test('突变细胞: after a battle the carrier becomes a random NORMAL tier+1 operator; its equipment, the cell included, returns to the hand', () => {
   // PRTS 下半 记录 备注 "生效时，原干员销毁，获得一名高一阶的随机初始干员（最高六阶）"; the cell is not consumed (player
   // feedback after 0.1.0 — players re-inject it every round; test/match/feedback1-meta.test.js)
-  const { m, ps, equip } = setup({ seed: 3 });
+  const { m, ps, equip } = setup({ seed: 3, mods: NO_BOND_BAN });
   const cid = plain((c) => c.tier === 2)[0];
   const holder = give(m, ps, cid, 'hand');
   assert.deepEqual(equip(giveItem(m, ps, A('5_08')), holder), OK);
@@ -1088,8 +1092,10 @@ test('突变细胞: after a battle the carrier becomes a random NORMAL tier+1 op
   assert.ok(handIds(ps, 'item').includes(A('1_01')), 'other item back in the hand');
   assert.ok(handIds(ps, 'item').includes(A('5_08')), 'the cell back in the hand (not consumed)');
   assert.equal(DATA.items[A('5_08')].upgradeNum, 100);
-  // the golden record (same buff) behaves the same
-  const g = ps.hand.find((x) => x && x.id === A('5_08'));
+  // the golden record (same buff) behaves the same. equipHand is on, so the returned item sits in the 5-slot equipment
+  // row (temp[0..TEMP_SIZE]), not the hand — read both rows, the way handIds() does.
+  const g = [...ps.hand, ...ps.temp].find((x) => x && x.id === A('5_08'));
+  assert.ok(g, 'the returned cell is in the hand or the equipment row');
   g.id = B('5_08');
   assert.deepEqual(equip(g, p), OK);
   m.dispatch(ps, 'onBattleResult', { result: {}, lpLoss: 0, perfect: true });
@@ -1182,7 +1188,7 @@ test('教鞭 (Art): a 战术特训 bounty (PRTS "于3个战术特训的悬赏任
   assert.equal(training.size, 20);
   const seen = new Set();
   for (let s = 0; s < 6; s++) {
-    const { m, ps } = setup({ seed: 60 + s });
+    const { m, ps } = setup({ seed: 60 + s, mods: NO_BOND_BAN });
     for (let k = 0; k < 2; k++) {
       const art = giveItem(m, ps, 'chess_item_6_03_m');
       const deadline = m.deadline;
@@ -1219,8 +1225,10 @@ test('教鞭 (Art): a 战术特训 bounty (PRTS "于3个战术特训的悬赏任
   const f0 = p0.funds;
   assert.deepEqual(m.handle('p_0', { t: 'g.destroy', uid: art.uid }), OK);
   assert.equal(p0.funds, f0 + 1);
-  assert.ok(p1.hand.some((p) => p && p.id === 'chess_item_6_01_m'), 'passed to the next player');
-  const passed = p1.hand.find((p) => p && p.id === 'chess_item_6_01_m');
+  // equipHand: the passed item lands in the receiver's 5-slot equipment row (temp[0..TEMP_SIZE]), not the hand.
+  const held = [...p1.hand, ...p1.temp].filter((p) => p && p.id === 'chess_item_6_01_m');
+  assert.equal(held.length, 1, 'passed to the next player');
+  const passed = held[0];
   assert.deepEqual(m.handle('p_1', { t: 'g.art', itemUid: passed.uid, row: 10, col: 5 }), OK);
   assert.match(p1.bounties[0].card.effectId, /^enemyeffect_b_/);
   assert.equal(p1.personalChoice, null, '神秘顾客 still applies its random bounty immediately');

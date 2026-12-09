@@ -873,7 +873,10 @@ test('遥 完美偶像: a round with no LP loss ⇒ +2 funds at the next round s
 });
 
 test('宴 以物易人: every 2 normal operators sold in a round ⇒ 1 <东> operator (elites do not count as 普通)', () => {
-  const { m, ps } = setup({ band: 'band_utage', mods: { packDong: true } });
+  // 关闭盟约禁用: the per-match 5+5 draw is seeded, and a seed that draws 东 empties the whole <东> pool — then the grant
+  // has no candidate and the rule under test (every 2nd sale) never gets to show itself. The ban is a different feature;
+  // test/match/feedback3-off-bonds.test.js is where it is exercised.
+  const { m, ps } = setup({ band: 'band_utage', mods: { packDong: true, noBondBan: true } });
   ps.shop.level = 3;
   const got = spyGrants(ps);
   const normals = Object.values(DATA.chess)
