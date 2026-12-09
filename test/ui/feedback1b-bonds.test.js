@@ -1,11 +1,16 @@
 // Player report after the public 0.1.0 release (relayed, untested by the user): "奥术盟约不生效".
-// The bond works in battle (test/sim/feedback1b-arcane.test.js). What a player can see instead: 标准模拟 (FUNNY) is one
-// of the modes whose official modeDataDict inactiveBondIdList switches 奥术 off (with 拉特兰 阿戈尔 卡西米尔 灵巧 奇迹 投资人
-// 突袭 独行 绝技), yet 深靛 洛洛 阿罗玛 夕 圣聆初雪 stay in the pool through their other bond (server pool.js) and their cards
-// showed 奥术 like any bond: the detail card's chip read "奥术 0/2 未激活" with three 奥术 operators deployed (the server
-// used to leave an inactive bond out of m.private.bonds) and the bond popup "在场 0/2 未激活". The cards, chips and popup
-// say 本局禁用 for a bond the mode never activates (gameLogic modeOffBonds over config.modes[modeId].inactiveBondIds);
-// since 0.1.3 the view also lists it (`off: true`) so the strip can draw the grey disc — still never in ps.bonds.
+// The bond works in battle (test/sim/feedback1b-arcane.test.js). The report was about the old fixed list: 标准模拟 (FUNNY)
+// used to carry modeDataDict's inactiveBondIdList (拉特兰 阿戈尔 卡西米尔 灵巧 奇迹 投资人 突袭 独行 绝技), so a bond the mode
+// never activated could still have members on the board — the card chip read "奥术 0/2 未激活" while three 奥术 operators
+// stood there, and the popup said the same. The client answers that with gameLogic modeOffBonds over
+// config.modes[modeId].inactiveBondIds: such a bond is marked 本局禁用 on the cards / chips / shop tags / popup, and
+// since 0.1.3 the view lists it (`off: true`) so the strip can draw the grey disc (never in ps.bonds).
+//
+// The data no longer triggers it. 官方 modeDataDict 10443 (the current table) ships an EMPTY inactiveBondIdList for every
+// 普通 mode — "ordinary modes draw these totals randomly; practice keeps fixed exclusions" — so 标准 switches off no bond
+// and 奥术 activates like any other (the maintainer's 2026-11-25 decision, tools/build-data.mjs near inactiveBondIds).
+// These tests therefore split in two: the REAL data must switch nothing off, and the MARKING path is still exercised —
+// over a synthetic mode record, so the grey disc / struck tag / popup note keep their coverage if a mode ever lists one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -29,7 +34,7 @@ const { modeOffBonds } = await import('../../public/js/ui/gameLogic.js');
 const { BondChips } = await import('../../public/js/ui/detailPanel.js');
 const { ChessCard } = await import('../../public/js/ui/shopBar.js');
 const { BondPopup, BondStrip } = await import('../../public/js/ui/bondStrip.js');
-const { data, getMode } = await import('../../public/js/data.js');
+const { data, getMode, getConfig } = await import('../../public/js/data.js');
 const { DATA, makeMatch, give, legalTileFor } = await import('../match/harness.js');
 const { tileKey } = await import('../../server/match/board.js');
 
@@ -46,41 +51,57 @@ const hasClass = (v, c) => typeof v?.props?.class === 'string' && v.props.class.
 const textOf = (v) => [...walk(v)].flatMap((n) => (Array.isArray(n.props?.children) ? n.props.children : [n.props?.children])).filter((x) => typeof x === 'string' || typeof x === 'number').join('');
 const chipOf = (vnode, bondId) => [...walk(vnode)].find((v) => v.props?.['data-bond'] === bondId);
 
-const OFF_FUNNY = ['lateranoShip', 'egirShip', 'kazimierzShip', 'skillfulShip', 'arcaneShip', 'miraShip', 'investShip', 'raidShip', 'soloShip', 'suntShip'];
+// The marking path's fixture: a mode record shaped like config.json's modes[modeId]. Never data — only what the UI
+// must do IF a mode lists bonds (the official 10443 table lists none for 普通 modes).
+const SYNTHETIC_OFF = ['lateranoShip', 'egirShip', 'kazimierzShip', 'skillfulShip', 'arcaneShip', 'miraShip', 'investShip', 'raidShip', 'soloShip', 'suntShip'];
+const syntheticMode = { inactiveBondIds: SYNTHETIC_OFF };
 
-test('modeOffBonds: 标准 (single and multi) switches off the 10 official inactive bonds, 奥术 included; 险境+ none', () => {
-  for (const id of ['mode_single_funny', 'mode_multi_funny']) assert.deepEqual([...modeOffBonds(getMode(id))].sort(), [...OFF_FUNNY].sort(), id);
-  for (const id of ['mode_single_normal', 'mode_multi_hard', 'mode_single_abyss']) assert.equal(modeOffBonds(getMode(id)).size, 0, id);
+test('modeOffBonds: the real data switches no bond off in any mode; a mode that lists bonds still reads through', () => {
+  // 官方 10443 ships an empty inactiveBondIdList for every 普通 mode (maintainer 2026-11-25), so nothing is 本局禁用.
+  for (const id of Object.keys(getConfig().modes)) assert.equal(modeOffBonds(getMode(id)).size, 0, id);
+  // The reader itself still works — that is what the marking tests below drive.
+  assert.deepEqual([...modeOffBonds(syntheticMode)].sort(), [...SYNTHETIC_OFF].sort(), 'a mode that lists bonds');
+  assert.equal(modeOffBonds({ inactiveBondIds: [] }).size, 0, 'a mode that lists none');
   assert.equal(modeOffBonds(null).size, 0);
+  assert.equal(modeOffBonds(syntheticMode, { noBondBan: true }).size, 0, '关闭盟约禁用 empties it');
+  assert.equal(modeOffBonds({ inactiveBondIds: 'nope' }).size, 0, 'a malformed field: nothing');
 });
 
-test('a real 标准 match: 奥术 operators are buyable, three on the board never activate the bond — and the card chips say so', () => {
+test('a real 标准 match: 奥术 operators activate the bond (官方 10443 switches nothing off) and the chips stay normal', () => {
   const h = makeMatch({ mode: 'solo', difficulty: 'FUNNY', humans: 1, seed: 7 }).start();
   h.toPrep(1);
   const m = h.m, ps = h.ps('p_0');
   const members = DATA.bonds.arcaneShip.visibleMembers.filter((id) => m.pool.has(id) && !m.bannedChess.includes(id));
-  assert.deepEqual(members.map((id) => DATA.chess[id].name), ['深靛', '洛洛', '阿罗玛', '夕', '圣聆初雪'], 'members kept in the pool by their other bond');
+  assert.ok(members.length >= 3, 'members kept in the pool by their other bond');
   ps.board.clear();
   const used = new Set();
   for (const id of members.slice(0, 3)) { const t = legalTileFor(m, ps, id, used); used.add(tileKey(t[0], t[1])); give(m, ps, id, 'board', t); }
   ps.recompute();
-  assert.equal(ps.bonds.arcaneShip, undefined, 'official: the mode never activates 奥术 — not in the battle state');
+  // 官方 10443: 标准 lists no inactive bond, so 奥术 counts and activates like any other bond.
+  assert.deepEqual(ps.bonds.arcaneShip, { count: 3, active: true, tier: 2, layers: 0 }, 'the mode activates 奥术');
   const priv = ps.privateView();
   const arc = priv.bonds.find((b) => b.bondId === 'arcaneShip');
-  assert.ok(arc && arc.off === true && arc.active === false && arc.tier === 0 && arc.count === 3, 'the view lists the members as a grey 本局禁用 disc');
-  assert.ok(priv.bonds.slice(priv.bonds.findIndex((b) => b.off)).every((b) => b.off), 'off entries come last');
+  assert.ok(arc && !arc.off, 'no grey 本局禁用 disc');
+  assert.equal(priv.bonds.filter((b) => b.off).length, 0, 'nothing in this match is 本局禁用');
+  // the marking path still works: a mode that DOES list 奥术 greys it out on the same view
+  const synth = modeOffBonds({ inactiveBondIds: ['arcaneShip'] });
+  assert.ok(synth.has('arcaneShip'));
   const off = modeOffBonds(getMode(m.modeId));
-  // without the mode's off set the chip would read the new entry as an ordinary inactive bond (在场 3/3，未激活)
-  const bare = chipOf(BondChips({ bondIds: DATA.chess[members[0]].bonds, bonds: priv.bonds }), 'arcaneShip');
-  assert.match(bare.props.title, /在场 3\/3，未激活/);
-  const chip = chipOf(BondChips({ bondIds: DATA.chess[members[0]].bonds, bonds: priv.bonds, off }), 'arcaneShip');
-  assert.ok(hasClass(chip, 'is-off') && !hasClass(chip, 'is-active'));
-  assert.equal(chip.props.title, '奥术：本局禁用（该盟约不会激活）');
-  assert.match(textOf(chip), /本局禁用/);
-  assert.ok(![...walk(chip)].some((v) => hasClass(v, 'dbond__count')), 'no member count');
-  // the operator's enabled bond (精准) keeps its normal chip
+  assert.equal(off.size, 0, 'the real mode switches nothing off');
+  // the real match's chip is a normal active one — no 本局禁用 title, no grey class
+  const live = chipOf(BondChips({ bondIds: DATA.chess[members[0]].bonds, bonds: priv.bonds, off }), 'arcaneShip');
+  assert.ok(!hasClass(live, 'is-off'), 'not greyed in the real mode');
+  assert.ok(hasClass(live, 'is-active'), 'active, like any bond');
+  assert.doesNotMatch(textOf(live), /本局禁用/);
+  // the operator's enabled bond (精准) keeps its normal chip too
   const preci = chipOf(BondChips({ bondIds: DATA.chess[members[0]].bonds, bonds: priv.bonds, off }), 'preciShip');
   assert.ok(!hasClass(preci, 'is-off'));
+  // …while a mode that DOES list 奥术 still greys the very same chip: that path keeps its coverage
+  const greyed = chipOf(BondChips({ bondIds: DATA.chess[members[0]].bonds, bonds: priv.bonds, off: synth }), 'arcaneShip');
+  assert.ok(hasClass(greyed, 'is-off') && !hasClass(greyed, 'is-active'));
+  assert.equal(greyed.props.title, '奥术：本局禁用（该盟约不会激活）');
+  assert.match(textOf(greyed), /本局禁用/);
+  assert.ok(![...walk(greyed)].some((v) => hasClass(v, 'dbond__count')), 'no member count');
   m.dispose();
 });
 
@@ -88,7 +109,12 @@ test('shop / reward card: a mode-disabled bond tag is struck through with the �
   const id = 'chess_char_1_17_a'; // 深靛: 奥术 / 精准
   const slot = { kind: 'chess', id, price: 1, basePrice: 1 };
   const tags = (offBonds) => [...walk(ChessCard({ slot, idx: 0, priv: { funds: 9, hand: [], board: [], temp: [] }, onBuy() {}, onDetail() {}, offBonds }))].filter((v) => hasClass(v, 'scard__bond'));
-  const on = tags(modeOffBonds(getMode('mode_single_funny')));
+  // the real data lists no inactive bond, so both tags render normally in 标准
+  const real = tags(modeOffBonds(getMode('mode_single_funny')));
+  assert.equal(real.length, 2);
+  assert.ok(real.every((v) => !hasClass(v, 'is-off')), '官方 10443: nothing struck');
+  // a mode that lists 奥术 still strikes that one tag and leaves 精准 alone
+  const on = tags(new Set(['arcaneShip']));
   assert.equal(on.length, 2);
   assert.ok(hasClass(on[0], 'is-off'), '奥术 struck');
   assert.equal(on[0].props.title, '奥术：本局禁用（该盟约不会激活）');

@@ -360,8 +360,9 @@ exists. The fork's per-mode rules land on top of it one change at a time, each o
     on three seams, each of which falls back to the official value when the switch is off:
     - **`noBondBan` 关闭盟约禁用** — `bans()` returns `{ core: 0, addon: 0 }` for every mode, and `modeInactiveBonds` is
       emptied. Both halves are needed: the per-match draw comes from `config.bans` (the difficulty table) or
-      `modes[].bans`, while 标准模拟's ten 本局禁用 盟约 come from the mode's own `inactiveBondIds` list — leaving the
-      second in place would make the switch half a switch. This is 二.1's 「此模式下所有盟约不会被禁用」 generalised
+      `modes[].bans`, while a mode's own fixed 本局禁用 list would come from `modes[].inactiveBondIds` (官方 10443 ships
+      it **empty** for every 普通 mode — maintainer 2026-11-25 — so today that half is a no-op; it stays read through for a
+      mode or a data set that does list bonds) — leaving the second in place would make the switch half a switch. This is 二.1's 「此模式下所有盟约不会被禁用」 generalised
       from a property of 扩展模拟 into a switch that works in **all** modes, which is exactly what the requester asked
       for. The client must not re-derive the config's list behind the server's back, so `modeOffBonds(mode, mods)`
       (`public/js/ui/gameLogic/bonds.js`) and `matchInfoModel` read `m.public.mods` and grey nothing with it on.

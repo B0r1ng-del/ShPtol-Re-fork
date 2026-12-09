@@ -2,8 +2,10 @@
 //   1. 变形同构体 shows its pairings ("转职球" read as doing nothing: its text says "具体对应关系可在模拟中查看本装备天赋栏", and
 //      no screen showed that 天赋栏). gameLogic morphPairings builds the list from the items' `giveBondId` — the rule the
 //      server counts with — grouped by bond in bonds.json order; detailPanel MorphPairings draws it on the item card (shop,
-//      reward, hand) and on a wearer's card (装备), 本局禁用 marked (标准: 5 of the 15 bonds; 六.F adds the Rhine row), the pairing a wearer wears
-//      highlighted; a bond item says what it gives a 变形同构体 wearer (MorphGrantLine).
+//      reward, hand) and on a wearer's card (装备), 本局禁用 marked for a bond the mode lists as inactive (六.F adds the Rhine
+//      row), the pairing a wearer wears highlighted; a bond item says what it gives a 变形同构体 wearer (MorphGrantLine).
+//      官方 10443 (current table) lists NO inactive bond for 普通 modes — maintainer 2026-11-25, tools/build-data.mjs — so the
+//      real data marks nothing; the marking tests drive a synthetic set so that path keeps its coverage.
 //   2. 调和's +1 in the bond popup ("一些不考虑整备区的盟约计算人数时也会把整备区的干员算进去"): the server marks a count that holds
 //      调和's +1 (`harmony` in m.private bonds / m.public players[].bonds — test/match/feedback1-gaps.test.js); the popup
 //      says 在场 n（含调和 +1） and a 调和 row heads the member list naming the 调和 operators on that board — own and a
@@ -58,6 +60,10 @@ const LATERANO_CLIP = 'chess_item_4_08_e_a'; // 拉特兰桥夹 → 拉特兰 (o
 const WEARER = 'chess_char_1_01_a'; // 隐现 (拉特兰 / 迅捷)
 const MLYSS = 'chess_char_6_11_a'; // 缪尔赛思 (调和)
 const YAN = Object.values(chess).filter((c) => c.visible && !c.isGolden && c.bonds.includes('yanShip') && !c.bonds.includes(HARMONY_BOND)).map((c) => c.chessId).sort();
+// The marking path's fixture (never data): the bonds the old fixed list carried, so the grey disc / struck tag / note
+// keep their coverage now that 官方 10443 lists none for 普通 modes.
+const SYNTH_OFF = new Set(['lateranoShip', 'egirShip', 'kazimierzShip', 'arcaneShip', 'raidShip']);
+const SYNTH_OFF_OK = 'mode_single_normal'; // a mode whose real list is empty: the same record shape the reader takes
 
 /** Every vnode of a tree; the panel's own hook-free components are expanded (RichText & co. stay unexpanded). */
 const EXPAND = new Set(['Section', 'ItemRow', 'MorphPairings', 'MorphGrantLine']);
@@ -138,17 +144,17 @@ describe('§21.26 1 — 变形同构体: the pairing list (gameLogic morphPairin
     }
   });
 
-  test('本局禁用: 标准 marks the 5 bonds it switches off (拉特兰 阿戈尔 卡西米尔 奥术 突袭), the other modes none', () => {
-    for (const id of ['mode_single_funny', 'mode_multi_funny']) {
-      const off = modeOffBonds(getMode(id));
-      const rows = morphPairings(ITEMS, BONDS, { off });
-      const marked = rows.filter((r) => r.off).map((r) => r.bondId);
-      assert.deepEqual(marked, rows.map((r) => r.bondId).filter((b) => config.modes[id].inactiveBondIds.includes(b)), id);
-      assert.deepEqual(marked.map((b) => bonds[b].name), ['拉特兰', '阿戈尔', '卡西米尔', '奥术', '突袭']);
-    }
-    for (const id of ['mode_single_normal', 'mode_multi_hard', 'mode_multi_abyss']) {
+  test('本局禁用: no mode marks a pairing (官方 10443 lists none); a mode that lists 5 still marks those 5', () => {
+    // Real data: every mode's inactiveBondIds is empty, so nothing is marked in any mode.
+    for (const id of Object.keys(config.modes)) {
+      assert.deepEqual(config.modes[id].inactiveBondIds, [], id);
       assert.equal(morphPairings(ITEMS, BONDS, { off: modeOffBonds(getMode(id)) }).filter((r) => r.off).length, 0, id);
     }
+    // The marking path itself: the record the reader takes still turns 5 pairings 本局禁用, in bonds.json order.
+    const rows = morphPairings(ITEMS, BONDS, { off: SYNTH_OFF });
+    const marked = rows.filter((r) => r.off).map((r) => r.bondId);
+    assert.deepEqual(marked, rows.map((r) => r.bondId).filter((b) => SYNTH_OFF.has(b)));
+    assert.deepEqual(marked.map((b) => bonds[b].name), ['拉特兰', '阿戈尔', '卡西米尔', '奥术', '突袭']);
   });
 
   test('on a wearer: the pairing it wears is highlighted (bond and item), with a 进阶 变形同构体 too; nothing without a pair', () => {
@@ -158,7 +164,9 @@ describe('§21.26 1 — 变形同构体: the pairing list (gameLogic morphPairin
     assert.deepEqual(vic[0].items.filter((it) => it.worn).map((it) => it.name), ['战栗维式重锤'], 'only the item it carries');
     assert.deepEqual(worn([{ uid: 1, id: HAMMER }, { uid: 2, id: ISO_B }]).map((r) => r.bondId), ['victoriaShip'], 'pieces, golden 变形同构体');
     const lat = worn([ISO, LATERANO_CLIP], modeOffBonds(getMode('mode_multi_funny')));
-    assert.ok(lat.length === 1 && lat[0].bondId === 'lateranoShip' && lat[0].off, 'worn, but 本局禁用 in 标准');
+    assert.ok(lat.length === 1 && lat[0].bondId === 'lateranoShip' && !lat[0].off, 'worn, and nothing is 本局禁用 in 标准');
+    const latOff = worn([ISO, LATERANO_CLIP], SYNTH_OFF);
+    assert.ok(latOff.length === 1 && latOff[0].bondId === 'lateranoShip' && latOff[0].off, 'a mode that lists 拉特兰 greys it');
     assert.deepEqual(worn([ISO]), [], 'the 变形同构体 alone');
     assert.deepEqual(worn([HAMMER]), [], 'the bond item alone');
     assert.deepEqual(worn([ISO, 'chess_item_1_03_e_a']), [], 'a partner with no bond');
@@ -167,7 +175,8 @@ describe('§21.26 1 — 变形同构体: the pairing list (gameLogic morphPairin
 });
 
 describe('§21.26 1 — 变形同构体 on the cards', () => {
-  const funny = modeOffBonds(getMode('mode_multi_funny'));
+  // The marking path's fixture: the real modes list no inactive bond (官方 10443), so the cards are driven with SYNTH_OFF.
+  const funny = SYNTH_OFF;
 
   test('the item card (shop / reward / hand): a 天赋 section with the 14 lines, 本局禁用 struck through, no highlight', () => {
     const v = ItemDetail({ item: items[ISO], piece: null, editable: false, onDestroy() {}, offBonds: funny });
@@ -180,6 +189,10 @@ describe('§21.26 1 — 变形同构体 on the cards', () => {
     assert.ok(rows.length >= 14, 'at least the official 14');
     const off = rows.filter((r) => hasClass(r, 'is-off'));
     assert.deepEqual(off.map((r) => r.props['data-bond']), ['lateranoShip', 'egirShip', 'kazimierzShip', 'arcaneShip', 'raidShip']);
+    // …and the real data marks none of them (官方 10443: no inactive bond in any mode)
+    const realOff = [...walk(ItemDetail({ item: items[ISO], piece: null, editable: false, onDestroy() {}, offBonds: modeOffBonds(getMode('mode_multi_funny')) }))]
+      .filter((x) => hasClass(x, 'dmorph__row') && hasClass(x, 'is-off'));
+    assert.deepEqual(realOff, [], 'the real mode strikes nothing');
     for (const r of off) assert.match(textOf(r), /本局禁用/);
     assert.equal(rows.filter((r) => !hasClass(r, 'is-off') && /本局禁用/.test(textOf(r))).length, 0);
     assert.equal(byClass(v, 'is-worn').length, 0, 'no wearer: nothing highlighted');
@@ -343,18 +356,22 @@ describe('§21.26 4 — the strategy draft marks a strategy built around a bond 
   const modeIds = Object.keys(config.modes);
   const markedIn = (modeId) => Object.values(bands).map((b) => [b.bandId, bandOffBonds(b, modeOffBonds(getMode(modeId)))]).filter(([, ids]) => ids.length);
 
-  test('标准: exactly 潘格尼尼 (拉特兰), 克莱门莎 (阿戈尔) and 玛恩纳 (卡西米尔); 险境 / 绝境 / 终极: none; a band tied to no bond: never', () => {
-    for (const id of ['mode_single_funny', 'mode_multi_funny']) {
-      assert.deepEqual(markedIn(id), [['band_paganini', ['lateranoShip']], ['band_clementia', ['egirShip']], ['band_mlynar', ['kazimierzShip']]], id);
-    }
-    for (const id of ['mode_single_normal', 'mode_multi_normal', 'mode_single_hard', 'mode_multi_hard', 'mode_single_abyss', 'mode_multi_abyss']) assert.deepEqual(markedIn(id), [], id);
+  test('no mode marks a band (官方 10443 lists none); a mode that lists 拉特兰/阿戈尔/卡西米尔 marks those three bands', () => {
+    // Real data: every 普通 mode's list is empty, so no band is 本局禁用 in any mode.
+    for (const id of modeIds) assert.deepEqual(markedIn(id), [], id);
+    // The marking path: the same record shape, listing the three bonds those bands are built around.
+    const synth = new Set(['lateranoShip', 'egirShip', 'kazimierzShip']);
+    const markedSynth = Object.values(bands).map((b) => [b.bandId, bandOffBonds(b, synth)]).filter(([, ids]) => ids.length);
+    assert.deepEqual(markedSynth, [['band_paganini', ['lateranoShip']], ['band_clementia', ['egirShip']], ['band_mlynar', ['kazimierzShip']]]);
     for (const b of Object.values(bands).filter((x) => !x.bondIds.length)) {
       for (const id of modeIds) assert.deepEqual(bandOffBonds(b, modeOffBonds(getMode(id))), [], `${b.name} in ${id}`);
+      assert.deepEqual(bandOffBonds(b, synth), [], `${b.name}: no bond → no mark`);
     }
-    // a tied band whose bond stays on (杜遥夜 炎) is not marked in 标准 either
+    // a tied band whose bond is not listed (杜遥夜 炎) is not marked either
     assert.deepEqual(bandOffBonds(bands.band_duyaoy, modeOffBonds(getMode('mode_multi_funny'))), []);
+    assert.deepEqual(bandOffBonds(bands.band_duyaoy, synth), []);
     assert.deepEqual(bandOffBonds(bands.band_paganini, null), []);
-    assert.deepEqual(bandOffBonds({ bandId: 'old' }, modeOffBonds(getMode('mode_multi_funny'))), [], 'data without bondIds: no mark');
+    assert.deepEqual(bandOffBonds({ bandId: 'old' }, synth), [], 'data without bondIds: no mark');
   });
 
   test('one source with the server: the bot\'s exclusion (GameData.bandBondIds ∩ modeInactiveBonds) is the draft\'s mark, in every mode', async () => {
