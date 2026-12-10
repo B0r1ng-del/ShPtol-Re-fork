@@ -127,7 +127,7 @@ export function BriefingMap({ stage, pool }) {
 }
 
 /** 1:1 Native bond section (核心盟约 / 附加盟约) matching Arknights prefab_auto_chess_stage_info_perm_bond_title & bond_item. */
-function NativeBondSection({ title, iconName, bonds, model, nativeUi }) {
+export function NativeBondSection({ title, iconName, bonds, model, nativeUi }) {
   const m = data.get('assets');
   const titleBgSp = prepareSprite(nativeUi, 'img_group_title');
   const titleIconSp = prepareSprite(nativeUi, iconName);
@@ -165,7 +165,7 @@ function NativeBondSection({ title, iconName, bonds, model, nativeUi }) {
             <div class="prep-si-bond__disc">
               ${discBg ? html`<img class="prep-si-bond__orb" src=${discBg.url} alt="" draggable=${false} />` : null}
               <${Img} src=${bondIconUrl(m, b.bondId)} class="prep-si-bond__glyph" alt=${b.name} />
-              ${(off || bannedN > 0) && banBadgeSp ? html`<img class="prep-si-bond__ban" src=${banBadgeSp.url} alt="" draggable=${false} />` : null}
+              ${off && banBadgeSp ? html`<img class="prep-si-bond__ban" src=${banBadgeSp.url} alt="" draggable=${false} />` : null}
             </div>
             <span class="prep-si-bond__name">${b.name}</span>
           </div>
@@ -176,7 +176,7 @@ function NativeBondSection({ title, iconName, bonds, model, nativeUi }) {
 }
 
 /** 1:1 Native Banned Operators section (本局禁用干员) using img_group_title & grouped rows. */
-function NativeBannedSection({ model, nativeUi }) {
+export function NativeBannedSection({ model, nativeUi }) {
   const { banned } = model;
   const titleBgSp = prepareSprite(nativeUi, 'img_group_title');
   const titleIconSp = prepareSprite(nativeUi, 'img_title_icon_chess');
@@ -221,7 +221,7 @@ function NativeBannedSection({ model, nativeUi }) {
 }
 
 /** 1:1 Native right-side Enemy Leader + Special Enemy Faction rows matching prefab_auto_chess_stage_info_enemy_*. */
-function NativeStageEnemies({ pub, gd, nativeUi }) {
+export function NativeStageEnemies({ pub, gd, nativeUi }) {
   const [bossOpen, setBossOpen] = useState(false);
   const boss = pub?.bossId ? gd.boss(pub.bossId) : null;
   const bossEnemy = boss ? gd.enemy(boss.enemyKey) : null;

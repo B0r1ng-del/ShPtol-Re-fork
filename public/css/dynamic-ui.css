@@ -700,22 +700,50 @@
   cursor: default;
 }
 
-/* ---- 8. 商店可晋升卡牌扫光/金框/粒子（state_fx_triple · loop_triple 2.5s 周期） ---- */
+/* ---- 8. 商店可晋升卡牌扫光/金框/粒子（state_fx_triple · loop_triple 2.5s 周期） ----
+   ★ 第 185 轮：官方 loop_triple 驱动的是 fx_loop/fx_outline 的 _textureProperty1.offset.y（UV 滚动，
+     -0.53 → 1.0，4 关键帧）加上 m_Color.a 淡入后**保持** 0.55 / 0.8 —— 不是位移整块贴图，也不是呼吸。
+   原实现用 translateY 平移一张 256×256 的**纵向均匀**贴图（sweep_02 全部 256 行 alpha 恒为 126），
+   屏幕上等于一块亮度不变的白色蒙版上下飘，这就是「特效很一般」的机制原因。
+
+   现在改成真正的 UV 滚动：换用 img_uifx_sweep_repeat_01（实测首末行/首末列平均绝对差均为 0.0 ⇒ 纵向
+   完美平铺；RGB 亮度按行 min 0 / max 255 / 跨度 255，按列恒为 127 ⇒ 横向光带、纵向有明暗层次），
+   用 background-position-y 走一整屏高度完成一次循环，屏幕上是**有明暗条带的扫光带平稳上流**。
+   --striple-sweep-h 是滚动跨距，取卡高的两倍贴图高（175px 设计高 × 2），保证循环接缝不可见。 */
+/* 方案 4 · 多张同时可晋升时整体降噪（第 185 轮）。
+   卡的 is-merge 只在「差一张就成」时为真（shopBar.mergeHint：copies + 1 >= need），所以卡内没有
+   1/3 → 2/3 的分级空间。真正的观感问题是 6 张卡可能同时可晋升、全都满强度闪，读起来像廉价广告。
+   解法是让**并发的可晋升卡越多，每一张越克制**：.shopbar 上的 is-multi-merge（JS 数一次）统一降速降亮，
+   金框与粒子关掉，只保留缓慢流动的扫光。这样「能合了」这个信息还在，但不再抢占整个屏幕。 */
+.shopbar.is-multi-merge .scard__triple-sweep {
+  animation-duration: 8s;
+  filter: saturate(0.8) brightness(0.55);
+}
+
+.shopbar.is-multi-merge .scard__triple-outline,
+.shopbar.is-multi-merge .scard__triple-sparks {
+  display: none;
+}
+
 .scard__triple-fx {
   overflow: hidden;
   border-radius: 2px;
 }
 
 .scard__triple-sweep {
+  --striple-sweep-tile: 256px;
   position: absolute;
-  inset: 0;
+  inset: calc(var(--striple-sweep-tile) * -1) 0;
   pointer-events: none;
-  background:
-    url('/assets/ui/native-autochess/img_uifx_sweep_02_1469824494316040104.png') center / 100% 100% no-repeat,
-    url('/assets/ui/native-autochess/img_uifx_sweep_03_-7563465477004416764.png') center / 100% 100% no-repeat;
+  background-image: url('/assets/ui/native-autochess/img_uifx_sweep_repeat_01_4360172075006479581.png');
+  background-size: 100% var(--striple-sweep-tile);
+  background-repeat: repeat-y;
+  background-position: 0 0;
   mix-blend-mode: screen;
   opacity: 0;
-  animation: triple-sweep 2.5s linear infinite;
+  /* 用户 2026-12-10：扫光走得太快，放慢。官方 loop_triple 是 2.5s 一轮（UV 走 1.5 个屏高），
+     这里保留官方**曲线形状**（淡入后保持），只把速度降到 5s 一轮 —— 光带以肉眼可跟的速度上流。 */
+  animation: triple-sweep 5s linear infinite;
 }
 
 .scard__triple-outline {
@@ -725,7 +753,7 @@
   background: url('/assets/ui/shopCard/frame_outline.png') center / 100% 100% no-repeat;
   mix-blend-mode: screen;
   opacity: 0;
-  animation: triple-outline 2.5s ease-in-out infinite;
+  animation: triple-outline 5s ease-in-out infinite;
 }
 
 .scard__triple-sparks {
@@ -743,29 +771,31 @@
   background: radial-gradient(circle, #fff3be 0%, #ffc94d 65%, transparent 100%);
   box-shadow: 0 0 6px rgba(255, 206, 86, 0.85);
   opacity: 0;
-  animation: triple-spark 2.5s ease-out infinite;
+  animation: triple-spark 5s ease-out infinite;
 }
 
-.scard__triple-sparks i:nth-child(1) { left: 16%; animation-delay: 0.1s; }
-.scard__triple-sparks i:nth-child(2) { left: 32%; animation-delay: 0.6s; }
-.scard__triple-sparks i:nth-child(3) { left: 48%; animation-delay: 1.05s; }
-.scard__triple-sparks i:nth-child(4) { left: 64%; animation-delay: 0.35s; }
-.scard__triple-sparks i:nth-child(5) { left: 78%; animation-delay: 1.45s; }
-.scard__triple-sparks i:nth-child(6) { left: 88%; animation-delay: 1.85s; }
+/* 延迟按 5s 周期铺开（原来按 2.5s 分布，放慢后后半程会空掉）。 */
+.scard__triple-sparks i:nth-child(1) { left: 16%; animation-delay: 0.2s; }
+.scard__triple-sparks i:nth-child(2) { left: 32%; animation-delay: 1.2s; }
+.scard__triple-sparks i:nth-child(3) { left: 48%; animation-delay: 2.1s; }
+.scard__triple-sparks i:nth-child(4) { left: 64%; animation-delay: 0.7s; }
+.scard__triple-sparks i:nth-child(5) { left: 78%; animation-delay: 2.9s; }
+.scard__triple-sparks i:nth-child(6) { left: 88%; animation-delay: 3.7s; }
 
+/* UV 滚动：位移走 background-position-y，贴图自身纵向可平铺 ⇒ 循环无接缝。
+   opacity 保留官方 loop_triple 的**曲线形状**（淡入后保持 0.55，不是中段衰减的呼吸），
+   只把速度放慢到 5s 一轮；淡入点取 6% ≈ 0.3s（官方 0.333s 的同一手感，按新周期换算）。 */
 @keyframes triple-sweep {
-  0% { opacity: 0; transform: translateY(-42%); }
-  13% { opacity: 0.55; transform: translateY(-20%); }
-  47% { opacity: 0.55; transform: translateY(25%); }
-  80% { opacity: 0.25; transform: translateY(68%); }
-  100% { opacity: 0; transform: translateY(90%); }
+  0% { opacity: 0; background-position-y: 0; }
+  6% { opacity: 0.55; }
+  100% { opacity: 0.55; background-position-y: calc(var(--striple-sweep-tile) * 3); }
 }
 
+/* 官方 m_Color.a：0 → 0.333s 到 0.8，之后保持不变。 */
 @keyframes triple-outline {
-  0% { opacity: 0.2; }
-  14% { opacity: 0.85; }
-  75% { opacity: 0.72; }
-  100% { opacity: 0.2; }
+  0% { opacity: 0; }
+  6% { opacity: 0.8; }
+  100% { opacity: 0.8; }
 }
 
 @keyframes triple-spark {
@@ -812,7 +842,12 @@
   .native-goal-ring-ccw {
     animation: none;
   }
+  /* 减少动效：不滚动、不闪，只留官方「淡入后保持」的那两级静态亮度（sweep 0.55 / outline 0.8）。 */
+  .scard__triple-sweep {
+    opacity: 0.55;
+    background-position-y: 0;
+  }
   .scard__triple-outline {
-    opacity: 0.78;
+    opacity: 0.8;
   }
 }

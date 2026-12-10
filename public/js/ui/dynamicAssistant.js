@@ -64,23 +64,20 @@ export function DynamicAssistant({actor,position,onReady,paused=false}){
     *      取**当前世界包围盒**，跟着角色走。
     *   成本：只写 4 个 style，比 getLocalBounds 便宜一个数量级，可以每帧做。 */
    const placeBackdrop=()=>{const img=el._backdrop;if(!img)return;
-    let gb=null;
-    try { gb=sp.getBounds ? sp.getBounds() : null; } catch(e) { gb=null; }
-    if(!gb||!isFinite(gb.width)||gb.width<=0||gb.height<=0) return;
-    // ★ 2026-11-29（用户报「新约能天使另一个皮肤背景和预览图不一样」）：
-    //   原实现把骨架包围盒的 width/height 直接当成背景板的尺寸 ⇒ **强制拉伸到角色比例**。
-    //   角色包围盒是纵向的（约 1.22 宽高比），而背景素材多为正方形或横向
-    //   （如 char_1041_angel2_iteration_6.webp 是 2048×2048）⇒ 实测被拉成 474×755
-    //   （比例 0.628），横向的露台栏杆被扯成竖条。
-    //   改法：尺寸由**素材自身比例**决定，只借角色包围盒的**高度**与中心点。
-    //   素材尚未解码时 naturalWidth 为 0，此时跳过（下一帧再来），不写错比例。
     const natW=img.naturalWidth, natH=img.naturalHeight;
     if(!natW||!natH) return;
+    const w=el.clientWidth, h=el.clientHeight, p=pose.current;
+    if(!w||!h) return;
+    const scale=h*1.04*p.scale/Math.max(1,bounds.height);
+    const gh=bounds.height*scale;
+    if(!isFinite(gh)||gh<=0) return;
     // pad 1.18：骨架 bounds 只框住角色与散落零件，原版背景板铺得更大一圈。
-    const pad=1.18, bh=gb.height*pad, bw=bh*(natW/natH);
-    const cx=gb.x+gb.width/2, cy=gb.y+gb.height/2;
+    // 使用首帧静态 bounds（与 place() 同源）而非每帧 sp.getBounds()，避免背景板随 idle 摆动抖动。
+    const pad=1.18, bh=gh*pad, bw=bh*(natW/natH);
+    const cx=w*p.x/100, cy=h*p.y/100+gh/2;
     img.style.left=(cx-bw/2)+'px';img.style.top=(cy-bh/2)+'px';
     img.style.width=bw+'px';img.style.height=bh+'px';};
+   if(el._backdrop)el._backdrop.addEventListener('load',placeBackdrop);
    let lastKey = '';
    const place=()=>{const w=el.clientWidth,h=el.clientHeight,p=pose.current;
     // ★ 2026-11-29 回退：上一版把 bounds 四项塞进了 key，于是**每帧都要
@@ -89,10 +86,10 @@ export function DynamicAssistant({actor,position,onReady,paused=false}){
     // 关键：key 只认 pose 与容器尺寸，命中即返回。
     const key=w+'x'+h+':'+p.x+':'+p.y+':'+p.scale;
     if(key===lastKey)return; lastKey=key;
-    const scale=h*1.04*p.scale/Math.max(1,bounds.height);sp.scale.set(scale,-scale);sp.position.set(w*p.x/100-(bounds.x+bounds.width/2)*scale,h*p.y/100+(bounds.y+bounds.height)*scale);};
+    const scale=h*1.04*p.scale/Math.max(1,bounds.height);sp.scale.set(scale,-scale);sp.position.set(w*p.x/100-(bounds.x+bounds.width/2)*scale,h*p.y/100+(bounds.y+bounds.height)*scale);placeBackdrop();};
    observer=new ResizeObserver(()=>{app.renderer.resize(el.clientWidth,el.clientHeight);place();});observer.observe(el);
    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;sp.autoUpdate=false;
-   app.ticker.add(()=>{if(!reduced)sp.update(Math.min(.05,app.ticker.deltaMS/1000));place();placeBackdrop();});place();placeBackdrop();app.ticker.maxFPS=30;
+   app.ticker.add(()=>{if(!reduced)sp.update(Math.min(.05,app.ticker.deltaMS/1000));place();});place();app.ticker.maxFPS=30;
    // ★ 2026-11-17（第 4 轮·立绘卡顿）：stop()/start() 必须幂等。
    //   原来这个函数每次调用都无条件 app.stop() 或 sp.lastTime=0+app.start()。
    //   实测一次「进出干员调配」就让 stops/starts 各涨 5 次（5 次 WebGL ticker 停机重启 +

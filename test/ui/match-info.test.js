@@ -108,10 +108,10 @@ test('MatchBondRow: greyed by state (✕ disc), the banned-member badge, the red
   assert.ok(hasClass(cell('steadShip'), 'is-off') && hasClass(cell('steadShip'), 'is-incomplete'));
   assert.equal(tipOf('steadShip').props.text, briefingBondTip('坚守', 'drawn', m.perBond.get('steadShip')));
   assert.match(tipOf('steadShip').props.text, /部分盟约所含干员阵容不完整/);
-  // 精准: enabled, but 2 of its members are banned — lit disc, red ring (is-partial), badge 2
+  // 精准: enabled, but 2 of its members are banned — lit disc, red ring (is-partial), no corner badge (only full-bond bans show it)
   assert.ok(!hasClass(cell('preciShip'), 'is-off') && hasClass(cell('preciShip'), 'is-partial'));
   assert.deepEqual([disc('preciShip').props.disabled, disc('preciShip').props.active], [false, true]);
-  assert.match(textOf(badge('preciShip')), /^2$/);
+  assert.equal(badge('preciShip'), undefined);
   assert.equal(tipOf('preciShip').props.text, '精准：部分盟约所含干员阵容不完整（2 名干员无法出现）');
   // 助力: untouched — lit, no badge, the plain name
   assert.ok(!hasClass(cell('deputShip'), 'is-off') && !hasClass(cell('deputShip'), 'is-partial'));

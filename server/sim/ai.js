@@ -40,6 +40,8 @@
 import { ATTACK_PAUSE, ALLY_COLLIDER_RADIUS, MOVE_SCALE, PROJECTILE_SPEEDS, PROJECTILE_SPEED, BOOMERANG_RETURN_SPEED, COLS, CHAIN_RADIUS } from './constants.js';
 import { sortEnemyTargets, sortAllyTargets, canTargetEnemy, canTargetAlly, tileKeyOf, birthLocalTargets } from './targeting.js';
 import { straightClear } from './grid.js';
+import { frontOf } from './dir.js';
+import { bodyInRangeTile } from './body.js';
 import { moveFeared, endFear } from './fear.js';
 import { hypot, powi } from './detmath.js';
 import { PLUGIN_TIMES_MAX } from '../../shared/plugins/limits.js';
@@ -312,11 +314,16 @@ export function performAttack(b, u, prof, targets, opts = null) {
   }
   const ranged = !prof._fortressMelee && prof.attack === 'ranged' && prof.projectile && prof.projectile !== 'none' && prof.projectile !== 'beam';
   const vis = prof._fortressMelee ? 'none' : (prof.projectile || 'none');
+  // 近身这一击 vs 隔位一击 (the client's two clips: 领主 lives by this — 拉普兰德 Attack up close, Combat at range).
+  // The same geometry as SUB.lord's own dmgMul (professions.js:587): the target's body overlaps the attacker's own
+  // tile or the tile in front of it. Observation only — it never feeds back into the damage or the target choice.
+  const [frontR, frontC] = frontOf(u.tileR, u.tileC, u.dir);
+  const meleeAt = (t) => (bodyInRangeTile(t, u.tileR, u.tileC) || bodyInRangeTile(t, frontR, frontC) ? 1 : 0);
   // 秘术师: the stored energies leave with this attack, at its main target (professions.js installMystic)
   const energy = !isHeal && prof.releaseEnergy ? prof.releaseEnergy(b, u) : 0;
   for (let i = 0; i < targets.length; i++) {
     const t = targets[i];
-    b._ev(['atk', u.id, t.id, vis]);
+    b._ev(['atk', u.id, t.id, vis, meleeAt(t)]);
     if (isHeal) { doHeal(b, u, prof, t); continue; }
     // Target acquisition mutates the fortress profile. Keep this shot's mode while its shell is in flight.
     const info = { isSkill, index: i, attackId, fortressMelee: !!prof._fortressMelee, energy: i === 0 ? energy : 0 };

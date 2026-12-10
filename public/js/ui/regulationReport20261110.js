@@ -52,7 +52,7 @@ export function regulationStrategyReportCatalog(bands) {
 export function RegulationEquipmentTiles20261110({items, selected, onSelect, m}) {
   const tiers = [...new Set(items.map(row => row.tier))];
   return items.length ? tiers.map(tier => html`<section class="sw-sec regulation-equipment-section20261110" key=${tier}>
-    <header class="sw-sec__head"><span class="sw-sec__glyph regulation-equipment-tier20261110" data-tier=${tier}>${roman(tier)}</span><span class="sw-sec__name"><i>[</i>${roman(tier)}<i>]</i></span></header>
+    <header class="sw-sec__head"><span class="sw-sec__glyph regulation-equipment-tier20261110" data-tier=${tier}>${roman(tier)}</span><span class="sw-sec__name"><i>[</i>${t('{tier}阶', { tier })}<i>]</i></span></header>
     <div class="sw-sec__grid">${items.filter(row => row.tier === tier).map(row => html`<button type="button" data-own-click-sound class=${'sw-tile sw-tile--equipment'+(selected === row.id ? ' is-on' : '')} key=${row.id} aria-pressed=${selected === row.id} title=${row.name} onClick=${() => onSelect(row.id)}>
       <span class="sw-tile__in"><${Img} src=${itemIconUrl(m,row)} fallback=${html`<${Icon} name="shield" />`} /></span>
     </button>`)}</div>

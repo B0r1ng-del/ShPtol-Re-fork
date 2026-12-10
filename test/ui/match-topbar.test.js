@@ -80,7 +80,11 @@ test('css/screens/game.css: the centre and its 进场 — fixed HUD sizes, the p
     .flatMap((m) => m[1].split(',').map((p) => p.trim().split(/\s+/)[0])).filter((n) => n.startsWith('gtop-')));
   assert.ok(used.size >= 8, [...used].join(','));
   for (const n of used) assert.match(css, new RegExp(`@keyframes ${n} \\{`), n);
-  assert.match(entry, /\.gm__hud\.is-wait > \* \{ visibility: hidden; \}/);
+  // 等待态：横幅在播时整组不可见（visibility 保留，加 opacity 让 is-enter 的 keyframe 从「在那儿但看不见」起步）
+  assert.match(entry, /\.gm__hud\.is-wait > \* \{ visibility: hidden; opacity: 0; \}/);
+  // 整组先浮起 160ms，再接下面 8 段错峰，否则会有一帧「全都同时出现」
+  assert.match(entry, /\.gm__hud\.is-enter \{ animation: gtop-hud-in 160ms ease-out both; \}/);
+  assert.match(css, /@keyframes gtop-hud-in \{ from \{ opacity: 0; \} \}/);
   const reduce = entry.slice(entry.indexOf('@media (prefers-reduced-motion: reduce)'));
   for (const sel of ['.gm__hud.is-enter .gtop__cap', '.gm__hud.is-enter .gtop__half', '.gm__hud.is-enter .gtop__deco', '.gm__hud.is-enter .team']) {
     assert.ok(reduce.includes(sel), sel);
@@ -88,15 +92,19 @@ test('css/screens/game.css: the centre and its 进场 — fixed HUD sizes, the p
   assert.match(reduce, /\.gm__hud\.is-enter \.shopbar \{ animation: shop-up var\(--t-slow\) var\(--ease-out\); \}/);
 });
 
-test('screens/game.js: the HUD waits only while 协议启动！ shows, comes in as it leaves (no wait for the plate), 1.2 s, never with reduced motion', () => {
+test('screens/game.js: the HUD waits for the round-1 goal banner, comes in when it clears, 1.2 s, never with reduced motion', () => {
   const g = read('public/js/screens/game.js');
-  // ★ 第 181 轮：协议启动！ 已删除，HUD 不再等它 —— 挂载即入场（还原成一条注释守住这个契约）
   assert.doesNotMatch(g, /bootShown|bootLeaving/);
-  assert.match(g, /const \[hudIn, setHudIn\] = useState\(\(\) => \(reducedMotion\(\) \? null : 'enter'\)\);/);
-  // once per 协议启动！ (its boot.key): a plugin window's close re-shows it for the fade, and the HUD stays in
+  // 起点是 'wait'：挂载时横幅（全局作战目标）正在播，HUD 先藏着
+  assert.match(g, /const \[hudIn, setHudIn\] = useState\(\(\) => \(reducedMotion\(\) \? null : 'wait'\)\);/);
+  // 入场只播一次，1.2 s 后回常态
   assert.match(g, /if \(hudIn !== 'enter'\) return undefined;\n\s+const id = setTimeout\(\(\) => setHudIn\(null\), 1200\);/);
-  assert.match(g, /if \(hudIn !== 'enter'\) return undefined;\n\s+const id = setTimeout\(\(\) => setHudIn\(null\), 1200\);/);
-  assert.doesNotMatch(g, /roundPopShown|setHudIn\('enter'\), 4000/, 'no wait for the round plate, no 4 s cap');
+  // 由中央提示轨道走空驱动（BattlePromptHost 的 onCenterIdle），而不是等某个回合板
+  assert.match(g, /const onBannerIdle = useCallback\(\(\) => \{/);
+  assert.match(g, /onCenterIdle=\$\{onBannerIdle\}/);
+  assert.doesNotMatch(g, /roundPopShown/, 'no wait for the round plate');
+  // 4 s 只是兜底（重连/没有横幅可播时不让 HUD 永久藏起来），不是正常路径
+  assert.match(g, /setTimeout\(\(\) => setHudIn\(\(s\) => \(s === 'wait' \? 'enter' : s\)\), 4000\)/);
   assert.match(g, /<div class=\$\{cx\('gm__hud', hudIn && `is-\$\{hudIn\}`\)\} ref=\$\{hudElRef\}>/);
   assert.match(g, /held=\$\{hudIn === 'wait'\} \/>/);
 });

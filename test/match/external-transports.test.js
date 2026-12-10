@@ -92,12 +92,24 @@ test('stdio example is long-lived, multiplexes IDs and terminates on close', asy
 for (const script of ['process.exit(1)', 'process.stdin.on("data",()=>process.stdout.write("broken\\n"))',
   'process.stdin.on("data",()=>process.stdout.write("x".repeat(70000)))', 'process.stdin.resume()']) {
   test(`stdio failure, bounded wait and backoff: ${script.slice(0, 24)}`, async t => {
-    const c = new StdioAI({ ...stdioConfig([NODE_BIN, '-e', script]), timeoutMs: 400, backoffMs: 200 });
+    // The middle assertion only means something if the second request lands *inside* the backoff window, and the
+    // window has to survive a busy event loop: with the old 200 ms window plus a fixed `delay(220)`, a parallel
+    // full-suite run stalled this test's timers past 200 ms, so the "during backoff" request restarted the child
+    // instead of failing fast and the assertion read `transport` rather than `backoff` (observed once, in a full
+    // run only — the file passes alone). A 2 s window makes that margin 10x the noise, and the recovery step then
+    // polls `retryAt` instead of sleeping a fixed 220 ms, so neither half is a race on wall time.
+    const c = new StdioAI({ ...stdioConfig([NODE_BIN, '-e', script]), timeoutMs: 400, backoffMs: 2000 });
     t.after(() => c.close());
     await assert.rejects(c.request(observation, new AbortController().signal));
     assert.equal(c.child, null);
+    const retryAt = c.retryAt;
+    assert.ok(retryAt > Date.now(), 'the failure scheduled the restart after backoff');
+    const askedAt = Date.now();
     await assert.rejects(c.request(observation, new AbortController().signal), /backoff/);
-    await delay(220);
+    assert.ok(Date.now() < retryAt, 'the request was refused inside the backoff window, not after it');
+    assert.ok(Date.now() - askedAt < 400, 'refused immediately, without waiting out the transport timeout');
+    assert.equal(c.child, null, 'a request during backoff does not restart the child');
+    while (Date.now() < retryAt) await delay(Math.min(50, retryAt - Date.now()));
     c.config.command = [NODE_BIN, 'tools/ai/stdio.mjs'];
     c.config.timeoutMs = 1500;
     assert.equal((await c.request(observation, new AbortController().signal)).done, true);

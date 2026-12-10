@@ -502,6 +502,7 @@ export function BattlePromptHost({
   suspended = false,
   onBubblesChange = null,
   onLifeLost = null,
+  onCenterIdle = null,
 }) {
   const queueRef = useRef(null);
   if (!queueRef.current) queueRef.current = createPromptQueue();
@@ -700,8 +701,26 @@ export function BattlePromptHost({
   }, [snap.bubbles, bump, syncBubbles]);
 
   const handleCenterComplete = useCallback((dedupeKey) => {
-    if (queueRef.current.completeCenter(dedupeKey)) bump();
+    if (!queueRef.current.completeCenter(dedupeKey)) return;
+    bump();
+    // The centre track drained: nothing is covering the field any more. The game screen starts its HUD entrance
+    // on this (the 「全局作战目标」 banner of round 1 used to finish over an already-running HUD), so it must fire
+    // only when the queue is genuinely empty — a later banner (a boss, an ending) must not be pre-empted.
+    const after = queueRef.current.snapshot();
+    if (!after.center && !after.centerQueue.length) idleRef.current?.();
   }, [bump]);
+
+  const idleRef = useRef(onCenterIdle);
+  idleRef.current = onCenterIdle;
+
+  // A screen that hides its HUD until the round-1 goal plate has played must not wait forever: on a reconnect the
+  // match is already past round 1, nothing is enqueued, and the centre track is empty from the very first frame.
+  // This runs after every seeding effect above, so on a fresh match the plate is already on the track and nothing
+  // fires early; on a reconnect the screen is told at once instead of after a timeout.
+  useEffect(() => {
+    const after = queueRef.current.snapshot();
+    if (!after.center && !after.centerQueue.length) idleRef.current?.();
+  }, []);
 
   const handleBroadcastComplete = useCallback((id) => {
     if (queueRef.current.completeBroadcast(id)) bump();

@@ -214,14 +214,32 @@ describe('extracted board files (when a local client was extracted)', { skip: !m
     for (let i = 0; i < m.rgba.length; i += 4 * 131) assert.equal(r.rgba[i + 1], 255 - m.rgba[i + 3]);
   });
 
-  test('the WebP copies the manifest lists are on disk with their PNGs beside them', { skip: (!hasFiles || !existsSync(onDisk(manifest.groups['scene/tex']?.TX_wild_common_A?.path || '/x'))) && 'files not extracted' }, () => {
+  // Only the extractor's own WebP table is this test's business. Its rows are (sub, name, mode) in
+  // tools/local-extract/extract.py WEBP (+ every image of the guide group, see webp_targets()): the copy is written
+  // next to the PNG and the manifest lists the copy. Other `.webp` paths in a machine-local manifest have other
+  // producers — the battlefield scenes' save_image() and the assistant art — and a manifest written by an older or
+  // different producer can list a copy without the mode field or without its PNG, which says nothing about extract.py.
+  // Asserting across every group made this case fire only on those foreign rows (the board textures were still PNG
+  // here), so it is scoped to the table instead; the table is read from extract.py, not duplicated.
+  const webpRows = PY ? py('print(json.dumps(e.WEBP))').map(([sub, name, mode]) => ({ sub, name, mode })) : [];
+  test('the WebP copies extract.py writes are on disk with their PNGs beside them', { skip: !PY && 'no python3' }, () => {
+    const groups = new Set(webpRows.map((r) => r.sub));
+    let listed = 0;
     for (const [g, entries] of Object.entries(manifest.groups)) {
+      if (!groups.has(g) && g !== 'guide') continue;
       for (const [n, e] of Object.entries(entries)) {
-        if (!/\.webp$/.test(e?.path || '')) continue;
-        assert.ok(existsSync(onDisk(e.path)), `${g}/${n}`);
-        assert.ok(existsSync(onDisk(pngOf(e.path))), `${g}/${n}: PNG`);
+        const p = e?.path || '';
+        if (!/\.(png|webp)$/.test(p)) continue;   // .obj / .json and the scene record
+        listed += 1;
+        assert.ok(existsSync(onDisk(p)), `${g}/${n}: file`);
+        if (!/\.webp$/.test(p)) continue;          // this install kept the PNG: the renderer loads it directly
+        assert.ok(existsSync(onDisk(pngOf(p))), `${g}/${n}: PNG`);
+        const row = webpRows.find((r) => r.sub === g && r.name === n.replace(/\.webp$/, ''));
+        const want = row ? row.mode : null;
         assert.ok(e.webp === 'lossy' || e.webp === 'lossless', `${g}/${n}: mode ${e.webp}`);
+        if (want) assert.equal(e.webp, want, `${g}/${n}: mode`);
       }
     }
+    assert.ok(listed > 0, 'no image rows in the extractor groups');
   });
 });

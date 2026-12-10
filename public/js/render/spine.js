@@ -547,9 +547,16 @@ export class SpineActor {
    * @param {any} spineData PIXI.spine skeleton data
    * @param {object} entry manifest Spine entry (anims, animations, hits, bounds, pma)
    */
-  constructor(spineData, entry) {
+  /**
+   * @param {object} spineData the parsed Spine data (names, animations)
+   * @param {object} entry manifest Spine entry (anims, animations, hits, bounds, pma)
+   * @param {Set<string>|null} [formClips] every clip name a MODEL FORM can play (render/units.js FORMS + pack forms);
+   *   those belong to a form's clip set, never to the two-swing combo below
+   */
+  constructor(spineData, entry, formClips = null) {
     const P = globalThis.PIXI;
     this.entry = entry;
+    this._formClips = formClips instanceof Set ? formClips : null;
     this.roles = entry.anims || {};
     this.durations = entry.animations || {};
     this._spineData = spineData;
@@ -557,6 +564,19 @@ export class SpineActor {
     this.spine = _acquireSpineInstance(spineData, P);
     this.spine.autoUpdate = false;
     this.names = new Set((spineData.animations || []).map((a) => a.name));
+    /**
+     * The close-quarters half of a two-clip attack set, or null. 7 of the 281 front skeletons carry BOTH `Attack` and
+     * `Combat` — exactly the sub-profile that swings up close and shoots at range (领主 拉普兰德 / 银灰 / 霜叶 / 断崖 /
+     * 烈夏 / 领主·Sharp, 巡空者 伊内丝); their default `attack` role is the RANGED one (server/plugins/
+     * officialUnitBuilder.js:703 classifies 领主 as `attackKind: 'ranged'`), so `Combat` is what plays in melee.
+     * Resolved from the skeleton's own clip names rather than the manifest so it also reaches the enemy/token models
+     * and needs no data/assets.json regeneration; a single-clip model (the other 274) gets null and is unchanged.
+     * [ASSUMED] Which of the two is the close one: `Attack` is the clip every model has and the role the resolver
+     * already chose, so it stays the default; the skeleton backs `Combat` as the closer swing (char_140_whitew
+     * reaches 15.3 world units further forward on Combat at the same phase).
+     */
+    this.meleeClip = this.has('Combat') && this.has('Attack') ? { begin: null, loop: 'Combat', end: null } : null;
+    this._altOn = false;       // the two-swing combo's next swing is the other clip (_alternateFor, _attackRole)
     /**
      * Clipping attachments render as stencil masks (≈1.5 ms of GPU each per frame on tiled GPUs): such skeletons
      * are drawn through the impostor atlas while clipping is on, and clipping is switched off when too many of them
@@ -842,7 +862,7 @@ export class SpineActor {
     if (!once) this.interval = iv;
     this.mode = 'attack';
     this.attackUntil = this.clock + lead + Math.max(0, loopDur - hit) / plan.ts;
-    this._play(clip.loop, false, { timeScale: plan.tsWind, start: plan.start, mix: 0.06 });
+    this._play(clip.loop, false, { timeScale: plan.tsWind, start: plan.start, mix: this._mixFor(clip.loop, 0.06) });
     this.windTs = plan.ts;
     this.windUntil = this.clock + lead;
     // for the official effects that start with the cast (render/vfx/wiring.js castStart): how far into its clip the
@@ -851,6 +871,11 @@ export class SpineActor {
     const tsOff = clampN(loopDur / iv, 1, 4);
     this.windSkip = plan.start / tsOff;
     this.windCastLeft = lead + Math.max(0, loopDur - hit) / tsOff;
+    // The wind-up is one swing of the combo: the next attack plays the other clip (_alternateFor). Flipped here, after
+    // every guard has passed — a wind-up that returns false draws nothing, so it must not consume a combo step. And
+    // flipped here rather than in attack() because the look-ahead decides which clip plays; flipping in both would
+    // swap twice and pin one clip.
+    if (!once) this._altOn = !this._altOn;
     this.wound = true;
     return true;
   }
@@ -864,6 +889,9 @@ export class SpineActor {
     if (!once) this.interval = clampN(Number.isFinite(interval) && interval > 0 ? interval : this.interval, 0.08, 8);
     const clip = this._attackClip();
     if (!clip) return;
+    // No look-ahead ran for this attack (a batch that arrived late, or the clip started here): this call is the swing,
+    // so flip the combo here instead. When windUp did run, it already flipped it and this attack plays that clip.
+    if (!once && !this.wound) this._altOn = !this._altOn;
     const loopDur = this.dur(clip.loop);
     const per = this.clipPerAttack && !once;
     // clip per attack: its own speed (ts 1), faster only when the attacks come quicker than the clip
@@ -882,7 +910,7 @@ export class SpineActor {
       // lifts before the slam; #246 by @TsangAsuna, accepted by the owner on 2026-10-07)
       const whole = per && this.interval >= loopDur;
       if (whole) this.attackUntil = this.clock + loopDur / ts;
-      this._play(clip.loop, false, { timeScale: ts, start: whole ? 0 : hit, mix: 0.06 });
+      this._play(clip.loop, false, { timeScale: ts, start: whole ? 0 : hit, mix: this._mixFor(clip.loop, 0.06) });
     } else {
       const e = this.spine.state.tracks[0];
       if (e) {
@@ -955,6 +983,97 @@ export class SpineActor {
    * restores the attack role; null = a plain attack. A clip the model lacks is ignored.
    * @param {{ begin: string|null, loop: string, end: string|null }|null} clip
    */
+  /**
+   * The other half of a two-swing normal attack, or null. 25 operators ship two ordinary attack clips
+   * (`Attack_A` beside `Attack_B`, `Attack_1` beside `Attack_2`, `Attack` beside `Attack_2`) and a manifest role can
+   * only name one of them, so the other was never drawn — half of every one of those operators' swings.
+   *
+   * [ASSUMED] Which clip is which swing is not stated anywhere; the official client alternates a two-hit combo and
+   * both clips carry their own hit frame, which is what identifies the pair here: only a clip with its own
+   * `entry.hits` entry counts, and that is exactly what tells a second swing (`185_frncat` Attack_2 hits twice at
+   * 0.367 s and 0.633 s) apart from a form's clip set (a form's clips are played through render/units.js FORMS and
+   * have no separate hit frame). Framing clips are never candidates: `Attack_Begin` / `Attack_End` / `Attack_Pre`
+   * / `Attack_Charge` / `Attack_Up` / `Attack_Idle` / `*_Down`, and neither is the melee clip (领主: `Combat` is
+   * the up-close swing, not the second one).
+   * @param {string|null} loop the attack clip the roles name now
+   * @returns {{ begin: string|null, loop: string, end: string|null }|null}
+   */
+  _alternateFor(loop) {
+    if (this._altCache && this._altCache.key === loop) return this._altCache.clip;
+    const hits = (this.entry && this.entry.hits) || {};
+    const hasHit = (n) => Array.isArray(hits[n]) && hits[n].length > 0 && Number.isFinite(hits[n][0]);
+    let clip = null;
+    if (loop && hasHit(loop)) {
+      const melee = this.meleeClip ? this.meleeClip.loop : null;
+      const SWING = /^(?:Attack|Combat)(?:_?[A-Za-z0-9]+)*$/i;
+      const NOT_SWING = /(?:^|_)(?:Down|Begin|Start|End|Loop|Pre|Charge|Idle|Up|Back|Restart|Aim)(?:$|_)/i;
+      const cands = [];
+      for (const n of this.names) {
+        if (n === loop || n === melee) continue;
+        if (!SWING.test(n) || NOT_SWING.test(n) || !hasHit(n)) continue;
+        // A form's clip set (骨刺's A_/B_, 暴鸰's Idle_2 set, 幽灵鲨's 替身 *_B) carries hit frames of its own, so the hit
+        // frame alone would pair it with the normal attack. A form switches the whole role set (render/units.js FORMS),
+        // never a single swing, so its clips are excluded by name.
+        if (this._formClips && this._formClips.has(n)) continue;
+        cands.push(n);
+      }
+      // Sorted, so `Attack_1_B` beats `Attack_2_A` and `Attack_A` beats `Attack_C`: the nearest sibling swing.
+      if (cands.length) { cands.sort(); clip = { begin: null, loop: cands[0], end: null }; }
+    }
+    this._altCache = { key: loop, clip };
+    return clip;
+  }
+
+  /**
+   * The attack role in force: the model's own close-quarters clip when this attack is a melee one and the unit's
+   * roles are its own (not a form's or a skill's), else the ordinary attack role.
+   * @returns {{ begin: string|null, loop: string, end: string|null }|null}
+   */
+  _attackRole() {
+    const own = this._baseRoles();
+    const bare = !this.strike && this.roles === own;
+    if (bare && this.meleeAttack && this.meleeClip && this.has(this.meleeClip.loop)) return this.meleeClip;
+    // The two-hit combo: odd swings play the other clip (only on the unit's own roles — a form or a skill that brings
+    // its own attack keeps it, exactly like the melee clip above).
+    // Not when a skill claims this clip. A skill's strikes are the skill's own clips, and the combo is the normal
+    // attack only: 归溟幽灵鲨's back model carries `Attack` beside `Attack2` while its S1 verified strike clip IS
+    // `Attack`, so alternating would hand half its skill swings to `Attack2` (test/render/skill-attack-candidates).
+    // `skillAttackMode` resolves it per model/slot (render/skillAttack.js); a model with no verified mapping keeps
+    // its ordinary clip and may alternate.
+    const mode = this.skillAttackMode ? this.skillAttackMode() : null;
+    const claimed = !!(mode && mode.preserve !== true && (mode.animKey || mode.animKeys));
+    if (bare && this._altOn && !claimed) {
+      const alt = this._alternateFor(this.roles.attack && this.roles.attack.loop);
+      if (alt && this.has(alt.loop)) return alt;
+    }
+    return this.roles.attack;
+  }
+
+  /**
+   * This unit's next attacks are melee ones (`atk` event's 5th slot): the two-clip models swing `Combat` instead of
+   * `Attack` (render/units.js onAttack / windUp — both reach here through _attackClip). One flag for the whole
+   * future, not one clip: a 领主 alternates between blocked and far targets and must follow.
+   * @param {boolean} on
+   */
+  setAttackMode(on) {
+    this.meleeAttack = !!on;
+  }
+
+  /**
+   * Crossfade length for a clip, scaled to its own length: a hard-coded 0.06 s is a jump cut on a 1.33 s swing, while a
+   * 0.15 s fade is half of a 0.3 s clip (the abrupt attack ↔ idle transition of the report). Scaled by the clip
+   * against the usual 1.33 s attack, floored at 35 % of the base so a short clip never becomes mushy and capped at
+   * 0.28 s so a long idle never lags. Same base per call site, so the ordering between them is preserved.
+   * @param {string|null} name clip name
+   * @param {number} base the fade that suits a 1.33 s clip
+   * @returns {number} seconds
+   */
+  _mixFor(name, base) {
+    const d = Number(name ? this.durations[name] : 0) || 0;
+    if (!(d > 0)) return base;
+    return clampN((base * d) / 1.333, base * 0.35, 0.28);
+  }
+
   castStrike(clip) {
     this.strike = clip && this.has(clip.loop) ? clip : null;
   }
@@ -989,7 +1108,10 @@ export class SpineActor {
       // OnAttack is not proof of a cast (the integrator kept unverified operators unchanged, with or without the index).
       return sk;
     }
-    const a = this.roles.attack;
+    // 近身那一击 is the other clip set (领主: `Combat` up close, `Attack` at range — the sim's `atk` melee flag says
+    // which, render/units.js onAttack → setAttackMode). Set on the unit's own roles only: a form or a skill that
+    // supplies its own attack keeps it.
+    const a = this._attackRole();
     if (a && this.has(a.loop)) return a;
     return null;
   }
@@ -1178,7 +1300,7 @@ export class SpineActor {
           // a held begin/loop/end skill: the dedicated attack clip (if the skeleton has one) returns to the
           // looping loop. Skill_End and Idle would stand her up between heals (DESIGN §34.4).
           if (this._skillLoopHeld() && this.has(this.roles.skill.loop)) {
-            this._play(this.roles.skill.loop, true, { mix: 0.15 });
+            this._play(this.roles.skill.loop, true, { mix: this._mixFor(this.roles.skill.loop, 0.15) });
             break;
           }
           const clip = this._attackClip() || this.roles.attack;
@@ -1186,7 +1308,7 @@ export class SpineActor {
           // a skill with its own idle: back to that idle (its end clip is for the end of the skill, setSkill(false))
           const toSkillIdle = clip === this.roles.skill && !!this._skillIdle();
           if (clip && this.has(clip.end) && !toSkillIdle) { this._play(clip.end, false); this._queue(this._baseName(), true); }
-          else this._play(this._baseName(), true, { mix: 0.15 });
+          else this._play(this._baseName(), true, { mix: this._mixFor(this._baseName(), 0.15) });
         }
         break;
       case 'skillBegin':

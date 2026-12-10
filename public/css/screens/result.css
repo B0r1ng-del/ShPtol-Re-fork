@@ -3,11 +3,18 @@
    huge "通过回合" numerals, boss medallions, per-player cards with lineup, bonds, stats and 评语.
    ========================================================================================== */
 
-.result__bg { position: absolute; inset: 0; z-index: 0; background: var(--result-bg, none) center / cover no-repeat; opacity: .55; filter: saturate(.9); }
+.result__bg { position: absolute; inset: 0; z-index: 0; background: var(--result-bg, none) center / cover no-repeat; opacity: .55; filter: saturate(.9);
+  /* 环境漂移 (2026-12-10): the settlement screen is the one place where nothing is being read or clicked while the
+     atmosphere plays — no card opens, no input lands, the player only looks at the result. A 28 s Ken-Burns push
+     (1 → 1.045) is invisible frame to frame and keeps the plate from sitting there like a JPEG. The scale is applied to
+     the background layer only: the ::after gradient, the grid and every card sit above it, so no layout moves. */
+  animation: result-bg-drift 28s var(--ease-in-out) infinite alternate; transform-origin: 50% 45%; }
 .result__bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8, 11, 10, .72), rgba(8, 11, 10, .5) 40%, rgba(8, 11, 10, .88) 62%); }
 .result__grid { position: absolute; inset: 0; z-index: 0; pointer-events: none;
   background: linear-gradient(rgba(78, 216, 175, .04) 1px, transparent 1px) 0 0 / .6rem .6rem, linear-gradient(90deg, rgba(78, 216, 175, .04) 1px, transparent 1px) 0 0 / .6rem .6rem;
-  -webkit-mask-image: radial-gradient(70% 70% at 25% 50%, #000, transparent); mask-image: radial-gradient(70% 70% at 25% 50%, #000, transparent); }
+  -webkit-mask-image: radial-gradient(70% 70% at 25% 50%, #000, transparent); mask-image: radial-gradient(70% 70% at 25% 50%, #000, transparent);
+  /* the same drift, half a cell slower and the other way: two layers at the same speed read as one flat plane */
+  animation: result-grid-drift 44s linear infinite; }
 .result__main { position: relative; z-index: 1; flex: 1; min-height: 0; display: grid; grid-template-columns: 5.6rem 1fr; gap: .5rem; padding: .36rem .5rem .3rem .6rem; }
 .result__hero { display: flex; flex-direction: column; align-items: flex-start; gap: .16rem; padding-top: .3rem; min-height: 0; }
 .result__summary { display: flex; flex-direction: column; align-items: flex-start; gap: .16rem; min-height: 0; width: 100%; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
@@ -22,11 +29,23 @@
 .result__rof { font-size: calc(.4 * var(--t)); color: var(--text-dim); }
 .result__medals { display: flex; gap: .24rem; margin-top: .12rem; }
 .medal { position: relative; width: 1.1rem; display: flex; flex-direction: column; align-items: center; gap: .08rem; }
-.medal img { width: .96rem; height: .96rem; object-fit: cover; border-radius: 50%; border: 3px solid var(--line-3); background: #151a18; filter: grayscale(.7) brightness(.7); }
-.medal.is-done img { border-color: var(--gold); filter: none; box-shadow: 0 0 .24rem rgba(255, 198, 0, .4); }
-.medal--hidden.is-done img { border-color: var(--red-premium); box-shadow: 0 0 .24rem rgba(255, 60, 60, .4); }
-.medal__check { position: absolute; right: .04rem; top: .64rem; width: .32rem; height: .32rem; display: grid; place-items: center; background: var(--text-dim); color: #fff; border-radius: 50%; }
-.medal.is-done .medal__check { background: var(--gold); color: #1d1400; }
+.medal img { width: .96rem; height: .96rem; object-fit: cover; border-radius: 50%; border: 3px solid var(--line-3); background: #151a18; filter: grayscale(.7) brightness(.7);
+  transition: filter var(--t-slow) var(--ease-out), border-color var(--t-slow) var(--ease-out), box-shadow var(--t-slow) var(--ease-out); }
+/* 点亮 (2026-12-10): an earned medal used to swap greyscale→gold in one frame. It now lights up once, on the one screen
+   where the player is meant to stop and look: the plate goes grey→gold while a gold ring expands out of the rim. The
+   tint rides on two custom properties so 隐秘核心 keeps its red identity without a second keyframe. */
+.medal.is-done { --medal-ring: rgba(255, 198, 0, .7); --medal-glow: rgba(255, 198, 0, .4); }
+.medal--hidden.is-done { --medal-ring: rgba(255, 60, 60, .7); --medal-glow: rgba(255, 60, 60, .4); }
+.medal.is-done img { border-color: var(--gold); filter: none; box-shadow: 0 0 .24rem var(--medal-glow); animation: medal-unlock 720ms var(--ease-out) both; }
+.medal.is-done .medal__check { background: var(--gold); color: #1d1400; animation: medal-check-in 420ms cubic-bezier(.2, 1.4, .4, 1) both; }
+@keyframes medal-unlock {
+  0% { filter: grayscale(1) brightness(.55); box-shadow: 0 0 0 .02rem var(--medal-ring); }
+  45% { filter: grayscale(.1) brightness(1.3); box-shadow: 0 0 0 .12rem var(--medal-ring); }
+  100% { filter: none; box-shadow: 0 0 .24rem 0 var(--medal-glow); }
+}
+@keyframes medal-check-in { from { opacity: 0; transform: scale(.3); } }
+.medal__check { position: absolute; right: .04rem; top: .64rem; width: .32rem; height: .32rem; display: grid; place-items: center; background: var(--text-dim); color: #fff; border-radius: 50%;
+  transition: background-color var(--t-med) var(--ease-out), color var(--t-med) var(--ease-out); }
 .medal__check .icon { width: .2rem; height: .2rem; }
 .medal__label { font-size: calc(.14 * var(--t)); color: var(--text-lo); }
 .result__time { font-size: calc(.16 * var(--t)); }
@@ -39,8 +58,16 @@
   display: flex; flex-direction: column; gap: .09rem; padding: .12rem .18rem .14rem; background: rgba(11, 15, 13, .9); border: 1px solid var(--line);
   border-left: 3px solid var(--line-3); animation: card-in var(--t-slow) var(--ease-out) backwards;
 }
-.rcard:nth-child(3) { animation-delay: 80ms; } .rcard:nth-child(4) { animation-delay: 160ms; } .rcard:nth-child(5) { animation-delay: 240ms; }
+/* 同盟成员 stagger (2026-12-10): the list is <h2.brief-h> + up to ULTIMATE_SEATS (6) cards, so the first card is
+   nth-child(2), not 1. The old rule stopped at nth-child(5), which left the 5th and 6th cards of a 6-seat alliance
+   marching in AHEAD of the 2nd–4th — the order read as broken rather than staggered. 70 ms steps keep all six inside
+   350 + 250 = 600 ms, still one screen. */
+.rcard:nth-child(2) { animation-delay: 0ms; } .rcard:nth-child(3) { animation-delay: 70ms; }
+.rcard:nth-child(4) { animation-delay: 140ms; } .rcard:nth-child(5) { animation-delay: 210ms; }
+.rcard:nth-child(6) { animation-delay: 280ms; } .rcard:nth-child(7) { animation-delay: 350ms; }
 @keyframes card-in { from { opacity: 0; transform: translateX(.3rem); } }
+@keyframes result-bg-drift { from { transform: scale(1); } to { transform: scale(1.045); } }
+@keyframes result-grid-drift { from { background-position: 0 0, 0 0; } to { background-position: .6rem .6rem, .6rem .6rem; } }
 .rcard.is-self { border-left-color: var(--mint-500); background: linear-gradient(90deg, rgba(78, 216, 175, .08), rgba(11, 15, 13, .9) 40%); }
 .rcard.is-dead { opacity: .8; }
 .rcard__head { display: grid; grid-template-columns: auto minmax(1.5rem, 2.1rem) minmax(0, 1fr) auto 2.3rem; gap: .18rem; align-items: center; }

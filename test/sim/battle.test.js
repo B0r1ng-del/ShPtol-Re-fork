@@ -379,8 +379,15 @@ test('snapshot / event wire format (DESIGN §8.2)', () => {
   assert.deepEqual(Object.keys(spawn[1]).filter((k) => spawn[1][k] !== undefined).slice(0, 16).sort(),
     ['atkInterval', 'avatar', 'defId', 'dir', 'facing', 'golden', 'id', 'kind', 'maxHp', 'name', 'ownerId', 'side', 'spine', 'tier', 'x', 'y'].sort());
   assert.ok(['UP', 'RIGHT', 'DOWN', 'LEFT'].includes(spawn[1].dir), 'UnitInfo.dir is a direction');
-  const atk = allEv.find((e) => e[0] === 'atk');
-  assert.equal(atk.length, 4);
+  const allyIds = new Set(h.b.allyUnits.map((u) => u.id));
+  const atk = allEv.find((e) => e[0] === 'atk' && allyIds.has(e[1]));
+  // 5 slots: the close-quarters flag the client picks 领主's two clips with (render/spine.js meleeClip — 拉普兰德 plays
+  // Attack at range, Combat up close; the same geometry as SUB.lord's own dmgMul in professions.js). Observation only:
+  // it never feeds back into the damage or the target choice. Enemies and chain hits stay 4 slots — they have one clip.
+  assert.equal(atk.length, 5);
+  assert.ok(atk[4] === 0 || atk[4] === 1, 'the flag is a 0/1, not a length');
+  const enemyAtk = allEv.find((e) => e[0] === 'atk' && !allyIds.has(e[1]));
+  assert.equal(enemyAtk.length, 4, 'an enemy attack carries no clip flag');
   const dmg = allEv.find((e) => e[0] === 'dmg');
   assert.equal(dmg.length, 4);
   assert.ok(['phys', 'arts', 'true', 'burn', 'neural', 'necrosis', 'apoptosis'].includes(dmg[3]));

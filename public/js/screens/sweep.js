@@ -3,7 +3,6 @@ import {regulationBossDossiers20261110} from '../ui/regulationBossDossiers202611
 import {isEnhancedVariant} from '../../../shared/enemyVariants.js';
 import {columbiaSweepIcon, columbiaSweepMembers, columbiaSweepPreview} from '../ui/columbiaSweepPreview20261114.js';
 import {factionBranchGroups} from '../ui/factionBranchSections.js';
-import {StrategyBoostInfo} from '../ui/strategyBoostInfo.js';
 // S.W.E.E.P.报告: the event's report screen (laid out after the event video 2:17 – 3:03; the backdrop is drawn in CSS,
 // every picture is the game's own icon or art), opened from the lobby's top bar. Read-only: it shows the season's data
 // and changes nothing. Three tabs —
@@ -287,7 +286,6 @@ function BandPanel({ band, m }) {
     <div class="sw-text">
       ${band.effectName ? html`<h4 class="sw-text__h">${band.effectName}</h4>` : null}
       <${RichText} as="p" text=${band.descRaw || band.desc || ''} />
-      <${StrategyBoostInfo} band=${band}/>
       <${ReportStatus} names=${['bonds']} ready=${bondsReady}/>
       ${bonds.length ? html`<p class="sw-text__bonds">${t('相关盟约')}${bonds.map((b) => html`<span key=${b.bondId} class="sw-chip">
         <${Img} src=${bondIconUrl(m, b.bondId)} />${b.name}</span>`)}</p>` : null}

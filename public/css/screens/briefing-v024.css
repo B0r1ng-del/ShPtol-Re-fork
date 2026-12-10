@@ -1377,6 +1377,21 @@
 .screen.brief.brief--split.infocheck {
   z-index: 40;
   isolation: isolate;
+  animation: infocheck-in 180ms var(--ease-out, cubic-bezier(.2,.8,.2,1));
+}
+.screen.brief.brief--split.infocheck.is-leaving {
+  animation: infocheck-out 180ms var(--ease-out, cubic-bezier(.2,.8,.2,1)) forwards;
+  pointer-events: none;
+}
+@keyframes infocheck-in {
+  from { opacity: 0; transform: scale(.985); }
+}
+@keyframes infocheck-out {
+  to { opacity: 0; transform: scale(.985); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen.brief.brief--split.infocheck,
+  .screen.brief.brief--split.infocheck.is-leaving { animation: none; }
 }
 
 /* ★ 本屏打开期间把局内顶栏、聊天窗、角落按钮整条让位（不是调透明度，而是彻底视觉隐藏）。

@@ -518,6 +518,10 @@ export function ShopBar({ priv, editable, collapsed, forceCollapsed = false, ref
     else slots.forEach((s, i) => { if (s && !s.sold) keys.add(armKey(s.kind === 'item' ? 'i' : 'c', i, s)); });
   }
   const [armed, setArmed] = useTwoTap({ editable, keys });
+  // 方案 4（第 185 轮）：同时可晋升的卡超过一张时，整条商店降噪（CSS .shopbar.is-multi-merge）。
+  // 卡的 is-merge 只在「差一张就成」时为真（mergeHint），所以卡内没有分级空间 —— 分级只能做在并发数上：
+  // 多张一起满强度闪会读成廉价广告，降速降亮后「能合了」这条信息还在，但不再抢整个屏幕。
+  const mergeCount = chessSlots.reduce((n, { s }) => (s && !s.sold && mergeHint(priv, s.id) ? n + 1 : n), 0);
   // The original fitted the whole authored width to the viewport (battleShopLayout.observeBattleShop): it measures the
   // row at natural size and writes --shop-unit / --shop-fit, so the ported CSS keeps its proportions at any resolution
   // instead of the row overflowing. Read-only: it never touches shop data.
@@ -619,7 +623,7 @@ export function ShopBar({ priv, editable, collapsed, forceCollapsed = false, ref
     }
     return undefined;
   }, [funds]);
-  return html`<section class=${cx('shopbar', frozen && 'is-frozen', 'shopbar--live-port', barFolded && 'is-collapsed', !editable && 'is-locked', showReward && 'has-reward', armed && 'has-armed', sellActive && 'has-sell-zone', rhine && rhineOpen && 'has-rhine')} ref=${barRef} aria-label=${t('调度中心')}>
+  return html`<section class=${cx('shopbar', frozen && 'is-frozen', 'shopbar--live-port', barFolded && 'is-collapsed', !editable && 'is-locked', showReward && 'has-reward', armed && 'has-armed', sellActive && 'has-sell-zone', mergeCount > 1 && 'is-multi-merge', rhine && rhineOpen && 'has-rhine')} ref=${barRef} aria-label=${t('调度中心')}>
     <div class="shopbar__tools" inert=${barFolded} aria-hidden=${barFolded ? 'true' : undefined}>
       <span class="shopbar__remain"><${NativeBottomTipsBg} /><span>${t('剩余可放置角色：')}<b class=${cx('num', remaining === 0 && 't-orange')}>${remaining}</b></span></span>
       ${rhine ? html`<button type="button" class=${cx('toolbtn', 'toolbtn--rhine', rhineOpen && 'is-on')} onClick=${() => onRhineToggle?.(!rhineOpen)}

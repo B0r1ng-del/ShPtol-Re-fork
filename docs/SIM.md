@@ -1655,10 +1655,14 @@ Unknown subprofessions fall back to the profession default (test `professions.te
   `face: [[id, ±1]]` (only when non-empty; display only, not in the golden tuple, #869) is the horizontal sign
   心虚设计师 publishes (`mem.publishFacing`): the model applies the older snapshot's sign while it is not sliding.
 - `drainEvents()` tuples: `['spawn', UnitInfo]` (first appearance), `['deploy', id]` (every (re)deploy and 【移动】 — the
-  client plays the deploy and its interpolation snaps instead of sliding), `['atk', src, tgt, projKind]`
+  client plays the deploy and its interpolation snaps instead of sliding), `['atk', src, tgt, projKind, melee?]`
   (`none|arrow|bolt|bomb|lob|orb|drone|enemy|boomerang|droneBomb|chain|chainHeal`; a boomerang's way back has no event —
   the renderer flies it back to the thrower at `BOOMERANG_RETURN_SPEED`; an enemy's `profile.shot` may name another
-  kind, e.g. `mortar` for 帝国炮火先兆者, which the renderer does not draw — its fx `bombardShell` is the shell), `['dmg', tgt,
+  kind, e.g. `mortar` for 帝国炮火先兆者, which the renderer does not draw — its fx `bombardShell` is the shell; an
+  ally's attack adds a 5th slot `melee` = 1 when the target's body overlaps the attacker's own tile or the one in front of
+  it, 0 otherwise — the client picks 领主's two clips with it (`Attack` at range, `Combat` up close, `render/spine.js`
+  `meleeClip`), on the same geometry as `SUB.lord`'s own `dmgMul` in `server/sim/content/professions.js`; observation
+  only, it never feeds back into the damage or the target choice, and enemies / chain hits keep 4 slots), `['dmg', tgt,
   amount, type]` (`phys|arts|true|burn|neural|necrosis|apoptosis`), `['heal', tgt, amount]`, `['skill', id, 1|0]`,
   `['engage', id]` (an ally's first attack that hits an enemy — the client's 行动开始 voice, DESIGN §21.30), `['die', id,
   reason]`, `['leak', id]`, `['status', id, key, 1|0]`, `['fx', kind, x, y, extra]` (`hitCap` `{ id, n }`: a leader's

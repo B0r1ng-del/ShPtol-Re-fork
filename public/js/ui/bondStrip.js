@@ -153,7 +153,7 @@ function BondStripImpl({ bonds, layersDisabled = false, onOpen, openId = null, o
  *   note, no 在场 count and no 当前效果 block (its numbers would promise an effect the mode never gives; the bond text stays).
  *   `entry.harmony` (the server's bond views: the +1 调和 added to `count`): 在场 n（含调和 +1） and the 调和 row
  */
-export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember, place = null, over = false, beside = null, owner = null, ownerId, off = false, morphMode = 'official' }) {
+export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember, place = null, over = false, beside = null, owner = null, ownerId, off = false, morphMode = 'official', leaving = false }) {
   // ★ hook 必须在任何 return 之前调用（BondPopup 有 if (!b) return null 的提前返回），
   //   否则「有 bond / 没 bond」两次渲染的 hook 数量不一致，preact 会直接抛错。
   let popRef = null;
@@ -189,7 +189,8 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
   const harmonyName = data.lookup('bonds', HARMONY_BOND)?.name || tName('调和');
   const harmonyText = harmonyBy.length ? t('{names} 在场：核心盟约激活人数 +{harmony}', { names: harmonyBy.map((x) => x.name), harmony })
     : t('{harmonyName}已激活：核心盟约激活人数 +{harmony}', { harmonyName, harmony });
-  return html`<div ref=${popRef} class=${cx('bpop', 'brackets', `bpop--${at}`, over && 'is-over', owner && 'is-other')} data-place=${at} data-owner=${owner || null}
+  // 退场 (2026-12-10): game.js 用 useLeaving 多留 150ms 并传 leaving（game-panels.css 的 pop-out）。
+  return html`<div ref=${popRef} class=${cx('bpop', 'brackets', `bpop--${at}`, over && 'is-over', owner && 'is-other', leaving && 'is-leaving')} data-place=${at} data-owner=${owner || null}
       role="dialog" aria-label=${owner ? t('{owner} 的盟约：{name}', { owner, name: b.name }) : t('盟约：{name}', { name: b.name })}>
     <button type="button" class="bpop__close" aria-label=${t('关闭')} onClick=${onClose}><${Icon} name="close" /></button>
     <header class="bpop__head">

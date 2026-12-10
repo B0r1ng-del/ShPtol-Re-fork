@@ -30,9 +30,8 @@
 import { html, MicroLabel } from './components.js';
 import { BandIcon, RichText, useGameData } from './gameComponents.js';
 import { matchInfoModel, DiyBannedLine } from './matchInfo.js';
-import { MatchBondRow, MatchLegend, BannedOperators } from './matchInfo.js';
-import { MatchEnemies } from './matchEnemies.js';
-import { BriefingMap } from '../screens/briefing.js';
+import { BriefingMap, NativeBondSection, NativeBannedSection, NativeStageEnemies } from '../screens/briefing.js';
+import { usePrepareNativeUi } from './nativePrepareShell.js';
 import { data, getStage } from '../data.js';
 import { t } from '../../../shared/i18n.js';
 
@@ -46,19 +45,20 @@ import { t } from '../../../shared/i18n.js';
  *   bandId / bandOwner：观望队友准备区时用对方的「策略」（user playtest #2 item 2）。这两个入参与旧 InfoTab 一致；
  *   bandOwner 非空时自己的自选禁用口径（m.private.diyBanned）不参与计算，因为看的不是自己的商店。
  */
-export function MatchInfoScreen({ pub, priv, onClose, bandId = null, bandOwner = null }) {
+export function MatchInfoScreen({ pub, priv, onClose, bandId = null, bandOwner = null, leaving = false }) {
   const info = matchInfoModel(pub, {
     bonds: data.list('bonds'), chess: (id) => data.lookup('chess', id), mode: data.get('config')?.modes?.[pub?.modeId],
     // the own 自选 pieces this match leaves out of the shop (m.private.diyBanned) — not while scouting a teammate
     priv: bandOwner ? null : priv, diyData: { chess: data.get('chess'), backups: data.get('backups') },
   });
   const gd = useGameData();
+  const nativeUi = usePrepareNativeUi();
   const mode = gd.config?.modes?.[pub?.modeId];
   const stage = pub?.stageId ? getStage(pub.stageId) : null;
   const poolN = Array.isArray(mode?.stages) ? mode.stages.length : 0;
   const pool = poolN > 1 ? t('战场随机（共{poolN}张）', { poolN }) : poolN === 1 ? t('战场固定') : '';
 
-  return html`<div class="screen brief brief--split infocheck" role="dialog" aria-modal="true"
+  return html`<div class=${`screen brief brief--split infocheck prep-native prep-stageinfo${leaving ? ' is-leaving' : ''}`} role="dialog" aria-modal="true"
       aria-label=${t('本局信息')} data-testid="match-info-screen">
     <div class="brief__bg" aria-hidden="true"></div>
     <header class="infocheck__top">
@@ -73,23 +73,19 @@ export function MatchInfoScreen({ pub, priv, onClose, bandId = null, bandOwner =
         </svg>
       </button>
     </header>
-    <main class="brief__main">
-      <div class="brief__cols">
-        <section class="brief__left">
-          <section class="brief-sec brief-sec--core" style="--i:1"><${MatchBondRow} title=${t('核心盟约')} micro="CORE BONDS" bonds=${info.core} model=${info} /></section>
-          <section class="brief-sec brief-sec--addon" style="--i:2">
-            <${MatchBondRow} title=${t('附加盟约')} micro="ADD-ON BONDS" bonds=${info.addon} model=${info} />
-            <${MatchLegend} model=${info} />
-          </section>
-          <section class="brief-sec brief-sec--banned" style="--i:3"><${BannedOperators} model=${info} /></section>
+    <main class="prep-si-main">
+      <div class="prep-si-cols">
+        <section class="prep-si-left">
+          <${NativeBondSection} title=${t('核心盟约')} iconName="img_title_icon_perm_bond" bonds=${info.core} model=${info} nativeUi=${nativeUi} />
+          <${NativeBondSection} title=${t('附加盟约')} iconName="img_title_icon_temp_bond" bonds=${info.addon} model=${info} nativeUi=${nativeUi} />
+          <${NativeBannedSection} model=${info} nativeUi=${nativeUi} />
+          <${DiyBannedLine} model=${info} />
         </section>
-        <section class="brief__right">
-          <section class="brief-sec brief-sec--enemy" style="--i:4">
-            <${ScoutBand} priv=${priv} bandId=${bandId} bandOwner=${bandOwner} />
-            <${BriefingMap} stage=${stage} pool=${pool} />
-            <${MatchEnemies} pub=${pub} gd=${gd} />
-          </section>
-        </section>
+        <aside class="prep-si-right">
+          <${ScoutBand} priv=${priv} bandId=${bandId} bandOwner=${bandOwner} />
+          <${BriefingMap} stage=${stage} pool=${pool} />
+          <${NativeStageEnemies} pub=${pub} gd=${gd} nativeUi=${nativeUi} />
+        </aside>
       </div>
     </main>
   </div>`;

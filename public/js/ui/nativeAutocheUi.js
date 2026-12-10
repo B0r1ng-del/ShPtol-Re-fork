@@ -1,6 +1,6 @@
 // Original client UI hierarchy: RectTransforms and nine-slice borders, not a stretched composite.
 import {h} from '../../vendor/preact.module.js';
-import {useEffect,useLayoutEffect,useState,useRef} from '../../vendor/hooks.module.js';
+import {useEffect,useLayoutEffect,useMemo,useState,useRef} from '../../vendor/hooks.module.js';
 import {t} from '../../../shared/i18n.js';
 import {PHASE} from '../../../shared/constants.js';
 import {NativeNumber} from './nativeNumber.js';
@@ -130,7 +130,11 @@ const ALT_ART = {
   "bg_empty_-2290038564038911165": '/assets/ui/shopCard/bg_empty.png',
   "bg_grad_-3064096742525189426": '/assets/ui/effectChoose/bg_grad.png',
   "bg_lock_-5198827683801703392": '/assets/ui/shopPanel/bg_lock.png',
-  "bg_money_2334312149433887725": '/assets/ui/shopPanel/bg_money.png',
+  // ★ bg_money_2334312149433887725 故意不进表：sprites 是 110×37，而 shopPanel/bg_money.png 是 120×47，
+  //   尺寸不等 ⇒ 九宫格切片会被撑破（test/ui/shop-groups-native-assets.test.js:74 钉的就是这条）。
+  //   该 key 只出现在 /autochess_shop/main_view/group_money/bg，而 main_view 子树没有任何渲染点
+  //   （nativeAutocheUi 只取 /state_able/btn_open、/fold_mask_spine/root_bubble/icon、/group_upgrade/*），
+  //   所以排除它不影响画面；玩家看到的资金底图走的是 shopBar.js 的 --funds-money（直取 shopPanel/bg_money）。
   "bg_open 1_3991975629902236395": '/assets/ui/shopPanel/bg_open_1.png',
   "bg_open_shadow_1243319221607171342": '/assets/ui/shopPanel/bg_open_shadow.png',
   "bottom_-4530005103214649747": '/assets/ui/effectChoose/bottom.png',
@@ -231,7 +235,7 @@ export function NativeNode({node:original,m,bind=()=>null,root=false,animations}
    else if(image.fillMethod===4){const start=[180,90,0,270][origin]||0,span=f*360;imgStyle.maskImage=`conic-gradient(from ${image.fillClockwise===false?start-span:start}deg,#000 0deg ${span}deg,transparent ${span}deg)`;}
   }
   const url=image.palette?.[o.palette]||image.url||sp.url;
-  if((image.type===1||image.type===2)&&sp.border.some(Boolean)){
+  if((image.type===1||image.type===2)&&sp.border.some(Boolean)&&!o.flatImage){
    const[l,b,r,top]=sp.border;Object.assign(imgStyle,{borderStyle:'solid',borderColor:'transparent',borderWidth:`${top}px ${r}px ${b}px ${l}px`,borderImageSource:`url("${url}")`,borderImageSlice:`${top} ${r} ${b} ${l} fill`,borderImageRepeat:image.type===2?'repeat':'stretch',boxSizing:'border-box'});
   }else Object.assign(imgStyle,{backgroundImage:`url("${url}")`,backgroundSize:image.type===2?`${sp.size[0]}px ${sp.size[1]}px`:'100% 100%',backgroundRepeat:image.type===2?'repeat':'no-repeat'});
   if(o.tint){delete imgStyle.backgroundImage;Object.assign(imgStyle,{backgroundColor:o.tint,maskImage:`url("${sp.url}")`,maskSize:'100% 100%',maskRepeat:'no-repeat'});}
@@ -774,9 +778,9 @@ export function NativePrepReady({ready=false,multi=false,label=null}){
   // group_cancel ships alpha=0 (the original cross-fades it in), so showing it without lifting opacity renders nothing.
   if(n===source)return{show:true,style:{opacity:1}};
   if(n.name==='pc_key_holder')return{show:false};
-  // T2 (Fig 1): hide static frame/add overlay and avoid 23px 9-slice crosshair seam on 48x49 ready_bg
+  // T2 (Fig 1): hide static frame/add overlay and render 48x49 ready_bg flat to eliminate 9-slice crosshair seams
   if(n.name==='frame'||n.name==='add')return{show:false};
-  if(n.name==='bg')return{style:{borderImageSlice:'18 fill',borderImageWidth:'18px'}};
+  if(n.name==='bg')return{flatImage:true};
   // The shared refs duplicate the two live states behind the button; they are never shown at the same time.
   if(n.name==='single_ref'||n.name==='multi_ref')return{show:false};
   // text_title ships sizeDelta.x = 0 (BestFit, centred by the pivot); without a width the box collapses to the
@@ -956,7 +960,11 @@ export function NativeOuterBackground() {
  const host = useRef(null);
  const source = m?.layouts.prefab_auto_chess_prepare_page_bkg;
  const group = source && nativeFind(source, '/group_bkg');
- const loop = clips?.autochess_com_bkg_anim_loop;
+ const rawLoop = clips?.autochess_com_bkg_anim_loop;
+ const loop = useMemo(() => rawLoop ? {
+  ...rawLoop,
+  m_FloatCurves: (rawLoop.m_FloatCurves || []).filter(c => !(c.path === 'bg_add' && /^m_Color\.[rgb]$/.test(c.attribute || ''))),
+ } : null, [rawLoop]);
  useEffect(() => {
   if (!host.current || !source || !group || !loop) return;
   const playback = playNativeVehicleMotion(host.current, source, null, loop, group.path,
@@ -967,7 +975,7 @@ export function NativeOuterBackground() {
   return () => { document.removeEventListener('visibilitychange', sync); playback.destroy(); };
  }, [source, group, loop]);
  if (!source) return null;
- const bind = node => ['ui_particle','screen_line_flow_light'].includes(node.name) ? {show:false} : null;
+ const bind = node => ['ui_particle','screen_line_flow_light'].includes(node.name) ? {show:false} : node.name === 'bg_add' ? {tint:'#04e4b9'} : null;
  return h('div',{ref:host,class:'native-outer-background','aria-hidden':true},
   h('div',{style:{position:'absolute',left:'50%',top:'50%',width:'1280px',height:'720px',
    transform:`translate(-50%,-50%) scale(${scale})`}},h(NativeNode,{node:source,m,bind,root:true})));

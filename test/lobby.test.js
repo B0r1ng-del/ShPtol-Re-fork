@@ -1714,7 +1714,12 @@ describe('match result replay', () => {
   let srv;
   let pool;
   const cap = captureLog();
-  const GRACE = 400;
+  // The window has to outlast a reconnect on a busy machine: "a human disconnected when the match ends" expects the
+  // guest to be back *before* the grace removes the seat, and the window starts at the match end — before the host
+  // even sees m.result. At 400 ms a saturated box (the parallel full suite) opened the socket and said hello later
+  // than that, so the guest was removed first and the resume answered room.closed (the *other* path, asserted by the
+  // "removed by the lobby grace" test below) instead of room.state. 2 s keeps this test about what it names.
+  const GRACE = 2000;
 
   before(async () => {
     srv = await startServer({ port: 0, host: '127.0.0.1', log: cap.log, MatchClass: ReplayMatch, lobbyGraceMs: GRACE, resyncMinGapMs: 200 });

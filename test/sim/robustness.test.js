@@ -7,8 +7,18 @@
 // runners measured 0.51–0.58 ms for the same work and failed the 0.5 ms bar on PR #10, PR #12, PR #14 and master's own
 // push. The time is the best of three runs of the same battle (after two warm-up battles), so one noisy neighbour on a
 // runner does not decide it; a real regression of the hot paths still shows locally against 0.5 ms.
+//
+// A wall clock only means something while the box is quiet. Measured on the 16-logical-core dev machine this bar was
+// tuned on: alone 0.33 ms/tick; with the full suite running — which saturates every core (os.cpus() busy share
+// 0.89–1.00 against 0.16–0.24 idle) — the same battle reads 0.88 / 1.04 / 1.02 ms/tick and fails. CPU time
+// (process.cpuUsage) does not rescue it: the cores themselves run slower when all siblings share the cache and the
+// memory bus (0.53 ms of CPU per tick under the suite against 0.09 ms alone), so the inflation is real work on a
+// contended machine, not time merely stolen by the scheduler. The bar is therefore enforced on a quiet machine and
+// replaced by a gross-regression ceiling while the machine is saturated — the same reading as
+// test/perf/sim-throughput.test.js:61-65 ("a gross regression, not load noise"). The CI bar never moves.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import { Battle } from '../../server/sim/Battle.js';
 import { createRng } from '../../server/sim/rng.js';
 import { MAX_HOOK_DEPTH, MAX_ALIVE_ENEMIES } from '../../server/sim/constants.js';
@@ -735,8 +745,15 @@ test('determinism: shared defs are frozen — a kit that mutates its blackboard 
 
 /** Speed bar of the heavy boss field, ms per tick (see the header): DESIGN §11's 0.5 ms locally, 1.0 ms on CI runners. */
 const BOSS_FIELD_MS_PER_TICK = process.env.CI ? 1.0 : 0.5;
+/** The same bar × 4 while the machine is saturated: a gross regression, not load noise (test/perf/sim-throughput.test.js:64). */
+const SATURATED_BAR_FACTOR = 4;
+/** Busy share of every core, as { busy, total } ms to difference between two samples (0 = idle, 1 = saturated). */
+const cpuTimes = () => os.cpus().reduce((a, c) => {
+  const b = c.times.user + c.times.nice + c.times.sys + c.times.irq;
+  return { busy: a.busy + b, total: a.total + b + c.times.idle };
+}, { busy: 0, total: 0 });
 
-test(`performance: heavy 2-player boss field (18 ops, ~130 enemies alive) averages < ${BOSS_FIELD_MS_PER_TICK} ms/tick (best of 3)`, () => {
+test(`performance: heavy 2-player boss field (18 ops, ~130 enemies alive) averages < ${BOSS_FIELD_MS_PER_TICK} ms/tick (best of 3; ×${SATURATED_BAR_FACTOR} while every core is busy)`, () => {
   const P = realPools();
   if (!ds.getStage('act2autochess_m01') || !ds.getWave('act1autochess_h07_01')) return;
   const keys = ['enemy_1422_lrsldr', 'enemy_1427_lrnazg', 'enemy_1005_yokai', 'enemy_1042_frostd', 'enemy_1425_lrcmra', 'enemy_1040_bombd'].filter((k) => ds.getEnemy(k));
@@ -744,6 +761,7 @@ test(`performance: heavy 2-player boss field (18 ops, ~130 enemies alive) averag
   const mk = (seed) => realBattle(P, seed, { stageId: 'act2autochess_m01', waveId: 'act1autochess_h07_01', extra, units: 9 }).b;
   for (let w = 0; w < 2; w++) { const b = mk(100 + w); while (b.time < 15) b.step(); }
   const runs = [];
+  const cpu0 = cpuTimes();
   for (let r = 0; r < 3; r++) {
     const b = mk(7);
     let n = 0, peak = 0;
@@ -758,9 +776,16 @@ test(`performance: heavy 2-player boss field (18 ops, ~130 enemies alive) averag
     assert.equal(b.allyUnits.filter((u) => u.kind === 'op').length, 18);
     assert.equal(b.errors.length, 0);
   }
+  const cpu1 = cpuTimes();
+  const share = (cpu1.busy - cpu0.busy) / Math.max(1, cpu1.total - cpu0.total);
   const best = Math.min(...runs.map((x) => x.avg));
+  // A saturated machine (every core busy — the parallel full suite, or anything else on the box) stretches this wall
+  // clock without the sim having changed: the header records 0.33 ms/tick alone against 0.88–1.04 with all 16 cores
+  // busy. The CI bar is never relaxed, and a quiet machine keeps DESIGN §11's 0.5 ms exactly.
+  const saturated = !process.env.CI && share > 0.5;
+  const bar = saturated ? BOSS_FIELD_MS_PER_TICK * SATURATED_BAR_FACTOR : BOSS_FIELD_MS_PER_TICK;
   // eslint-disable-next-line no-console
-  console.log(`bench boss field: ${runs[0].n} ticks, peak ${runs[0].peak} alive, ${runs[0].allies} allies, avg ${runs.map((x) => (x.avg * 1000).toFixed(1)).join(' / ')} µs/tick (best ${(best * 1000).toFixed(1)}; bar ${BOSS_FIELD_MS_PER_TICK} ms${process.env.CI ? ', CI' : ''})`);
+  console.log(`bench boss field: ${runs[0].n} ticks, peak ${runs[0].peak} alive, ${runs[0].allies} allies, avg ${runs.map((x) => (x.avg * 1000).toFixed(1)).join(' / ')} µs/tick (best ${(best * 1000).toFixed(1)}; bar ${bar} ms${process.env.CI ? ', CI' : `; cores ${(share * 100).toFixed(0)}% busy${saturated ? ', saturated — gross-regression ceiling' : ''}`})`);
   assert.equal(new Set(runs.map((x) => `${x.n}/${x.peak}`)).size, 1, 'the three runs are the same battle');
-  assert.ok(best < BOSS_FIELD_MS_PER_TICK, `best ${best} ms/tick of ${runs.map((x) => x.avg.toFixed(3)).join(', ')}`);
+  assert.ok(best < bar, `best ${best} ms/tick of ${runs.map((x) => x.avg.toFixed(3)).join(', ')} (bar ${bar} ms, cores ${(share * 100).toFixed(0)}% busy)`);
 });

@@ -650,6 +650,27 @@ export function bonePose(sp, bone, anim, time) {
 function formTableOf(spineId) {
   return formsFor(FORMS, spineId);
 }
+
+/**
+ * The clip names only a MODEL FORM plays (render/units.js FORMS, plus the pack's own forms), for SpineActor's
+ * two-swing combo: 骨刺's `Attack_B` beside `Attack_A`, 暴鸰's `Idle_2` set, 幽灵鲨's 替身 `*_B` set all carry their
+ * own hit frames, so the hit frame alone would pair one of them with the ordinary attack and half of the swings would
+ * play a form's pose. A form swaps the whole role set at once (setForm), never one swing, so its clips are off limits.
+ * The unit's own attack clip is never excluded — a form may well name the same clip, and that one is the unit's.
+ * @returns {Set<string>|null}
+ */
+function formOnlyClips(spineId, ownAttack) {
+  const forms = formTableOf(spineId);
+  if (!forms) return null;
+  const out = new Set();
+  for (const f of Object.values(forms)) {
+    if (!f || typeof f !== 'object') continue;
+    for (const k of ['change', 'end', 'leave']) if (typeof f[k] === 'string' && f[k]) out.add(f[k]);
+    for (const [name] of playedClips(f.roles || null, null)) out.add(name);
+  }
+  if (ownAttack) out.delete(ownAttack);
+  return out.size ? out : null;
+}
 export class UnitView {
   /**
    * @param {ViewCtx} ctx
@@ -982,7 +1003,7 @@ export class UnitView {
       this._retryAt = 0;
       let actor = null;
       try {
-        actor = new SpineActor(data, entry);
+        actor = new SpineActor(data, entry, formOnlyClips(this.info.spine || this.info.defId, entry?.anims?.attack?.loop || null));
         actor.setSkillIndex(this.skillIndex ?? undefined);
         // Query at attack time: late index loads, skill slots and facing changes need no new model or request.
         actor.skillAttackMode = () => {
@@ -1499,10 +1520,14 @@ export class UnitView {
     this._actorEntry = null;
   }
 
-  /** An attack was made (b.ev 'atk'). `target` = view or null. */
-  onAttack(target, now, kind) {
+  /**
+   * An attack was made (b.ev 'atk'). `target` = view or null. `melee` = the sim's close-quarters flag (the event's
+   * 5th slot): a two-clip model swings its `Combat` set instead of its ranged `Attack` (领主 拉普兰德).
+   */
+  onAttack(target, now, kind, melee) {
     if (!this.alive) return;
     this._attackForm(kind);
+    this.actor?.setAttackMode?.(melee === 1);
     this._pendingDeployElapsed = null;
     // a one-off cast (PROJ[kind].once: 暴鸰's bomb drop) is no attack rhythm: its clip plays once at its own speed
     const once = !!PROJ[kind]?.once;
@@ -1572,9 +1597,11 @@ export class UnitView {
    * so the strike frame lines up with the attack. True once started (then stop calling for that attack). `kind` = the
    * 'atk' projKind (a one-off cast winds up at the clip's own speed).
    */
-  windUp(lead, kind, castSlot = null, interval = this.atkInterval) {
+  windUp(lead, kind, castSlot = null, interval = this.atkInterval, melee = false) {
     if (!this.alive || !this.actor || !this.spineReady) return false;
     this._attackForm(kind);
+    // before actor.windUp: _attackClip() picks the melee set from the flag that is set here
+    this.actor.setAttackMode?.(melee === 1 || melee === true);
     this.actor.castStrike?.(this._strikeClip(castSlot));
     const ok = this.actor.windUp(clampAtkInterval(interval), lead, !!PROJ[kind]?.once);
     if (!ok) this.actor.castStrike?.(null);

@@ -124,7 +124,7 @@ export function MatchBondRow({ title, micro, bonds, model }) {
           <div class=${cx('brief-bond', off && 'is-off', state === 'drawn' && 'is-incomplete', !off && bannedN > 0 && 'is-partial')} data-bond=${b.bondId} data-disabled=${state || undefined}>
             <${BondDisc} name=${b.name} icon=${bondIconUrl(m, b.bondId)} active=${!off} disabled=${off} tier=${off ? 0 : (b.thresholds?.length || 1)}
               maxTier=${Math.max(1, b.thresholds?.length || 1)} size="md" />
-            ${bannedN > 0 ? html`<span class="brief-bond__ban num"><${Icon} name="user" />${bannedN}</span>` : null}
+            ${off && bannedN > 0 ? html`<span class="brief-bond__ban num"><${Icon} name="user" />${bannedN}</span>` : null}
           </div>
         <//>`;
       })}
@@ -210,7 +210,7 @@ export function BannedOperators({ model }) {
                 const bannedN = model.perBond.get(b.bondId) || 0;
                 return html`<div key=${b.bondId} class=${cx('brief-bond', off && 'is-off', state === 'drawn' && 'is-incomplete')} data-bond=${b.bondId} data-disabled=${state || undefined}>
                   <${BondDisc} name=${b.name} icon=${bondIconUrl(g.m, b.bondId)} active=${!off} disabled=${off} tier=${0} maxTier=${Math.max(1, b.thresholds?.length || 1)} size="md" />
-                  ${bannedN > 0 ? html`<span class="brief-bond__ban num"><${Icon} name="user" />${bannedN}</span>` : null}
+                  ${off && bannedN > 0 ? html`<span class="brief-bond__ban num"><${Icon} name="user" />${bannedN}</span>` : null}
                 </div>`;
               })}
             </div>` : null}

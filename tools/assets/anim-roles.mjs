@@ -23,6 +23,10 @@
 //            → Combat → <form>Attack → first non-Down /^Attack/ (Attack_01, Attack_A) (via attackAny)
 //            → first non-skill …_Attack (B_Attack) (via attackAny)
 //            → Skill_1_Loop → Skill_Loop → Skill…Attack → Skill…_Loop (via skill) → idle (via idle)
+//   attackMelee: Combat — ONLY for a model that also has Attack, i.e. the sub-profile that swings up close and shoots
+//            at range (领主: 拉普兰德 Attack at range, Combat in melee). Absent otherwise, so every single-clip model is
+//            unchanged. The renderer picks between the two per attack (render/spine.js _attackClip, the sim's `atk`
+//            melee flag); the attack role keeps the model's default (ranged for a 领主, officialUnitBuilder.js:703).
 //   attackDown: Attack_Down → Attack_Down_Begin/Loop/End → Combat_Down → first /^Attack.*Down/ → null
 //   skill (0-based skill index i, n = i + 1), for each prefix P in Skill_n, Skilln, Skill_0n, then Skill:
 //            loop = P_Loop → P_Attack… → P → P_Idle → P_Begin; begin = P_Begin|P_Start; end = P_End;
@@ -40,7 +44,7 @@
 /**
  * @typedef {{ begin: string|null, loop: string, end: string|null, via?: string }} Clip
  * @typedef {Clip & { index: number, idle: string|null }} SkillClip
- * @typedef {{ idle: string|null, deploy: string|null, attack: Clip|null, attackDown: Clip|null,
+ * @typedef {{ idle: string|null, deploy: string|null, attack: Clip|null, attackMelee?: Clip, attackDown: Clip|null,
  *   skill: SkillClip|null, skills?: Record<string, SkillClip>, die: string|null, move: Clip|null, run?: Clip,
  *   stun: Clip|null }} Roles
  */
@@ -154,6 +158,24 @@ function resolveAttack(names, find, form, idle) {
     ?? firstLike(names, /^skill.*_loop$/i, (n) => !isDown(n));
   if (s) return clip(null, s, null, 'skill');
   return idle ? clip(null, idle, null, 'idle') : null;
+}
+
+/**
+ * The melee half of a two-clip attack set: `Combat` on a model that ALSO has `Attack` (the 领主 / 巡空者 shape — a
+ * melee sub-profile whose normal attack is a ranged one). 7 of the 281 front skeletons carry both; the default attack
+ * role then holds `Attack` (the ranged swing the sim classifies them with) and this holds `Combat`, the close one.
+ * A model with `Combat` but no `Attack` keeps today's behaviour (the attack resolver already falls back to `Combat`).
+ * [ASSUMED] Which of the two is the close one is not stated by any data table: `Attack` is the clip all 281 models
+ * have and the one the resolver already chose, so it stays the default; `Combat` is the second set. The skeleton
+ * agrees (char_140_whitew reaches 15.3 world units further forward on Combat than on Attack at the same phase).
+ * @param {string[]} names
+ * @param {(name: string) => string|null} find
+ * @returns {Clip|null}
+ */
+function resolveAttackMelee(names, find) {
+  if (!find('Attack')) return null;
+  const combat = find('Combat');
+  return combat ? clip(null, combat, null) : null;
 }
 
 function resolveAttackDown(names, find) {
@@ -275,6 +297,7 @@ export function resolveRoles(animationNames, opts = {}) {
   const form = formFinder(find, idle);
   const deploy = find('Start') ?? form('Start') ?? idle;
   const attack = resolveAttack(names, find, form, idle);
+  const attackMelee = resolveAttackMelee(names, find);
   const attackDown = resolveAttackDown(names, find);
   const indices = [...new Set((opts.skillIndices?.length ? opts.skillIndices : [0])
     .filter((i) => Number.isInteger(i) && i >= 0 && i < 10))];
@@ -310,6 +333,7 @@ export function resolveRoles(animationNames, opts = {}) {
     move: resolveMove(names, find, form),
     stun: resolveStun(find),
   };
+  if (attackMelee) roles.attackMelee = attackMelee;
   const run = resolveRun(find, form);
   if (run) roles.run = run;
   if (indices.length > 1 || numberedSkill) roles.skills = skills;
@@ -329,7 +353,7 @@ export function roleAnimationNames(roles) {
   };
   if (!roles) return [];
   for (const k of ['idle', 'deploy', 'die']) if (typeof roles[k] === 'string') out.add(roles[k]);
-  for (const k of ['attack', 'attackDown', 'skill', 'move', 'run', 'stun']) addClip(roles[k]);
+  for (const k of ['attack', 'attackMelee', 'attackDown', 'skill', 'move', 'run', 'stun']) addClip(roles[k]);
   if (roles.skills) for (const c of Object.values(roles.skills)) addClip(c);
   return [...out];
 }

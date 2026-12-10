@@ -1295,7 +1295,13 @@
    band opens from it to both sides, the + marks and the 🔍 frames slide out to the ends; the corners, the team column and
    the shop follow, ~1.2 s in all. [ASSUMED] the order, the timings and the motion, read off the footage by the PR's
    author. ---- */
-.gm__hud.is-wait > * { visibility: hidden; }
+/* 等待态：横幅在播，HUD 整组还没登场。用 opacity + 轻微位移代替 visibility，
+   这样 .is-enter 的每一段 keyframe 都是从「已经在那儿、只是看不见」起步，不会与 display 切换打架。 */
+.gm__hud.is-wait > * { visibility: hidden; opacity: 0; }
+/* 横幅结束的那一刻先整组轻轻浮起（160ms，比第一段 gtop-cap-in 更短），再把各部件依次接上，
+   否则 8 段错峰动画之前会有一帧「全都同时出现」。 */
+.gm__hud.is-enter { animation: gtop-hud-in 160ms ease-out both; }
+@keyframes gtop-hud-in { from { opacity: 0; } }
 .gm__hud.is-enter .gtop__cap { animation: gtop-cap-in 420ms cubic-bezier(.2, 1.35, .45, 1) both; }
 .gm__hud.is-enter .gtop__half { animation: gtop-open 380ms cubic-bezier(.16, .84, .3, 1) 150ms both; }
 .gm__hud.is-enter .gtop__deco { animation: gtop-fade 360ms ease-out 480ms both; }
@@ -1316,6 +1322,9 @@
 @keyframes gtop-from-r { from { opacity: 0; transform: translateX(.4rem); } }
 @keyframes gtop-rise { from { opacity: 0; transform: translateY(.4rem); } }
 @media (prefers-reduced-motion: reduce) {
+  /* 不动画时也不藏：screens/game.js 在 reducedMotion 下直接给 null，这里只是把兜底补全 */
+  .gm__hud.is-wait > * { visibility: visible; opacity: 1; }
+  .gm__hud.is-enter { animation: none; }
   .gtop__half .roundbox__num, .gm__hud.is-enter .gtop__cap, .gm__hud.is-enter .gtop__half, .gm__hud.is-enter .gtop__deco,
   .gm__hud.is-enter .gtop__plus, .gm__hud.is-enter .gtop__frame--l, .gm__hud.is-enter .gtop__frame--r, .gm__hud.is-enter .gtop__left, .gm__hud.is-enter .gtop__right,
   .gm__hud.is-enter .team { animation: none; }

@@ -930,7 +930,7 @@ export function selectVoiceKey(detail) {
  *   for this line only; [ASSUMED] the official prep tap says 选中干员 like the battle's FOCUS_CHAR)
  */
 
-export function DetailPanel({ detail, editable, snapHp, onClose, onSell, onDestroy, bonds = [], offBonds = null, loadout = null, ops = null, onBond = null, side = 'left', shopOpen = false, live = null, bondTimers = null, voice = false, morphMode = 'official', onUnequip = null, unequipAllowed = false,
+export function DetailPanel({ detail, editable, snapHp, onClose, onSell, onDestroy, bonds = [], offBonds = null, loadout = null, ops = null, onBond = null, side = 'left', shopOpen = false, leaving = false, live = null, bondTimers = null, voice = false, morphMode = 'official', onUnequip = null, unequipAllowed = false,
   // ★ fork 的两个 prop：`itemSell`（道具售卖行，ITEM_SELL_PRICE）与 `skillPicker`（局内改技能，方案 A）。上游 v0.3.2
   // 的签名里没有它们，`-X theirs` 用了上游签名而函数体的 fork 分支还在 ⇒ 8 个 no-undef。
   itemSell = false, skillPicker = null }) {
@@ -966,7 +966,9 @@ export function DetailPanel({ detail, editable, snapHp, onClose, onSell, onDestr
     const ok = await confirmDialog({ title: t('销毁道具'), text: t('道具无法出售。确定要销毁「{name}」吗？', { name: item?.name || '' }), okText: t('销毁'), danger: true });
     if (ok) onDestroy(piece);
   };
-  return html`<aside ref=${panelRef} class=${cx('dpanel', 'brackets', `dpanel--${detail.type}`, side === 'right' && 'dpanel--right', side === 'right' && shopOpen && 'is-shop')} role="dialog" aria-label=${t('详情')}
+  // 退场 (2026-12-10): 上游 game.js 用 useLeaving 多留 150ms 并传 leaving —— 这个类只驱动 panel-out，
+  //   没有它这个面板关掉时仍是一帧消失（game-panels.css 里那条规则就是配它用的）。
+  return html`<aside ref=${panelRef} class=${cx('dpanel', 'brackets', `dpanel--${detail.type}`, side === 'right' && 'dpanel--right', side === 'right' && shopOpen && 'is-shop', leaving && 'is-leaving')} role="dialog" aria-label=${t('详情')}
       data-side=${side === 'right' ? 'right' : 'left'}>
     <button type="button" class="dpanel__close" aria-label=${t('关闭')} onClick=${onClose}><${Icon} name="close" /></button>
     <div class="dpanel__scroll">

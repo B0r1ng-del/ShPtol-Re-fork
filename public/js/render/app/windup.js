@@ -39,7 +39,7 @@ export function createWindUpLookahead({ views, woundUp, castStart }) {
       if (rate.t > t) break;
       interval = rate.value;
     }
-    if (v.windUp(t - upcomingT, e[3], cast && cast.t === t ? cast.slot : null, interval)) {
+    if (v.windUp(t - upcomingT, e[3], cast && cast.t === t ? cast.slot : null, interval, e[4])) {
       woundUp.add(e);
       const a = v.actor;
       const skillOn = upSkill.has(e[1]) ? upSkill.get(e[1]) : undefined;

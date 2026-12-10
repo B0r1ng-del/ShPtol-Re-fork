@@ -84,7 +84,7 @@ import { AiTakeoverPanel } from '../ui/aiTakeover.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
 import { PHASE, GEO, ITEM_SELL_PRICE } from '../../../shared/constants.js';
 import { ruleOption } from '../../../shared/plugins/rules.js';
-import { html, Spinner, Icon, Button, confirmDialog, closeAllDialogs, useTicker } from '../ui/components.js';
+import { html, Spinner, Icon, Button, confirmDialog, closeAllDialogs, useTicker, useLeaving } from '../ui/components.js';
 import { useGameData, GIcon } from '../ui/gameComponents.js';
 import { useFieldView } from '../ui/fieldHost.js';
 import { getLogicalViewport, toLogicalRect } from '../ui/viewportScale.js';
@@ -330,6 +330,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   //   现在只表示「整屏确认本局信息」开着没有（'info' | null），保留字符串形态是因为 hud.js 的
   //   checkButtons({ infoOpen: !!drawer }) 与顶栏按钮的 is-on 态都按真值判断，改布尔要动顶栏契约。
   const [drawer, setDrawer] = useState(null);            // 'info' | null（整屏确认本局信息）
+  const drawerLeave = useLeaving(!!drawer, 180);
   // 橙镜弹出的敌方情报锚点 = 橙镜按钮的视口矩形；null 表示不显示。进敌方场地（pen）时显示，
   // 返回玩家战场时由 togglePen(false) 清空（需求原话：「返回玩家战场时自动隐藏敌方信息面板」）。
   const [enemyAnchor, setEnemyAnchor] = useState(null);
@@ -1049,12 +1050,25 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   }, [phaseKey]);
 
   // 局内 HUD 入场（PR #827 的编排，game.css 的 gtop-* 一组）：
-  // ★ 第 181 轮：协议启动！ 已删除，HUD 不再需要等它 —— 挂载即入场，只播一次。
-  //   原来的 hudIn 'wait' 只为「藏 协议启动！ 背后」而存在，现在没有那层遮罩了。
-  const [hudIn, setHudIn] = useState(() => (reducedMotion() ? null : 'enter')); // null | 'enter'
+  // 挂载时先把 HUD 藏起来，等「全局作战目标」横幅播完（BattlePromptHost 的 onCenterIdle：中央提示轨道走空）
+  // 再整组入场 —— 横幅是新一局的第一眼，后面的 UI 不该抢在它前面出现。reducedMotion 下直接显示，不动画。
+  //
+  // 第 181 轮曾把 'wait' 去过一次：那时它只为遮住「协议启动！」。现在等的是横幅本身，不是遮罩。
+  const [hudIn, setHudIn] = useState(() => (reducedMotion() ? null : 'wait')); // null | 'wait' | 'enter'
   useEffect(() => {
     if (hudIn !== 'enter') return undefined;
     const id = setTimeout(() => setHudIn(null), 1200);
+    return () => clearTimeout(id);
+  }, [hudIn]);
+  // 横幅播完才放 HUD 进场；已经进过场（或用户关了动画）就不再退回等待态。
+  const onBannerIdle = useCallback(() => {
+    setHudIn((s) => (s === 'wait' ? 'enter' : s));
+  }, []);
+  // 兜底：重连、没有横幅可播、横幅被暂停或被打断时，中央轨道可能永远不报 idle —— HUD 不能因此一直藏着。
+  // 4 s 是横幅最长一段（~2.6 s）之后还留一拍的余量：正常情况永远是 onCenterIdle 先到，这条只在异常路径生效。
+  useEffect(() => {
+    if (hudIn !== 'wait') return undefined;
+    const id = setTimeout(() => setHudIn((s) => (s === 'wait' ? 'enter' : s)), 4000);
     return () => clearTimeout(id);
   }, [hudIn]);
 
@@ -1697,12 +1711,24 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   live.current.sellOwnPiece = sellOwnPiece;
 
   // unit clicks from the engine may only carry an id: resolve through m.field / spawn infos
-  const detailTarget = useMemo(() => {
+  const liveTarget = useMemo(() => {
     if (detail?.kind !== 'unit' || detail.unit) return detail;
     const u = (Array.isArray(field?.units) ? field.units : []).find((x) => x && x.id === detail.unitId);
     return u ? { ...detail, unit: u } : detail;
   }, [detail, field]);
-  const resolved = useMemo(() => resolveDetail(detailTarget, placeCtx.pieces, { priv, backups: gd.backups }), [detailTarget, placeCtx, gd.ready, data.locale()]);
+  const liveResolved = useMemo(() => resolveDetail(liveTarget, placeCtx.pieces, { priv, backups: gd.backups }), [liveTarget, placeCtx, gd.ready, data.locale()]);
+  // 退场 (2026-12-10): .dpanel 只有 panel-in，关掉时是当场从 DOM 消失 —— 七处 setDetail(null) 都是硬切。这里沿用全仓同一个
+  //   办法（ui/components.js useLeaving，loadout / stats / lobby 已用）：多留 150ms 让 panel-out 播完，再卸载。
+  //   150ms 比入场的 --t-slow 短一档 —— 关东西不该比开东西慢。
+  //   ★ 冻住的是**整份**（target + resolved）：只留卡片本身会让下游在淡出这 150ms 里读到 null —— 盟约 chip 从
+  //   队友的切成自己的、血条抽掉、面板侧别掉回 left 横穿屏幕。所以下面这两个名字在退场窗口里读的是最后一帧。
+  const detailLeave = useLeaving(!!liveResolved, 150);
+  const lastShown = useRef(null);
+  if (liveResolved) lastShown.current = { target: liveTarget, resolved: liveResolved };
+  const shown = liveResolved ? { target: liveTarget, resolved: liveResolved } : (detailLeave.show ? lastShown.current : null);
+  // ★ 这两个名字在退场窗口里读的是最后一帧 —— 全文件其余地方照旧读 detailTarget / resolved，不需要各自判空。
+  const detailTarget = shown?.target || null;
+  const resolved = shown?.resolved || null;
   useEffect(() => { if (detail && !resolved && detail.kind === 'piece') setDetail(null); }, [resolved]);
   const snapHp = useCallback(() => {
     const id = resolved?.unitId;
@@ -1923,7 +1949,14 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   // and as members your pieces or their operators on the field on screen — under client-side combat the battle's own
   // (the runner's field meta is taken before they deploy); a battle sends no bench (a prep scout does: ownerBoard)
   const popOps = cc && battleRunner && field?.local && bondOpen && bondOpen.ownerId !== myId ? battleRunner.ownerOps(bondOpen.ownerId, field.fieldId) : null;
-  const bondPop = popupView({ open: bondOpen, pub, priv, myId, field, units: popOps, live: liveLayers });
+  const popView = popupView({ open: bondOpen, pub, priv, myId, field, units: popOps, live: liveLayers });
+  // 退场 (2026-12-10): the bond popup had the same gap — pop-in only, mounted straight off bondOpen, so closing it
+  //   was one frame. Keep the last view for 150ms so .bpop.is-leaving can play (game-panels.css pop-out).
+  //   ★ 冻结的是整份视图（owner / entry / priv 都在里面）：只冻 open 会让弹窗在淡出时换脸。
+  const popLeave = useLeaving(!!popView, 150);
+  const lastPop = useRef(null);
+  if (popView) lastPop.current = popView;
+  const bondPop = popView || (popLeave.show ? lastPop.current : null);
   const openBond = (id, ownerId, from) => { setBondOpen((b) => toggleBond(b, id, ownerId, from)); audio.sfx('click', { volume: 0.4 }); };
   const watchingNow = combat ? (watching || field?.fieldId || home) : watching;
   const shopOpen = showShop && !barCollapsed;
@@ -1945,24 +1978,37 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
       : { left: 0, top: 0, width: lv.width || 1920, height: lv.height || 1080 };
     return { rem, vp };
   };
-  const dSide = (() => {
+  // ★ 退场窗口里 resolved 已经是 null，直接算会掉回 'left' —— 一张原本停右侧的卡片会在淡出时横穿屏幕。
+  //   所以同样只算「面板在场」时的结果，退场沿用最后一次。
+  const sideNow = (() => {
+    if (!resolved) return null;
     if (ufShown) {
       const { rem, vp } = panelFrame();
       return panelSide(underframeRect(ufGeo, rem), panelSlots(vp, rem, { shopOpen }));
     }
-    if (mergeGeo && resolved) {
+    if (mergeGeo) {
       const { rem, vp } = panelFrame();
       const half = (mergeGeo.s > 0 ? mergeGeo.s : 64) * 1.05; // the tile diamond's box (underframeRect's)
       return panelSide({ left: mergeGeo.x - half, right: mergeGeo.x + half, top: mergeGeo.y - half, bottom: mergeGeo.y + half }, panelSlots(vp, rem, { shopOpen }));
     }
     return 'left';
   })();
+  const lastSide = useRef('left');
+  if (sideNow) lastSide.current = sideNow;
+  const dSide = sideNow || lastSide.current;
   // the bond popup: next to the card, never over the selected unit's underframe when a place is free (bondPopupPlace)
-  const bpPlace = (() => {
-    if (!bondOpen) return 'left';
+  // ★ 退场窗口里 bondOpen 已经是 null、resolved 也可能同时没了 —— 位置若在这 150ms 内重算，弹窗会先跳一下再淡出。
+  //   所以只在打开时算，关闭后沿用最后一次的结果（lastGeo 的初值就是原来的默认值 left/false）。
+  const bpGeo = (() => {
+    if (!bondOpen) return null;
     const { rem, vp } = panelFrame();
-    return bondPopupPlace(ufShown ? underframeRect(ufGeo, rem) : null, vp, rem, resolved ? dSide : null);
+    const place = bondPopupPlace(ufShown ? underframeRect(ufGeo, rem) : null, vp, rem, resolved ? dSide : null);
+    return { place, over: !!resolved && place === dSide };
   })();
+  const lastGeo = useRef({ place: 'left', over: false });
+  if (bpGeo) lastGeo.current = bpGeo;
+  const bpPlace = (bpGeo || lastGeo.current).place;
+  const bpOver = (bpGeo || lastGeo.current).over;
   // the player's own operators (and the shop / bond member cards) show the loadout's skill / module (DESIGN §16);
   // a teammate's unit (前往查看 in prep, 联防 / 最终攻势 fields, an observed battle) shows ITS owner's choice, carried by
   // the unit (UnitInfo skillIndex / moduleId: the sim's, or Match.prepFieldMeta's) — never the viewer's loadout
@@ -2055,8 +2101,10 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   // operator / summon on the field — the range it fights with now (the live stats' `range` and `dir`, the snapshot's
   // tile) — never an enemy, a dead unit or a bench unit (UnitInfo `area` hand / temp); drag, the wheel and the pen
   // draw their own
-  const rangeTarget = detailTarget || (showPrep && sel?.uid != null ? { kind: 'piece', uid: sel.uid } : null);
-  const rangeDetail = detailTarget ? resolved : (rangeTarget ? resolveDetail(rangeTarget, placeCtx.pieces, { priv, backups: gd.backups }) : null);
+  // ★ 攻击范围是画在棋盘上的（不是卡片的一部分），所以它跟着**实时**的 detail 走 —— 卡片关掉的那一帧范围就该消失，
+  //   不能陪卡片一起淡出 150ms。其余字段（target/detail）读冻结值不影响这里，因为两处都显式用了 live*。
+  const rangeTarget = liveTarget || (showPrep && sel?.uid != null ? { kind: 'piece', uid: sel.uid } : null);
+  const rangeDetail = liveTarget ? liveResolved : (rangeTarget ? resolveDetail(rangeTarget, placeCtx.pieces, { priv, backups: gd.backups }) : null);
   const cardRange = !drag && !facing && !pen ? inspectRange({
     target: rangeTarget, detail: rangeDetail, pieces: placeCtx.pieces, showPrep, field,
     snapshot: snapUnitsRef.current.get(rangeDetail?.unitId),
@@ -2136,7 +2184,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
               setBondsCollapsed(!bondsCollapsed);
             }}><${Icon} name=${bondsCollapsed ? 'chevronRight' : 'chevronLeft'} /></button>
           <div id="match-bond-strip" class="gm__bond-list" hidden=${bondsCollapsed}>
-            <${BondStrip} bonds=${stripBonds} layersDisabled=${layersDisabled} openId=${bondPop && bondPop.ownerId === strip.ownerId ? bondPop.bondId : null}
+            <${BondStrip} bonds=${stripBonds} layersDisabled=${layersDisabled} openId=${popView && popView.ownerId === strip.ownerId ? popView.bondId : null}
               owner=${strip.name} onOpen=${(id) => openBond(id, strip.ownerId, 'strip')} />
           </div>
         </div>`}
@@ -2246,8 +2294,8 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
 
       ${/* 绿镜 → 整屏「确认本局信息」（2026-11-27 需求：布局同开局 briefing，右上角白框 X 返回战场）。
            它不再收 tab/onTab/onEnemy/onChess —— 敌方情报已不在这个界面里，见下方 EnemyInfoPanel。 */ ''}
-      ${drawer ? html`<${MatchInfoScreen} pub=${pub} priv=${priv} onClose=${() => setDrawer(null)}
-        bandId=${scoutBandId} bandOwner=${scoutBandOwner} />` : null}
+      ${drawerLeave.show ? html`<${MatchInfoScreen} pub=${pub} priv=${priv} onClose=${() => setDrawer(null)}
+        bandId=${scoutBandId} bandOwner=${scoutBandOwner} leaving=${drawerLeave.leaving} />` : null}
       ${/* 橙镜 → 敌方情报面板，贴在橙镜正下方（2026-11-27 需求：「移到点击顶栏右侧橙色放大镜后弹出在橙色放大镜下方，
            点击橙色放大镜后会来到敌方场地，返回玩家战场时自动隐藏敌方信息面板，这个信息面板可以反复触发」）。
            anchor 由 hud.js 在点击时实测按钮矩形得到；null 时不渲染（EnemyInfoPanel 自己 return null）。 */ ''}
@@ -2256,7 +2304,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
 
       ${bondPop ? html`<${BondPopup} bondId=${bondPop.bondId} entry=${bondPop.entry} priv=${bondPop.priv} banned=${pub?.bannedChess || []} owner=${bondPop.name} ownerId=${bondPop.ownerId}
         off=${offBonds.has(bondPop.bondId)} morphMode=${morphMode}
-        place=${bpPlace} over=${!!resolved && bpPlace === dSide}
+        place=${bpPlace} over=${bpOver} leaving=${popLeave.leaving}
         onClose=${() => setBondOpen(null)} onMember=${(id, items, standInFor, diy) => setDetail({ kind: 'chess', id, owner: bondPop.ownerId, items: items || null, standInFor: standInFor || null, diy: diy || null })} />` : null}
 
       ${/* 装备拆卸 (behaviour unequip / 插件规则 unequip=allow): 面板内部用 unequipAllowed() 判「画不画」按钮，
@@ -2266,7 +2314,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
            onUnequip 和 skillPicker 都没到 DetailPanel（诊断里的 received 因此恒为 false）。
            注释必须像这一段一样包在插值里，或者挪到模板外面。 */ ''}
       ${resolved ? html`<${DetailPanel} detail=${resolved} snapHp=${snapHp} onClose=${() => { setDetail(null); setSel(null); }}
-        bonds=${detailBonds} offBonds=${offBonds} loadout=${detailLoadout} ops=${priv?.ops ?? null} side=${dSide} shopOpen=${shopOpen} live=${liveStats} bondTimers=${bondTimers} voice=${true}
+        bonds=${detailBonds} offBonds=${offBonds} loadout=${detailLoadout} ops=${priv?.ops ?? null} side=${dSide} shopOpen=${shopOpen} leaving=${detailLeave.leaving} live=${liveStats} bondTimers=${bondTimers} voice=${true}
         morphMode=${morphMode} unequipAllowed=${unequipAllow}
         onUnequip=${(itemUid) => actions.unequip(itemUid)}
         skillPicker=${skillPicker}
@@ -2306,6 +2354,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
       ticker=${ticker}
       suspended=${!!(readyOverlayOpen || downed || exitOpen || paused)}
       onBubblesChange=${setAvatarBubbles}
+      onCenterIdle=${onBannerIdle}
       onLifeLost=${(info) => {
         if (info?.loss > 0) setHudLoseHp({ loss: info.loss, playKey: ++loseHpSeq.current });
       }}

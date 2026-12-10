@@ -165,6 +165,8 @@
 
    ★ 收回到 12px：> 六边形实际溢出 10.1px，且 < 浮条底边到 row 顶边的 24.9px ⇒ 浮条被完整裁掉、徽章不被切。 */
 .gm .shopbar .shopbar__row { overflow-clip-margin: 12px !important; }
+/* 展开态 .funds__hex 高 44.65u、top:1u + translateY(-50%) ⇒ 向上溢出 ~21.3u，12px 会把顶部黄边裁成细线 */
+.gm .shopbar:not(.is-collapsed) .shopbar__row { overflow-clip-margin: 24px !important; }
 
 /* ★ 第 171 轮：收起态与展开态 1:1 —— 这条浮条在展开态本来就 display:none。
    它的底边距 row 顶边只有 24.9px，只要 clip 余量一放大就会漏出 1px 黑线（上面那条真凶），
