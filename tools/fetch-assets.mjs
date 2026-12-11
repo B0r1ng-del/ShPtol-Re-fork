@@ -68,7 +68,7 @@ import { kazdelArtInput, addKazdelArt } from './assets/kazdel-plan.mjs';
 import { remArtInput, addRemArtPlan, REM_ENEMY_ART, REM_BOND_ICON, localBondArt } from './assets/rem-plan.mjs';
 import { isCompletePng } from './assets/formats.mjs';
 import { restartForEnvProxy } from './assets/env-proxy.mjs';
-import { restartForLocalRoots } from './assets/tls-ca.mjs';
+import { applyLocalRoots } from './assets/tls-ca.mjs';
 import { MirrorPolicy, selectDownloadSource, validateSource } from './assets/network.mjs';
 import { normalizeProxyPrefix } from './assets/sources.mjs';
 import { loadIndexes } from './assets/cache.mjs';
@@ -712,10 +712,11 @@ async function main() {
 // run only as a script (tests import parseArgs / shrinkGuard)
 const invoked = (() => { try { return pathToFileURL(realpathSync(process.argv[1] || '')).href; } catch { return null; } })();
 if (invoked === import.meta.url && !restartForEnvProxy()) {
-  // The env-proxy restart comes first (it owns HTTP(S)_PROXY); this one adds the local roots in a second pass.
-  restartForLocalRoots({ root: ROOT }).then((restarted) => {
-    if (restarted) return;
-    main().then((code) => { process.exitCode = code; }, (e) => {
+  // The env-proxy restart comes first (it owns HTTP(S)_PROXY). The local roots are then added inside this
+  // process; on Node < 22.15 that returns restarted=true with the child's exit code, which is the code to exit with.
+  applyLocalRoots({ root: ROOT }).then((roots) => {
+    if (roots.restarted) { process.exitCode = roots.exitCode ?? 1; return undefined; }
+    return main().then((code) => { process.exitCode = code; }, (e) => {
       console.error(`[assets] FAILED: ${process.env.DEBUG ? e?.stack || e : e?.message || e}`);
       process.exitCode = 1;
     });

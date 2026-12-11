@@ -27,6 +27,9 @@ import { modeIdFor } from './constants.js';
 /** The version every record without one means (today's 第二期下半: act2autochess V2_2). */
 export const DEFAULT_VERSION = 'act2autochess';
 
+/** Lobby default version: kept as DEFAULT_VERSION (第二期下半) in this fork. */
+export const LOBBY_DEFAULT_VERSION = DEFAULT_VERSION;
+
 /**
  * @typedef {{ id: string, season: string, family: 'covenant' | 'regulation', label: string, roomModes: readonly string[], dir: string }} OfficialVersion
  */
@@ -36,6 +39,7 @@ export const VERSIONS = Object.freeze([
   { id: 'act2autochess', season: 'act2autochess', family: 'covenant', label: N_('第二期下半'), roomModes: ['solo', 'coop'], dir: '' },
   { id: 'act2autochess@V2_1', season: 'act2autochess', family: 'covenant', label: N_('第二期上半'), roomModes: ['solo', 'coop'], dir: 'versions/act2autochess-v2_1/' },
   { id: 'act3autochess@V3_1', season: 'act3autochess', family: 'regulation', label: N_('规程·序列Ⅰ'), roomModes: ['solo', 'coop'], dir: 'versions/act3autochess-v3_1/' },
+  { id: 'act3autochess@V3_1_1', season: 'act3autochess', family: 'regulation', label: N_('规程·序列Ⅱ'), roomModes: ['solo', 'coop'], dir: 'versions/act3autochess-v3_1_1/' },
 ].map((v) => /** @type {OfficialVersion} */ (Object.freeze({ ...v, roomModes: Object.freeze(v.roomModes) }))));
 
 /**

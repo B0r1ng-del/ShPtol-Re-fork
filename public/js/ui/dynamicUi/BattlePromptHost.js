@@ -201,9 +201,23 @@ export function createPromptBind(item, { gd = null, myId = null, m = null } = {}
         };
       }
       if (n.name === 'panel_sources') return item.gain != null && item.gain > 0 ? { show: true } : { show: false };
-      if (n.name === 'ui_particle') return { keepInDom: true };
+      if (n.path === '/round_start_dialog/container/panel_sources/glow') return { show: false };
+      if (n.name === 'ui_particle') {
+        return {
+          keepInDom: true,
+          content: item.gain != null && item.gain > 0
+            ? html`<span class="rsd-gain-fx" aria-hidden="true">
+                <i class="rsd-gain-flare"></i>
+                ${[0, 1, 2, 3, 4, 5].map((i) => html`<i key=${i} class="rsd-gain-spark" style=${`--i:${i}`}></i>`)}
+              </span>`
+            : null,
+        };
+      }
       if (n.path === '/round_start_dialog/container/panel_sources/text_title') return fitPromptText(n, t('获得'));
-      if (n.name === 'group_sources') return { style: { width: '50px', left: 'calc(50% + 2px)' } };
+      if (n.path.includes('/panel_sources/') && (n.name.includes('icon') || n.name.includes('image'))) {
+        return { className: 'rsd-gain-coin' };
+      }
+      if (n.name === 'group_sources') return { className: 'rsd-gain-plus', style: { width: '50px', left: 'calc(50% + 2px)' } };
       if (n.path.endsWith('/group_sources/plus')) return { show: item.gain != null && item.gain > 0 };
       if (n.path.endsWith('/group_sources/text_num')) {
         return {

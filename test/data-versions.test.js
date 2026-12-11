@@ -24,6 +24,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BUILD = join(ROOT, 'tools', 'build-data.mjs');
 const CACHE = join(ROOT, '.cache', 'gamedata');
 const EN = JSON.parse(readFileSync(join(ROOT, 'public', 'i18n', 'en.json'), 'utf8'));
+// every pack, so a version label added to one language cannot ship missing from the others
+const PACKS = ['en', 'ja', 'ko', 'zh-TW'].map((lang) => [lang, JSON.parse(readFileSync(join(ROOT, 'public', 'i18n', `${lang}.json`), 'utf8'))]);
 /** The 15 files tools/build-data.mjs builds, plus the copy of data/tuning.json. */
 const BUILT = ['backups', 'bands', 'bonds', 'bosses', 'chess', 'choices', 'config', 'effects', 'enemies', 'factions', 'garrisons',
   'items', 'stages', 'tokens', 'waves'];
@@ -39,6 +41,7 @@ const REBUILD_ALL = `rebuild every version: ${VERSIONS.map((v) => `node tools/bu
 const PINNED = Object.freeze({
   'act2autochess@V2_1': { bonds: 23, bands: 36, visibleNonDiy: 115, chess: 240, items: 115, effects: 361, hiddenCore: [350, 1200], milestones: 35 },
   'act3autochess@V3_1': { bonds: 26, bands: 61, visibleNonDiy: 141, chess: 310, items: 116, effects: 465, hiddenCore: [350, 1200], milestones: 0 },
+  'act3autochess@V3_1_1': { bonds: 26, bands: 61, visibleNonDiy: 142, chess: 312, items: 116, effects: 467, hiddenCore: [350, 1200], milestones: 0 },
 });
 
 const readJson = (dir, name) => JSON.parse(readFileSync(join(dir, `${name}.json`), 'utf8'));
@@ -59,7 +62,7 @@ test('registry: unique ids, one default with dir \'\', OS-safe unique dirs, msgi
   for (const v of OTHERS) assert.match(v.dir, /^versions\/[a-z0-9][a-z0-9_-]*\/$/, v.id);
   assert.ok(!VERSIONS.some((v) => v.id === 'act1vautochess'), 'the 2024 卫戍协议 is not a version (maintainer, 2026-10-22)');
   for (const v of VERSIONS) {
-    assert.ok(EN[v.label], `public/i18n/en.json lacks the label ${v.label}`);
+    for (const [lang, pack] of PACKS) assert.ok(pack[v.label], `public/i18n/${lang}.json lacks the label ${v.label}`);
     assert.equal(versionById(v.id), v);
     assert.ok(existsSync(join(ROOT, 'tools', 'versions', `${versionSlug(v)}.mjs`)), `profile of ${v.id}`);
     const { entry, profile } = await loadProfile(v.id);
@@ -72,6 +75,7 @@ test('registry: unique ids, one default with dir \'\', OS-safe unique dirs, msgi
   assert.equal(versionSlug(versionById('act2autochess@V2_1')), 'act2autochess-v2_1');
   assert.deepEqual(Object.fromEntries(VERSIONS.map((v) => [v.id, v.label])), {
     act2autochess: '第二期下半', 'act2autochess@V2_1': '第二期上半', 'act3autochess@V3_1': '规程·序列Ⅰ',
+    'act3autochess@V3_1_1': '规程·序列Ⅱ',
   });
   assert.equal(versionById('nope'), null);
   assert.equal(versionOfData({ config: { version: { id: 'act3autochess@V3_1' } } }), 'act3autochess@V3_1');

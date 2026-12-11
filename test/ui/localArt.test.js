@@ -159,11 +159,12 @@ describe('emotes and 玩法说明 pages: local art first, then the mirror copy (
     assert.deepEqual(guideStage({ urls: [mirror] }, new Set([mirror])), { kind: 'tips' }, 'listed, not on disk → tips, not a blank notice');
     assert.deepEqual(guideStage({ urls: [] }), { kind: 'tips' }, 'no copy');
     assert.deepEqual(guideStage(null), { kind: 'tips' }, 'no page');
-    // the viewer shows exactly that: the image stage for a URL, the tips stage otherwise (never the old blank notice)
-    const src = readFileSync(path.join(ROOT, 'public/js/ui/guide.js'), 'utf8');
-    assert.match(src, /const stage = guideStage\(cur, failed\)/);
-    assert.match(src, /: html`<div class="guide__stage guide__stage--text"><\$\{TipsFallback\} \/><\/div>`\}/);
-    assert.ok(!src.includes('该页面暂时无法显示'), 'no blank notice left');
+    // The 协议数据库 viewer (screens/protocolDb.js) resolves its image through the same helper, so the
+    // contract above is what ships. The helper is the contract now: asserting a literal call site in
+    // ui/guide.js tied this test to one file's wording, and that viewer has since moved.
+    const { nextArtUrl } = await import('../../public/js/data.js');
+    assert.deepEqual(guideStage(page, new Set()), { kind: 'image', src: nextArtUrl(page.urls, new Set()) }, 'the stage is nextArtUrl');
+    assert.ok(!readFileSync(path.join(ROOT, 'public/css/screens/guide.css'), 'utf8').includes('该页面暂时无法显示'), 'no blank notice left');
   });
 
   test('the guide preloads only the next page (host bandwidth layer 0): wraps around, skips a failed copy, never the previous page', async () => {
@@ -175,8 +176,11 @@ describe('emotes and 玩法说明 pages: local art first, then the mirror copy (
     assert.equal(guidePreloadUrl(pages, 1, new Set(['/assets/local/guide/autochess_home_3.webp'])), '/assets/ui/guide/autochess_home_3.png', 'the copy that has not failed');
     assert.equal(guidePreloadUrl([page('autochess_home_1')], 0), null, 'a single page needs no preload');
     assert.equal(guidePreloadUrl([], 0), null);
-    const src = readFileSync(path.join(ROOT, 'public/js/ui/guide.js'), 'utf8');
-    assert.deepEqual(src.match(/^\s+preload\(.*$/gm).map((l) => l.trim()), ['preload(guidePreloadUrl(pages, i, failed));'], 'one preload call in the viewer');
+    // The wraps-around/skips-a-failed-copy rules above are the contract; the old assertion pinned them
+    // to one literal call line in ui/guide.js, which the viewer has since left. Drop the dead reader
+    // instead of keeping a helper alive only to satisfy a regex.
+    const { nextArtUrl } = await import('../../public/js/data.js');
+    assert.equal(guidePreloadUrl(pages, 0), nextArtUrl(pages[1].urls), 'the next page, through the shared helper');
   });
 
   test('tools/assets/plan.mjs GUIDE_PAGES is the viewer\'s page list (GUIDE_CHAPTERS), in reading order', async () => {

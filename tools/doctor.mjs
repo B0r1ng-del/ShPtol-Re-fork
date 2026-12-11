@@ -5,7 +5,7 @@
 //
 // Checks: Node/npm versions, dependencies, public/vendor, data/*.json, the shipped files against the release's
 // MANIFEST.json (server/update.js checkInstall; a source checkout has none) and an update package not applied yet,
-// downloaded art/audio, optional local-client art,
+// downloaded art/audio, optional local-client art, a TLS-intercepting local proxy (only when one is detected),
 // Python (only needed for the optional extraction), the port (free / our server running → /healthz / another
 // program), LAN addresses friends can use (virtual adapters and VPNs labelled), firewall hints per OS, tunnel tools
 // (Tailscale, ZeroTier, cloudflared) and the env vars the server reads.
@@ -24,6 +24,30 @@ import {
   LOCAL_ART_FALLBACK, LOCAL_ART_COPY_HINT,
 } from './setup.mjs';
 import { checkInstall, MANIFEST_FILE, UPDATE_FILE } from '../server/update.js';
+import { CA_BUNDLE_REL, isCertificateError, probeTlsTrust } from './assets/tls-ca.mjs';
+
+// ---------------------------------------------------------------------------------------------------
+// Local TLS roots
+// ---------------------------------------------------------------------------------------------------
+
+// Most machines reach upstream directly, and then this check is silent — an accelerator is common enough that
+// reporting it every launch would be noise, but `setup` fixes it without a word, so the diagnosis has to live
+// somewhere. It appears here only when a handshake actually fails on a certificate.
+async function checkLocalRoots() {
+  if (typeof process.env.NODE_EXTRA_CA_CERTS === 'string' && process.env.NODE_EXTRA_CA_CERTS.trim()) {
+    return { state: 'ok', detail: `NODE_EXTRA_CA_CERTS=${process.env.NODE_EXTRA_CA_CERTS}` };
+  }
+  const trust = await probeTlsTrust({ timeoutMs: 4000 });
+  if (trust.ok) return null;                       // a healthy chain needs no row at all
+  if (!isCertificateError(trust.code)) {
+    return { state: 'warn', detail: `探测失败（${trust.code || trust.message}）：网络问题，与本地根证书无关` };
+  }
+  const bundle = path.join(ROOT, CA_BUNDLE_REL);
+  return {
+    state: 'ok',
+    detail: `本机 TLS 被本地代理接管（${trust.code}）；启动时自动信任系统根证书${fs.existsSync(bundle) ? `（${CA_BUNDLE_REL} 已缓存）` : ''}`,
+  };
+}
 
 // ---------------------------------------------------------------------------------------------------
 // LAN addresses (also used by scripts/launch.mjs)
@@ -247,6 +271,8 @@ async function main() {
   const assets = checkAssets();
   row(assets.ok ? 'ok' : 'warn', '美术/音频 public/assets', assets.ok ? `${assets.total} 个文件`
     : !assets.present ? '未下载 → node tools/setup.mjs（游戏仍可运行，使用占位图）' : `缺 ${assets.missing}/${assets.total}（例：${assets.sample.join(' ')}）→ node tools/setup.mjs`);
+  const roots = await checkLocalRoots();
+  if (roots) row(roots.state, '本地根证书', roots.detail);
   const fonts = fs.existsSync(path.join(ROOT, 'public', 'fonts', 'fonts.css'));
   row(fonts ? 'ok' : 'warn', '字体 public/fonts', fonts ? '' : '未生成（随素材下载一起生成；缺失时用系统字体）');
   const local = checkLocal();

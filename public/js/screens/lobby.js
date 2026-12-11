@@ -919,7 +919,7 @@ export function AllianceSelect({ onClose, onCreate, difficulty = 'FUNNY', mode =
       <div class="proto-body ally-body">
         <section class="ally-stage">
           <${RadarScene} />
-          <button type="button" class="ally-guide" onClick=${() => openGuide(0)}><span class="ally-guide__icon"><${Icon} name="book" /></span>${t('玩法说明')}</button>
+          <button type="button" class="ally-guide" onClick=${() => openGuide(0)}><span class="ally-guide__icon"><${Icon} name="book" /></span>${t('协议数据库')}</button>
         </section>
         <section class="ally-side">
           <button type="button" class="ally-card ally-card--create ally-create" data-testid="alliance-create" data-difficulty=${difficulty}
@@ -1065,8 +1065,8 @@ export function LobbyScreen({ loginEntry = false } = {}) {
   // folded the two cases into `m === 'solo' || m === 'ultimate'`, which skipped 选择同盟方式 for 扩展模拟 — the owner's
   // report of 2026-10-25.) The screen also needs to know which mode opened it, so its header and create card can say so.
   const [allyMode, setAllyMode] = useState('coop');
-  // 规程·序列Ⅰ（act3autochess@V3_1）隐藏危机合约入口；其余版本正常显示。
-  const hideCrisis = version === 'act3autochess@V3_1';
+  // 规程·序列Ⅰ / Ⅱ（act3autochess@V3_1 / V3_1_1）隐藏危机合约入口；其余版本正常显示。
+  const hideCrisis = version === 'act3autochess@V3_1' || version === 'act3autochess@V3_1_1';
   useEffect(() => {
     if (!hideCrisis) return;
     if (crisisEntry) setCrisisEntry(null);

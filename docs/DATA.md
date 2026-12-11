@@ -827,6 +827,16 @@ every file system and URL).
 **Profiles** (`tools/versions/<slug>.mjs`, loaded by `tools/versions/profiles.mjs loadProfile`, which checks `id` and
 `season` against the registry): `{ id, season, pins, adapters, research, tables, config: { hiddenCore, rules? }, expect }`.
 
+- **`tables`**: where each 下半-measured table comes from. `'default'` = this build's own numbers (the
+  `stockByName` defaults and the `SHOP_DRAFT` / `TACTIC_DRAFT` / `BOUNTY_*` constants in `tools/build-data.mjs`), or an
+  object naming **each** table `'default'`, `null` (the version does not use it, so its key is omitted from the built
+  data and the match draws uniformly) or **another version's slug** (borrowed from that version's profile — one level
+  only, so a borrowed table must itself be `'default'` or an object; a profile that borrows the same table is a cycle
+  and the build stops). `stock` may also carry its own counts as `{ chess, items }` (name → concurrent copies), which
+  is how 规程·序列Ⅱ states its own equipment caps. `tools/build-data.mjs` resolves all of this into `TABLE` through
+  `tableSource` / `resolveTable`, and `useTable(name)` is simply "the resolved table is not `null`".
+  Naming the profile's own slug, or a key outside the four, stops the build.
+
 - **`pins`**: the Kengxxiao/ArknightsGameData commit each file group is read from (`pins[group] ?? pins.default`;
   `null` = master, today's build). Groups: `activity` (`excel/activity_table.json`), `character` (character / skill /
   uniequip / battle_equip tables), `range` (`excel/range_table.json`), `enemy` (`excel/enemy_handbook_table.json`,

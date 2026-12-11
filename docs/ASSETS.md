@@ -88,11 +88,75 @@ npm run assets       # = node tools/vendor.mjs && node tools/fetch-assets.mjs
 | `--voice-lang=cn` | The dub of `audio.voice` (the 中文 voice setting): `cn` (default) | `jp` | `en` | `kr` — the same file names under `voice_cn/`, `voice/`, `voice_en/`, `voice_kr/`. `audio.voiceJp` (the 日本語 setting) is always the JP dub: every run plans both trees. |
 | `--no-optional-voice` | Skip the English, Korean and own-language trees (`audio.voiceEn`, `audio.voiceKr`, `audio.voiceNative`, `audio.voiceNativeLangType`). A plain run plans them. |
 | `--voice-all` | Plan every official voice slot, including the prep-only lines no battle plays (干员报到 / 编入队伍 / 任命队长 — 360 files, one per operator and slot). Off by default: nothing requests them, so planning them only makes every run download more. |
-| `--prune` | Delete files under `public/assets/` that the manifest no longer references, for example after a mapping change. Without this flag they are only listed in the report. `public/assets/local/` (written by `tools/local-extract`) is never pruned. Implies `--allow-shrink`. |
+| `--prune` | Delete files under `public/assets/` that the manifest no longer references, for example after a mapping change. Without this flag they are only listed in the report. `public/assets/local/` (written by `tools/local-extract`) is never pruned. Implies `--allow-shrink`. **Read the warning below first**: this compares against `data/assets.json` only. |
 | `--allow-shrink` | Write `data/assets.json` even when it loses entries the current one has (see "The manifest never shrinks by accident" below). |
 | `--strict` | Exit 1 when a leaf was dropped for having no file on disk, instead of only reporting it (see "A dropped leaf is reported" below). The same as the environment variable `SP_ASSETS_STRICT=1` — for CI and packaging builds. |
 | `--add-only` | For a checkout whose `public/assets/` and `public/fonts/` are shared with another one (a git worktree with symlinked asset folders): download only the files missing on disk and never re-download, rewrite or delete an existing file — atlases already on disk are left as they are, the fonts are not rebuilt (the manifest keeps its current `fonts`). Not with `--prune` / `--force`. |
 | `--local-spines` | Rewrite `tools/assets/local-enemy-spines.json` and `tools/assets/local-token-spines.json` (the metadata of the enemy and token models only the local client has, see "Enemy aliases" and "Token models from the local client") from the models `tools/local-extract/extract.py` extracted to `public/assets/local/spine/enemy/` and `public/assets/local/spine/token/`. Run it after a game update changed them; without it the committed files are used and a differing extraction only gets a warning. |
+
+### Deleting unreferenced art (`tools/prune-assets.mjs`)
+
+`fetch-assets.mjs --prune` decides `orphan` from `data/assets.json` alone (`orphanFiles()`, line ~309). That manifest
+is not the only registry, so the flag answers the wrong question and deletes live files. Measured on one install it
+would have removed **2068 files (43 MB) that are in use**, including:
+
+- all **251 `audio/bgm/faction_*.ogg`** — `public/js/factionMusicCatalog.js` lists them by literal name and
+  `data/assets.json` never does;
+- **30 installed skin trees** (~1.2 GB) — `data/skins-installed.json` records skins as `charId@skinId#n`, not paths;
+- **121 namecards + 19 VALORANT plates + 272 prepare sprites** — `namecardSrc()` builds `/assets/ui/namecard/<id>.webp`
+  at runtime and `public/js/ui/namecards.js:9-10,96` says outright that they are not in `assets.json`;
+- the **native fonts** — `ui/native-autochess/fonts/manifest.json` registers them under `url`, not under a path the
+  manifest scan reads.
+
+`tools/prune-assets.mjs` therefore requires a file to be unreferenced by **every** registry before it goes:
+`data/assets.json`, `data/local-assets.json`, `data/local-fx.json`, `data/skins-installed.json`, the native UI
+`layouts`/`animations`/`fonts/manifest` JSON, `public/assets/lobby/{catalog,native/files}.json`,
+`ui/prepare-native/prepare-layouts.json`, plus every tracked source file (basenames and `/assets/…` paths, which is
+what catches the hard-coded lists). Trees addressed by a computed name (`ui/namecard/`, `ui/valBadge/`,
+`ui/prepare-native/`) are protected outright.
+
+**Operator art is exempt outright** — `char/`, `spine/op/`, and `skill/skchr_*`. That guard exists because the first
+version of this tool lacked it and deleted 12 files belonging to two **playable** 6★ operators (麒麟R夜刀
+`char_1029_yato2`, 丰川祥子 `char_4182_oblvns`): both are in `data/chess.json`, which is what the shop and the board
+field, but neither has a `chars` entry in `data/assets.json`, so "not in the manifest" looked like "unused". Every file
+was restored from the local client's `spritepack/{ui_char_avatar,char_portrait,skill_icons}_*.ab`, so the recovery path
+is real — but the lesson is that a manifest is not a roster, and a roster is not a manifest.
+
+```bash
+node tools/prune-assets.mjs                  # dry run: the plan, per directory, and the total
+node tools/prune-assets.mjs --yes            # delete
+node tools/prune-assets.mjs --yes --backups  # also delete local/**/_backup_unrotate/ (the unrotate backups)
+```
+
+`public/assets/local/**` stays out unless `--backups` is passed, because it belongs to `tools/local-extract`. The
+`_backup_unrotate/` directories are that tool's restore copies (`unrotate_atlas.py:84,101`): deleting them saves
+~124 MB and means re-running `local-extract` to undo a rotation fix.
+
+Everything it removes is downloadable again (`node tools/setup.mjs`), except those unrotate backups.
+### Behind a TLS-intercepting proxy
+
+A local proxy or accelerator (Clash, a capture tool, a corporate MITM box) replaces the TLS chain with its own
+root. `curl` and browsers read the Windows certificate store, Node does not, so every HTTPS download fails with
+`UNABLE_TO_GET_ISSUER_CERT_LOCALLY` and each file shows up as a transient error (`err=…`) instead of a 404: the
+downloads look permanently broken while the server is fine. Nothing is wrong with the machine — it just trusts
+one more root than Node ships with.
+
+`tools/setup.mjs` and `tools/fetch-assets.mjs` handle this themselves before the first download, and print nothing
+when they succeed: a machine behind a proxy is the normal case here, not a warning.
+
+1. **Already configured** — `NODE_EXTRA_CA_CERTS` is set, so there is nothing to do.
+2. **Healthy chain** — a handshake to `raw.githubusercontent.com` succeeds, so there is nothing to do.
+3. **Intercepted** — the handshake fails with a certificate error, so the store's roots are exported to
+   `.cache/certs/windows-roots.pem` (git-ignored, local-only state) and added to this process with
+   `tls.setDefaultCACertificates()` (Node ≥ 22.15); the handshake is then retried. A cached bundle from an earlier
+   run is tried first, and if the proxy's root rotated it is exported again once.
+4. **Older Node** (22.0–22.14, no such API) — the bundle is handed over through `NODE_EXTRA_CA_CERTS`, which is
+   read at startup, so the script restarts itself once; the parent waits for that child and returns its exit code.
+5. **A real network problem** (DNS, refused connection, timeout) is reported as such and never answered with a
+   certificate export. A bundle that does not fix verification is stated instead of being swallowed.
+
+`node tools/doctor.mjs` shows a 「本地根证书」 row when interception is detected, so the diagnosis stays available
+without every launch opening with a red paragraph about a condition that is corrected a moment later.
 
 ### Source snapshot verification
 
@@ -719,6 +783,75 @@ Other renderer rules from research 07 §5.4–5.5:
 | `subProfIcon` | `sub_fastshot_icon` | `prof.sub[id minus "sub_" and "_icon"]` |
 - **Missing unit SFX:** use `audio.sfx.battle.enemyHit` or a WebAudio blip (research 07 §6.4).
 - **Bond icons:** if the real glyph ever fails, the stored file is the nation camp logo.
+
+### A version-only operator needs its art planned, not just its chess record
+
+**A roster is not a manifest, and a manifest is not a roster.** The manifest is built from the operator roster the
+*plan* knows about, and that roster never comes from a single file:
+
+| Source | Fills | Read by |
+|---|---|---|
+| `docs/research/07-assets.json` | the official pool (138 operators) | `plan.mjs` `known` |
+| the content packs (莱茵 / 卡兹戴尔 / 雷姆必拓) | their own six-to-seven operators | `assets/{rhine,kazdel,rem}-plan.mjs` |
+| `backups.units` + `FORK_EXTRA6_CHARS` | fork-only operators | `fetch-assets.mjs` `dataExtras()` |
+| **every `data/versions/*/backups.json`** | operators a version introduces | `versions.mjs` `presentationUnion()` |
+| **every `data/versions/*/chess.json`** | version-only fieldable operators | same |
+
+So a new official version grows the roster without anyone touching `data/assets.json`. The union is then reduced by
+`data/backups.json`'s `diy.excluded` (the collab picks 焰狐龙梓兰 / 丰川祥子 / 麒麟R夜刀 …) at the one point the plan
+receives the operator list, so an excluded operator keeps a stand-in unit but ships **no art** — that is deliberate,
+not a gap (`tools/package.mjs` would otherwise pack its Spine back into the release zip).
+
+**`data/versions/*/` has no `assets.json`.** `server/data.js` `VERSION_DATA_FILES` drops it — the art manifest
+"stays top-level only", one file for every version. Combined with the union above, the consequence is:
+**registering the chess record is necessary but not sufficient — the art has to be planned, fetched and on disk, or
+the client draws the operator's name glyph.**
+
+2026-12-11 (规程·序列Ⅱ): 镜匠 `char_4169_caledo` and 截云 `char_4078_bdhkgt` fielded correctly and their chess records
+were valid, but `data/assets.json` had no `chars` entry for either — the manifest predated the v3_1_1 data. Both cards
+rendered as the single glyph 镜 / 截 (`public/js/assets.js` `avatarUrl` returns `null` for an unrecorded id, and the
+caller then falls back to the name glyph), while every automated check was green: `setup --check`, CI and the
+"0 missing" audit all compare the manifest **against the disk**, and neither side ever named those ids.
+
+Check the roster side, not only the file side:
+
+```bash
+node -e "const m=require('./data/assets.json'),fs=require('fs');
+for(const d of ['','versions/act2autochess-v2_1/','versions/act3autochess-v3_1/','versions/act3autochess-v3_1_1/']) {
+  const p='./data/'+d+'chess.json'; if(!fs.existsSync(p)) continue;
+  for(const r of Object.values(require(p))) if(r&&r.charId&&!m.chars[r.charId]) console.log(d||'default',r.charId);
+}"
+```
+
+Adding the missing art is then two steps, in this order:
+
+1. **Extract the pictures and the Spine from the local client** (`public/assets/` is git-ignored and the manifest has
+   no entry to download either) — screen pictures from `spritepack/{ui_char_avatar,char_portrait,skill_icons}_*.ab`,
+   the battle models from `chararts/<charId>.ab` → `defaultskin.prefab` → `Front` / `Back`:
+   `tools/local-extract/extract.py` has `prefab_spine_nodes` + `write_spine` for exactly this (`operators.py` uses them).
+2. **Merge into the manifest with `--add-only`**, never a plain rebuild:
+   `node tools/fetch-assets.mjs --offline --add-only`. `--add-only` runs `addManifestEntries()`, so entries the rebuild
+   cannot resolve on this machine stay put; a plain rebuild drops thousands of them and the shrink guard then refuses
+   to write the manifest at all.
+
+`fetch-assets.mjs` ends with `ERROR: N required assets missing: <id>.avatar, …` when a planned operator has no file
+(`requiredMisses()`: avatar, portrait and spine.front are mandatory for every id in the plan). That line is the
+authoritative "this operator will render as a glyph" signal — a green "0 missing on disk" audit is not.
+
+**The coverage audit behind that incident, re-run 2026-12-11.** `assetCoverage({ files: true })` over all four official
+versions reports 27 records with a gap, and **every one of them is already accounted for** — do not "helpfully" fill them:
+
+| Group | Ids | Why it stays empty |
+|---|---|---|
+| `diy.excluded` collab | `char_1029_yato2`, `char_4182_oblvns`, `chess_char_6_97_[ab]`, `chess_char_6_oblvns_[ab]` | deliberately art-less (see above): `tools/package.mjs` would ship their Spine |
+| upstream-procedural | `act3autochess_m01…m12`, `char_618_acrbot`, `chess_char_5_22_[ab]`, `enemy_9036_acweb`, `enemy_1111_ucommd_2`, `token_10073_morphs_ghost` | the official client ships no art for them (procedural 3D scenes / art-less ids). Confirmed against `H:\Arknights`: none of these ids exists there |
+| content-pack only | `token_rhine_*`, `chess_item_9_0*_e_[ab]` | `PACK_ONLY` ids, outside the manifest's scope |
+
+`test/version-assets.test.js` filters those three groups and then asserts that **nothing outside them is missing**
+(`only the known content-pack / V3_1 procedural gaps may be missing`). That assertion is the guard — if a future version
+adds an id that is a real gap, it fails there rather than shipping a glyph. When it does fail, add art or a deliberate
+exemption; never widen the regex to make it green.
+
 
 ## The committed manifest and the served manifests
 

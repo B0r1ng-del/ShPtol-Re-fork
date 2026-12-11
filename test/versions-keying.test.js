@@ -126,6 +126,11 @@ const EXPECT = Object.freeze({
     hammers: ['chess_item_4_09_e', 'chess_item_3_09_e', 'chess_item_3_10_e', 'chess_item_2_03_e'], meta: DEFAULT_META,
     cells: ['chess_item_5_08_e_a'],
   },
+  // 规程·序列Ⅱ: the same kits as 序列Ⅰ (tier 73 vs 72: one more tier-kitted chess) with 69 kitted 自选 picks.
+  'data/versions/act3autochess-v3_1_1': {
+    kits: { own: 3, tier: 73, op: 68, pending: 0 }, diy: { kitted: 69, generic: 3, pending: 0 }, standIns: { kitted: 112, generic: 22 },
+    items: 24, handlers: 13, battleEffect: 88, hammers: ['chess_item_4_05_e', 'chess_item_3_08_e', 'chess_item_3_09_e', 'chess_item_2_03_e', 'chess_item_5_07_e'], meta: { dispatchTicket: [], pager: [], pointer: [], customerBounty: [], scroll: [], customerDestroy: [], cauldron: [] }, cells: [],
+  },
   'data/versions/act3autochess-v3_1': {
     kits: { own: 3, tier: 72, op: 68, pending: 0 }, diy: { kitted: 68, generic: 3, pending: 0 }, standIns: { kitted: 112, generic: 22 },
     items: 24, handlers: 13, battleEffect: 88,
@@ -325,6 +330,7 @@ const GROUPS = Object.freeze({
     rhineMissed: ['char_1031_slent2', 'char_134_ifrit'],
   },
   'data/versions/act2autochess-v2_1': { abyssal: ['char_1023_ghost2', 'char_143_ghost', 'char_263_skadi', 'char_4145_ulpia', 'char_474_glady'], rhineMissed: [] },
+  'data/versions/act3autochess-v3_1_1': { abyssal: ['char_1023_ghost2', 'char_143_ghost', 'char_218_cuttle', 'char_263_skadi', 'char_4145_ulpia', 'char_474_glady'], rhineMissed: [] },
   'data/versions/act3autochess-v3_1': { abyssal: ['char_1023_ghost2', 'char_143_ghost', 'char_218_cuttle', 'char_263_skadi', 'char_4145_ulpia', 'char_474_glady'], rhineMissed: [] },
 });
 

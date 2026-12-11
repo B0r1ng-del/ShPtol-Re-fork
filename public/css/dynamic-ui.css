@@ -851,3 +851,69 @@
     opacity: 0.8;
   }
 }
+
+/* 回合开始卡片右侧资金出现动效（移植自 Stronghold-Protocol-Server-main .mpop__coin / flare / plus / spark） */
+.rsd-gain-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.rsd-gain-flare {
+  position: absolute;
+  left: -34px;
+  right: -34px;
+  top: 50%;
+  height: 28px;
+  opacity: 0;
+  transform: translateY(-50%) scaleX(.2);
+  background: radial-gradient(closest-side, rgba(255, 244, 190, .95), rgba(255, 198, 0, 0));
+  animation: rsd-gain-flare 460ms 860ms ease-out forwards;
+}
+.rsd-gain-spark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  margin-top: -3.5px;
+  background: #ffe27a;
+  box-shadow: 0 0 6px #ffd64a;
+  opacity: 0;
+  --a: calc(var(--i) * 51deg - 20deg);
+  animation: rsd-gain-spark 720ms calc(1040ms + var(--i) * 34ms) ease-out forwards;
+}
+.rsd-gain-coin {
+  animation: rsd-gain-coin 420ms 860ms ease-out both;
+}
+.rsd-gain-plus {
+  animation: rsd-gain-slide 240ms 1020ms var(--ease-out, cubic-bezier(.2, .8, .2, 1)) both;
+}
+@keyframes rsd-gain-coin {
+  40% { transform: scale(1.25); filter: brightness(1.8); }
+}
+@keyframes rsd-gain-flare {
+  0% { opacity: 0; transform: translateY(-50%) scaleX(.2); }
+  40% { opacity: 1; transform: translateY(-50%) scaleX(1); }
+  100% { opacity: 0; transform: translateY(-50%) scaleX(1.1); }
+}
+@keyframes rsd-gain-slide {
+  from { transform: translateX(30px); opacity: 0; }
+}
+@keyframes rsd-gain-spark {
+  0% { opacity: 1; transform: rotate(var(--a)) translateX(12px); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateX(66px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rsd-gain-flare,
+  .rsd-gain-spark,
+  .rsd-gain-coin,
+  .rsd-gain-plus {
+    animation: none;
+  }
+  .rsd-gain-flare,
+  .rsd-gain-spark {
+    opacity: 0;
+  }
+}

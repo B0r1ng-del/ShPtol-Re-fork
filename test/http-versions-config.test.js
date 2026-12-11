@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { versionsFrom } from '../server/http/config.js';
+import { VERSIONS } from '../shared/versions.js';
 
 const ENV = ['SP_VERSIONS', 'SP_VERSION_DEFAULT', 'SP_MAX_VERSION_HOSTS'];
 
@@ -27,7 +28,10 @@ function run(opts = {}, env = {}) {
   }
 }
 
-const ALL = ['act2autochess', 'act2autochess@V2_1', 'act3autochess@V3_1'];
+/** Every registry id, in registry order. Derived: adding a version must not need an edit here. */
+const ALL = VERSIONS.map((v) => v.id);
+/** One match host per version beyond the default (server/http/config.js versionsFrom). */
+const HOSTS = ALL.length - 1;
 
 test('nothing set enables every version in registry order; the default stays act2autochess', () => {
   const r = run();
@@ -35,7 +39,7 @@ test('nothing set enables every version in registry order; the default stays act
   assert.deepEqual(r, run({ versions: {} }));
   assert.deepEqual(r.enabled, ALL);
   assert.equal(r.default, 'act2autochess');
-  assert.equal(r.maxHosts, 2);
+  assert.equal(r.maxHosts, HOSTS);
   assert.deepEqual(r.warnings, []);
 });
 
@@ -45,11 +49,11 @@ test('SP_VERSIONS=act2autochess, or that one id in the option, narrows to 第二
   assert.deepEqual(run({ versions: { enabled: ['act2autochess'] } }, { SP_VERSIONS: 'all' }), one);
 });
 
-test("SP_VERSIONS=all enables the three versions in registry order, one host each beyond the default", () => {
+test("SP_VERSIONS=all enables every version in registry order, one host each beyond the default", () => {
   const r = run({}, { SP_VERSIONS: 'all' });
   assert.deepEqual(r.enabled, ALL);
   assert.equal(r.default, 'act2autochess');
-  assert.equal(r.maxHosts, 2);
+  assert.equal(r.maxHosts, HOSTS);
   assert.deepEqual(r.warnings, []);
 });
 
@@ -82,19 +86,19 @@ test('the option wins over the environment', () => {
   const r = run({ versions: { enabled: ['act2autochess@V2_1'], default: 'act2autochess@V2_1', maxHosts: 4 } },
     { SP_VERSIONS: 'all', SP_VERSION_DEFAULT: 'act3autochess@V3_1', SP_MAX_VERSION_HOSTS: '9' });
   assert.deepEqual(r, { enabled: ['act2autochess@V2_1'], default: 'act2autochess@V2_1', maxHosts: 4, warnings: [] });
-  assert.deepEqual(run({ versions: { enabled: 'all' } }).enabled.length, 3);
+  assert.deepEqual(run({ versions: { enabled: 'all' } }).enabled.length, ALL.length);
 });
 
 test('SP_MAX_VERSION_HOSTS: junk keeps the default with a warning; 0 is raised to 1 while a version needs a host', () => {
   const junk = run({}, { SP_VERSIONS: 'all', SP_MAX_VERSION_HOSTS: 'many' });
-  assert.equal(junk.maxHosts, 2);
+  assert.equal(junk.maxHosts, HOSTS);
   assert.match(junk.warnings[0], /SP_MAX_VERSION_HOSTS=many ignored/);
   const zero = run({}, { SP_VERSIONS: 'all', SP_MAX_VERSION_HOSTS: '0' });
   assert.equal(zero.maxHosts, 1);
   assert.match(zero.warnings[0], /raised to 1/);
   assert.equal(run({}, { SP_VERSIONS: 'all', SP_MAX_VERSION_HOSTS: '2' }).maxHosts, 2);
   const capped = run({}, { SP_MAX_VERSION_HOSTS: '0' });
-  assert.equal(capped.enabled.length, 3);
+  assert.equal(capped.enabled.length, ALL.length);
   assert.equal(capped.maxHosts, 1);
   assert.match(capped.warnings[0], /raised to 1/);
   const narrowed = run({}, { SP_VERSIONS: 'act2autochess', SP_MAX_VERSION_HOSTS: '0' });

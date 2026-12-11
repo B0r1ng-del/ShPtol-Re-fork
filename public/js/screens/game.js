@@ -2149,7 +2149,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
               从界面消失、只剩面板。`held` 留在最后（进场动画的权威开关，测试逐字比对这一行的收尾）。 */ ''}
         tools=${html`<div class="gm__tools">
           <button type="button" class="gm__gear" aria-label=${t('设置')} title=${t('设置')} onClick=${() => setSettingsOpen(true)}><${GIcon} name="gear" /></button>
-          <button type="button" class="gm__gear gm__guide" aria-label=${t('玩法说明')} title=${t('玩法说明')} onClick=${() => openGuide(0)}><${Icon} name="book" /></button>
+          <button type="button" class="gm__gear gm__guide" aria-label=${t('协议数据库')} title=${t('协议数据库')} onClick=${() => openGuide(0)}><${Icon} name="book" /></button>
           <${FullscreenButton} class="gm__gear gm__fs" />
           ${showMetrics ? html`<button type="button" class="gm__gear gm__metrics" aria-label=${t('作战统计')} title=${t('作战统计')} aria-expanded=${metricsOpen}
             aria-controls="combat-metrics-panel" onKeyDown=${(e) => { if (e.key === ' ') e.stopPropagation(); }} onClick=${() => {

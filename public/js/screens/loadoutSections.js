@@ -7,9 +7,12 @@
 // picker writes its draft). Both rows also share the click guard `rowControlHit`: a click on the row's own area picks its
 // operator, a click inside one of its controls keeps that control's action.
 
-import { html, Icon, MicroLabel } from '../ui/components.js';
-import { Img, RichText } from '../ui/gameComponents.js';
-import { moduleTypeIconUrl, profGlyphUrl } from '../ui/assetUrls.js';
+import { html, Icon, MicroLabel, TierChip } from '../ui/components.js';
+import { Img, RichText, PromotionIcon } from '../ui/gameComponents.js';
+import { bondIconUrl, moduleTypeIconUrl, profGlyphUrl, subProfIconUrl } from '../ui/assetUrls.js';
+import { GarrisonBlock, chessStatsBlock } from '../ui/detailPanel.js';
+import { OperatorVoice } from '../ui/operatorVoice.js';
+import { SkinSection } from '../ui/skinPicker.js';
 import { data, localAsset } from '../data.js';
 import { t } from '../../../shared/i18n.js';
 import { MODULE_NONE, PROF_ORDER, PROF_NAME, skillLabel, moduleBadge, attrRows, skillTags, traitLines, moduleRecord } from '../ui/loadoutModel.js';
@@ -220,4 +223,86 @@ export function ModuleSection({ m, golden, moduleOptions, module, onPick, potent
     </div>
     ${modOpt ? html`<${ModuleInfo} m=${m} golden=${golden} opt=${modOpt} potential=${potential} />` : null}
   </section>`;
+}
+
+function DeckGarrisons({ chess, m }) {
+  const records = (chess?.garrisonIds || []).map((id) => data.lookup('garrisons', id)).filter(Boolean);
+  return records.length ? html`<section class="lo-garrisons" data-variant=${chess.isGolden ? 'elite' : 'normal'}>
+    ${records.map((garrison) => html`<${GarrisonBlock} key=${garrison.garrisonId} garrison=${garrison} m=${m} />`)}
+  </section>` : null;
+}
+
+/** 卫戍协议 / 技能 / 分支+ / 个性化（皮肤与语音） */
+function PanelTabs({ tab = null, onTab = null }) {
+  return html`<div class="lo-ddtabs" role="tablist" aria-label=${t('干员详情')}>
+    ${[['garrison', t('卫戍协议')], ['skill', t('技能')], ['module', t('分支')], ['custom', t('个性化')]].map(([k, l]) => html`<button key=${k} type="button" role="tab"
+      aria-selected=${tab === k ? 'true' : 'false'} data-tab=${k} class=${cx('lo-ddtab', tab === k && 'is-on')} disabled=${!onTab}
+      onClick=${() => onTab?.(k)}>${l}${k === 'module' ? html`<i class="lo-ddtab__plus" aria-hidden="true">+</i>` : null}</button>`)}
+  </div>`;
+}
+
+/**
+ * 物资调配处官方风格干员信息面板（移植自上游，并在分支右侧新增「个性化」分区承载皮肤与语音）。
+ */
+export function DeckPanelView({ m, chess, golden, pv, skillOptions, skill, onSkill, moduleOptions, module, onModule, potential = null,
+  level, onLevel, tab, onTab, bodyRef = null,
+  changed = false, onReset = null, cultivation = null, voice = null, skinChar = null, locked = false, notes = null, foot = null, class: cls }) {
+  if (!chess) return null;
+  const elite = level === 'elite' && !!golden;
+  const bonds = (chess.bonds || []).map((b) => data.lookup('bonds', b)).filter(Boolean);
+  const form = (k, rec, label) => html`<button type="button" role="tab" aria-selected=${(k === 'elite') === elite ? 'true' : 'false'} data-form=${k}
+      class=${cx('lo-ddform__side', (k === 'elite') === elite && 'is-on')} disabled=${k === 'elite' && !golden} onClick=${() => onLevel(k)}>
+    <span class="lo-ddform__k">${label}</span>
+    <span class="lo-ddform__lv"><${PromotionIcon} m=${m} phase=${rec?.status?.phase} class="lo-ddform__phase" /><small>LV.</small><b class="num">${rec?.status?.level ?? '—'}</b></span>
+  </button>`;
+  return html`<aside class=${cx('lo-detail', 'lo-ddetail', cls)} aria-label=${t('{name} 调配', { name: chess.name })}>
+    <div class="lo-ddhead">
+      ${onReset ? html`<div class="lo-ddhead__top">
+        <button type="button" class="lo-ddreset" disabled=${!changed} onClick=${onReset} title=${t('恢复默认')}><${Icon} name="refresh" /><span>${t('恢复默认')}</span></button>
+      </div>` : null}
+      <div class="lo-ddhead__id">
+        <span class="lo-ddhead__names"><span class="lo-ddhead__en">${chess.appellation || ''}</span><h2 class="lo-ddhead__name">${chess.name}</h2></span>
+        <span class="lo-ddhead__tier"><${TierChip} tier=${chess.tier} size="sm" /><span>${t('{tier}阶', { tier: chess.tier })}</span></span>
+        <span class="lo-ddhead__cls" title=${`${t(PROF_NAME[chess.profession] || '')} · ${chess.subProfessionName || ''}`}>
+          <span class="lo-ddhead__prof"><${Img} src=${profGlyphUrl(m, chess.profession)} class="lo-profglyph" /></span>
+          <span class="lo-ddhead__sub"><${Img} src=${subProfIconUrl(m, chess)} /></span>
+        </span>
+      </div>
+      <div class="lo-ddform" role="tablist" aria-label=${t('数值版本')}>${form('normal', chess, t('初始'))}${form('elite', golden, t('精锐'))}</div>
+      ${pv ? html`<div class="lo-ddstats">${chessStatsBlock({ rec: pv.record, chess: pv.chess })}</div>` : null}
+    </div>
+    <${PanelTabs} tab=${tab} onTab=${onTab} />
+    <div class="lo-detail__body lo-ddbody" ref=${bodyRef}>
+      ${tab === 'garrison' ? html`
+        <${DeckGarrisons} chess=${elite ? golden : chess} m=${m} />
+        ${pv && (pv.trait || pv.talents.length) ? html`<div class="lo-minfo lo-minfo--kit">
+          ${pv.trait ? html`<div class="lo-minfo__row"><span class="lo-minfo__k">${t('特性')}</span><${RichText} class="lo-minfo__v" text=${pv.trait} /></div>` : null}
+          ${pv.talents.map((tal, i) => html`<div key=${i} class="lo-minfo__row"><span class="lo-minfo__k">${t('天赋')}</span>
+            <span class="lo-minfo__v"><b class="lo-minfo__tname">${tal.name}</b><${RichText} text=${tal.descRaw || tal.desc || ''} /></span></div>`)}
+        </div>` : null}
+        ${bonds.length ? html`<section class="lo-ddbonds"><h3 class="lo-ddbonds__h">${t('盟约')}</h3>
+          ${bonds.map((b) => html`<div key=${b.bondId} class="lo-ddbond">
+            <span class="lo-ddbond__id"><span class="lo-ddbond__icon"><${Img} src=${bondIconUrl(m, b.bondId)} fallback=${html`<i class="lo-bond__dot"></i>`} /></span><b>${b.name}</b></span>
+            <${RichText} class="lo-ddbond__desc" text=${b.descRaw || b.desc || ''} />
+          </div>`)}
+        </section>` : null}
+        ${cultivation}`
+      : tab === 'skill' ? html`<div class="lo-ddpane lo-ddpane--skill">
+        <p class="lo-ddnote">${t('技能在战斗遇敌时自动触发')}</p>
+        <${SkillSection} m=${m} chess=${chess} golden=${golden} skillOptions=${skillOptions} skill=${skill} level=${elite ? 'elite' : 'normal'}
+          onLevel=${onLevel} onPick=${onSkill} locked=${locked} />
+      </div>`
+      : tab === 'module' ? html`<div class="lo-ddpane lo-ddpane--module">
+        <p class="lo-ddnote">${t('模组在局内晋级为精锐后生效')}</p>
+        ${golden ? html`<${ModuleSection} m=${m} golden=${golden} moduleOptions=${moduleOptions} module=${module}
+          onPick=${onModule} potential=${potential} locked=${locked} />` : html`<p class="lo-ddempty">${t('无精锐')}</p>`}
+      </div>`
+      : html`<div class="lo-ddpane lo-ddpane--custom">
+        <${OperatorVoice} charId=${voice || chess.assets?.voice || chess.charId} />
+        <${SkinSection} key=${skinChar || chess.charId} charId=${skinChar || chess.charId} />
+      </div>`}
+      ${notes}
+    </div>
+    ${foot}
+  </aside>`;
 }

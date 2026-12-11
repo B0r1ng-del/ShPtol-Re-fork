@@ -25,7 +25,7 @@
 // 机制细节（高台溅射 x-5、锤击帧、扩散）与 [ASSUMED] 项的完整推导见 op-headb2.js 头注，此处不重复。
 
 import { num, talentBb, traitBb, skillRec, up, giveSp } from '../shared/tier1.js';
-import { hasHp } from '../../../attack.js';
+import { hasHp, isHpLoss, damageAttackType } from '../../../attack.js';
 // A unit that still has HP: the shared `hasHp` (`server/sim/attack.js`, re-exported from the private `attack/`), not a local copy (DESIGN §20).
 import { COLS } from '../../../constants.js';
 import { sortEnemyTargets } from '../../../targeting.js';
@@ -52,6 +52,7 @@ const HIGHLAND_TAG = 'headb2Highland';
 const GROUND = Object.freeze({ canHitFly: false });
 
 /** 干员自身效果（勇冠三军）：附带真伤占自身生命上限的比例（普通/精锐）。 */
+const RIDER_TAG = 'headb2Rider';
 const RIDER_OF_MAXHP = (golden) => (golden ? 1.5 : 0.75);
 
 const bbOf = (chess, id) => skillRec(chess, id)?.bb ?? {};
@@ -236,9 +237,15 @@ export default {
         battle.on('damaged', (c) => {
           if (c.source !== unit || !c.target || c.target.side !== 'enemy') return;
           const d = c.dmg;
-          if (!d || d.type === 'element' || d.cancel || d.tags?.includes('headb2Rider') || !hasHp(c.target)) return;
+          // ★ Skip another addition, and skip anything carrying our own tag: two addition effects on one operator
+          //   (an item's rider such as 伊比利亚骨刺刀's arts proc + this rider) would otherwise feed each other
+          //   forever — each sees the other's damage as a fresh non-proc hit. Measured on roster-019 of 规程·序列Ⅱ:
+          //   hookDepth tripped 136 times in one round. AttackType is how the engine distinguishes an addition
+          //   (see items/battle.js:801, the bone blade's own guard).
+          if (!d || d.type === 'element' || d.cancel || isHpLoss(d) || damageAttackType(d) === 'ADDITION'
+            || d.tags?.includes(RIDER_TAG) || !hasHp(c.target)) return;
           if (!(rider > 0)) return;
-          battle.dealDamage(unit, c.target, { amount: rider, type: 'phys', tags: ['headb2Rider'] });
+          battle.dealDamage(unit, c.target, { amount: rider, type: 'phys', attackType: 'ADDITION', tags: [RIDER_TAG] });
         }, { owner: unit });
 
         // S2: the cast count of a deployment [ASSUMED per deployment]

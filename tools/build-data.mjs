@@ -57,7 +57,7 @@ import { FORK_APPLIERS, FORK_PASS_APPLIERS } from './fork-overrides.mjs';
 import { applyForkExtra6Act, FORK_DELETED_CHARS } from './fork-extra6.mjs';
 import { injectDongUrsusPack, applyDongUrsusPack, CUSTOM_VISIBLE_CHESS as DU_VISIBLE_CHESS, CUSTOM_BOND_COUNT as DU_BOND_COUNT, CUSTOM_BAND_COUNT as DU_BAND_COUNT } from './dong-ursus-content.mjs';
 import { createOfficialUnitBuilders } from '../server/plugins/officialUnitBuilder.js';
-import { DEFAULT_VERSION, VERSIONS } from '../shared/versions.js';
+import { DEFAULT_VERSION, VERSIONS, versionSlug } from '../shared/versions.js';
 import { loadProfile, pinnedShaOf } from './versions/profiles.mjs';
 import { applyAdapters } from './versions/adapters.mjs';
 
@@ -122,11 +122,48 @@ const IS_DEFAULT = VERSION.id === DEFAULT_VERSION;
 OPTS.out ??= join(ROOT, 'data', VERSION.dir);
 OPTS.report ??= join(ROOT, '.cache', IS_DEFAULT ? 'build-data-report.json' : `build-data-report.${VERSION_SLUG}.json`);
 const TABLE_NAMES = ['stock', 'shopDraft', 'tacticDraft', 'bountyDrafts'];
-if (PROFILE.tables !== 'default' && !(PROFILE.tables && TABLE_NAMES.every((k) => PROFILE.tables[k] === null))) {
-  throw new Error(`tools/versions/${VERSION_SLUG}.mjs: tables must be 'default' or { ${TABLE_NAMES.join(', ')} } all null`);
+/**
+ * Where this version takes one measured table from. A profile's `tables` is 'default' (this build's own 下半
+ * numbers), or an object naming each table one of:
+ *   'default' — this build's own table (the 下半 numbers in this file)
+ *   null      — left out: the version does not use that table at all
+ *   '<slug>'  — borrowed from that version's profile (one level only; borrowing the same table twice is a bug)
+ * A version may also carry the table itself as an object (only `stock` does: { chess, items }).
+ */
+const tableModeOf = (profile, slug, name) => {
+  const v = profile.tables === 'default' ? 'default' : profile.tables?.[name];
+  if (v === null || v === 'default' || typeof v === 'string' || (v && typeof v === 'object' && !Array.isArray(v))) return v;
+  throw new Error(`tools/versions/${slug}.mjs: tables.${name} must be 'default', null, a version slug or an object`);
+};
+if (PROFILE.tables !== 'default' && PROFILE.tables) {
+  const unknown = Object.keys(PROFILE.tables).filter((k) => !TABLE_NAMES.includes(k));
+  if (unknown.length) throw new Error(`tools/versions/${VERSION_SLUG}.mjs: tables has an unknown key (${unknown.join(', ')}); valid: ${TABLE_NAMES.join(', ')}`);
 }
-/** Whether this version uses a 下半-measured table of this build (the profile's `tables`: 'default', or null = left out). */
-const useTable = (name) => PROFILE.tables === 'default' || PROFILE.tables[name] !== null;
+for (const name of TABLE_NAMES) {
+  if (tableModeOf(PROFILE, VERSION_SLUG, name) === VERSION_SLUG) {
+    throw new Error(`tools/versions/${VERSION_SLUG}.mjs: tables.${name} borrows from itself`);
+  }
+}
+/**
+ * The resolved table: 'default', null, or the object a borrowed profile carries for that table. A borrowed table is
+ * read one level deep only — a version that itself borrows the same table would be a cycle, so it is an error.
+ */
+const resolveTable = async (name) => {
+  const mode = tableModeOf(PROFILE, VERSION_SLUG, name);
+  if (mode === 'default' || mode === null || typeof mode === 'object') return mode;
+  // a profile names the version it borrows by slug; the registry speaks ids
+  const borrowedEntry = VERSIONS.find((e) => versionSlug(e) === mode);
+  if (!borrowedEntry) throw new Error(`tools/versions/${VERSION_SLUG}.mjs: tables.${name} borrows ${mode}, which is not a version`);
+  const { profile: borrowed, slug: borrowedSlug } = await loadProfile(borrowedEntry.id);
+  const carried = borrowed.tables === 'default' ? 'default' : borrowed.tables?.[name];
+  if (carried === 'default' || (carried && typeof carried === 'object' && !Array.isArray(carried))) return carried;
+  if (carried === null) return null;
+  throw new Error(`tools/versions/${VERSION_SLUG}.mjs: tables.${name} borrows ${borrowedSlug}, which does not carry it`);
+};
+/** The resolved source of each measured table (see `resolveTable`). */
+const TABLE = Object.fromEntries(await Promise.all(TABLE_NAMES.map(async (n) => [n, await resolveTable(n)])));
+/** Whether this version uses a measured table of this build (the profile's `tables`; null = left out). */
+const useTable = (name) => TABLE[name] !== null;
 
 const log = (...a) => { if (!OPTS.quiet) console.log(...a); };
 const warnings = [];
@@ -3058,16 +3095,31 @@ function buildConfig(ctx, waves, stages, bands, chess, items) {
   const { act, ac } = ctx;
   // Original experiment: 路标档案馆, BV1eLXXBqEgF (2026-03-29), 0:30 / 1:30 / 2:00.
   // These are concurrent stock counts, not limits on appearances or total purchases during a match.
-  const stockByName = (records, counts) => Object.fromEntries(Object.entries(counts).map(([name, count]) => {
+  // A stock table names records by display name, and every version has its own roster: the 下半 defaults name
+  // 防暴盾 / 浓缩嗅盐 / 拉特兰桥夹 / 商业包装方案 and nine operators that 规程 does not have at all. A name this version
+  // lacks is an override it does not need (it has no such record to cap), not a build error — the version simply
+  // keeps its tier copies for everything the default names and it does not. `strict` keeps the loud failure for a
+  // profile that names a record of its *own* season wrong.
+  const stockByName = (records, counts, strict = false) => Object.fromEntries(Object.entries(counts).flatMap(([name, count]) => {
     const rec = Object.values(records).find((r) => !r.isGolden && r.name === name);
-    if (!rec) throw new Error(`pool stock: missing ${name}`);
-    return [rec.chessId || rec.id, count];
+    if (!rec) {
+      if (strict) throw new Error(`pool stock: missing ${name}`);
+      return [];
+    }
+    return [[rec.chessId || rec.id, count]];
   }));
-  // 下半-measured: a version whose profile leaves the stock table out has no overrides (tier copies only) [ASSUMED]
-  const chessStock = useTable('stock') ? stockByName(chess, { 普罗旺斯: 10, 德克萨斯: 10, 跃跃: 10, 古米: 10, 格雷伊: 10,
-    风丸: 8, 赫默: 12, 休谟斯: 12, 砾: 12, 蒂比: 12, 调香师: 12 }) : {};
-  const itemStock = useTable('stock') ? stockByName(items, { 简易通讯机: 5, 蜂鸣器: 6, 防暴盾: 6, 浓缩嗅盐: 6,
-    寻呼模块: 7, 伪装服: 7, 拉特兰桥夹: 7, 商业包装方案: 2 }) : {};
+  // The stock table comes from the resolved profile entry (TABLE.stock): 'default' = the 下半 numbers right here,
+  // an object = the version's own counts (per kind), null = no overrides (tier copies only) [ASSUMED]
+  const DEFAULT_CHESS_STOCK = { 普罗旺斯: 10, 德克萨斯: 10, 跃跃: 10, 古米: 10, 格雷伊: 10,
+    风丸: 8, 赫默: 12, 休谟斯: 12, 砾: 12, 蒂比: 12, 调香师: 12 };
+  const DEFAULT_ITEM_STOCK = { 简易通讯机: 5, 蜂鸣器: 6, 防暴盾: 6, 浓缩嗅盐: 6,
+    寻呼模块: 7, 伪装服: 7, 拉特兰桥夹: 7, 商业包装方案: 2 };
+  const stockCounts = (kind) => (TABLE.stock === 'default' ? (kind === 'chess' ? DEFAULT_CHESS_STOCK : DEFAULT_ITEM_STOCK)
+    : TABLE.stock?.[kind] || {});
+  // a version's own table must name its own records; the shared 下半 default is applied only where the names exist
+  const ownStock = TABLE.stock !== 'default';
+  const chessStock = stockByName(chess, stockCounts('chess'), ownStock);
+  const itemStock = stockByName(items, stockCounts('items'), ownStock);
   const addendum = ctx.research.core?._criticAddendum || {};
   const multipliers = addendum.enemyStatMultipliers || DEFAULT_ENEMY_MULTIPLIERS;
   if (!addendum.enemyStatMultipliers) warn('config: using built-in enemy multiplier table (research 01 _criticAddendum missing)');

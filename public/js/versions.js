@@ -168,6 +168,7 @@ export const VERSION_PERIODS = Object.freeze({
   act2autochess: { half: 'second', sub: 'V2_2', from: '2026-03-27', to: '2026-04-25' },
   'act2autochess@V2_1': { half: 'second', sub: 'V2_1', from: '2026-03-14', to: '2026-03-27' },
   'act3autochess@V3_1': { half: 'regulation', sub: 'V3_1', from: '2026-11-08', to: '2026-11-30' },
+  'act3autochess@V3_1_1': { half: 'regulation', sub: 'V3_1_1', from: '2026-12-02', to: '' },
 });
 
 const PERIOD_TEXT = {

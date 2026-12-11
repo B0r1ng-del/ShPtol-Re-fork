@@ -276,7 +276,7 @@ export function TitleScreen() {
       <nav class="login-rebuild__utilities" aria-label=${t('设置')}>
         <${AssetDownloadButton} />
         <${AssetImportButton} />
-        <${GuideButton} label=${t('玩法说明')} />
+        <${GuideButton} label=${t('协议数据库')} />
         <${PwaInstallButton} />
         <${FullscreenButton} />
       </nav>

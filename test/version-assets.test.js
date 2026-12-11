@@ -19,17 +19,21 @@ const PY = ['python3', 'python'].find((bin) => spawnSync(bin, ['--version']).sta
 // version corpus, so it filters those ids out and pins the remainder at zero.
 const PACK_ONLY = /^token_rhine_(medical|energy|laser)$|^chess_item_9_\d+_e_[ab]$/;
 // Upstream act3autochess@V3_1 uses procedural 3D scenes (act3autochess_m*) and omits back spine for char_618_acrbot / enemy_9036_acweb art.
-const KNOWN_V3_GAPS = /^(act3autochess_m\d+|char_618_acrbot|chess_char_5_22_[ab]|enemy_9036_acweb)$/;
+const KNOWN_V3_GAPS = /^(act3autochess_m\d+|char_618_acrbot|chess_char_5_22_[ab]|enemy_9036_acweb|enemy_1111_ucommd_2|token_10073_morphs_ghost)$/;
+// Both act3autochess profiles ship the same procedural 3D scenes and the same Artless ids; V3_1_1 adds two more
+// (a summon token and a boss enemy swap) that upstream also leaves procedural.
+const V3_WITH_PROCEDURAL_GAPS = /^act3autochess@V3_1(_1)?$/;
 const EXCLUDED_COLLAB = /^(char_1029_yato2|char_4182_oblvns|chess_char_6_97_[ab]|chess_char_6_oblvns_[ab])$/;
 
 test('every official version declares comparable pictures, models, clips, icons and scenes without installed art', () => {
   const result = assetCoverage({ root, local: { groups: {} } });
-  assert.equal(result.versions.length, 3);
+  // 四份官方版本：默认 + act2autochess-v2_1 + act3autochess-v3_1 + act3autochess-v3_1_1（规程·序列Ⅱ）。
+  assert.equal(result.versions.length, 4);
   const official = result.missing
-    .filter((r) => !PACK_ONLY.test(r.id) && !EXCLUDED_COLLAB.test(r.id) && !(r.version === 'act3autochess@V3_1' && KNOWN_V3_GAPS.test(r.id)))
+    .filter((r) => !PACK_ONLY.test(r.id) && !EXCLUDED_COLLAB.test(r.id) && !(V3_WITH_PROCEDURAL_GAPS.test(r.version) && KNOWN_V3_GAPS.test(r.id)))
     .map((r) => `${r.version} ${r.id}: ${r.missing}`);
   assert.deepEqual(official, []);
-  const known = result.missing.filter((r) => PACK_ONLY.test(r.id) || EXCLUDED_COLLAB.test(r.id) || (r.version === 'act3autochess@V3_1' && KNOWN_V3_GAPS.test(r.id)));
+  const known = result.missing.filter((r) => PACK_ONLY.test(r.id) || EXCLUDED_COLLAB.test(r.id) || (V3_WITH_PROCEDURAL_GAPS.test(r.version) && KNOWN_V3_GAPS.test(r.id)));
   assert.equal(known.length, result.missing.length, 'only the known content-pack / V3_1 procedural gaps may be missing');
 });
 
@@ -52,11 +56,14 @@ test('coverage fails for missing non-default-version pictures, model, skill icon
 
 test('presentation union retains the operators behind reused chess ids and their skills', () => {
   const sets = versionAssetData(root), all = presentationUnion(sets);
-  assert.equal(Object.keys(all.operators).length, 270);
+  // 273 = 四份版本的 chess / backups.units 干员并集（v3_1_1 带来的镜匠、截云、莫菲丝在内）。
+  // 计划层再按 data/backups.json 的 diy.excluded 做减法，因此清单里是 284 条 chars，两者不需要相等。
+  assert.equal(Object.keys(all.operators).length, 273);
   assert.ok(all.operators.char_185_frncat.skills.some((s) => s.skillId === 'skchr_frncat_1'));
   assert.ok(all.enemies.enemy_1064_snsbr);
   assert.ok(all.bands.band_survive);
-  assert.equal(Object.keys(all.tokens).length, 66, 'including enemy/char-backed summons');
+  // 67 = 四份版本的召唤物并集；V3_1_1 的 char_4152_morphs 带来 token_10073_morphs_ghost。
+  assert.equal(Object.keys(all.tokens).length, 67, 'including enemy/char-backed summons');
 });
 
 test('add-only keeps existing nested values, arrays and null while admitting new identities', () => {

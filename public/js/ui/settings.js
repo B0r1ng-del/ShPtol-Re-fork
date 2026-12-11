@@ -565,7 +565,7 @@ export function SettingsModal({ open, onClose }) {
     event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[next]?.focus();
   };
   return html`<${Modal} open=${open} onClose=${onClose} title=${t('设置')} class="settings-modal" veilClass="settings-veil" width="100%"
-    actions=${html`<${Button} variant="secondary" icon="book" class="set-guide" onClick=${() => openGuide(0)}>${t('玩法说明')}<//>
+    actions=${html`<${Button} variant="secondary" icon="book" class="set-guide" onClick=${() => openGuide(0)}>${t('协议数据库')}<//>
     <${Button} variant="primary" icon="check" onClick=${onClose}>${t('完成')}<//>`}>
     <header class="settings-toolbar">
       <button type="button" class="settings-back" aria-label=${t('返回')} onClick=${onClose} data-autofocus><${Icon} name="chevronLeft" /></button>

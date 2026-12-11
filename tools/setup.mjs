@@ -61,7 +61,7 @@ import { installedFxReferences, pluginFxGap } from '../server/plugins/fxReferenc
 import { pluginArtGap } from '../server/plugins/artReferences.js';
 import { preparePluginOfficialTables } from './assets/official-tables.mjs';
 import { restartForEnvProxy } from './assets/env-proxy.mjs';
-import { restartForLocalRoots } from './assets/tls-ca.mjs';
+import { applyLocalRoots } from './assets/tls-ca.mjs';
 import { pipEnv } from './assets/mirror.mjs';
 
 export function checkPluginArt(root = ROOT) { return pluginArtGap(root); }
@@ -900,8 +900,11 @@ async function main() {
   try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(e.message); return 2; }
   if (opts.help) { console.log(helpText()); return 0; }
   if (!opts.check && opts.assets && restartForEnvProxy()) return 0;
-  // A local TLS-intercepting proxy makes every asset fetch fail verification; correct it before the download starts.
-  if (!opts.check && opts.assets && await restartForLocalRoots({ root: ROOT })) return 0;
+  // A local TLS-intercepting proxy makes every asset fetch fail verification. `applyLocalRoots` fixes it inside
+  // this process (Node >= 22.15) and says nothing when it works, so setup simply continues: the child-process
+  // fallback for older Node has already awaited its child and returns its exit code, which is not a reason to
+  // stop the rest of the checks.
+  if (!opts.check && opts.assets) await applyLocalRoots({ root: ROOT });
   const log = (s = '') => console.log(s);
   const say = (s) => { if (!opts.quiet) log(s); };
   const summary = [];

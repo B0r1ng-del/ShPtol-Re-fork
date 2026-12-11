@@ -22,6 +22,12 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const KIT_DIR = join(ROOT, 'server/sim/content/kits');
 const CHESS = JSON.parse(readFileSync(join(ROOT, 'data/chess.json'), 'utf8'));
 const BACKUPS = JSON.parse(readFileSync(join(ROOT, 'data/backups.json'), 'utf8'));
+// A per-version `backups.json` carries the units only that version registers: 莫菲丝 (char_4152_morphs) is a 规程·序列Ⅱ
+// pick and appears in no top-level file, yet her op-morphs.js is a real 自选 kit. data/assets.json is top-level only
+// (server/data.js VERSION_DATA_FILES drops `assets`) for the same reason the coverage check walks every version.
+const VERSION_BACKUPS = readdirSync(join(ROOT, 'data/versions')).flatMap((d) => {
+  try { return [JSON.parse(readFileSync(join(ROOT, 'data/versions', d, 'backups.json'), 'utf8'))]; } catch { return []; }
+});
 const jsIn = (dir) => readdirSync(join(KIT_DIR, dir)).filter((f) => f.endsWith('.js')).sort();
 
 test('kits/index.js lists every kit file of kits/ops/ exactly once, and only those', () => {
@@ -57,7 +63,8 @@ test('a 自选 kit file op-<codename>.js registers the kit of that owned-6★ pi
   // `diy.operators` and the chess records as well; only an operator nobody knows is a failure.
   const pool = BACKUPS.diy.ownedPool;
   const known = new Set([...pool, ...Object.keys(BACKUPS.diy.operators ?? {}),
-    ...Object.values(CHESS).map((c) => c && c.charId).filter(Boolean)]);
+    ...Object.values(CHESS).map((c) => c && c.charId).filter(Boolean),
+    ...VERSION_BACKUPS.flatMap((b) => [...Object.keys(b.diy?.operators ?? {}), ...Object.keys(b.units ?? {})])]);
   for (const file of OPERATOR_KIT_FILES) {
     const m = /^op-([a-z0-9]+)\.js$/.exec(file);
     assert.ok(m, `${file}: name`);
@@ -71,7 +78,11 @@ test('a 自选 kit file op-<codename>.js registers the kit of that owned-6★ pi
     // every skill of every slot form is authored (a 自选 piece has no default skill: the pick chooses any), built from the
     // composed record and its def as the sim does (shared/diy.js diyRecord, simdata normalizeChess)
     // the shipped pool strips this operator when she is also a chess piece; compose the record as if she were picked
-    const backups = { ...BACKUPS, diy: { ...BACKUPS.diy, ownedPool: [...BACKUPS.diy.ownedPool, charId] } };
+    // A version-only pick (莫菲丝 in 规程·序列Ⅱ) has her unit form in that version's backups.json, not the top-level one:
+    // unitForm() would return nothing and diyRecord() would report her as no legal pick of either tier.
+    const units = Object.assign({}, BACKUPS.units, ...VERSION_BACKUPS.map((b) => b.units ?? {}));
+    const operators = Object.assign({}, BACKUPS.diy.operators, ...VERSION_BACKUPS.map((b) => b.diy?.operators ?? {}));
+    const backups = { ...BACKUPS, units, diy: { ...BACKUPS.diy, operators, ownedPool: [...BACKUPS.diy.ownedPool, charId] } };
     // A pick belongs to one tier: the owned 6★ picks fill a tier-6 slot, the fork's 4★ reserves (赫拉格 …) a tier-5 one.
     // Compose at the slot that owns this pick and at the two statuses the operator's own records carry.
     const slots = ['chess_char_5_diy1_a', 'chess_char_6_diy1_a'].filter((s) =>

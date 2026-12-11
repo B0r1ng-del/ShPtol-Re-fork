@@ -291,7 +291,11 @@ test('place in the detail: four mutually exclusive tabs (技能 / 模组 / 皮�
   assert.ok(toggle > 0 && cards > toggle, 'the skill level toggle and the skill cards, in that order, in the 技能 tab');
   // one record resolution, shared with the card: chessLoadout, the card's block, trait and talent helpers — no stat arithmetic of its own
   const shared = read('public/js/ui/loadoutStats.js');
-  assert.match(src, /import \{ LoadoutStats \} from '\.\.\/ui\/loadoutStats\.js';/);
+  // Both symbols come from that one module (statsPreview renders the tab's preview rows): assert the
+  // source module and every name it supplies, not one frozen import shape — a second export must not
+  // need this line edited.
+  assert.match(src, /import \{[^}]*\bLoadoutStats\b[^}]*\} from '\.\.\/ui\/loadoutStats\.js';/);
+  assert.match(src, /import \{[^}]*\bstatsPreview\b[^}]*\} from '\.\.\/ui\/loadoutStats\.js';/);
   assert.match(shared, /import \{ chessStatsBlock, traitText, chessTalents \} from '\.\/detailPanel\.js';/);
   assert.match(shared, /import \{ chessLoadout \} from '\.\/gameLogic\.js';/);
   const fn = shared.slice(shared.indexOf('export function statsPreview'), shared.indexOf('export function LoadoutStats'));

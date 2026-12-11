@@ -108,10 +108,12 @@ test('风暴潮 carries at most eight total weight, excludes flyers/self-bound e
   start(u); assert.ok(u.s.flags.disarm); h.run(0.7);
   assert.equal(u.mem.clemntCabin.passengers.length, 2);
   assert.equal(u.mem.clemntCabin.mass, 2);
-  assert.ok(es[0].s.flags.unblockable && es[0].s.flags.disarm);
+  // 放逐 (PRTS ISOLATE) replaced the old `disarm` stand-in: the rider derives `stun` from `exile` (units.js), which is
+  // strictly stronger than disarm, and carries 无敌 + 不可阻挡 beside it.
+  assert.ok(es[0].s.flags.stun && es[0].s.flags.unblockable && es[0].s.flags.invulnerable);
   for (const e of [heavy, fly, bound]) assert.ok(!u.mem.clemntCabin.passengers.includes(e));
   h.run(0.9); assert.ok(u.mem.clemntCabin.stopped); approx(u.mem.clemntCabin.x, 6);
-  assert.ok(!u.s.flags.disarm); assert.ok(!es[0].s.flags.unblockable);
+  assert.ok(!es[0].s.flags.stun); assert.ok(!es[0].s.flags.unblockable);
   approx(es[0].x, 6); done(h);
 });
 
@@ -133,7 +135,9 @@ for (const reason of ['death', 'hidden', 'self-bound', 'teleport-immune', 'no-pa
     const c = u.mem.clemntCabin, carry = `clemnt:carry:${u.id}`;
     assert.deepEqual(c.passengers.map((e) => e.id), [victim.id, survivor.id]);
     assert.equal(c.mass, 2);
-    if (reason === 'death') h.b.dealDamage(u, victim, { amount: 1e12, type: 'true' });
+    // 放逐 gives the rider `invulnerable` (attack/hit.js returns 0 for it), so death is dealt as 流失 (dealHPLose),
+    // which runs loseHp and never consults invulnerable.
+    if (reason === 'death') h.b.dealHPLose(victim, 1e12, { type: 'true' });
     if (reason === 'hidden') victim.hidden = true;
     if (reason === 'self-bound') h.b.addBuff(victim, { key: 'test:bound', flags: { selfBound: true } });
     if (reason === 'teleport-immune') victim.def = { ...victim.def, immune: new Set(['teleport']) };
@@ -161,7 +165,8 @@ for (const [kind, count] of [['zero', 15], ['mid', 1]]) {
     start(u); h.run(0.7);
     const c = u.mem.clemntCabin;
     assert.equal(c.passengers.length, count);
-    h.b.dealDamage(u, riders[0], { amount: 1e12, type: 'true' });
+    // 放逐 marks the rider `invulnerable`; 流失 (dealHPLose) is the path that still kills it.
+    h.b.dealHPLose(riders[0], 1e12, { type: 'true' });
     const replacement = h.spawn(kind, { pos: [c.y, c.x] });
     h.step();
     assert.equal(c.passengers.length, count);
@@ -182,7 +187,10 @@ test('风暴潮 returns a released passenger’s current weight after a weight m
   assert.equal(victim.weight, 2);
   h.step();
   assert.equal(c.passengers.length, 0);
-  assert.equal(c.mass, 7, 'return current weight 2, not boarding weight 3');
+  // 放逐 gives back the load it took (3), never the rider's current weight (2): the cabin's `mass` is a boarding budget,
+  // and settling on the current weight would make a 失重 modifier that ends mid-ride permanently refund the operator
+  // less budget than she spent. [ASSUMED] — PRTS only says each boarding lowers the load by the rider's weight.
+  assert.equal(c.mass, 8, 'return the boarding weight 3, not the current weight 2');
   done(h);
 });
 

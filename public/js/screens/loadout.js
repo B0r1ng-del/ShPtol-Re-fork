@@ -71,14 +71,14 @@ import { diySlot, diySlotIds } from '../../../shared/diy.js';
 import { PresetPanel } from '../ui/presetPanel.js';
 import { CodexButton } from '../ui/codex.js';
 import { readPresets } from '../ui/presets.js';
-import { LoadoutStats } from '../ui/loadoutStats.js';
+import { LoadoutStats, statsPreview } from '../ui/loadoutStats.js';
 export { LoadoutStats, statsPreview } from '../ui/loadoutStats.js';
 import { diyCount, diySlotList, sanitizeDiyPicks, serializeDiy, parseDiyImport, DIY_IMPORT_MAX_BYTES, slotRecord } from '../ui/diyModel.js';
 import { t, tParts, N_ } from '../../../shared/i18n.js';
 import { modComponent } from '../ui/modComponents.js';
 import { copyText } from '../ui/clipboard.js';
 import { toast } from '../ui/toasts.js';
-import { ModuleInfo, ModuleSection, rowControlHit } from './loadoutSections.js';
+import { ModuleInfo, ModuleSection, DeckPanelView, rowControlHit } from './loadoutSections.js';
 export { ModuleInfo };
 
 
@@ -845,6 +845,26 @@ function Detail({ m, chess, golden, entries, ops = {}, onChange, onOps, onReset,
 /** 干员详情：一个具名引擎组件（`MOD_COMPONENT_IDS`），包可以包它一层或整段换掉（DESIGN §34.19）。 */
 export const DetailWrapped = modComponent('loadout.detail', Detail);
 
+export function DeckDetail({ m, chess, golden, entries, ops = {}, onChange, onOps, onReset, level = 'normal', onLevel, notOwned = false, onClose }) {
+  const [tab, setTab] = useState('skill');
+  const bodyRef = useRef(null);
+  useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [chess?.chessId, tab]);
+  if (!chess) return null;
+  const opt = chessOptions(chess, golden);
+  const choice = effectiveChoice(entries, chess, golden);
+  const cv = cultivationView(chess.charId, ops);
+  const elite = level === 'elite' && !!golden;
+  const pv = statsPreview(chess, golden, entries, elite ? 'elite' : 'normal', (id) => data.lookup('chess', id), ops);
+  const standIn = standInName(chess);
+  return DeckPanelView({ m, chess, golden, pv, level: elite ? 'elite' : 'normal', onLevel, tab, onTab: setTab, bodyRef, onClose,
+    skillOptions: opt.skillOptions, skill: choice.skill, onSkill: (i) => onChange({ skill: i }),
+    moduleOptions: opt.moduleOptions, module: choice.module, onModule: (id) => onChange({ module: id }), potential: cv.potentialOn ? cv.potential : null,
+    changed: choice.changed || cv.changed, onReset,
+    cultivation: html`<${CultivationSection} charId=${chess.charId} ops=${ops} onSet=${onOps} standIn=${notOwned} />`,
+    notes: notOwned ? html`<p class="lo-locknote lo-locknote--standin" data-testid="loadout-standin-note"><${Icon} name="info" />${standIn ? t('干员持有中标记为未持有：此棋子由替补干员 {name} 上场，技能与模组固定（补位干员技能不可更改）；这里的调配在改回「持有」后生效', { name: standIn })
+      : t('干员持有中标记为未持有：此棋子由替补干员上场，技能与模组固定（补位干员技能不可更改）；这里的调配在改回「持有」后生效')}</p>` : null });
+}
+
 function DetailArt({ m, chess, golden, level }) {
   const charId = skinCharId(chess, golden);
   const savedSkin = useStore(s => s[SKINS_KEY]?.[charId], Object.is, skinsStore);
@@ -1401,10 +1421,9 @@ function LoadoutScreen({ st, leaving }) {
               onTier=${setDeckTier} filtered=${nFilters > 0} jumpTo=${jumpTo}
               groups=${groupMode === 'bond' ? groups : null} groupMode=${groupMode} />`}
         ${deckTab === 'ops' && drawer && base ? html`<div class="lo-drawer" data-testid="loadout-drawer">
-          <button type="button" class="lo-drawer__close tapx" onClick=${closeDrawer} title=${t('收起 (Esc)')}><${Icon} name="chevronLeft" />${t('收起')}</button>
-          <${DetailWrapped} key=${selId} m=${m} chess=${base} golden=${golden} entries=${st.entries} ops=${st.ops} onChange=${change} onOps=${setOpsOf}
-            onReset=${resetOne} locked=${locked && !deck} level=${golden ? previewLevel : 'normal'} onLevel=${setPreviewLevel}
-            notOwned=${!!base && (st.notOwned || []).includes(base.chessId)} />
+          <${DeckDetail} key=${selId} m=${m} chess=${base} golden=${golden} entries=${st.entries} ops=${st.ops} onChange=${change} onOps=${setOpsOf}
+            onReset=${resetOne} level=${golden ? previewLevel : 'normal'} onLevel=${setPreviewLevel}
+            notOwned=${!!base && (st.notOwned || []).includes(base.chessId)} onClose=${closeDrawer} />
         </div>` : null}
       </main>
       ${null/* ★ 2026-11-21（第 9 轮·项 2④）：整条 `.lo-bbar` 底栏删除。
