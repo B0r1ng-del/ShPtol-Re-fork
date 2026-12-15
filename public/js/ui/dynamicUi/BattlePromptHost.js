@@ -7,6 +7,7 @@ import { html } from '../components.js';
 import { Img, PlayerAvatar, RichText } from '../gameComponents.js';
 import { enemyIconUrl } from '../assetUrls.js';
 import { reducedMotion } from '../device.js';
+import { playNativeClipSequence } from '../nativeVehicleMotion.js';
 import {
   NativeClipStage,
   NativeNode,
@@ -16,6 +17,7 @@ import {
   preloadNativeAutocheUi,
   rgba,
   useNativeUi,
+  useNativeClips,
   useNativeViewport,
 } from '../nativeAutocheUi.js';
 import { NativeNumber } from '../nativeNumber.js';
@@ -30,6 +32,7 @@ import {
   deriveUnitePrompt,
 } from '../adapters/dynamicUiAdapter.js';
 import { createPromptQueue } from './promptQueue.js';
+import { setBannerBlocking } from './bannerLock.js';
 
 const ENDING_HOLD_MS = 300;
 const ROUND_START_OUT_DELAY_MS = 2067;
@@ -104,6 +107,15 @@ export function stepsForPrompt(item) {
 function MultiBossPlayerSlot({ player, isSelf }) {
   const m = useNativeUi();
   const source = m?.layouts?.boss_prepare_player_item;
+  const clip = useNativeClips()?.panel_team_boss_player_show;
+  const host = useRef(null);
+  useEffect(() => {
+    if (!clip || !source || !host.current) return;
+    // Run the player slot's own clip as the transfer reaches the first line key.
+    const playback = playNativeClipSequence(host.current, source,
+      [{ clip, delay: 633, fill: 'forwards' }], source.path, { reduced: reducedMotion() });
+    return () => playback.cancel();
+  }, [source, clip]);
   if (!source || !player) return null;
   const lpText = String(Math.max(0, Math.round(Number(player.lp) || 0)));
   const bind = (n) => {
@@ -112,7 +124,7 @@ function MultiBossPlayerSlot({ player, isSelf }) {
     if (n.name === 'text_blood') return liveNativeText(n, lpText);
     return null;
   };
-  return html`<div class="native-boss-player-slot"><${NativeNode} node=${source} m=${m} bind=${bind} root=${true} /></div>`;
+  return html`<div ref=${host} class="native-boss-player-slot"><${NativeNode} node=${source} m=${m} bind=${bind} root=${true} /></div>`;
 }
 
 /**
@@ -255,8 +267,31 @@ export function createPromptBind(item, { gd = null, myId = null, m = null } = {}
       return null;
     }
 
+    if (item.kind === 'multi_boss' || item.type === 'HIDDEN_BOSS' || item.kind === 'lose_all_out') {
+      if (n.name === 'bg_blk') return { style: {
+        backgroundColor: 'rgba(0,0,0,0.501960814)', inset: '-100%', width: 'auto', height: 'auto',
+      } };
+      if (n.name === 'bg_mask') {
+        // RectMask2D has 52 units of vertical padding and a half-softness ramp on each edge.
+        const ramp = item.type === 'HIDDEN_BOSS' ? 58 : 43;
+        const end = 52 + ramp;
+        return { style: {
+          overflow: 'hidden',
+          maskImage: `linear-gradient(to right, transparent, black 44px, black calc(100% - 44px), transparent),
+            linear-gradient(to bottom, transparent 52px, black ${end}px, black calc(100% - ${end}px), transparent calc(100% - 52px))`,
+          maskComposite: 'intersect',
+        } };
+      }
+      if (n.name === 'color' || n.name === 'color_mosaic') return { show: false };
+    }
     if (item.type === 'BOSS_PREPARE') {
       if (item.kind === 'multi_boss') {
+        if (n.name === 'icon_boss') return { show: false };
+        if (n.name === 'icon_boss_add') return { tint: '#ffb324' };
+        if (n.name === 'icon_boss_large') return { tint: '#e6612c' };
+        if (n.image?.material?.name === 'blood_round_g' || n.image?.material?.name === 'blood_round_add') {
+          return { style: { maskImage: 'radial-gradient(closest-side, transparent 89%, black 91%)' } };
+        }
         if (/^group_team(?:_0[23])?$/.test(n.name)) return { show: n.name === item.teamGroup };
         const slot = /^panel_mumber_0([1-4])$/.exec(n.name);
         if (slot && n.path.includes(`/${item.teamGroup}/`)) {
@@ -278,7 +313,12 @@ export function createPromptBind(item, { gd = null, myId = null, m = null } = {}
     }
 
     if (item.type === 'HIDDEN_BOSS') {
-      if (n.path === '/hidden_boss_prepare_dialog/bg_mask/bg') return { keepInDom: true };
+      if (n.name === 'bg' || n.name === 'bg_sp') return { keepInDom: true };
+      if (n.name === 'text_desc') return {
+        ...fitPromptText(n, t('隐秘核心已解锁')),
+        style: { left: '-300px', width: '600px', top: '-65px', justifyContent: 'center' },
+      };
+      if (n.name === 'text_title') return fitPromptText(n, t('挑战失败不影响最终结算'));
       if (n.name === 'icon_boss_large') {
         return hiddenIcon
           ? { keepInDom: true, content: html`<${Img} src=${hiddenIcon} class="native-boss-portrait" />` }
@@ -287,12 +327,11 @@ export function createPromptBind(item, { gd = null, myId = null, m = null } = {}
       if (n.name === 'boss_img_sp') {
         return hiddenIcon ? { content: html`<${Img} src=${hiddenIcon} class="native-boss-portrait" />` } : { show: false };
       }
-      if (n.name === 'text_title') return fitPromptText(n, item.title || '');
-      if (n.name === 'text_desc') return fitPromptText(n, item.desc || '');
       return null;
     }
 
     if (item.type === 'ENDING') {
+      if (item.kind === 'lose_all_out' && n.name === 'full_line_mask') return { show: false };
       if (n.name === 'boss_img') {
         return bossIcon ? { content: html`<${Img} src=${bossIcon} class="native-boss-portrait" />` } : { show: false };
       }
@@ -726,6 +765,23 @@ export function BattlePromptHost({
 
   const idleRef = useRef(onCenterIdle);
   idleRef.current = onCenterIdle;
+
+  // ★ 横幅播放期间封锁一切操作（用户需求：回合开始 / 联防 / 全局作战目标 的横幅播完之前，
+  //   商店不能展开、干员不能落地、敌人不能出门、玩家不能操作）。
+  //
+  // 判据只认「中央轨道是否有内容」—— 它就是 onCenterIdle 用的同一个信号（上面那一节），
+  //   所以横幅真的播完才解封，不靠任何写死的时长（ROUND_START 的 out clip 在 2067ms 才启动，
+  //   服务端的 DELAYS.ROUND_START 却只有 2000ms —— 写死必然会与动画脱节）。
+  //
+  // ★ suspended（暂停 / 退出确认 / 倒地）为真时必须解封：此时横幅本身已被挂起，
+  //   若继续锁着，玩家在暂停面板里就什么都点不了，等于永久锁死。
+  // ★ ENDING 结局板不纳入本锁：它自己就是 pointer-events:auto 的全屏板，会吃掉点击。
+  const centerBusy = !!snap.center || snap.centerQueue.length > 0;
+  useEffect(() => {
+    setBannerBlocking(centerBusy && !suspended);
+  }, [centerBusy, suspended]);
+  // 卸载（离开对局 / 切屏）时必须解封：否则锁会跟着模块级状态留到下一局。
+  useEffect(() => () => setBannerBlocking(false), []);
 
   // A screen that hides its HUD until the round-1 goal plate has played must not wait forever: on a reconnect the
   // match is already past round 1, nothing is enqueued, and the centre track is empty from the very first frame.

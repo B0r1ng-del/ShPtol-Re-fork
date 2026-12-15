@@ -282,7 +282,7 @@ export function TitleScreen() {
       </nav>
       <span class="login-rebuild__copyright">${t('非官方同人复刻 · 游戏素材版权归 上海鹰角网络 / Yostar 所有')}</span>
       <${ResumeMatchButton} />
-      ${installed ? html`<button type="button" class="login-rebuild__plugins" onClick=${openPlugins}>${t('本服务器安装了 {n} 个插件', { n: installed })}</button>` : null}
+      ${installed ? html`<button type="button" class="login-rebuild__plugins" data-testid="title-plugins" onClick=${openPlugins}>${t('本服务器安装了 {n} 个插件', { n: installed })}</button>` : null}
       ${DEV_BUILD ? html`<span role="note">${t('开发版 · 不稳定，请勿用于公开服务器')}</span>` : null}
     </footer>
     <${SettingsModal} open=${settingsOpen} onClose=${() => setSettingsOpen(false)} />

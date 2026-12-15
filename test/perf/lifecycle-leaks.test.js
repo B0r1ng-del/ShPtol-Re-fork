@@ -35,6 +35,41 @@ function heapMB() {
 }
 
 describe('lifecycle leaks and performance snapshot', () => {
+  test('battle reset invalidates late images and preloads without replacing a newer decode', async () => {
+    const sys = new OfficialFx({ P: { Container: class {} }, tier: 'full' });
+    const lib = sys.lib;
+    lib.init = async () => true;
+    lib.texInfo = async () => ({});
+    lib.groups = { 'fx/tex': { a: { path: '/a' } } };
+    const started = Promise.withResolvers(), old = Promise.withResolvers();
+    lib._image = () => { started.resolve(); return old.promise; };
+    const pending = lib.loadTexture('a');
+    await started.promise;
+    const def = Promise.withResolvers();
+    lib.load = () => def.promise;
+    const preload = lib.preload(['late']);
+    sys.clear();
+    def.resolve({ textures: ['b'], refs: [] });
+    await preload;
+    assert.equal(lib.imageLoads.size, 0);
+    lib._image = async () => ({ image: {} });
+    const current = await lib.loadTexture('a');
+    let closed = 0;
+    old.resolve({ image: { close() { closed++; } } });
+    assert.equal(await pending, null);
+    assert.equal(closed, 1);
+    assert.equal(lib.images.get('a|0'), current);
+    for (let i = 0; i < 100; i++) sys._recycle({ lite: false, def: {}, owner: {}, data: {} });
+    assert.equal(sys.pool.size, 32);
+    for (const [fx] of sys.pool.values()) {
+      assert.equal(fx.owner, null);
+      assert.equal(fx.data, null);
+    }
+    sys.setTier('off');
+    assert.equal(sys.pool.size + lib.images.size, 0);
+    sys.destroy();
+  });
+
   before(() => { fs.mkdirSync(OUT, { recursive: true }); });
   after(() => {
     try { fs.writeFileSync(path.join(OUT, 'lifecycle-leaks.json'), JSON.stringify(snapshotReport, null, 2)); } catch { /* convenience only */ }
@@ -163,7 +198,7 @@ describe('lifecycle leaks and performance snapshot', () => {
   test('UI PIXI views and game.js timers maintain paired GL/Spine/timer teardown contracts', () => {
     const uiPaths = [
       'public/js/ui/shopPresentation.js',
-      'public/js/ui/dynamicAssistant.js',
+      'public/js/ui/assistant/renderer.js',
       'public/js/ui/themeCharacter.js',
       'public/js/ui/nativeBattleReady.js',
     ];

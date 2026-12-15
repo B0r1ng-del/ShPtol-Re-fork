@@ -18,8 +18,13 @@ const NATIVE_TOPBAR = read('public/js/ui/adapters/nativeTopBar.js');
 test('hudPanel 替换表覆盖 packet 的 43 个贴图基名', () => {
   assert.match(NATIVE_TOPBAR, /const HUD_PANEL_URL = \{/, 'the mapping table exists');
   assert.match(NATIVE_TOPBAR, /const HUD_PANEL_DIR = '\/assets\/ui\/hudPanel\/';/);
-  const rows = (NATIVE_TOPBAR.match(/HUD_PANEL_DIR \+ '/g) || []).length;
-  assert.equal(rows, 43, 'exactly the 43 swappable bases, no more no less');
+  const start = NATIVE_TOPBAR.indexOf('const HUD_PANEL_URL = {');
+  const body = NATIVE_TOPBAR.slice(start, NATIVE_TOPBAR.indexOf('\n};', start));
+  const total = (body.match(/^\s+[a-z0-9_]+:/gm) || []).length;
+  const hudPanelRows = (body.match(/HUD_PANEL_DIR \+ '/g) || []).length;
+  assert.equal(total, 43, 'exactly the 43 swappable bases, no more no less');
+  assert.equal(hudPanelRows, 42, '42 hudPanel sprites plus frame_mid_boss boss-prompt override');
+  assert.match(body, /frame_mid_boss:\s*'\/assets\/ui\/native-autochess\/boss-prompt\/hud-frame_mid_boss\.png'/);
 });
 
 test('替换只换 url，几何一律保留 packet 原值', () => {

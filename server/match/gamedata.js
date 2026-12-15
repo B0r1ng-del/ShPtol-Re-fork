@@ -11,12 +11,12 @@
 // (the former enemyHpMul / enemyAtkMul / enemySpeedMul / bossHpMul / flyPlaceholders knobs were removed; a tuning file
 // that still carries them is ignored).
 
-import { getConfig, getMode } from '../data.js';
+import { getConfig, getMode, getPackCatalog } from '../data.js';
 import { isShopItem } from '../sim/simdata.js';
 import { mergeData } from '../../shared/plugins/dataUtils.js';
 import { standInRecord } from '../../shared/standIn.js';
 import { normalizeMods, MOD_RANDOM_SP_FAMILIES, MOD_EXTRA_ROUNDS, layerCapFor, enemyBuffMul } from '../../shared/constants.js';
-import { filterRawData, effectiveBonds } from '../../shared/packData.js';
+import { filterRawData, effectiveBonds, overlayPackData } from '../../shared/packData.js';
 import { MAX_OFFER_SLOTS } from './player/common.js';
 // 行为开关 `morphPairing` 的两半（工坊 mod 层移植 2026-10-17）：档位归一化与装备位策略都只有 `shared/morph.js` 一份。
 import { morphPairingOf, morphSlotPolicy } from '../../shared/morph.js';
@@ -194,7 +194,7 @@ export class GameData {
     // the 盟约 lists, the detail cards, the client-result bounds — sees only what this room actually contains. With
     // every pack off (the default, every golden scenario, every test) `filterRawData` returns `data` itself and this
     // constructor reads exactly what it read before the packs existed.
-    this.raw = filterRawData(this.mods, data && typeof data === 'object' ? data : {});
+    this.raw = filterRawData(this.mods, overlayPackData(this.mods, data && typeof data === 'object' ? data : {}, getPackCatalog()));
     this.config = getConfig(this.raw) || {};
     this.modeId = modeId;
     this.mode = getMode(modeId, this.raw) || {};

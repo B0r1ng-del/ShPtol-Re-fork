@@ -332,7 +332,7 @@ export function deriveBossPrepare(pub, tickerLine = null) {
       teamLp,
       players,
       title: t('最终攻势'),
-      desc: multi ? t('同盟目标生命已合并') : t('即将迎战敌方领袖'),
+      desc: multi ? t('合力击败敌方领袖！') : t('即将迎战敌方领袖'),
     };
   }
 
@@ -396,7 +396,7 @@ export function deriveEndingBoard(res, pub = null) {
     clipRoot: '/panel_lose_all_out',
     bossId,
     hiddenBossId,
-    desc: t('未能守住防线'),
+    desc: t('模拟中断'),
     skippable: false,
   };
 }

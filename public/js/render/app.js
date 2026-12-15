@@ -154,7 +154,7 @@ import { FxWiring } from './vfx/wiring.js';
 import { PluginFxPlayer } from './vfx/pluginPlayer.js';
 import { resolveOfficialFx } from './vfx/tier.js';
 import { createDragController, pieceTile, dragStandTile } from './drag.js';
-import { backdropTextures, shadowTexture, refreshTierChips, refreshDownLabels, silhouetteTexture } from './textures.js';
+import { backdropTextures, shadowTexture, refreshTierChips, refreshDownLabels, silhouetteTexture, retainItemTextures } from './textures.js';
 import { TILE_H, TIER_COLORS, COLORS } from './style.js';
 import { loadBoardArt } from './boardArt.js';
 import { ImpostorAtlas } from './impostor.js';
@@ -175,6 +175,7 @@ import { boardPreference, switchableBox, bandFor, fieldRows, boardArea, viewKind
 import { renderInfo, FORCED_EXIT, showsDeathFx } from './app/info.js';
 import { resolveAssets, makeData, withTimeout, QUALITY_RES, BOARD_RES, releaseGl } from './app/host.js';
 import { frameRateCap, frameRateChanged } from './frameRate.js';
+import { memoryBudget } from '../memoryBudget.js';
 import { t } from '../../../shared/i18n.js';
 
 export { ensurePixi } from './app/pixi.js';
@@ -211,6 +212,7 @@ export async function createFieldView(host, options = {}) {
   // 设置「显示其他玩家的皮肤」 (docs/SKINS.md), on unless the caller said off: kept out of the literal above so the shape
   // the other settings the units read every frame are pinned by stays one line (test/ui/ammo-count.test.js)
   settings.otherSkins = settings.otherSkins !== false;
+  settings.battleHudStyle = settings.battleHudStyle === 'web' ? 'web' : 'official';
   // the 3D board (three.js + the official art) loads in parallel with everything else
   const boardPref = boardPreference(opts.board);
   const want3d = boardPref !== '2d' && webgl2Available(boardPref === '3d');
@@ -224,16 +226,18 @@ export async function createFieldView(host, options = {}) {
     .map((p) => Promise.resolve(p).catch(() => {}))), 4000, signal);
   signal?.throwIfAborted();
   // web fonts for the bitmap damage numbers / tier chips (never block long)
-  try { if (document.fonts?.load) await withTimeout(Promise.all([document.fonts.load('700 40px Bender'), document.fonts.load('700 40px Oxanium')]), 1500, signal); } catch { /* optional fonts */ }
+  try { if (document.fonts?.load) await withTimeout(Promise.all([document.fonts.load('700 40px Bender'), document.fonts.load('700 40px Oxanium'), document.fonts.load('400 40px "Novecento Wide"')]), 1500, signal); } catch { /* optional fonts */ }
   signal?.throwIfAborted();
 
   const size = () => ({ width: Math.max(1, host.clientWidth || 1), height: Math.max(1, host.clientHeight || 1) });
-  const dpr = () => Math.min(globalThis.devicePixelRatio || 1, QUALITY_RES[settings.quality] || 2);
-  const boardDpr = () => Math.min(globalThis.devicePixelRatio || 1, BOARD_RES[settings.quality] || 2);
+  const dpr = () => Math.min(globalThis.devicePixelRatio || 1, QUALITY_RES[settings.quality] || 2, memoryBudget.getProfile().fieldMaxDpr || 2);
+  const boardDpr = () => Math.min(globalThis.devicePixelRatio || 1, BOARD_RES[settings.quality] || 2, memoryBudget.getProfile().boardMaxDpr || 2);
   const s0 = size();
   // Construction is synchronous until the complete view can own cancellation. If setup throws,
   // dispose only the resources acquired by this attempt, never another view's host contents.
   const setupCleanup = [];
+  const releaseItems = retainItemTextures();
+  setupCleanup.push(releaseItems);
   let destroyed = false;
   let view = null;
   let onAbort;
@@ -399,6 +403,7 @@ export async function createFieldView(host, options = {}) {
     loadLevel: () => loadLevel,
     surfaceLayer: (row) => tiles.surfaceLayer(row),
     isFacing: (v) => facingUid != null && v?.info?.uid === facingUid,
+    use3dFacing: () => !!(board3d && !board3d.lost && !board3d.destroyed),
   };
   // the prep landings' generic sounds ahead of the first round start (audio.js warmLandings: a download would bunch the
   // replay's first landings together); a wish kept until the first gesture / audible SFX
@@ -469,6 +474,7 @@ export async function createFieldView(host, options = {}) {
   let board3d = null;          // BoardScene while the 3D board is on
   let board3dCanvas = null;
   let board3dError = null;
+  const facingArt = { ringUrl: null, arrowUrl: null, ringImg: null, arrowImg: null };
   // lost-context recovery: the THREE module + art pack of the last 3D board, the pending retry, failures so far
   const recover = { THREE: null, pack: null, timer: 0, tries: 0, since: 0, off: false, count: 0 };
   setupCleanup.push(() => { clearTimeout(recover.timer); disable3d(); });
@@ -504,6 +510,7 @@ export async function createFieldView(host, options = {}) {
       backdrop.visible = false;
       b.setArea(boardArea(viewKind(camKind, camOpts)));
       if (stageRec) { b.setStage(stageRec); useOfficialScene(stageRec); }
+      b.setFacingTextures(facingArt.ringImg, facingArt.arrowImg);
       b.setFocus(camRect());
       b.setBattleRect(mode === 'battle' && battleMeta ? battleMeta.rect : null);
       tiles.project(cam, true);
@@ -595,6 +602,24 @@ export async function createFieldView(host, options = {}) {
     } catch { /* optional */ }
   }
   loadShadow();
+  function loadFacingArt() {
+    if (!assets.ui || !assets.image) return;
+    const sync = (key, urlProp, imgProp) => {
+      const url = assets.ui(key) || null;
+      if (url === facingArt[urlProp]) return;
+      facingArt[urlProp] = url;
+      facingArt[imgProp] = null;
+      if (!url) return;
+      assets.image(url, { retry: true }).then((img) => {
+        if (destroyed || facingArt[urlProp] !== url || !img) return;
+        facingArt[imgProp] = img;
+        board3d?.setFacingTextures?.(facingArt.ringImg, facingArt.arrowImg);
+      }, () => {});
+    };
+    sync('battle/sprite_direction_ring', 'ringUrl', 'ringImg');
+    sync('battle/sprite_direction_arrow', 'arrowUrl', 'arrowImg');
+  }
+  loadFacingArt();
   ensureDamageFonts();
   // web fonts may land after the first chips / redeploy-ring labels were drawn
   if (document.fonts?.ready) document.fonts.ready.then(() => { if (!destroyed) { refreshTierChips(); refreshDownLabels(); } }).catch(() => {});
@@ -649,7 +674,8 @@ export async function createFieldView(host, options = {}) {
       rect, side: o.side, half: !!o.half, shop: o.shop, fit: !!o.fit, config: stageRec?.config || null,
       hud: hudBands(vk, sz, { shop: o.shop !== false }),
     });
-    if (placementPreview && (vk === 'prep' || vk === 'bossPrep')) cam0 = deploymentCamera(cam0);
+    // 拖拽部署 / 选朝向时（placementFocus 为空）保留侧倾部署视角；点选场上或整备区干员（placementFocus 非空）保持正视角无倾斜
+    if (placementPreview && !placementFocus && (vk === 'prep' || vk === 'bossPrep')) cam0 = deploymentCamera(cam0);
     if (placementPreview && placementFocus && (vk === 'prep' || vk === 'bossPrep')) {
       const { row, col, area } = placementFocus;
       cam0 = inspectionCamera(cam0, boardWorld(row, col, area === 'hand' || area === 'temp' || area === 'equip'), sz);
@@ -779,7 +805,12 @@ export async function createFieldView(host, options = {}) {
     stageRec = st;
     tiles.setStage(st);
     tiles.setBattleRect(mode === 'battle' && battleMeta ? battleMeta.rect : null);
-    if (board3d) { board3d.setStage(st); board3d.setBattleRect(mode === 'battle' && battleMeta ? battleMeta.rect : null); useOfficialScene(st); }
+    if (board3d) {
+      board3d.setStage(st);
+      board3d.setBattleRect(mode === 'battle' && battleMeta ? battleMeta.rect : null);
+      useOfficialScene(st);
+      syncBoard3dRanges();
+    }
     tiles.project(cam, true);
     if (penList) { const l = penList; clearPen(); setPenList(l); }
   }
@@ -1157,6 +1188,7 @@ export async function createFieldView(host, options = {}) {
     if (!v || v.destroyed) return;
     if (hidden) {
       for (const k of ['root', 'hud', 'shadow', 'facingArrow', 'blockIcon']) if (v[k]) v[k].visible = false;
+      v._facing3d = null;
     } else {
       v.culled = undefined; // viewport culling decides the visibility again — now (fresh screen geometry for hit tests)
       try { v.update(0, cam, clock); } catch { /* the next frame retries */ }
@@ -1303,9 +1335,12 @@ export async function createFieldView(host, options = {}) {
   }
   /**
    * Draw a BOARD-space highlight group: range previews never light the bench / temp pads (rows 7–8: no battle
-   * happens there), the prep field transform maps the tiles onto the boss field in the Final Assault prep, and the 2D
-   * board stripes range previews under the units (the 3D board gets them from the direction wheel's layer).
+   * happens there), the prep field transform maps the tiles onto the boss field in the Final Assault prep, and
+   * striped range previews are drawn on the 3D board when enabled (falling back to Pixi under the units in 2D mode).
    */
+  function syncBoard3dRanges() {
+    board3d?.setRangeHighlights?.(tiles.highlights.values(), heightAt);
+  }
   function drawHighlight(list, style, group) {
     const key = hlKey(style, group);
     // 六.F: a circular research range is drawn as an arc, not a tile grid
@@ -1328,11 +1363,13 @@ export async function createFieldView(host, options = {}) {
       t = t.filter(([r, c]) => r >= bounds.r0 && r <= bounds.r1 && c >= bounds.c0 && c <= bounds.c1);
     }
     tiles.setHighlights(t, style, key, { stripes: range && key !== 'rangeStand' });
+    syncBoard3dRanges();
   }
   function clearHl(group) {
     if (group) hlReq.delete(group); else hlReq.clear();
     tiles.clearHighlights(group);
     syncLeaderHits();
+    syncBoard3dRanges();
   }
 
   function legalTiles(piece) {
@@ -2077,10 +2114,7 @@ export async function createFieldView(host, options = {}) {
       // a drag under a still pointer follows a camera flight — the shop-collapsed zoom of a deploy (GitHub #602) starts
       // as the piece is picked up: the target tile and the dragged piece are judged again at the pointer
       if (flying && mode === 'prep' && drag.dragging) drag.refresh();
-      if (board3d) {
-        if (board3d.lost) onBoard3dLost();
-        else board3d.render(cam, clock);
-      }
+      if (board3d?.lost) onBoard3dLost();
       tiles.project(cam);
       updateBackdrop(clock);
       if (mode === 'battle') {
@@ -2124,6 +2158,12 @@ export async function createFieldView(host, options = {}) {
         v.update(dt, cam, clock);
         if (v.remove) { dropView(key); if (mode === 'battle') gone.add(key); }
       }
+      if (board3d && !board3d.lost) {
+        const facingList = [];
+        for (const v of views.values()) if (!v.destroyed && v._facing3d) facingList.push(v._facing3d);
+        board3d.setFacingIndicators(facingList);
+        board3d.render(cam, clock);
+      }
       if (!penHidden) for (const v of penViews.values()) v.update(dt, cam, clock);
       if (leader && !leaderHidden) leader.view.update(dt, cam, clock);
       tiles.update(dt);
@@ -2165,6 +2205,8 @@ export async function createFieldView(host, options = {}) {
     setupCleanup.push(() => ro.disconnect());
     ro.observe(host);
   }
+  const offMem = memoryBudget.subscribe(() => { if (!destroyed) resize(); });
+  setupCleanup.push(offMem);
   // a DPR change without a size change (window dragged to another monitor, zoom) must re-rasterise too; polled
   // per frame because not every browser fires a resize / matchMedia change for it
   let lastDpr = globalThis.devicePixelRatio || 1;
@@ -2181,6 +2223,7 @@ export async function createFieldView(host, options = {}) {
     if (destroyed) return;
     retryBoard();
     loadShadow();
+    loadFacingArt();
     loadMountains();
     if (pluginFx.source !== assets.manifest?.fx) {
       pluginFx.refresh(); ofx.clear(); wiring.clear(); wiring.idx = null;
@@ -2319,11 +2362,8 @@ export async function createFieldView(host, options = {}) {
       return true;
     },
     cameraMoving() { return !destroyed && !!camTo; },
-    /**
-     * True when the view itself stripes range previews ('facing' / 'selRange' / 'range' groups) under the units (the 2D
-     * board): the direction wheel then needs no striped overlay of its own (it would cover the units).
-     */
-    stripesUnder() { return !destroyed && !board3d; },
+    /** Tile highlights are projected under the units on both board renderers. */
+    stripesUnder() { return !destroyed; },
     /** Where the prep pieces are shown: { kind: 'board'|'bossPrep', side: 'L'|'R', mirror } (render/prepfield.js). */
     prepField() { return { kind: prepXf.kind, side: prepXf.side, mirror: prepXf.mirror }; },
     holdPiece(uid, tile) {
@@ -2352,6 +2392,7 @@ export async function createFieldView(host, options = {}) {
       const q = settings.quality;
       if (typeof s.damageNumbers === 'boolean') settings.damageNumbers = s.damageNumbers;
       if (typeof s.officialDamageNumbers === 'boolean') settings.officialDamageNumbers = s.officialDamageNumbers;
+      if (s.battleHudStyle === 'web' || s.battleHudStyle === 'official') settings.battleHudStyle = s.battleHudStyle;
       if (typeof s.ammoEnergyCount === 'boolean') settings.ammoEnergyCount = s.ammoEnergyCount; // the units read it every frame (ctx.settings)
       // 设置「显示其他玩家的皮肤」 (docs/SKINS.md): the views already up keep the appearance they were built on, so the
       // ones the new choice changes are dropped and rebuilt from their own info on the next frame
@@ -2388,6 +2429,7 @@ export async function createFieldView(host, options = {}) {
       if (destroyed) return;
       destroyed = true;
       try { ro?.disconnect(); } catch { /* ignore */ }
+      try { offMem(); } catch { /* ignore */ }
       try { offAssets?.(); } catch { /* ignore */ }
       globalThis.document?.removeEventListener?.('visibilitychange', onVisible);
       removeInput();
@@ -2415,6 +2457,7 @@ export async function createFieldView(host, options = {}) {
       try { board3dCanvas?.remove(); } catch { /* ignore */ }
       releaseGl(app.renderer);
       try { app.destroy(true, { children: true, texture: false, baseTexture: false }); } catch { /* ignore */ }
+      releaseItems();
       canvas.remove();
     },
     stats() {

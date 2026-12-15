@@ -19,7 +19,7 @@ const cx = (...p) => p.flat().filter(Boolean).join(' ');
 const rawOf = (view) => (view && view.raw) || view || null;
 
 /** Range highlight of the wheel / a selected unit (orange, drawn under the units by the render engine). */
-export const FACING_STYLE = Object.freeze({ group: 'facing', color: 0xffa000, fill: 0.1, line: .3 });
+export const FACING_STYLE = Object.freeze({ group: 'facing', color: 0xff951b, fill: .24, line: .12 });
 
 // ---- view bridge ---------------------------------------------------------------------------------------------------
 
@@ -183,9 +183,12 @@ export function FacingWheel({ view, row, col, grid, radius = null, legal = null,
   const mirror = viewMirrored(view) || !!g?.mirror;
   const bdir = boardDir(dir, mirror);
   live.current = { g, plane, dir, bdir, mirror, onCommit, onCancel };
-  const tiles = useRangeHighlight(view, grid, row, col, bdir, radius);
+  useLayoutEffect(() => {
+    showRange(view, grid, row, col, bdir, FACING_STYLE, radius);
+    return () => showRange(view, null, row, col, null);
+  }, [view, grid, row, col, bdir, radius]);
   useEffect(() => { onPreview?.(bdir); }, [bdir]);
-  useEffect(() => () => { showRange(view, null, row, col, null); }, []);
+
   useEffect(() => {
     if (!legal?.length) return;
     const style = { group: 'facingLegal', color: 0x83ed43, fill: .56, line: .15 };
@@ -272,7 +275,7 @@ export function FacingWheel({ view, row, col, grid, radius = null, legal = null,
     onPointerDown=${onDown} onPointerMove=${onMove} onPointerUp=${onUp} onPointerCancel=${onCancelPointer} onLostPointerCapture=${onCancelPointer}
     onContextMenu=${e => { e.preventDefault(); finish(null); }}>
     ${shade ? html`<svg class="fwheel__shade" aria-hidden="true"><path d=${shade} fill-rule="evenodd" /></svg>` : null}
-    <${Stripes} tiles=${tiles} view=${view} row=${row} col=${col} />
+
     ${plane ? html`<div class="fwheel__plane" data-testid="deploy-direction-plane" style=${`transform:${plane.css}`}>
       <div class="fwheel__native-offset">
         ${DIRS.map(d => html`<div key=${d} class=${cx('fwheel__native-side', dir === d && 'is-on')} data-direction=${d} style=${`--side-rotation:${SIDE_ROT[d]}deg`}>
@@ -286,119 +289,4 @@ export function FacingWheel({ view, row, col, grid, radius = null, legal = null,
     </div>` : null}
     <span class="fwheel__sr" aria-live="polite">${dir ? t('朝向：{dir}', { dir: t(DIR_LABEL[dir]) }) : t('拖动以选择朝向')}</span>
   </div>`;
-}
-
-/** Keep the view's 'facing' highlight group on the rotated range; returns the tiles. */
-function useRangeHighlight(view, grid, row, col, dir, radius) {
-  const [tiles, setTiles] = useState([]);
-  useLayoutEffect(() => { setTiles(showRange(view, grid, row, col, dir, FACING_STYLE, radius)); }, [view, grid, row, col, dir, radius]);
-  return tiles;
-}
-
-/**
- * Where the striped range layer goes (client geometry is shared): with the 3D board on, UNDER the transparent Pixi
- * canvas and above the three.js board canvas — the units stand on the stripes like in the original. Otherwise (2D
- * board: the Pixi canvas is opaque; DOM fallback) the stripes are an overlay above the field and skip the piece's
- * own tile. Returns null for the overlay case.
- * @returns {{ host: HTMLElement, before: HTMLElement } | null}
- */
-export function stripeMount(view) {
-  const raw = rawOf(view);
-  try {
-    const dbg = raw && raw.debug;
-    const canvas = dbg && dbg.app && dbg.app.view;
-    const host = canvas && canvas.parentElement;
-    if (!host || !dbg.board3d || typeof host.insertBefore !== 'function') return null;
-    return { host, before: canvas };
-  } catch { return null; }
-}
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-let stripeSeq = 0;
-
-/** Screen polygons (client px) of range tiles, as SVG `points` strings, offset by (ox, oy). */
-export function stripePolys(view, tiles, ox = 0, oy = 0) {
-  const out = [];
-  for (const [r, c] of tiles) {
-    const t = tileScreen(view, r, c);
-    if (t && Array.isArray(t.poly) && t.poly.length >= 3) out.push({ k: `${r},${c}`, pts: t.poly.map((p) => `${(p[0] - ox).toFixed(1)},${(p[1] - oy).toFixed(1)}`).join(' ') });
-  }
-  return out;
-}
-
-/**
- * Striped orange range tiles (the official look), re-projected every frame (the camera may still move). The solid
- * orange fill is the render view's highlight group under the units; these are the light stripes on top of it.
- */
-function Stripes({ tiles, view, row, col }) {
-  const [, setN] = useState(0);
-  const renderedUnder = !!rawOf(view)?.stripesUnder?.();
-  const mount = renderedUnder ? null : stripeMount(view);
-  const key = tiles.map((t) => t.join(',')).join(';');
-  // under the units (3D board): an imperatively managed <svg> between the two canvases
-  useEffect(() => {
-    if (!mount || !tiles.length) return undefined;
-    const id = `fwheel-stripe-u${++stripeSeq}`;
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('class', 'fwheel__stripes fwheel__stripes--under');
-    svg.setAttribute('aria-hidden', 'true');
-    Object.assign(svg.style, { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%', zIndex: '0', pointerEvents: 'none', overflow: 'visible' });
-    svg.innerHTML = `<defs><pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">`
-      + '<rect width="3.5" height="10" fill="rgba(255,178,70,.5)" /></pattern></defs><g></g>';
-    const g = svg.lastChild;
-    mount.host.insertBefore(svg, mount.before);
-    let raf = 0;
-    let last = '';
-    const tick = () => {
-      const hr = toLogicalRect(mount.host);
-      if (!hr) return;
-      const polys = stripePolys(view, tiles, hr.left, hr.top);
-      const sig = polys.map((p) => p.pts).join('|');
-      if (sig !== last) {
-        last = sig;
-        g.replaceChildren(...polys.map((p) => {
-          const el = document.createElementNS(SVG_NS, 'polygon');
-          el.setAttribute('points', p.pts);
-          el.setAttribute('fill', `url(#${id})`);
-          el.setAttribute('stroke', 'rgba(255,176,70,.9)');
-          el.setAttribute('stroke-width', '1.5');
-          return el;
-        }));
-      }
-    };
-    // ~30 Hz re-projection (see useTileScreen): full rAF here re-projected every polygon on each frame of a
-    // high-refresh display while the wheel was open
-    const STRIPE_FOLLOW_MS = 1000 / 30;
-    const loop = () => { tick(); raf = setTimeout(loop, STRIPE_FOLLOW_MS); };
-    loop();
-    return () => { clearTimeout(raf); svg.remove(); };
-  }, [key, view, !!mount]);
-  // overlay (2D board / fallback): never over the piece's own tile, so the unit being placed stays visible
-  const over = mount || renderedUnder ? [] : tiles.filter(([r, c]) => r !== row || c !== col);
-  const overKey = over.map((t) => t.join(',')).join(';');
-  useEffect(() => {
-    if (!over.length) return undefined;
-    let raf = 0;
-    let last = '';
-    const tick = () => {
-      const t = tileScreen(view, over[0][0], over[0][1]);
-      const k = t ? `${t.x.toFixed(1)},${t.y.toFixed(1)}` : '';
-      if (k !== last) { last = k; setN((n) => n + 1); }
-    };
-    // ~30 Hz (see useTileScreen)
-    const STRIPE_FOLLOW_MS = 1000 / 30;
-    const loop = () => { tick(); raf = setTimeout(loop, STRIPE_FOLLOW_MS); };
-    loop();
-    return () => clearTimeout(raf);
-  }, [overKey, view]);
-  if (!over.length) return null;
-  const polys = stripePolys(view, over);
-  return html`<svg class="fwheel__stripes" aria-hidden="true">
-    <defs>
-      <pattern id="fwheel-stripe" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-        <rect width="3.5" height="10" fill="rgba(255,178,70,.42)" />
-      </pattern>
-    </defs>
-    ${polys.map((p) => html`<polygon key=${p.k} points=${p.pts} fill="url(#fwheel-stripe)" stroke="rgba(255,176,70,.35)" stroke-width="1" />`)}
-  </svg>`;
 }

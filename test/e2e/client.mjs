@@ -368,7 +368,7 @@ export class Client {
    * room: the difficulty pill → 选择模拟协议 → 确认. Resolves with the room state.
    */
   async createCoop(difficulty = null) {
-    await this.click('.mode-card', '同盟模拟');
+    await this.click('.home-alliance, .mode-card', '同盟模拟');
     await this.click('[data-testid="alliance-create"]');
     const room = (await this.waitFor((s) => !!s.room?.code, 'room created')).room;
     if (!difficulty) return room;
@@ -387,10 +387,27 @@ export class Client {
 
   /** Title → lobby with a callsign. */
   async enter(name) {
-    await this.page.waitForSelector('.title-login input', { timeout: 20000 });
-    await this.click('.title-login input');
+    const inputSel = '[data-testid="login-form"] input, .title-login input';
+    const startSel = '[data-testid="title-start"], .title-login button';
+    await this.page.waitForSelector(inputSel, { timeout: 20000 });
+    // A fading modal <dialog.spa-entry> keeps the rest of the page inert until cleanup() removes it (~320 ms), even
+    // after pointer-events turns to 'none'; wait until both overlays are completely unmounted before focusing the input.
+    for (const deadline = Date.now() + 20000; Date.now() < deadline;) {
+      const state = await this.page.evaluate(() => {
+        const intro = document.querySelector('dialog.spa-entry');
+        if (intro) return { overlay: getComputedStyle(intro).pointerEvents === 'none' ? 'wait' : 'intro' };
+        const arrival = document.querySelector('.login-arrival');
+        if (arrival) return { overlay: arrival.dataset.leaving === 'true' ? 'wait' : 'arrival' };
+        return { overlay: null };
+      });
+      if (!state.overlay && await this.point(inputSel)) break;
+      if (state.overlay === 'intro') await this.page.mouse.click(this.w / 2, this.h / 2).catch(() => {});
+      else if (state.overlay === 'arrival') await this.page.keyboard.press('Escape').catch(() => {});
+      await sleep(150);
+    }
+    await this.click(inputSel);
     await this.page.keyboard.type(name);
-    await this.click('.title-login button', '开始');
+    await this.click(startSel, '开始');
     await this.page.waitForSelector('.lobby-screen', { timeout: 20000 });
   }
 
@@ -403,10 +420,14 @@ export class Client {
    *  until the piece is drawn and holds still: a piece bought this frame has no rect yet, and one still sliding to its
    *  tile (0.22 s) would be grabbed over a neighbouring tile — picking is by the tile under the pointer. */
   async piecePoint(uid, at = 0.72) {
-    const read = () => this.page.evaluate((uid, at) => {
+    const read = () => this.page.evaluate(async (uid, at) => {
       const r = globalThis.__SP_VIEW__?.pieceScreenRect(uid);
       if (!r || !(r.width >= 4)) return null;
-      const x = r.left + r.width / 2, y = r.top + r.height * at;
+      let st = null;
+      try { st = (await import('/js/ui/viewportScale.js')).getViewportStage(); } catch { /* unscaled fallback */ }
+      const lx = r.left + r.width / 2, ly = r.top + r.height * at;
+      const x = st?.active ? lx * (st.scale || 1) + (st.offsetX || 0) : lx;
+      const y = st?.active ? ly * (st.scale || 1) + (st.offsetY || 0) : ly;
       return x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight ? { x, y } : null;
     }, uid, at);
     let last = null;
@@ -437,18 +458,24 @@ export class Client {
    * tile is drawn (the Final Assault prep shows the own board on a half of the boss field, mirrored on the right).
    */
   tilePoint(row, col) {
-    return this.page.evaluate((row, col) => {
+    return this.page.evaluate(async (row, col) => {
+      let st = null;
+      try { st = (await import('/js/ui/viewportScale.js')).getViewportStage(); } catch { /* unscaled fallback */ }
+      const toClient = (lx, ly) => (st?.active
+        ? { x: lx * (st.scale || 1) + (st.offsetX || 0), y: ly * (st.scale || 1) + (st.offsetY || 0) }
+        : { x: lx, y: ly });
       const raw = globalThis.__SP_VIEW__?.raw;
       if (typeof raw?.tileScreen === 'function') {
         const t = raw.tileScreen(row, col);
-        if (t && Number.isFinite(t.x) && Number.isFinite(t.y)) return { x: t.x, y: t.y };
+        if (t && Number.isFinite(t.x) && Number.isFinite(t.y)) return toClient(t.x, t.y);
       }
       const cam = raw?.debug?.cam;
       if (!cam) return null;
       const z = raw.debug.tiles.heightAt(row, col);
       const p = cam.project(col, row, z);
       const cr = raw.debug.app.view.getBoundingClientRect();
-      return { x: cr.left + p.x, y: cr.top + p.y };
+      const s = st?.active ? (st.scale || 1) : 1;
+      return { x: cr.left + p.x * s, y: cr.top + p.y * s };
     }, row, col);
   }
 

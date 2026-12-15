@@ -124,9 +124,9 @@ export function rewriteManifest(doc, name, index) {
 
 /**
  * The views of one server.
- * @param {{ dataDir: string, index?: ReturnType<typeof import('./assetIndex.js').createAssetIndex> | null, log?: object }} opts
+ * @param {{ dataDir: string, index?: ReturnType<typeof import('./assetIndex.js').createAssetIndex> | null, log?: object, assetsOverride?: Buffer | string | null }} opts
  */
-export function createManifestViews({ dataDir, index, log = noopLog }) {
+export function createManifestViews({ dataDir, index, log = noopLog, assetsOverride = null }) {
   const dir = path.resolve(dataDir);
   /** @type {Map<string, { key: string, view: { body: Buffer, hash: string, hashed: number, plain: number } | null, models: string[][] }>} */
   const cache = new Map();
@@ -142,20 +142,28 @@ export function createManifestViews({ dataDir, index, log = noopLog }) {
     // Local operator art also works with SP_ASSET_INDEX=0 and during the initial hash scan.
     const localFile = path.join(dir, 'local-assets.json');
     const localStat = name === 'assets.json' ? await fsp.stat(localFile).catch(() => null) : null;
+    const overrideBuf = name === 'assets.json' && assetsOverride != null
+      ? (Buffer.isBuffer(assetsOverride) ? assetsOverride : Buffer.from(String(assetsOverride), 'utf8'))
+      : null;
     const indexed = index?.ready && index.size > 0;
-    if (!indexed && !localStat) return null;
-    const file = path.join(dir, name);
-    const st = await fsp.stat(file).catch(() => null);
-    if (!st || !st.isFile()) {
-      if (cache.delete(name)) pushModels();
-      return null;
+    if (!indexed && !localStat && !overrideBuf) return null;
+    let st = null;
+    let file = null;
+    if (!overrideBuf) {
+      file = path.join(dir, name);
+      st = await fsp.stat(file).catch(() => null);
+      if (!st || !st.isFile()) {
+        if (cache.delete(name)) pushModels();
+        return null;
+      }
     }
-    const key = `${index?.generation || 0}|${st.size}|${st.mtimeMs}|${localStat?.size || 0}|${localStat?.mtimeMs || 0}`;
+    const overrideKey = overrideBuf ? hash16(overrideBuf) : '';
+    const key = `${index?.generation || 0}|${st?.size || 0}|${st?.mtimeMs || 0}|${localStat?.size || 0}|${localStat?.mtimeMs || 0}|${overrideKey}`;
     const hit = cache.get(name);
     if (hit && hit.key === key) return hit.view;
     let doc;
     try {
-      doc = JSON.parse(await fsp.readFile(file, 'utf8'));
+      doc = JSON.parse(overrideBuf ? overrideBuf.toString('utf8') : await fsp.readFile(file, 'utf8'));
     } catch (e) {
       if (!warned.has(name)) { warned.add(name); log.warn?.(`[assets] data/${name} unreadable (${e?.message || e}); served as it is`); }
       cache.set(name, { key, view: null, models: [] });
@@ -166,7 +174,7 @@ export function createManifestViews({ dataDir, index, log = noopLog }) {
       let local;
       try { local = JSON.parse(await fsp.readFile(localFile, 'utf8')); } catch { /* optional local art */ }
       const merged = mergeLocalChars(doc, local);
-      if (!indexed && merged === doc) return null;
+      if (!indexed && !overrideBuf && merged === doc) return null;
       doc = merged;
     }
     // one synchronous step: the view and the model lists the index checks a model's URLs against

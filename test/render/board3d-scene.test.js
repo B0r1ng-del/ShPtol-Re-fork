@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { BoardScene, sceneGroupVisible, LIGHTING } from '../../public/js/render/board3d/scene.js';
+import { BoardScene, sceneGroupVisible, LIGHTING, FACING_3D } from '../../public/js/render/board3d/scene.js';
 import { parseObj } from '../../public/js/render/board3d/obj.js';
 import { TILE_H } from '../../public/js/render/style.js';
 import { AREAS } from '../../public/js/render/board3d/layout.js';
@@ -114,7 +114,7 @@ describe('scenes.py (no UnityPy needed)', { skip: !PY && 'no python3' }, () => {
     const { scenes } = JSON.parse(r.stdout);
     assert.equal(scenes.sub, 'scene');
     assert.equal(scenes.tex, SCENE_TEX_GROUP);
-    assert.equal(scenes.version, 4, 'manifest scene-record version; scene.json stays SCENE_VERSION');
+    assert.equal(scenes.version, 5, 'manifest scene-record version; scene.json stays SCENE_VERSION');
     const ids = scenes.stages.map((x) => x.id);
     const battlefields = Object.keys(stages).filter((id) => /^act\dautochess_m\d+$/.test(id)).sort();
     assert.deepEqual([...ids].sort(), battlefields, 'every battlefield has a scene');
@@ -226,7 +226,7 @@ print(json.dumps({
   'lossless': lossless.get('webp'), 'lossy': lossy.get('webp'), 'match': match,
 }))`);
     assert.equal(out.mesh, SCENE_VERSION);
-    assert.equal(out.ver, 4);
+    assert.equal(out.ver, 5);
     assert.deepEqual(out.metro, ['map', 'normalMap', 'glossMap', 'emissionMap']);
     assert.deepEqual(out.floor, ['map', 'normalMap', 'glossMap']);
     assert.deepEqual(out.cut, ['map', 'normalMap', 'glossMap', 'emissionMap']);
@@ -282,6 +282,25 @@ print(json.dumps({
     } else {
       assert.equal(out.mode, null);
     }
+  });
+
+  test('normalize_vertex_colors handles UNorm8 ints (including 0/1 bounds) and floats; ENV_BLOCK_BYTES supports DXT5', () => {
+    const out = py(`u8 = [(0, 31, 142, 255), (0, 1, 0, 1), (52, 110, 188, 255)]
+nu8 = s.normalize_vertex_colors(u8)
+only01 = s.normalize_vertex_colors([(0, 1, 0, 1)])
+fl = [(0.0, 0.5, 1.0, 1.0)]
+nfl = s.normalize_vertex_colors(fl)
+data, _ = s.pack_chunk({'pos': [(0, 0, 0)] * 3, 'uv': [(0, 0)] * 3, 'uv1': [(0, 0)] * 3, 'nrm': [(0, 0, 1)] * 3, 'col': nu8, 'idx': [0, 1, 2]})
+print(json.dumps({'nu8': nu8, 'only01': only01, 'nfl': nfl, 'empty': s.normalize_vertex_colors([]), 'hex': data.hex(), 'envBytes': s.ENV_BLOCK_BYTES}))`);
+    assert.ok(Math.abs(out.nu8[0][1] - 31 / 255) < 1e-6);
+    assert.ok(Math.abs(out.only01[0][1] - 1 / 255) < 1e-6, 'all-0/1 UNorm8 ints are still normalized by 255');
+    assert.deepEqual(out.nfl, [[0, 0.5, 1, 1]]);
+    assert.deepEqual(out.empty, []);
+    const binTri = Uint8Array.from(Buffer.from(out.hex, 'hex')).buffer;
+    const [parsed] = parseSceneChunks({ chunks: [{ material: 'M', lightmap: 0, group: '', verts: 3, tris: 1, offset: 0, index32: false }] }, binTri);
+    assert.deepEqual([...parsed.color], [0, 31, 142, 255, 0, 1, 0, 1, 52, 110, 188, 255]);
+    assert.equal(out.envBytes.ETC2_RGBA8, 16);
+    assert.equal(out.envBytes.DXT5, 16);
   });
 });
 
@@ -499,6 +518,39 @@ describe('scene materials', () => {
       assert.equal(typeof m.fragmentShader, 'string');
       assert.ok(!m.fragmentShader.includes('uEmissionMap') && !m.defines?.SCENE_EMIS);
     }
+  });
+
+  test('_HG_VERTEX_COLOR_BLEND_ON (SCENE_VCB) blends albedo, geometric normal, and secondary metallic/gloss maps', () => {
+    const focus = focusUniforms(THREE);
+    const map = new THREE.Texture(), env = new THREE.CubeTexture(), nrm = new THREE.Texture(), gloss = new THREE.Texture();
+    const vcbInfo = {
+      keywords: ['_HG_VERTEX_COLOR_BLEND_ON', '_METALLICGLOSSMAP', '_NORMALMAP'],
+      colors: { _Color: [1, 0.9, 0.8, 1], _BlendColor: [0.5, 0.383621, 0.202206, 1], _BlendRangeCtrl: [0.1, 0.9, 0, 0] },
+      floats: { _BlendStrength: 0.85, _GlossMapScale: 1, _GlossMapScale2: 0, _Metallic2: 0.2, _Glossiness2: 0.3, _MetallicGlossSplit: 1, _BumpScale2: 0.4 },
+    };
+    const withGloss = sceneMaterial(THREE, { map, info: vcbInfo, env, normalMap: nrm, glossMap: gloss }, focus);
+    assert.equal(withGloss.defines.SCENE_VCB, 1);
+    assert.deepEqual(withGloss.uniforms.uBlendColor.value.toArray(), [0.5, 0.383621, 0.202206]);
+    assert.deepEqual(withGloss.uniforms.uBlendCtrl.value.toArray(), [0.1, 0.9, 0.85]);
+    assert.deepEqual(withGloss.uniforms.uSurface2.value.toArray(), [0.2, 0, 1, 0.4]);
+    assert.ok(withGloss.vertexShader.includes('attribute vec4 aColor;') && withGloss.vertexShader.includes('vColor = aColor;'));
+    for (const snippet of ['vt * vt * (3.0 - 2.0 * vt) * uBlendCtrl.z', 'mix(baseRgb, uBlendColor, vcb)', 'mix(n, ng, vcb)', 'mix(mg.ra, mg.gb, vcb)']) {
+      assert.ok(withGloss.fragmentShader.includes(snippet), snippet);
+    }
+
+    const noGloss = sceneMaterial(THREE, { map, info: vcbInfo, env }, focus);
+    assert.equal(noGloss.defines.SCENE_VCB, 1);
+    assert.deepEqual(noGloss.uniforms.uSurface2.value.toArray(), [0.2, 0.3, 1, 0.4], 'without glossMap: _Metallic2 / _Glossiness2');
+
+    const noEnv = sceneMaterial(THREE, { map, info: vcbInfo }, focus);
+    assert.equal(noEnv.defines.SCENE_VCB, 1);
+    assert.equal(noEnv.defines.SCENE_PBS, undefined);
+
+    const zeroStrength = sceneMaterial(THREE, { map, info: { ...vcbInfo, floats: { ...vcbInfo.floats, _BlendStrength: 0 } }, env }, focus);
+    assert.equal(zeroStrength.defines.SCENE_VCB, undefined);
+
+    const noKw = sceneMaterial(THREE, { map, info: { ...vcbInfo, keywords: ['_METALLICGLOSSMAP'] }, env }, focus);
+    assert.equal(noKw.defines.SCENE_VCB, undefined);
   });
 });
 
@@ -1046,5 +1098,155 @@ describe('extracted scenes (when scene bundles were extracted here)', { skip: !O
       assert.ok(board.meshes.board && board.meshes.bg, `${doc.stage}: dropping the scene restores the metal board`);
       board.destroy();
     }
+  });
+
+  test('extracted scenes keep reflection cubemaps and multi-level sand VCB gradients', () => {
+    for (const g of Object.keys(groups).filter((k) => k.startsWith('scene/act'))) {
+      if (!existsSync(file(groups[g].scene?.path || '/x')) || !existsSync(file(groups[g].bin?.path || '/x'))) continue;
+      const doc = JSON.parse(readFileSync(file(groups[g].scene.path), 'utf8'));
+      const bin = readFileSync(file(groups[g].bin.path));
+      const chunks = parseSceneChunks(doc, bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length));
+      if (doc.version !== SCENE_VERSION || !chunks?.length) continue;
+      assert.ok(doc.env && doc.env.size > 0 && doc.env.mips > 0 && doc.env.range > 0, `${doc.stage}: reflection cubemap metadata`);
+      const e = groups[g].env;
+      assert.ok(e && existsSync(file(e.path)), `${doc.stage}: env.png on disk`);
+      const vcbMats = new Set(Object.entries(doc.materials || {}).filter(([, info]) => info?.keywords?.includes('_HG_VERTEX_COLOR_BLEND_ON')).map(([n]) => n));
+      if (vcbMats.size > 0) {
+        const rs = new Set();
+        for (const c of chunks) if (vcbMats.has(c.material)) for (let i = 0; i < c.color.length; i += 4) rs.add(c.color[i]);
+        const mid = [...rs].filter((r) => r >= 1 && r <= 254).length;
+        assert.ok(mid > 20, `${doc.stage}: expected smooth VCB gradient (got ${mid} mid values)`);
+      }
+    }
+  });
+});
+
+describe('3D attack range highlights (setRangeHighlights)', () => {
+  test('deduplicates striped range groups into one dynamic mesh, advances uTime, and clears cleanly', () => {
+    const board = new BoardScene(THREE, fakePack(), { renderer: stubRenderer() });
+    const rootBefore = board.root.children.length;
+    const heightAt = (r, c) => (r === 10 && c === 4 ? 0.42 : 0);
+
+    board.setRangeHighlights([
+      { tiles: [[10, 4], [10, 5]], style: { color: 0xff951b, stripes: true } },
+      { tiles: [[10, 5], [9, 4]], style: { color: 0x38bdf8, stripes: true } },
+      { tiles: [[8, 4]], style: { color: 0xff951b, stripes: true }, circle: [{ row: 8, col: 4 }] },
+      { tiles: [[11, 5]], style: { color: 0x22c55e, stripes: false } },
+    ], heightAt);
+
+    assert.ok(board.rangeMesh, 'rangeMesh created for striped tiles');
+    assert.ok(board.dynamic.children.includes(board.rangeMesh), 'rangeMesh attached to board.dynamic');
+    assert.equal(board.root.children.length, rootBefore, 'board.root child count stays untouched');
+    assert.equal(board.rangeMesh.renderOrder, 15);
+
+    const pos = board.rangeMesh.geometry.getAttribute('position');
+    const col = board.rangeMesh.geometry.getAttribute('color');
+    const idx = board.rangeMesh.geometry.getIndex();
+    assert.equal(pos.count, 12, '3 unique striped tiles × 4 vertices');
+    assert.equal(idx.count, 18, '3 unique striped tiles × 6 indices');
+    assert.ok(Math.abs(pos.getZ(0) - 0.445) < 1e-6, `raised tile sits at heightAt + 0.025 (got ${pos.getZ(0)})`);
+    assert.ok(Math.abs(col.getX(4) - 1) < 1e-4 && Math.abs(col.getZ(4) - 0x1b / 255) < 1e-3, 'first entry color wins on overlapped tile');
+
+    board.render(presetCamera('prep', { width: 1280, height: 720 }), 1.25);
+    assert.equal(board.mat.range.uniforms.uTime.value, 1.25);
+
+    board.setRangeHighlights([], heightAt);
+    assert.equal(board.rangeMesh, null, 'empty highlights clear rangeMesh');
+    assert.ok(!board.dynamic.children.some((c) => c?.material === board.mat.range), 'removed from board.dynamic');
+
+    board.setRangeHighlights([{ tiles: [[10, 4]], style: { color: 0xff951b, stripes: true } }], heightAt);
+    assert.ok(board.rangeMesh);
+    board.destroy();
+    assert.equal(board.rangeMesh, null, 'destroy clears active rangeMesh');
+  });
+});
+
+describe('3D facing indicators (setFacingIndicators)', () => {
+  test('renders ring/arrow in board.dynamic, samples recessed high-ground center Z under raised rim, rotates all 4 dirs, and caches/clears', () => {
+    const { doc, bin } = fakeScene([
+      { x0: 1, y0: 1, z: -0.02 },          // low road tile centered around (1.5, 1.5)
+      { x0: 3.6, y0: 3.6, z: 0.38 },        // recessed high-ground center covering (4, 4)
+      { x0: 4.35, y0: 3.5, z: 0.41 },       // raised high-ground east rim at 0.41
+    ]);
+    // Ensure a 1x1 low road quad directly covers (1, 1) too
+    const lowExtra = fakeScene([{ x0: 0.5, y0: 0.5, z: -0.02 }]);
+    const chunks = [
+      ...parseSceneChunks(doc, bin),
+      ...parseSceneChunks(lowExtra.doc, lowExtra.bin),
+    ];
+    const board = new BoardScene(THREE, fakePack(), { renderer: stubRenderer() });
+    const rects = sceneGroupRects(chunks);
+    board.setScenePack('act2autochess_m02', {
+      key: 'scene/act2autochess_m02',
+      stage: 'act2autochess_m02',
+      doc: { ...doc, chunks: [...doc.chunks, ...lowExtra.doc.chunks] },
+      chunks,
+      groups: rects,
+      images: { tex: {}, lm: [] },
+    });
+    board.setStage(stages.act2autochess_m02);
+    const rootBefore = board.root.children.length;
+
+    board.setFacingIndicators([
+      { x: 4, y: 4, z: 0.42, step: [1, 0], alpha: 1 },     // RIGHT on recessed high-ground
+      { x: 1, y: 1, z: 0, step: [0, 1], alpha: 0.8 },      // UP on low road
+      { x: 2, y: 1, z: 0, step: [-1, 0], alpha: 1 },     // LEFT
+      { x: 3, y: 1, z: 0, step: [0, -1], alpha: 1 },     // DOWN
+    ]);
+
+    assert.equal(board.root.children.length, rootBefore, 'board.root untouched');
+    assert.ok(board.facingRingMesh && board.facingArrowMesh);
+    assert.ok(board.dynamic.children.includes(board.facingRingMesh));
+    assert.ok(board.dynamic.children.includes(board.facingArrowMesh));
+    assert.equal(board.facingRingMesh.renderOrder, 10);
+    assert.equal(board.facingArrowMesh.renderOrder, 11);
+    assert.equal(board.facingRingMesh.material.depthTest, true);
+    assert.equal(board.facingRingMesh.material.depthWrite, false);
+    assert.equal(board.facingArrowMesh.material.depthTest, true);
+    assert.equal(board.facingArrowMesh.material.depthWrite, false);
+
+    const rPos = board.facingRingMesh.geometry.getAttribute('position');
+    const aPos = board.facingArrowMesh.geometry.getAttribute('position');
+    const rAlpha = board.facingRingMesh.geometry.getAttribute('aAlpha');
+    assert.equal(rPos.count, 16);
+    assert.equal(aPos.count, 16);
+
+    // High-ground center (4,4) samples 0.38 -> z = 0.390 (< 0.41 rim so rim occludes overflow)
+    const highZ = rPos.getZ(0);
+    assert.ok(Math.abs(highZ - (0.38 + FACING_3D.zLift)) < 1e-4, `expected recessed high Z 0.390, got ${highZ}`);
+    assert.ok(highZ > 0.38 && highZ < 0.41, 'sits above recessed tile floor and below raised rim');
+
+    // Low road (1,1) samples -0.02 -> z = -0.010
+    const lowZ = rPos.getZ(4);
+    assert.ok(Math.abs(lowZ - (-0.02 + FACING_3D.zLift)) < 1e-4, `expected low road Z -0.010, got ${lowZ}`);
+    assert.ok(Math.abs(rAlpha.getX(0) - FACING_3D.ringAlpha) < 1e-4);
+
+    // 4-direction arrow principal extents (arrow vertices 0..3 per unit; v0/v3 at x0, v1/v2 at x1)
+    assert.ok(aPos.getX(1) > 4 + 0.45 && aPos.getX(0) > 4 + 0.1, 'RIGHT points +X');
+    assert.ok(aPos.getY(5) > 1 + 0.45 && aPos.getY(4) > 1 + 0.1, 'UP points +Y');
+    assert.ok(aPos.getX(9) < 2 - 0.45 && aPos.getX(8) < 2 - 0.1, 'LEFT points -X');
+    assert.ok(aPos.getY(13) < 1 - 0.45 && aPos.getY(12) < 1 - 0.1, 'DOWN points -Y');
+
+    // Signature cache hit keeps identical mesh references
+    const prevRing = board.facingRingMesh;
+    const prevArrow = board.facingArrowMesh;
+    board.setFacingIndicators([
+      { x: 4, y: 4, z: 0.42, step: [1, 0], alpha: 1 },
+      { x: 1, y: 1, z: 0, step: [0, 1], alpha: 0.8 },
+      { x: 2, y: 1, z: 0, step: [-1, 0], alpha: 1 },
+      { x: 3, y: 1, z: 0, step: [0, -1], alpha: 1 },
+    ]);
+    assert.equal(board.facingRingMesh, prevRing);
+    assert.equal(board.facingArrowMesh, prevArrow);
+
+    board.setFacingIndicators([]);
+    assert.equal(board.facingRingMesh, null);
+    assert.equal(board.facingArrowMesh, null);
+
+    board.setFacingIndicators([{ x: 4, y: 4, z: 0.42, step: [1, 0], alpha: 1 }]);
+    assert.ok(board.facingRingMesh);
+    board.destroy();
+    assert.equal(board.facingRingMesh, null);
+    assert.equal(board.facingArrowMesh, null);
   });
 });

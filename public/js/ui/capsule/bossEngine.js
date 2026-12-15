@@ -24,6 +24,23 @@ const ANC = D.ANC;
 const PIV = D.PIV;
 const CLIP = D.CLIP;
 
+/**
+ * ★ 静态镜像表：packet 里 `frame_right` 是 `m_LocalScale.x = -1`，但这层信息在「移植成
+ *   BOSS_DATA」时丢了（`boss.js` 的 DEF 只有 x/y/w/h/img），于是 `:214` 的
+ *   `if (sc[0] !== 1 || sc[1] !== 1)` 永不成立 ⇒ 右端两个括号画出来仍是原始的 `[`，
+ *   与左端同向。这里补回来。
+ *
+ * ★ 为什么不写进 DEF：`play()` / `reset()` 会 `delete DEF[p]._sc`（`:259`），静态值必被清掉。
+ *   而本表是常量，动画曲线的 `_sc` 优先于它（`d._sc || MIRROR[p]`），语义正确。
+ *
+ * ★ 为什么不用 `x` 补偿：`transform-origin` 实测为 `1.5px 11.5px`（元素中心），
+ *   `scale(-1,1)` 绕中心翻转 ⇒ 实测 bounding box 位移 **0.00px**，无需补偿。
+ */
+const FRAME_MIRROR = {
+  'group_boss/group_normal/root_num/frame_right': [-1, 1, 1],
+  'group_boss/group_normal/root_hp/frame_right': [-1, 1, 1],
+};
+
 /** BOSS 顶层组尺寸（就是胶囊设计的 482×56）。 */
 export const BOSS_W = D.GROUP.w;
 export const BOSS_H = D.GROUP.h;
@@ -109,10 +126,15 @@ export function createBossEngine(host, urlOf, opts = {}) {
       // game.css（截图页/验收页都没引）——同 setText 的 color 做法一致。
       if (p === 'group_boss/group_normal/root_hp/root_bar/bar_fill') {
         e.classList.add('cap4__n--fill');
-        e.style.background = 'linear-gradient(90deg, #b8340d, var(--orange-hi, #ff8a3d))';
-        e.style.boxShadow = '0 0 .1rem rgba(255, 110, 40, .8)';
+        e.style.background = '#e64417';
+        e.style.boxShadow = 'none';
       }
-      if (d.img) {
+      if (p === 'group_boss/group_normal/bg') {
+        e.style.boxSizing = 'border-box';
+        e.style.border = 'solid transparent';
+        e.style.borderWidth = '18px 27px 17px';
+        e.style.borderImage = `url("${urlOf('boss_bg.png')}") 18 27 17 27 fill stretch`;
+      } else if (d.img) {
         const im = document.createElement('img');
         im.src = urlOf(d.img);
         im.alt = '';
@@ -123,9 +145,9 @@ export function createBossEngine(host, urlOf, opts = {}) {
       // 内容一律由 setText() 外部喂实时值，绝不把提取值写死进画面。
       if (typeof d.text === 'string') {
         e.classList.add('cap4__n--txt');
-        e.style.fontSize = (d.size || 20) + 'px';
+        e.style.fontSize = (p.endsWith('/root_num/text_num') ? 16 : d.size || 20) + 'px';
         e.style.color = d.color || '#fff';
-        e.style.letterSpacing = '0.08em';
+        e.style.letterSpacing = p.endsWith('/root_num/text_num') ? '0' : '0.08em';
         const sp = document.createElement('span');
         sp.textContent = '';
         e.appendChild(sp);
@@ -184,7 +206,8 @@ export function createBossEngine(host, urlOf, opts = {}) {
       let h = sizeY[p] !== undefined ? sizeY[p] : Math.abs(d.h);
       const x = posX[p] !== undefined ? posX[p] : d.x;
       const y = posY[p] !== undefined ? posY[p] : d.y;
-      const pw = PW[p], ph = PH[p];
+      const parent = p.slice(0, p.lastIndexOf('/'));
+      const pw = sizeX[parent] ?? PW[p], ph = sizeY[parent] ?? PH[p];
       const a = ANC[p];
       const pv = PIV[p];
       const pxv = pv ? pv.px : 0.5, pyv = pv ? pv.py : 0.5;
@@ -199,17 +222,32 @@ export function createBossEngine(host, urlOf, opts = {}) {
         offX = x - pxv * w;
         offY = -y - (1 - pyv) * h;
       }
+      if (p === 'group_boss/group_normal/bg') {
+        offX = -aw / 2;
+        offY = -ah / 2;
+      }
+      if (p === 'group_boss/group_normal/root_hp/root_bar') {
+        // Reserve the full width of the boss glyph before the health track.
+        aw = Math.min(aw, Math.max(0, pw - 45));
+        offX = pw / 2 - 11.5 - aw;
+      }
+      if (p === 'group_boss/group_normal/root_hp/root_bar/bar' || p === barPath) {
+        const track = GEO['group_boss/group_normal/root_hp/root_bar'];
+        if (track) {
+          const inset = p === barPath ? 3 : 0;
+          aw = Math.max(0, track.w - inset * 2);
+          offX = -track.w / 2 + inset;
+        }
+      }
       // 血条实时驱动：只改填充宽度，其余几何照曲线走
       if (barPath && p === barPath && hpFrac != null) {
-        const bd = DEF[barPath];
-        const baseW = bd && bd.w ? Math.abs(bd.w) : aw;
-        aw = baseW * Math.max(0, Math.min(1, hpFrac));
+        aw *= Math.max(0, Math.min(1, hpFrac));
       }
       e.style.width = aw + 'px';
       e.style.height = ah + 'px';
       e.style.left = 'calc(50% + ' + offX + 'px)';
       e.style.top = 'calc(50% + ' + offY + 'px)';
-      const sc = d._sc || [1, 1, 1], rot = d._rot || 0;
+      const sc = d._sc || FRAME_MIRROR[p] || [1, 1, 1], rot = d._rot || 0;
       let tf = '';
       if (sc[0] !== 1 || sc[1] !== 1) tf += 'scale(' + sc[0] + ',' + sc[1] + ')';
       if (rot) tf += ' rotate(' + rot.toFixed(2) + 'deg)';
@@ -278,7 +316,17 @@ export function createBossEngine(host, urlOf, opts = {}) {
         const e = NODES[p];
         if (!e || !e._span) continue;
         const v = map[p] == null ? '' : String(map[p]);
-        if (e._span.textContent !== v) { e._span.textContent = v; changed = true; }
+        if (e._span.textContent !== v) {
+          if (p.endsWith('/root_num/text_num') && v.includes('/')) {
+            const split = v.indexOf('/');
+            const current = document.createElement('span');
+            current.style.color = '#e6612c';
+            current.textContent = v.slice(0, split);
+            e._span.style.color = '#dedbd7';
+            e._span.replaceChildren(current, v.slice(split));
+          } else e._span.textContent = v;
+          changed = true;
+        }
         textMap[p] = v;
       }
       if (changed) layout(tAcc);

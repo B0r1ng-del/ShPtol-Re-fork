@@ -154,6 +154,16 @@ export class MatchPlatform {
   /** Shared human / external-AI semantic validation and dispatch. C2S schema: net.js / the adapter. */
   _handleSeatIntent(ps, msg) {
     // a spectator seat only watches (the platform routes nothing else of it)
+    // ★ 2026-12-13（用户：「所有人的盟约信息和干员信息都展示出来」）：观战 / 回放席也放行 g.peek。
+    // 原版浮窗在任何时刻都能看到所有队友的干员，观战席没有理由例外；而 peek 读的仍是 _peekVisible 的公开投影
+    // （除自己外全部座位的精简名册，见 peek.js），不进 m.public、不落盘、不触碰 g.watch 的战场细节，
+    // 所以这不扩大观战席的信息面。放行后要 flush，同 g.watch 之外的其它路径一样由本函数的尾部统一处理。
+    if (ps.spectator && msg && msg.t === 'g.peek') {
+      if (this.disposed || this.ended) return OK;
+      try { this.peek(ps, !!msg.open); } catch (e) { this.reportError('handle g.peek', e); return fail(ERR.INTERNAL); }
+      try { this.flush(); } catch (e) { this.reportError('flush', e); }
+      return OK;
+    }
     if (ps.spectator && (!msg || msg.t !== 'g.watch')) {
       // g.test shares the host's rate bucket (applyTestCommand audits SPECTATOR after the stamp).
       if (this.test && msg?.t === 'g.test') {

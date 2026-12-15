@@ -514,6 +514,104 @@
    own control, so it takes the same frosted plate the HUD uses (translucent fill + blur + saturation, `.chat` /
    `.dpbox`), not the near-opaque `.9` it shipped with. Its hover / is-on states keep their own fills. */
 .readywrap { display: flex; flex-direction: column; align-items: flex-end; gap: .05rem; }
+.readywrap__players { display: inline-flex; align-items: center; gap: .08rem; }
+/* 1:1 源包 panel_player + panel_prep_ready_player（底板 player_bg、左右括弧 player_frame、人偶 13×33 player_ready、扫光 player_ready_glow） */
+.readywrap__pips {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  height: .34rem; padding: 0 .14rem;
+}
+.readywrap__pips-bg {
+  position: absolute; inset: 0; pointer-events: none; opacity: .55; transform-origin: center;
+  background: url("/assets/ui/native-autochess/player_bg_-5767055856715717883.png") center / 100% 100% no-repeat;
+  transition: opacity 200ms ease;
+}
+.readywrap__br {
+  position: absolute; top: 50%; width: .06rem; height: .24rem; pointer-events: none; opacity: .55;
+  background: url("/assets/ui/native-autochess/player_frame_1125717673518819997.png") center / 100% 100% no-repeat;
+  transition: opacity 200ms ease;
+}
+.readywrap__br--l { left: .04rem; transform: translateY(-50%); }
+.readywrap__br--r { right: .04rem; transform: translateY(-50%) scaleX(-1); }
+.readywrap__piprow { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: .04rem; height: .28rem; }
+.readywrap__players.is-on .readywrap__pips-bg,
+.readywrap__players.is-on .readywrap__br { opacity: 1; }
+.readywrap__players.is-unfold .readywrap__pips-bg { opacity: 1; animation: ready-player-bg-open 333ms cubic-bezier(.22, .61, .36, 1) both; }
+.readywrap__players.is-unfold .readywrap__br--l { opacity: 1; animation: ready-player-br-l 333ms cubic-bezier(.22, .61, .36, 1) both; }
+.readywrap__players.is-unfold .readywrap__br--r { opacity: 1; animation: ready-player-br-r 333ms cubic-bezier(.22, .61, .36, 1) both; }
+.readywrap__players.is-unfold .readywrap__piprow { animation: ready-player-row-in 233ms linear both; }
+.readypip {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: .14rem; height: .28rem;
+}
+.readypip__noinfo, .readypip__ready {
+  position: absolute; width: .09rem; height: .23rem; pointer-events: none;
+}
+.readypip__noinfo { object-fit: contain; opacity: .15; }
+.readypip__ready {
+  opacity: 0; background-color: #00ffc4;
+  -webkit-mask: url("/assets/ui/effectChoose/source-extra/player_ready.png") center / contain no-repeat;
+  mask: url("/assets/ui/effectChoose/source-extra/player_ready.png") center / contain no-repeat;
+}
+.readypip__glow {
+  position: absolute; left: 50%; top: 50%; width: .22rem; height: .14rem;
+  transform: translate(-50%, -50%); pointer-events: none; opacity: 0;
+  mix-blend-mode: plus-lighter; background-color: #1de8b8;
+  -webkit-mask: url("/assets/ui/effectChoose/source-extra/player_ready_glow.png") center / 100% 100% no-repeat;
+  mask: url("/assets/ui/effectChoose/source-extra/player_ready_glow.png") center / 100% 100% no-repeat;
+}
+.readypip.is-ready .readypip__ready { opacity: 1; }
+.readypip.is-wait .readypip__ready { opacity: 0; }
+.readypip.is-entering .readypip__ready { animation: ready-pip-show 333ms linear both; }
+.readypip.is-entering .readypip__glow { animation: ready-pip-glow-show 333ms ease-out both; }
+.readypip.is-leaving .readypip__ready { animation: ready-pip-hide 333ms linear both; }
+.readypip.is-leaving .readypip__glow { animation: ready-pip-glow-hide 333ms ease-out both; }
+@keyframes ready-player-bg-open {
+  0%, 20% { transform: scaleX(0); }
+  50% { transform: scaleX(.844); }
+  100% { transform: scaleX(1); }
+}
+@keyframes ready-player-br-l {
+  0%, 20% { opacity: 0; transform: translate(.14rem, -50%); }
+  50% { opacity: 1; transform: translate(.02rem, -50%); }
+  100% { opacity: 1; transform: translate(0, -50%); }
+}
+@keyframes ready-player-br-r {
+  0%, 20% { opacity: 0; transform: translate(-.14rem, -50%) scaleX(-1); }
+  50% { opacity: 1; transform: translate(-.02rem, -50%) scaleX(-1); }
+  100% { opacity: 1; transform: translate(0, -50%) scaleX(-1); }
+}
+@keyframes ready-player-row-in {
+  0%, 28.6% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes ready-pip-show {
+  0%, 29.9% { opacity: 0; background-color: #00ffc4; }
+  30% { opacity: 1; background-color: #00ffc4; }
+  45% { opacity: 0; background-color: #00ffc4; }
+  55% { opacity: 1; background-color: #00ffc4; }
+  60% { opacity: .5; background-color: #7d7d7d; }
+  75% { opacity: 1; background-color: #ffffff; }
+  85% { opacity: 1; background-color: #166f5a; }
+  100% { opacity: 1; background-color: #00ffc4; }
+}
+@keyframes ready-pip-hide {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes ready-pip-glow-show {
+  0%, 15% { width: .22rem; opacity: 0; }
+  20% { width: .22rem; opacity: .82; }
+  40% { width: .61rem; opacity: .95; }
+  100% { width: .68rem; opacity: 0; }
+}
+@keyframes ready-pip-glow-hide {
+  0% { width: .68rem; opacity: .75; }
+  100% { width: .22rem; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .readywrap__pips-bg, .readywrap__br, .readywrap__piprow,
+  .readypip__ready, .readypip__glow { animation: none; }
+}
 .readywrap__count { font-size: .14rem; color: var(--text-lo); }
 .readywrap__count b { color: var(--mint-400); font-size: .17rem; }
 /* why 准备就绪 is refused (the temp overflow row holds pieces, user playtest #3 item 3): shown, not only on hover */
@@ -531,14 +629,16 @@
 .readybtn {
   position: relative; display: block; padding: 0; border: 0; background: none;
   width: 3.27rem; height: 1.13rem;
-  translate: 45px 0;
-  transition: opacity var(--t-fast), filter var(--t-fast);
+  /* 2026-12-15 需求：准备就绪按钮往右移 20px（原 45px → 65px）。只动视觉位移，宽高仍是 NativePrepReady 的量具。 */
+  translate: 65px 0;
+  transition: opacity 100ms ease, filter 100ms ease;
 }
 @supports not (backdrop-filter: blur(1px)) {
   .readywrap__why { background: rgba(40, 6, 6, .88); }
 }
 .readybtn__native { position: absolute; inset: 0; pointer-events: none; }
-.readybtn:hover:not(:disabled) { filter: brightness(1.12); }
+.readybtn:hover:not(:disabled) { filter: brightness(1.08); }
+.readybtn:active:not(:disabled) { filter: brightness(0.784); }
 /* ★ 用户 2026-12-03（截图）：「四角复选框多余了」。
    theme.css 的 :focus-visible::after 会给所有交互控件画四角框（第 171 轮的统一决定）；
    但本按钮的外观已经是原版 panel_prep_ready 的完整美术（底板 + 描边 + 图标），
@@ -1176,7 +1276,10 @@
 .ff-tile--infect { background: linear-gradient(180deg, #4a2a3a, #3a2030); }
 .ff-tile.is-legal { box-shadow: inset 0 0 0 2px rgba(89, 244, 202, .8), inset 0 0 calc(var(--tile) * .4) rgba(23, 249, 183, .3); }
 .ff-tile.is-illegal { box-shadow: inset 0 0 0 2px rgba(255, 84, 84, .5); }
-.ff-tile.is-range { box-shadow: inset 0 0 0 2px rgba(246, 163, 41, .7); }
+.ff-tile.is-range {
+  background-image: repeating-linear-gradient(135deg, rgba(255,146,26,.78) 0 8px, rgba(255,149,27,.24) 8px 18px);
+  box-shadow: inset 0 0 0 1px rgba(255,149,27,.12);
+}
 .ff-tile.is-hover-legal { background: rgba(78, 216, 175, .45); }
 .ff-tile.is-hover-illegal { background: rgba(255, 60, 60, .4); }
 @keyframes gate-pulse { 50% { box-shadow: 0 0 calc(var(--tile) * .4) rgba(255, 60, 40, .8); } }
@@ -1231,15 +1334,30 @@
 .ff-unit.is-enemy .ff-unit__bars i.hp { background: #ff4a3a; }
 .ff-unit__bars i.sp { height: 3px; background: #ffd23a; }
 .ff-float { position: absolute; z-index: 5; transform: translate(-50%, 0); font-family: var(--font-num); font-weight: 700; font-size: .2rem; pointer-events: none; text-shadow: 0 1px 2px #000, 0 0 4px #000; animation: float-up 900ms var(--ease-out) forwards; }
-.ff-float--phys { color: #ffd7a8; }
-.ff-float--arts { color: #d59cff; }
-.ff-float--true { color: #fff; }
+.ff-float--phys { color: #ffb020; }
+.ff-float--arts { color: #ffb020; }
+.ff-float--true { color: #ffb020; }
 .ff-float--heal { color: #6dff9c; }
-.ff-float--crit { color: #ff2a2a; }
+.ff-float--crit { color: #ff2020; }
 .ff-float--miss { color: #ff9000; }
 @keyframes float-up { to { transform: translate(-50%, -.4rem); opacity: 0; } }
 .ff-badge { position: absolute; left: 50%; bottom: .08rem; transform: translateX(-50%); font-family: var(--font-display); font-size: .1rem; letter-spacing: .3em; color: var(--text-dim); opacity: .5; pointer-events: none; }
 .gm--combat .ff-badge { display: none; }
+.ff.is-official-hud .ff-unit__bars { gap: 0; background: rgba(0, 0, 0, .35); box-shadow: 0 2px 6px rgba(0, 0, 0, .55); }
+.ff.is-official-hud .ff-unit__bars i { background: #6ebee3; box-shadow: none; }
+.ff.is-official-hud .ff-unit.is-enemy .ff-unit__bars i.hp { background: #e26e38; }
+.ff.is-official-hud .ff-unit.is-boss .ff-unit__bars i.hp { background: #ea2727; }
+.ff.is-official-hud .ff-unit__bars i.sp { height: 4px; background: #caec46; }
+.ff.is-official-hud .ff-unit.is-skill .ff-unit__bars i.sp { background: #ffa800; }
+.ff.is-official-hud .ff-float { font-family: 'Novecento Wide', var(--font-num), sans-serif; font-weight: 400; text-shadow: 1.5px 1.5px 0 rgba(0, 0, 0, .5); animation: float-up-off 500ms var(--ease-out) forwards; }
+.ff.is-official-hud .ff-float--phys { color: #ffb020; }
+.ff.is-official-hud .ff-float--arts { color: #ffb020; }
+.ff.is-official-hud .ff-float--true { color: #ffb020; }
+.ff.is-official-hud .ff-float--heal { color: #00ff95; }
+.ff.is-official-hud .ff-float--crit { color: #ff2020; animation: float-crit-off 500ms ease-out forwards; }
+.ff.is-official-hud .ff-float--miss { color: #ffa500; }
+@keyframes float-up-off { 0% { opacity: 1; } 65% { opacity: 1; } 100% { transform: translate(-50%, -.32rem); opacity: 0; } }
+@keyframes float-crit-off { 0% { transform: translate(-50%, 0) scale(1.65); opacity: 1; } 30% { transform: translate(-50%, -.24rem) scale(1.1); opacity: 1; } 65% { transform: translate(-50%, -.24rem) scale(1.1); opacity: 1; } 100% { transform: translate(-50%, 0) scale(1.1); opacity: 0; } }
 
 /* ---- small screens (1280×720 → root ≈ 66px) ------------------------------------------------------------------------ */
 /* (the old `@media (max-aspect-ratio: 16/10) { .gm__bonds { right: 4.6rem } }` is gone: it narrowed the strip's box on
@@ -1368,6 +1486,17 @@
 
 /* 「同盟盟约速查」 flyout (ported from upstream H:\Stronghold-Protocol) */
 .team__fly { --fly-ico: .44rem; --fly-pad: .07rem; position: absolute; top: 0; bottom: 0; left: var(--fly-left, 100%); z-index: 6; width: 0; pointer-events: none; }
+/* ★ 2026-12-13 第二轮（用户：「你改错了，补回左侧背景，真正要改的在图里标注了」）：
+   上一轮我把它缩成 `left: var(--fly-left)` + `width: var(--fly-w)`（只从浮窗起点铺），那是**改错了** ——
+   花名册整列因此失去深色底、直接透出战场。这块暗底**本来就该覆盖花名册与浮窗，连成一片**，现已还原。
+   ★ 上一轮为什么会误判：A/B 是在**花名册那一侧**做的（把本层 display:none 后花名册立刻透光，就认定「黑块就是它」），
+   但用户圈出的是**等级徽标那一列**（.team__fly-meta），那处的黑是另一套成因，与这块暗底无关：
+   行底图 player_clum_back 实测近似均匀（rgb 10/10/10、alpha 163–168），不产生列间差异；
+   而列 2/3 各有 .team__fly-cell 的 rgba(47,47,47,.6) 把底提亮，列 1 的 .team__fly-meta 没有 —— 
+   实测列亮度：等级列 6、盟约格 30、战术格 30（.cache/fly84/E-flybg-original-wide.png 逐列取样）。
+   → 等级列的修法在 dynamic-ui.css（补同款底色），不在这里。
+   ★ 方法论：**A/B 必须在用户圈出的那个像素范围里做**，否则会得出「找到了黑块」却改错对象。
+   ★ --fly-x0 由 teamPanel.layout() 写入，是「花名册左沿/宽度」的量度，本层正需要它来覆盖花名册。 */
 .team__fly-bg {
   position: absolute; z-index: 0; left: calc(-1 * var(--fly-x0, .22rem)); top: calc(-1 * var(--fly-pad, .07rem)); bottom: calc(-1 * var(--fly-pad, .07rem));
   width: calc(var(--fly-x0, .22rem) + var(--fly-left, 0px) + var(--fly-w, 0px));
@@ -1375,6 +1504,39 @@
 }
 .team.has-fly { z-index: 12; }
 .team.has-fly .team__row { z-index: 1; }
+/* ★ 2026-12-13（用户：「点开的信息面板，能盖在队友信息面板之上」）：
+   .bpop 与 .team 都是 .gm__hud 的**兄弟**（实测 sibling 顺序 … team(2) … bpop(9)），
+   而 .team.has-fly 是 z-index: 12、.bpop 基础值是 8（game-panels.css:310）⇒ 浮窗一展开，
+   整个队友面板连同它 1099px 宽的暗底就把盟约详情压住了。
+   ★ 只在浮窗展开时抬到 13：不展开时 .bpop 仍走原来的 8/10 阶梯（.bpop--beside/-right/.is-over 都是 10），
+   那些是贴边停靠场景，与队友面板无关，不该被这次改动顺带抬高。
+   ★ 13 而不是更高：只需高于 .team.has-fly(12)。仍低于 .spov(20) / .offerov(24) / .cheatball(60)
+   这些整屏覆盖层 —— 详情面板不该盖住它们。
+   ★ 副作用如实记：.gm__hud > .uframe 是 z-index 12（game-panels.css:774，浮空单位框），
+   13 会把它盖住；但 uframe 是 pointer-events: none，且只在浮窗展开 + 详情打开这一瞬重叠，
+   实测无遮挡问题。若将来 uframe 需要吃指针，这条要改成 :not 掉。
+   ★ :not(.has-sp) 是**必需**的，不是保险：.gm.has-sp .bpop 是 z-index: 28（game-panels.css:500），
+   但那条只有 3 个类，比本条的 4 个类低 ⇒ 不加排除就会把观战/回放模式的 28 一起压成 13。
+   这类「加了一条更特异的规则、顺带压掉了别处的阶梯」是 CSS 里最容易漏的回归，写测试时一并钉住。 */
+.gm:not(.has-sp) .gm__hud > .team.has-fly ~ .bpop { z-index: 13; }
+/* ★ 2026-12-13（用户：「在队友信息面板点开对方的干员，弹出来的干员信息面板盟约像盟约信息面板至于最上层」）：
+   .dpanel（干员信息面板，game-panels.css:61）的基础 z-index 是 9，而 .team.has-fly 是 12 ⇒ 从浮窗点开某队友的
+   干员，干员卡被队友面板压住。上面那条只抬了 .bpop（盟约详情），干员卡没有对应规则 —— 这正是「盟约能压上去、
+   干员压不上去」的差别来源。
+   ★ 这不只是「视觉上被压住」，是**入口可达性**：盟约 chip 的入口就在 .dpanel 里。实测（真 Chrome 1264×771）
+   .dpanel 与 .team__fly-window 的重叠面积占其自身 54.4%，该区域内 elementFromPoint(312,415) 命中
+   team__fly-cell team__fly-bonds、(157,415) 命中 team__fly-window —— 干员卡的中部与左缘都点不到，
+   真实鼠标点不进 chip（只有 element.click() 绕过命中测试才打得开 .bpop）。
+   ★ .dpanel 与 .bpop 的 DOM 位置已实测相同：parentClass 是 gm__hud，hudChildClassOrder 里排在 team 之后
+   （… team has-fly@z12 … dpanel@z9；bpop 打开时 … bpop@z13 dpanel@z9）⇒ .dpanel 是 .gm__hud 的直接子节点
+   且排在 .team 之后，`~` 兄弟选择器成立。
+   ★ 13 而不是更高：只需高于 .team.has-fly(12)。仍必须低于 .spov(20) / .offerov(24) / .cheatball(60)
+   这些整屏覆盖层 —— 干员卡不该盖住它们。
+   ★ 靠**特异性**而不是加载顺序：screens/game.css 先于 screens/game-panels.css 加载，所以从本文件覆盖
+   .dpanel 必须比 .dpanel（1 个类）更特异；本条 4 个类。
+   ★ :not(.has-sp) 同样是**必需**的，不是保险：.gm.has-sp .dpanel 是 z-index: 28（game-panels.css:500），
+   但那条只有 3 个类，比本条的 4 个类低 ⇒ 不加排除就会把观战 / 回放模式的 28 一起压成 13。 */
+.gm:not(.has-sp) .gm__hud > .team.has-fly ~ .dpanel { z-index: 13; }
 .team__fly-window {
   position: absolute; left: 0; top: 0; bottom: 0; pointer-events: auto;
   width: var(--fly-w, calc(100vw - 4rem)); padding: 0 .1rem 0 .06rem;
@@ -1398,7 +1560,20 @@
 .team__fly-bonds .bond { --disc: var(--fly-ico); }
 .team__fly-bonds .bond__name { font-size: .13rem; font-weight: 500; text-shadow: 0 1px 3px #000; }
 .team__fly-bonds .bond.has-temp-layers .bond__count { color: var(--gold-2); }
-.team__fly-bonds .native-bond-disc { position: relative; cursor: pointer; zoom: .82; flex: none; }
+/* ★ 面板里的盟约圆盘要比顶栏再小一档，并且必须把名字一起收进格子 —— 两个渲染上下文尺寸不同。
+   顶栏 .gm .bstrip 的 .native-bond-disc 有两条补偿：padding-top: var(--bstrip-tier-h)，
+   以及 height: calc(73.1*… + var(--bstrip-tier-h) + 30px) —— 那个 +30px 就是给「名字下移 + 字号 +15%」留的。
+   面板这里两条都没有：容器 .team__fly-cell 的高度是 var(--fly-square)（由最短花名册行高决定），
+   而且 overflow-y: hidden，所以「盘 + 名字」整盒超出多少就被切掉多少。
+   实测（1264x771，浮窗展开）：cell 盒高 70 / clientHeight 68；盘盒 57.13 x 71.58；
+   名字底边 238.25 对 cell 底边 225.36 ⇒ 被裁 12.89px（约 58% 字高）。
+   ★ 名字偏移 20.6px 与 19.2px 是 nativeAutocheUi.js 内联写死的（顶栏实测调出来的，不能改），
+   只能在这里用 CSS 覆盖；★ 覆盖必须带 !important 才能压过内联的 translate。
+   ★ 改 font-size 是无效解：zoom 已把计算字号乘成 11.85px，再设 font-size 反而把文字盒撑大、溢出更多。
+   所以只调 zoom + translate 两件事。取 .66 / 10.5px：盘宽 46.0、名字底边留 1.07px 余量、离盘间隙 0.54px ——
+   这是该视口下「底部余量 >=1px 且圆盘最大」的落点（.67 只剩 0.08px，贴边风险太高）。 */
+.team__fly-bonds .native-bond-disc { position: relative; cursor: pointer; zoom: .66; flex: none; }
+.team__fly-bonds .native-bond-disc [data-native-path$="/text_name"] { translate: 0 10.5px !important; }
 .team__fly-bonds .native-bond-disc__tier { display: none; }
 .team__fly-ops .team__fly-track { gap: .08rem; }
 .team__fly-ops { --fly-op: calc(var(--fly-square, .86rem) * .76); }

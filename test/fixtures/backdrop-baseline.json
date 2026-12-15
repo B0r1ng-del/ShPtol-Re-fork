@@ -1,0 +1,178 @@
+{
+  "_": "Lobby assistant backdrop baseline (test/ui/assistantBackdrop.test.js). Regenerate with node tools/backdrop-baseline.mjs after adding or replacing a file in public/assets/local/assistant/backdrop, and say why in the commit. lum/white/alpha are sampled from a 32x32 downscale of the real file: a backdrop must not be a near-white texture (a light effect promoted to a backdrop renders as a full-screen white flash).",
+  "sample": "32x32 RGBA via the browser canvas",
+  "limits": {
+    "lum": 200,
+    "white": 5
+  },
+  "files": {
+    "char_1012_skadi2_boc_4": {
+      "bytes": 93854,
+      "width": 1024,
+      "height": 1024,
+      "lum": 60.8,
+      "white": 0,
+      "alpha": 124.5
+    },
+    "char_1012_skadi2_iteration_2": {
+      "bytes": 215490,
+      "width": 1024,
+      "height": 1024,
+      "lum": 96.8,
+      "white": 1.5,
+      "alpha": 168
+    },
+    "char_1016_agoat2_epoque_34": {
+      "bytes": 184936,
+      "width": 1024,
+      "height": 1024,
+      "lum": 67.4,
+      "white": 0,
+      "alpha": 72.4
+    },
+    "char_1016_agoat2_epoque_57": {
+      "bytes": 569622,
+      "width": 2048,
+      "height": 1836,
+      "lum": 53.7,
+      "white": 0,
+      "alpha": 155.9
+    },
+    "char_1023_ghost2_boc_6": {
+      "bytes": 182280,
+      "width": 1024,
+      "height": 1024,
+      "lum": 63.9,
+      "white": 0.3,
+      "alpha": 125.9
+    },
+    "char_1032_excu2_sale_12": {
+      "bytes": 300600,
+      "width": 1024,
+      "height": 1024,
+      "lum": 60.5,
+      "white": 0,
+      "alpha": 100.1
+    },
+    "char_1035_wisdel_sale_14": {
+      "bytes": 399708,
+      "width": 1024,
+      "height": 1024,
+      "lum": 97.5,
+      "white": 0.1,
+      "alpha": 119.5
+    },
+    "char_1038_whitw2_sale_15": {
+      "bytes": 959484,
+      "width": 2048,
+      "height": 2048,
+      "lum": 61,
+      "white": 0.2,
+      "alpha": 99.2
+    },
+    "char_1041_angel2_iteration_6": {
+      "bytes": 585812,
+      "width": 2048,
+      "height": 2048,
+      "lum": 64,
+      "white": 0,
+      "alpha": 122.3
+    },
+    "char_1046_sbell2_ambiencesynesthesia_8": {
+      "bytes": 38430,
+      "width": 1024,
+      "height": 488,
+      "lum": 62.5,
+      "white": 0,
+      "alpha": 255
+    },
+    "char_113_cqbw_epoque_7": {
+      "bytes": 278302,
+      "width": 1024,
+      "height": 1024,
+      "lum": 99.8,
+      "white": 0.2,
+      "alpha": 139.8
+    },
+    "char_2015_dusk_nian_7": {
+      "bytes": 191900,
+      "width": 1024,
+      "height": 1024,
+      "lum": 75.6,
+      "white": 0,
+      "alpha": 126.4
+    },
+    "char_2023_ling_ncg_1": {
+      "bytes": 154398,
+      "width": 1024,
+      "height": 1024,
+      "lum": 101.5,
+      "white": 0,
+      "alpha": 150.4
+    },
+    "char_2023_ling_nian_12": {
+      "bytes": 257952,
+      "width": 1024,
+      "height": 1024,
+      "lum": 177,
+      "white": 0,
+      "alpha": 220.2
+    },
+    "char_2023_ling_nian_9": {
+      "bytes": 104842,
+      "width": 1024,
+      "height": 1024,
+      "lum": 30.9,
+      "white": 0,
+      "alpha": 143.9
+    },
+    "char_2025_shu_nian_11": {
+      "bytes": 190360,
+      "width": 1024,
+      "height": 1024,
+      "lum": 67.9,
+      "white": 0.1,
+      "alpha": 169.8
+    },
+    "char_245_cello_sale_12": {
+      "bytes": 296970,
+      "width": 1024,
+      "height": 1024,
+      "lum": 60.1,
+      "white": 0.9,
+      "alpha": 96
+    },
+    "char_249_mlyss_boc_8": {
+      "bytes": 202138,
+      "width": 1024,
+      "height": 1024,
+      "lum": 27.5,
+      "white": 0,
+      "alpha": 74.7
+    },
+    "char_4064_mlynar_epoque_28": {
+      "bytes": 230862,
+      "width": 1024,
+      "height": 1024,
+      "lum": 81.6,
+      "white": 0,
+      "alpha": 182.3
+    },
+    "char_4134_cetsyr_epoque_50": {
+      "bytes": 1309146,
+      "width": 2048,
+      "height": 2048,
+      "lum": 94.2,
+      "white": 0.9,
+      "alpha": 154.4
+    },
+    "char_472_pasngr_epoque_17": {
+      "bytes": 292142,
+      "width": 1024,
+      "height": 1024,
+      "lum": 63.6,
+      "white": 0,
+      "alpha": 149.8
+    }
+  }
+}

@@ -49,7 +49,8 @@ test('三个目录都出现在重定向表里，且盟约圆盘已退回 native-
   for (const dir of ['shopPanel', 'shopCard', 'effectChoose']) {
     assert.ok(urls.some((u) => u.startsWith('/assets/ui/' + dir + '/')), '缺少 ' + dir + ' 条目');
   }
-  assert.ok(raw.includes('/assets/ui/native-autochess/bond_'), '盟约圆盘应退回 native-autochess/bond_');
+  assert.match(raw, /BOND_FACE_ASSETS\s*=\s*'\/assets\/ui\/native-autochess\/'/, '盟约圆盘基础资源路径应指向 native-autochess');
+  assert.ok(raw.includes('`${BOND_FACE_ASSETS}bond_'), '盟约圆盘应使用 native-autochess/bond_* 原版贴图');
 });
 
 test('重定向只改 url，不碰 size / border', () => {
@@ -91,7 +92,8 @@ test('每条重定向的目标尺寸都必须与 sprites 原值相等（这是�
 });
 
 test('盟约圆盘已退回上个版本（不再用 bondBoardIcon 缩放）', () => {
-  assert.ok(raw.includes('/assets/ui/native-autochess/bond_'), '圆盘应指向 native-autochess/bond_');
+  assert.match(raw, /BOND_FACE_ASSETS\s*=\s*'\/assets\/ui\/native-autochess\/'/, '圆盘资源基路径应指向 native-autochess/');
+  assert.ok(raw.includes('`${BOND_FACE_ASSETS}bond_'), '圆盘应指向 native-autochess/bond_*');
   assert.ok(!raw.includes("BOND_ICON_DIR='/assets/ui/bondBoardIcon/'"), 'bondBoardIcon 覆盖必须已回退');
   assert.ok(!raw.includes('BOND_ICON_FULL_CANVAS'), '77/65 缩放逻辑必须已移除');
 });

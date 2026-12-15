@@ -1,7 +1,8 @@
 // public/js/render/fx/numbers.js — FxSystem damage numbers and screen-space labels.
 // Installed on FxSystem.prototype by ./system.js (a method container: never instantiated; `this` is the effect system).
 
-import { DMG_STYLE, HIT_TINT, dmgStyleKey } from '../style.js';
+import { DMG_STYLE, OFFICIAL_DMG_STYLE, HIT_TINT, dmgStyleKey } from '../style.js';
+import { OFFICIAL_HUD } from '../battleHudAssets.js';
 import { camKey } from './camera.js';
 import { clamp, easeOut } from './limits.js';
 
@@ -77,10 +78,19 @@ export class FxNumbers {
       }
     }
     view.onHit?.();
-    if (this.ctx.settings?.damageNumbers === false) return;
+  if (view.info?.side === 'ally') return;
+    // 2026-12-15 需求：隐藏敌人对干员的伤害显示（飘字）。dmg 事件不带攻击者字段，只能按受击者阵营判定：
+    // 干员一侧（ally，含其召唤物/装置）受击时不再画任何伤害数字（普通/暴击/0 伤害都不画），受击闪粒、斩击与 onHit 保留。
+    // 治疗走 heal()，不经过这里。
+      if (this.ctx.settings?.damageNumbers === false) return;
     // Official mode (设置「官方伤害数字」): only a sim-marked red integer. Sparks and the slash stay.
     if (this.ctx.settings?.officialDamageNumbers) {
       if (mark === 'r') this.officialNumber(view, amount, 'crit');
+      return;
+    }
+    if (this.ctx.settings?.battleHudStyle === 'official') {
+      if (mark === 'r') this.officialNumber(view, amount, 'crit');
+      else this.officialNumber(view, amount, style, { big });
       return;
     }
     this.number(view, amount, style, big);
@@ -114,41 +124,75 @@ export class FxNumbers {
         tint: 0x7dffa8, vy: -s * 0.9, life: 0.7, s0: s / 64 * 0.32, s1: s / 64 * 0.2, a0: 0.95, a1: 0, fadeIn: 0.08,
       });
     }
-    if (this.ctx.settings?.damageNumbers !== false && !this.ctx.settings?.officialDamageNumbers) this.number(view, amount, 'heal', false);
+    if (this.ctx.settings?.damageNumbers !== false && !this.ctx.settings?.officialDamageNumbers) {
+      if (this.ctx.settings?.battleHudStyle === 'official') this.officialNumber(view, amount, 'heal');
+      else this.number(view, amount, 'heal', false);
+    }
   }
 
   /**
-   * One official popup: a red integer (including 0) or the yellow MISS. It does not join a running total.
+   * One official popup: a red integer (including 0), MISS, or (when Plan A is active in battleHudStyle === 'official'
+   * with officialDamageNumbers off) a Novecento Wide damage/heal number. Does not join a running total.
    * Position is client-side only — the sim stays deterministic.
    */
-  officialNumber(view, amount, style) {
+  officialNumber(view, amount, style, opts) {
     if (!view) return;
     const miss = style === 'miss';
     const n = miss ? 0 : Math.round(amount);
     if (!miss && (!Number.isFinite(n) || n < 0)) return;
+    if (!miss && style !== 'crit' && n <= 0) return;
+    const officialHud = this.ctx.settings?.battleHudStyle === 'official';
     const now = this.time;
     const cam = this.ctx.cam();
-    const base = (view.z || 0) + (view.hover || 0) + (view._headTiles || 1.2) * 0.8;
-    const a = cam.project(view.x, view.y, base, this._p);
-    const ax = a.x, ay = a.y, s = a.s > 0 ? a.s : 100;
-    const pxPerZ = ay - cam.project(view.x, view.y, base + 1, this._q).y;
-    const tile = pxPerZ > 1e-3 ? pxPerZ : s;
-    const cx = ax + (Math.random() - 0.5) * OFFICIAL_JITTER_X * tile;
-    const cy = ay - (OFFICIAL_LIFT_MIN + Math.random() * OFFICIAL_LIFT_SPAN) * tile;
-    const sc = numScale(s, false, style);
-    const w = numChars(n, style) * NUM_DIGIT_EM * 24 * sc * NUM_POP + NUM_GAP_PX;
-    const h = 24 * NUM_LINE_EM * sc * NUM_POP;
     const maxNums = this.load >= 2 ? MAX_NUMBERS >> 1 : MAX_NUMBERS;
     while (this.nums.length >= maxNums) this._releaseNum(this.nums.shift());
-    const t = this._takeNum(style);
+    const t = this._takeNum(style, officialHud);
     t.text.visible = true;
     t.text.alpha = 1;
-    t.text.text = miss ? 'MISS' : String(n);
-    Object.assign(t, {
-      unit: view, style, value: n, life: 0, end: NUM_LIFE, born: now, lastHit: now, pop: 1, big: false, fading: false,
-      official: true, ox: cx - ax, oy: cy - ay, x0: view.x, y0: view.y, z0: base,
-      risePx: NUM_RISE * tile * 0.5, _x: cx, _y: cy, _w: w, _h: h,
-    });
+    t.text.text = miss ? 'MISS' : style === 'heal' ? `+${n}` : String(n);
+    if (officialHud) {
+      const feet = cam.project(view.x, view.y, (view.z || 0) + (view.hover || 0), this._p);
+      const s = feet.s > 0 ? feet.s : 100;
+      const u = clamp(s / OFFICIAL_HUD.refTilePx, 0.35, 1.35);
+      const P = OFFICIAL_HUD.popup;
+      const ox = (Math.random() - 0.5) * 2 * P.jitterXRef * u;
+      let oy = -P.anchorUpRef * u + (Math.random() - 0.5) * 2 * P.jitterYRef * u;
+      for (let pass = 0; pass < 4; pass++) {
+        let nudged = false;
+        for (const o of this.nums) {
+          if (o.unit === view && o.officialHud && !o.fading && Math.abs((feet.x + ox) - o._x) < 42 * u && Math.abs((feet.y + oy) - o._y) < 18 * u) {
+            oy -= 18 * u;
+            nudged = true;
+          }
+        }
+        if (!nudged) break;
+      }
+      const sc = numScale(s, !!(opts && opts.big), style) * (style === 'crit' ? 1.15 : 1);
+      const w = numChars(n, style) * NUM_DIGIT_EM * 24 * sc + NUM_GAP_PX;
+      const h = 24 * NUM_LINE_EM * sc;
+      Object.assign(t, {
+        unit: view, style, value: n, life: 0, end: P.lifeTime, born: now, lastHit: now, pop: 0, big: !!(opts && opts.big),
+        fading: false, official: true, officialHud: true,
+        ox, oy, x0: view.x, y0: view.y, z0: (view.z || 0) + (view.hover || 0),
+        risePx: 0, _x: feet.x + ox, _y: feet.y + oy, _w: w, _h: h, _sc: sc, _s: s,
+      });
+    } else {
+      const base = (view.z || 0) + (view.hover || 0) + (view._headTiles || 1.2) * 0.8;
+      const a = cam.project(view.x, view.y, base, this._p);
+      const ax = a.x, ay = a.y, s = a.s > 0 ? a.s : 100;
+      const pxPerZ = ay - cam.project(view.x, view.y, base + 1, this._q).y;
+      const tile = pxPerZ > 1e-3 ? pxPerZ : s;
+      const cx = ax + (Math.random() - 0.5) * OFFICIAL_JITTER_X * tile;
+      const cy = ay - (OFFICIAL_LIFT_MIN + Math.random() * OFFICIAL_LIFT_SPAN) * tile;
+      const sc = numScale(s, false, style);
+      const w = numChars(n, style) * NUM_DIGIT_EM * 24 * sc * NUM_POP + NUM_GAP_PX;
+      const h = 24 * NUM_LINE_EM * sc * NUM_POP;
+      Object.assign(t, {
+        unit: view, style, value: n, life: 0, end: NUM_LIFE, born: now, lastHit: now, pop: 1, big: false, fading: false,
+        official: true, officialHud: false, ox: cx - ax, oy: cy - ay, x0: view.x, y0: view.y, z0: base,
+        risePx: NUM_RISE * tile * 0.5, _x: cx, _y: cy, _w: w, _h: h,
+      });
+    }
     this.nums.push(t);
   }
 
@@ -251,6 +295,7 @@ export class FxNumbers {
     t.text.text = (style === 'heal' ? '+' : '') + n;
     Object.assign(t, {
       unit: view, style, value: n, life: 0, end: life, born: now, lastHit: now, pop: 1, big: !!big, fading: false,
+      official: false, officialHud: false,
       ox: cx - ax, oy: cy - ay, x0: view.x, y0: view.y, z0: base, risePx, _x: cx, _y: cy, _w: w, _h: h,
     });
     this.nums.push(t);
@@ -299,10 +344,43 @@ export class FxNumbers {
       if (u && !u.destroyed) { t.x0 = u.x; t.y0 = u.y; }
       cam.project(t.x0, t.y0, t.z0, p);
       t._s = p.s;
-      const k = Math.min(1, t.life / NUM_RISE_T);
-      t._x = p.x + t.ox;
-      t._y = p.y + t.oy - t.risePx * easeOut(k);
-      this._sizeNum(t);
+      if (t.officialHud) {
+        const f = clamp(t.life / Math.max(0.01, t.end), 0, 1);
+        const ku = clamp((t._s || 100) / OFFICIAL_HUD.refTilePx, 0.35, 1.35);
+        const P = OFFICIAL_HUD.popup;
+        let dy = 0;
+        let scMul = 1;
+        if (t.style === 'crit') {
+          if (f < 0.30) {
+            const q = easeOut(f / 0.30);
+            dy = -P.critUpRef * ku * q;
+            scMul = P.critScale - (P.critScale - P.critRestScale) * q;
+          } else if (f < 0.65) {
+            dy = -P.critUpRef * ku;
+            scMul = P.critRestScale;
+          } else {
+            const q = (f - 0.65) / 0.35;
+            dy = -P.critUpRef * ku + P.critDownRef * ku * q * q;
+            scMul = P.critRestScale;
+          }
+        } else if (t.style === 'heal') {
+          dy = -P.healUpRef * ku * easeOut(f);
+        } else if (t.style === 'miss') {
+          dy = -P.missUpRef * ku * easeOut(f);
+        } else {
+          dy = -32 * ku * easeOut(f);
+        }
+        t._x = p.x + t.ox;
+        t._y = p.y + t.oy + dy;
+        t._sc = numScale(t._s || 100, t.big, t.style) * (t.style === 'crit' ? 1.15 : 1) * scMul;
+        t._w = numChars(t.value, t.style) * NUM_DIGIT_EM * 24 * t._sc + NUM_GAP_PX;
+        t._h = 24 * NUM_LINE_EM * t._sc;
+      } else {
+        const k = Math.min(1, t.life / NUM_RISE_T);
+        t._x = p.x + t.ox;
+        t._y = p.y + t.oy - t.risePx * easeOut(k);
+        this._sizeNum(t);
+      }
     }
     this._laidAt = this.time;
     this._laidCam = cam;
@@ -332,9 +410,10 @@ export class FxNumbers {
     t.fadeT0 = t.life;
   }
 
-  _takeNum(style) {
+  _takeNum(style, officialHud = false) {
     const P = this.P;
-    const font = DMG_STYLE[style]?.font || DMG_STYLE.phys.font;
+    const styleMap = officialHud ? OFFICIAL_DMG_STYLE : DMG_STYLE;
+    const font = styleMap[style]?.font || styleMap.phys.font;
     const pool = this._numPools || (this._numPools = new Map());
     const list = pool.get(font);
     let t = list && list.length ? list.pop() : null;
@@ -371,10 +450,10 @@ export class FxNumbers {
     const L = this.nums;
     for (let i = 0; i < L.length; i++) {
       const a = L[i];
-      if (a.fading) continue;
+      if (a.fading || a.officialHud) continue;
       for (let j = i + 1; j < L.length; j++) {
         const b = L[j];
-        if (b.fading) continue;
+        if (b.fading || b.officialHud) continue;
         if (Math.abs(a._x - b._x) < (a._w + b._w) / 2 - NUM_GAP_PX * 0.5 && Math.abs((a._y - a._h / 2) - (b._y - b._h / 2)) < (a._h + b._h) / 2 * 0.9) {
           this._fadeNum(a.born <= b.born ? a : b, 0.06);
           if (a.fading) break;
@@ -383,13 +462,20 @@ export class FxNumbers {
     }
     for (const t of L) {
       const tx = t.text;
-      tx.scale.set(t._sc * (1 + t.pop * (NUM_POP - 1)));
-      tx.position.set(t._x, t._y);
-      let alpha = 1;
-      const left = t.end - t.life;
-      if (t.fading) alpha = (t.fadeFrom ?? 1) * clamp(left / Math.max(0.01, t.end - t.fadeT0), 0, 1);
-      else if (left < NUM_FADE_T) alpha = left / NUM_FADE_T;
-      tx.alpha = alpha;
+      if (t.officialHud) {
+        tx.scale.set(t._sc);
+        tx.position.set(t._x, t._y);
+        const f = clamp(t.life / Math.max(0.01, t.end), 0, 1);
+        tx.alpha = f > 0.65 ? Math.max(0, 1 - (f - 0.65) / 0.35) : 1;
+      } else {
+        tx.scale.set(t._sc * (1 + t.pop * (NUM_POP - 1)));
+        tx.position.set(t._x, t._y);
+        let alpha = 1;
+        const left = t.end - t.life;
+        if (t.fading) alpha = (t.fadeFrom ?? 1) * clamp(left / Math.max(0.01, t.end - t.fadeT0), 0, 1);
+        else if (left < NUM_FADE_T) alpha = left / NUM_FADE_T;
+        tx.alpha = alpha;
+      }
     }
   }
 

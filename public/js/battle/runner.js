@@ -91,11 +91,14 @@ import { spectateEffects } from './observe.js';
 import { recordError, setBattleSource } from '../diag.js';
 import { loadBrowserSim } from './simLoader.js';
 import { data as gameData } from '../data.js';
+import { PACK_KEYS } from '../../../shared/constants.js';
+import { hasDataPacksOn, overlayPackData } from '../../../shared/packData.js';
 import { InPageSimHost, WorkerSimHost } from './simHost.js';
 import { trackCombat, combineCombat } from './metrics.js';
 import { t } from '../../../shared/i18n.js';
 import { roomDataBase } from '../mods/align.js';
 import { currentModSet } from '../roomMods.js';
+import { memoryBudget } from '../memoryBudget.js';
 
 /**
  * 没有房间集合时用的数据面 key（`roomDataBase` 会给 `/data/`；这里只是「默认那一份」在缓存表里的名字）。
@@ -341,15 +344,37 @@ export function createBattleRunner(deps) {
   const pending = new Map();
   /** One idle remote host for the content set it loaded. In-page hosts are not parked. */
   let parked = null;
+  let parkedTimer = null;
+  const setT = deps.setTimeout || ((fn, ms) => { const t = setTimeout(fn, ms); t?.unref?.(); return t; });
+  const clearT = deps.clearTimeout || ((t) => clearTimeout(t));
+  const getParkedIdleMs = () => (Number.isFinite(deps.idleTimeoutMs) && deps.idleTimeoutMs > 0
+    ? deps.idleTimeoutMs
+    : memoryBudget.getProfile().workerIdleMs);
+  const clearParkedTimer = () => {
+    if (parkedTimer != null) {
+      clearT(parkedTimer);
+      parkedTimer = null;
+    }
+  };
   /** Entries clear() removed that still hold a pending or undelivered b.result. */
   const retained = [];
   function releaseParked() {
+    clearParkedTimer();
     if (!parked) return;
     const host = parked.host;
     parked = null;
     try { host.stop(); } catch { /* already stopped */ }
   }
+  function armParkedTimer() {
+    clearParkedTimer();
+    if (!parked) return;
+    parkedTimer = setT(() => {
+      parkedTimer = null;
+      releaseParked();
+    }, getParkedIdleMs());
+  }
   function takeParked(cs) {
+    clearParkedTimer();
     if (!parked) return null;
     if (parked.cs !== cs || parked.host.stopped) { releaseParked(); return null; }
     const host = parked.host;
@@ -361,6 +386,7 @@ export function createBattleRunner(deps) {
     if (!host?.remote || host.stopped || !cs) { try { host?.stop(); } catch { /* ignore */ } return; }
     if (parked && parked.host !== host) releaseParked();
     parked = { host, cs };
+    armParkedTimer();
   }
   let cur = null;              // entry on screen
   let simP = null;
@@ -411,14 +437,21 @@ export function createBattleRunner(deps) {
    * 于是「先看 `/data/` 那一场、再看 `/room-data/<摘要>/` 那一场」会把前一份丢掉重下 —— 而两个面本来就该同时活着。
    * 失败的那一格从 `sims` 里删掉（下一次重试），成功的留着。
    */
-  function ensureSim(cs = null) {
+  function ensureSim(cs = null, mods = null) {
     const vanilla = vanillaCs();
     const want = typeof cs === 'string' && vanilla != null && cs !== vanilla ? cs : null;
+    const dataPacksKey = want && hasDataPacksOn(mods) ? PACK_KEYS.filter((k) => mods?.[k] === true).join(',') : '';
+    const simKey = dataPacksKey ? `${want}|${dataPacksKey}` : want;
     if (parked && parked.cs !== want) releaseParked();
-    if (simP && simCs === want) return simP;
-    simCs = want;
-    const p = (want ? contentFor(want).then((content) => {
+    if (simP && simCs === simKey) return simP;
+    simCs = simKey;
+    const p = (want ? contentFor(want).then(async (content) => {
       if (!content || content.cs !== want) throw new Error(`the content set ${want.slice(0, 8)} is not loaded on this page`);
+      if (content.version && hasDataPacksOn(mods)) {
+        await gameData.ensurePackCatalog?.();
+        const cat = gameData.packCatalog?.();
+        if (cat) content = { ...content, data: overlayPackData(mods, content.data, cat) };
+      }
       // a gameplay plugin set runs in the plugin Worker; an official version's set (DESIGN §35.23: data only, no script)
       // runs on this page like the original content — 作战统计 included
       return deps.loadSim || content.version ? loadSim(content) : { content, cs: want, remote: true };
@@ -943,7 +976,7 @@ export function createBattleRunner(deps) {
     const wanted = () => pending.get(e.battleId) === e && (e.seq === startSeq || e.authoritative || !!e.endReason);
     try {
       let sim;
-      try { sim = await ensureSim(e.spec.cs); } catch (err) {
+      try { sim = await ensureSim(e.spec.cs, e.spec.mods); } catch (err) {
         console.warn('[runner] simulation unavailable', err);
         recordError('runner', err, 'simulation unavailable');
         return;
@@ -1141,6 +1174,16 @@ export function createBattleRunner(deps) {
   if (doc && typeof doc.addEventListener === 'function') {
     doc.addEventListener('visibilitychange', () => { if (hidden()) return; flushHidden(); schedule(); });
   }
+  const offMem = memoryBudget.register('runner-worker', {
+    onProfile() { if (parked) armParkedTimer(); },
+    trim(reason, opts) {
+      if (reason === 'background' || opts?.aggressive) releaseParked();
+    },
+    purge(scope) {
+      if (scope === 'match' || scope === 'background' || scope === 'all') releaseParked();
+    },
+    stats: () => ({ entries: entries.size, parked: !!parked }),
+  });
 
   return {
     on(type, fn) {
@@ -1273,8 +1316,10 @@ export function createBattleRunner(deps) {
     _entries: entries,
     _frame: frame,
     _pump: pump,
+    hasParked: () => !!parked,
     onStart, onPool, onEnd, clear, ensureSim, redeliver, setPaused,
     dispose() {
+      try { offMem(); } catch { /* ignore */ }
       clear();
       releaseParked();
       for (const off of offs) { try { off?.(); } catch { /* ignore */ } }

@@ -896,7 +896,7 @@ export function install(battle) {
         // input.bondEffectOverrides, bandCommands.js; support playerBondRecord swaps effectId and buffs)
         const bondRec = S.playerBondRecord(battle, pid, bondId);
         const effectId = bondRec?.effectId ?? null;
-        if (reg.installEffect(battle, pid, bondId, effectId, members)) continue;
+        if (bondRec?.packId !== 'packUrsus' && reg.installEffect(battle, pid, bondId, effectId, members)) continue;
         // The bond record wins when it still carries the 盟约 key (上半 炎 has no ex_bond_char_cnt). A band
         // swap only changes effectId, so the copied season buffs lack that key and the effect record is used.
         const legacyKey = BUFF_KEYS[bondId];

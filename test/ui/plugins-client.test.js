@@ -447,12 +447,10 @@ describe('the 插件 panel (ui/pluginPanel.js) and the room screen', () => {
     for (const lazy of ['public/js/ui/pluginPanel.js', 'shared/plugins/visual.js', 'shared/plugins/order.js']) {
       assert.equal(seen.has(lazy), false, `${lazy} loads only when it is needed`);
     }
-    // public/js/assets.js is reached STATICALLY, through lobby.js → sweep.js → ui/regulationReport20261110.js (which
-    // needs avatarUrl) — the same chain in HEAD. That is fine only because importing it starts no work: the module's
-    // one side effect is `export const assets = createAssets({ cosmetics })`, and createAssets() just builds the store
-    // and registers listeners — the manifest fetch happens when ready()/load() is called. So the guard belongs on the
-    // behaviour, not on the import graph: paging through the module must not touch the network or the DOM.
-    assert.ok(seen.has('public/js/assets.js'), 'reached through the lobby (documented)');
+    // public/js/assets.js is decoupled from lobby.js → sweep.js → ui/regulationReport20261110.js and
+    // assistant/renderer.js (pure avatarUrl / RefLru live in ui/assetUrls.js and refLru.js), so booting
+    // the lobby must not pull public/js/assets.js eagerly. Importing assets.js itself still stays inert.
+    assert.equal(seen.has('public/js/assets.js'), false, 'public/js/assets.js loads only when needed (RefLru & avatarUrl decoupled)');
     const src = readFileSync(path.join(ROOT, 'public/js/assets.js'), 'utf8');
     const topLevel = src.split('\n').filter((l) => /^(export )?(const|let|var) /.test(l));
     for (const line of topLevel) {

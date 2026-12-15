@@ -139,6 +139,9 @@ describe('dynamicUiAdapter', () => {
     assert.equal(p2?.kind, 'multi_boss');
     assert.equal(p2?.teamGroup, 'group_team_02');
     assert.equal(p2?.teamLp, 38);
+    // the pooled-life subtitle names the goal, not the mechanic (the user circled this line)
+    assert.equal(p2?.title, '最终攻势');
+    assert.equal(p2?.desc, '合力击败敌方领袖！');
 
     const p3 = deriveBossPrepare({
       round: 14,
@@ -162,6 +165,8 @@ describe('dynamicUiAdapter', () => {
     });
     assert.equal(solo?.kind, 'single_boss');
     assert.equal(solo?.teamGroup, null);
+    // the solo branch keeps the old wording: only the multi line was reported
+    assert.equal(solo?.desc, '即将迎战敌方领袖');
 
     const hiddenByTicker = deriveBossPrepare({ round: 14, hiddenRound: 15 }, { type: 'CUSTOM', text: '隐秘核心已解锁！' });
     assert.equal(hiddenByTicker?.type, 'HIDDEN_BOSS');

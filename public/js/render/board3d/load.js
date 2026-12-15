@@ -15,6 +15,7 @@
 
 import { resolveUvTable } from './atlas.js';
 import { parseObj } from './obj.js';
+import { memoryBudget } from '../../memoryBudget.js';
 
 export const THREE_URL = '/vendor/three.module.js';
 
@@ -392,7 +393,8 @@ export function loadScenePack(assets, stageId) {
     return pack;
   });
   sceneCache.set(stageId, pending);
-  trimSceneCache(SCENE_CACHE_MAX, THEME_CACHE_MAX);
+  const mem = memoryBudget.getProfile();
+  trimSceneCache(mem.boardSceneMax ?? SCENE_CACHE_MAX, mem.boardThemeMax ?? THEME_CACHE_MAX);
   return pending;
 }
 
@@ -427,9 +429,19 @@ export function loadThemePack(assets, theme) {
     return p;
   });
   themeCache.set(theme, pending);
-  trimSceneCache(SCENE_CACHE_MAX, THEME_CACHE_MAX);
+  const mem = memoryBudget.getProfile();
+  trimSceneCache(mem.boardSceneMax ?? SCENE_CACHE_MAX, mem.boardThemeMax ?? THEME_CACHE_MAX);
   return pending;
 }
 
 /** Forget the cached pack and the three.js import attempt (tests / hot reload). */
 export function resetBoardPack() { cached = null; threePromise = null; threeFailures = 0; sceneCache.clear(); themeCache.clear(); }
+
+memoryBudget.register('board3d-load', {
+  onProfile: (p) => trimSceneCache(p.boardSceneMax, p.boardThemeMax),
+  trim: (reason, opts, p) => trimSceneCache(opts?.aggressive || reason === 'background' ? 0 : p.boardSceneMax, opts?.aggressive || reason === 'background' ? 0 : p.boardThemeMax),
+  purge: (scope) => {
+    if (scope === 'match' || scope === 'background' || scope === 'all') trimSceneCache(0, 0);
+  },
+  stats: () => ({ sceneCache: sceneCache.size, themeCache: themeCache.size }),
+});

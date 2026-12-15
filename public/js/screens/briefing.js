@@ -34,22 +34,9 @@ import {
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
-const MAP_PLATE_NUMS = new Set([1, 2, 3, 4, 5, 6, 9, 10, 11, 12]);
-const STAGE_PLATE = new Map([
-  ['act1autochess_m01', [1, 1]], ['act1autochess_m02', [2, 1]], ['act1autochess_m03', [3, 1]],
-  ['act1autochess_m04', [4, 1]], ['act1autochess_m05', [5, 1]], ['act1autochess_m06', [6, 1]],
-  ['act1autochess_m07', [7, 1]],
-  ['act2autochess_m01', [5, 2]], ['act2autochess_m02', [6, 2]],
-  ['act2autochess_m03', [7, 2]], ['act2autochess_m04', [8, 2]],
-]);
-
-function stagePlateUrl(stage) {
-  const id = String(stage?.id || '');
-  const hit = STAGE_PLATE.get(id);
-  if (!hit) return null;
-  const [num, half] = hit;
-  if (!MAP_PLATE_NUMS.has(num)) return null;
-  return `/assets/briefing/maps/map-${String(num).padStart(2, '0')}-${half}.png`;
+function stagePlateUrl() {
+  // public/assets/briefing/maps/ 未随包携带静态地图立绘，统一交由 loadStageThumb 渲染 3D 战场预览（无 404 破图）。
+  return null;
 }
 
 function stageGridCells(stage) {

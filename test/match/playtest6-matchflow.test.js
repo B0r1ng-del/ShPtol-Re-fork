@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PHASE } from '../../shared/constants.js';
+import { UNITE_BANNER_LEAD_MS } from '../../server/match/match/common.js';
 import { DATA, makeMatch, give, chessOfTier, checkInvariants } from './harness.js';
 import { FakeBattle } from './fakeBattle.js';
 import { GameData } from '../../server/match/gamedata.js';
@@ -304,6 +305,12 @@ function enterUnite(h, leaker, key = SLIME, n = LEAKS) {
   m._afterCombat();
   assert.equal(m.phase, PHASE.UNITE, '联防');
   assert.deepEqual(m.unitePlan.leakers.map((p) => p.playerId), [leaker]);
+  // Client-side combat holds the field back until the client's UNITE banner has played (UNITE_BANNER_LEAD_MS), so
+  // m.fields is empty right here. Let that lead elapse before the caller looks at it — the banner is a client concern
+  // and does not exist in this test. The server-run path (server-run fallback) never had a banner to wait for: its
+  // field starts inside startUnite, and advancing the clock there would let the battle run on before the test's own
+  // stepping (the counts it samples would already be moved). Leave that branch alone.
+  if (m.clientCombat) h.sched.advance(UNITE_BANNER_LEAD_MS);
 }
 
 /** m.public players[] entry of a player. */

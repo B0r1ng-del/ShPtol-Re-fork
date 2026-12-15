@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PHASE } from '../../shared/constants.js';
+import { UNITE_BANNER_LEAD_MS } from '../../server/match/match/common.js';
 import { createBattleRunner } from '../../public/js/battle/runner.js';
 import { createStore, initialState } from '../../public/js/store.js';
 import * as specMod from '../../server/sim/spec.js';
@@ -170,6 +171,7 @@ function uniteStarts() {
   ]);
   m._afterCombat();
   assert.equal(m.phase, PHASE.UNITE);
+  if (!h.lastTo('p_0', 'b.start')) m.sched.advance(UNITE_BANNER_LEAD_MS);
   const out = { helper: h.lastTo('p_0', 'b.start'), leaker: h.lastTo('p_1', 'b.start') };
   m.dispose();
   return out;

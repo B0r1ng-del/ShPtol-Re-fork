@@ -150,8 +150,10 @@ function kitKeyForChar(charId, tier, kits = KITS, tierKeys = TIER_KIT_KEYS_BY_CH
 export function officialKitKey(def, data, { kits = KITS, kitCharIds = KIT_CHAR_IDS, tierKeys = TIER_KIT_KEYS_BY_CHAR } = {}) {
   if (!def) return null;
   if (isOtherBody(def)) return Object.hasOwn(kits, def.charId) ? def.charId : null;
+  const origId = def.raw?.origChessId;
   const bare = String(def.baseId ?? def.id ?? '').replace(/_[ab]$/, '');
-  const byId = [def.baseId, def.id, bare].find((k) => k != null && Object.hasOwn(kits, k) && kits[k]) ?? null;
+  const byId = [def.baseId, def.id, bare, origId, typeof origId === 'string' ? origId.replace(/_[ab]$/, '') : null]
+    .find((k) => k != null && Object.hasOwn(kits, k) && kits[k]) ?? null;
   if (!isVersionData(data)) return byId;
   const real = typeof def.charId === 'string' && def.charId.startsWith('char_') && !def.charId.startsWith('char_x_') ? def.charId : null;
   if (!real || isPluginChess(def.baseId ?? def.id)) return byId;

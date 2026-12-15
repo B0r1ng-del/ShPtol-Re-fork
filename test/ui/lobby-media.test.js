@@ -261,6 +261,7 @@ describe('the buffer cache around the own track (audio.js _buffer / _trimBuffers
       assert.equal(reads, 1);
       // another screen's music: the idle own track leaves first, the sounds stay
       a.playBgm('prep');
+      assert.ok(!a.buffers.has(`${LOCAL_BGM}big`), 'release before the next decode completes');
       await tick();
       assert.equal(a.bgm?.loopUrl, manifest.audio.bgm.prep.loop);
       assert.ok(!a.buffers.has(`${LOCAL_BGM}big`));

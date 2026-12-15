@@ -87,6 +87,7 @@ import { createPanelRegistry } from './ui/extensions.js';
 // 开场动画 (需求方 2026-10-25)：每次打开页面、标题画面出现之前播一遍「卫戍协议：盟约」的活动入场动画。
 // 素材全是游戏已有的（entry/* 与 prepareBkg/* 的图、act1autochess_g_ui_load 音效、大厅 BGM），不新增任何文件。
 import { playLobbyIntro } from './ui/lobbyIntro.js';
+import { memoryBudget } from './memoryBudget.js';
 
 const RESTORE_GRACE_MS = 1500;
 const JOIN_DELAY_MS = 350;
@@ -501,10 +502,10 @@ function wireNet() {
     if (s.session.entered && !prev.session.entered) schedulePendingJoin();
     // in a room (co-op or solo, also a resumed one) a match is near: its data starts downloading
     if (s.room && !prev.room) warmGameData();
-    if (selectRoute(s) === 'game' && selectRoute(prev) !== 'game') { loadGameScreen().catch(() => {}); rehearsal?.warm?.(); }
+    if (selectRoute(s) === 'game' && selectRoute(prev) !== 'game') { loadGameScreen().catch(() => {}); rehearsal?.warm?.(); memoryBudget.purge('lobby'); }
     // the match on screen is over (left, closed, kicked, a new session): a rehearsal task of it is dead, and the frame
     // that cancels it may never arrive (a disposed match sends nothing) — the page stops what it is running itself
-    if (selectRoute(prev) === 'game' && selectRoute(s) !== 'game') rehearsal?.clear();
+    if (selectRoute(prev) === 'game' && selectRoute(s) !== 'game') { rehearsal?.clear(); memoryBudget.purge('match'); }
   });
 }
 
@@ -798,6 +799,7 @@ async function boot() {
   // a cosmetic plugin's sound that will not load falls back like its art (content.js, DESIGN §32 P1a)
   installAudio({ getManifest: () => data.get('assets'), subscribe: store.subscribe, getState: store.get, selectRoute, settings: settingsStore.get(),
     onFailed: (url) => cosmetics.fail(url) });
+  memoryBudget.installBrowserHooks();
   // 点击音效（需求方 2026-11-01）: 一处全局接管所有明确按钮
   installClickSound();
   // …and the music follows the art: the screen's track again when the cosmetic layers change its URLs

@@ -1292,7 +1292,7 @@ export function LobbyScreen({ loginEntry = false } = {}) {
       </div>
 
       <div class="home-operators home-resources is-parent-child">
-        <button type="button" class="home-materials is-primary" onClick=${() => openLoadout('lobby')}>
+        <button type="button" class="home-materials is-primary" data-testid="loadout-open" onClick=${() => openLoadout('lobby')}>
           <strong>${t('干员调配')}</strong><small>OPERATORS / EQUIPMENT</small>
         </button>
         <button type="button" class="home-diy is-child" onClick=${() => openLoadout('lobby', null, 'diy')}>

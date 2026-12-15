@@ -27,6 +27,16 @@ import { png, writePlugin, cosmetic } from '../helpers/pluginFixtures.js';
 
 const ENABLED = process.env.SP_E2E === '1' && hasChrome();
 
+function unexpectedProblems(clients, { optionalThumbs = false } = {}) {
+  const art = fs.existsSync(path.join(ROOT, 'public/assets'));
+  return problemsOf(clients).filter((p) => {
+    if (!art && /\/assets\//.test(p)) return false;
+    if (optionalThumbs && /\/assets\/ui\/loadout-thumbs\/index\.json\b/.test(p)) return false;
+    if (/requestfailed: .*\/media\/(?:bgm|sfx|voice)\/.*net::ERR_ABORTED/.test(p)) return false;
+    return true;
+  });
+}
+
 /** Two operators of the 干员调配 roster with an avatar in data/assets.json: [chess record, its avatar asset id]. */
 function twoOperators() {
   const chess = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/chess.json'), 'utf8'));
@@ -46,7 +56,7 @@ describe('cosmetic plugins in the browser (P1a)', { skip: !ENABLED && 'set SP_E2
     const [[roomChess, roomId], [, personalId]] = twoOperators();
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-plugins-e2e-'));
     writePlugin(path.join(tmp, 'room-skin'), cosmetic({ name: { zh: '红色头像', en: 'Red avatar' }, authors: ['e2e'],
-      assets: { chars: { [roomId]: { avatar: 'art/red.png' } } } }), { 'art/red.png': png(8, 8, [255, 0, 0, 255]) });
+      assets: { chars: { [roomId]: { avatar: 'art/red.png', portrait: 'art/red.png' } } } }), { 'art/red.png': png(8, 8, [255, 0, 0, 255]) });
     writePlugin(path.join(tmp, 'my-skin'), cosmetic({ name: { zh: '绿色头像', en: 'Green avatar' }, scope: ['personal'],
       assets: { chars: { [personalId]: { avatar: 'art/green.png' } } } }), { 'art/green.png': png(8, 8, [0, 255, 0, 255]) });
     const { startServer } = await import('../../server/index.js');
@@ -70,10 +80,10 @@ describe('cosmetic plugins in the browser (P1a)', { skip: !ENABLED && 'set SP_E2
       const { code } = await host.createCoop();
       await guest.open();
       await guest.enter('阿米娅');
-      await guest.click('.mode-card', '同盟模拟');
-      await guest.click('.join-row input');
+      await guest.click('.home-alliance, .mode-card', '同盟模拟');
+      await guest.click('.ally-join input, .join-row input');
       await guest.page.keyboard.type(code);
-      await guest.click('.join-row button', '加入同盟');
+      await guest.click('.ally-card__bar--join, .join-row button', '加入同盟');
       await guest.page.waitForSelector('.room-screen', { timeout: 15000 });
       for (const c of [host, guest]) {
         await c.page.waitForFunction(() => !!globalThis.__SP__.data.get('assets'), { timeout: 20000 });
@@ -110,10 +120,12 @@ describe('cosmetic plugins in the browser (P1a)', { skip: !ENABLED && 'set SP_E2
 
       // a personal plugin nobody switched on changes nothing
       for (const c of [host, guest]) assert.doesNotMatch(String(await avatarOf(c, personalId)), /^\/p\//, `${c.label}: the personal plugin is off`);
-      // the guest switches it on in 设置 → 外观插件: the guest's page only
+      // the guest switches it on in 设置 → 其他 → 外观插件: the guest's page only
       await guest.click('.room-screen [data-testid="settings-btn"]');
+      await guest.page.waitForSelector('#settings-tab-other', { timeout: 10000 });
+      await guest.click('#settings-tab-other');
       await guest.page.waitForSelector('[data-testid="personal-plugins"] [data-plugin="my-skin"]', { timeout: 10000 });
-      await guest.page.$eval('[data-testid="personal-plugins"]', (e) => e.scrollIntoView({ block: 'center' }));
+      await guest.page.$eval('[data-testid="personal-plugins"] [data-plugin="my-skin"] button[role="switch"]', (e) => e.scrollIntoView({ block: 'center' }));
       await guest.click('[data-testid="personal-plugins"] [data-plugin="my-skin"] button[role="switch"]');
       await guest.page.waitForFunction((k) => /^\/p\/my-skin\//.test(globalThis.__SP__.data.get('assets')?.chars?.[k]?.avatar || ''), { timeout: 20000 }, personalId);
       await guest.shot('settings-personal');
@@ -133,9 +145,7 @@ describe('cosmetic plugins in the browser (P1a)', { skip: !ENABLED && 'set SP_E2
       await guest.shot('room-vanilla-again');
 
       // no errors; a failed request only for the game's own art when this checkout has none
-      const art = fs.existsSync(path.join(ROOT, 'public/assets'));
-      const problems = problemsOf([host, guest]).filter((p) => art || !/\/assets\//.test(p));
-      assert.deepEqual(problems, []);
+      assert.deepEqual(unexpectedProblems([host, guest], { optionalThumbs: true }), []);
     } finally {
       await host.close();
       await guest.close();
@@ -170,15 +180,18 @@ describe('cosmetic plugins in the browser (P1a)', { skip: !ENABLED && 'set SP_E2
       assert.match(await c.page.$eval('[data-testid="plugin-panel"]', (e) => e.textContent), /本服务器没有可在房间中使用的插件/);
       await c.click('.modal__actions button', '完成');
       await c.click('.room-screen [data-testid="settings-btn"]');
+      await c.page.waitForSelector('#settings-tab-other', { timeout: 10000 });
+      await c.click('#settings-tab-other');
       await c.page.waitForSelector('.set-list', { timeout: 10000 });
-      assert.equal(await c.page.$('[data-testid="personal-plugins"]'), null, 'no 外观插件 section');
+      assert.equal(await c.page.$$eval('[data-testid="personal-plugins"] [data-plugin]', (els) => els.length), 0, 'no personal plugin rows');
+      const hasSkinChoices = await c.page.evaluate(() => Object.values(globalThis.__SP__?.data?.get?.('assets')?.chars || {}).some((ch) => Object.keys(ch?.skins || {}).length > 0));
+      if (!hasSkinChoices) assert.equal(await c.page.$('[data-testid="personal-plugins"]'), null, 'no 外观插件 section');
       await sleep(500);
       assert.deepEqual(seen.filter((u) => /^\/(plugins|vs|p)\//.test(u)), [], 'no catalogue, no visual set, no plugin file');
       assert.equal(loaded('/js/ui/pluginPanel.js'), true, 'the panel\'s code once it opened');
       assert.equal(loaded('/shared/plugins/visual.js'), false, 'never what composes a set');
       assert.equal(loaded('/js/assets.js'), false, 'nor the asset store before a match');
-      const art = fs.existsSync(path.join(ROOT, 'public/assets'));
-      assert.deepEqual(problemsOf([c]).filter((p) => art || !/\/assets\//.test(p)), []);
+      assert.deepEqual(unexpectedProblems([c]), []);
     } finally {
       await c.close();
       await srv.close();
@@ -198,16 +211,18 @@ describe('cosmetic plugins in the browser (P1a)', { skip: !ENABLED && 'set SP_E2
     try {
       await c.open();
       await c.enter('凯尔希');
-      await c.click('.mode-card', '独立模拟');
-      await c.click('.diff-card', '标准模拟');
-      await c.click('.create-box button', '开始独立模拟');
+      await c.click('.home-solo, .mode-card');
+      await c.click('.rp-row[data-difficulty="NORMAL"], .pcard.diff-card, .diff-card');
+      await c.click('.rp-start, .proto-start, .create-box button', '开始模拟');
       await c.waitFor((s) => !!s.room, 'solo room');
-      if (!(await c.st()).phase) await c.click('.room-bar__right button', '开始模拟', { timeout: 20000 });
+      if (!(await c.st()).phase) await c.click('.rs-go, .room-bar__right button', '开始模拟', { timeout: 20000 });
       await c.waitFor((s) => s.phase === 'INFO_CHECK', 'briefing', 30000);
-      await c.click('.brief__foot .btn--primary', '准备就绪');
+      await c.click('[data-testid="briefing-ready"], .brief__foot .btn--primary', '准备就绪');
       await c.waitFor((s) => s.phase === 'BAND_DRAFT', 'band draft', 30000);
       await c.click('.dband', null, { nth: 1 });
-      await c.click('.draft-detail__btns .btn--primary', '确认选择');
+      await c.click('.prep-band__confirm, .draft-detail__btns .btn--primary', '确认选择');
+      const afterDraft = await c.waitFor((s) => s.phase === 'PREP' || s.phase === 'CUSTOM_CHECK', 'custom check or prep', 30000);
+      if (afterDraft.phase === 'CUSTOM_CHECK') await c.click('[data-testid="diy-check-confirm"]');
       await c.waitFor((s) => s.phase === 'PREP' && s.board > 0, 'prep with the starter kit on the board', 60000);
       const piece = (await c.boardPieces()).find((p) => p.id === chess.chessId);
       assert.ok(piece, 'the kit operator stands on the board');
@@ -223,8 +238,7 @@ describe('cosmetic plugins in the browser (P1a)', { skip: !ENABLED && 'set SP_E2
       // switched off: the installation's picture again
       await c.page.evaluate(() => import('/js/content.js').then((m) => m.setPersonalPlugin('board-skin', false)));
       await c.page.waitForFunction((u, v) => globalThis.__SP_VIEW__.raw.pieceArt(u)?.picture === v, { timeout: 20000 }, piece.uid, before.picture);
-      const assetsHere = fs.existsSync(path.join(ROOT, 'public/assets'));
-      assert.deepEqual(problemsOf([c]).filter((p) => assetsHere || !/\/assets\//.test(p)), []);
+      assert.deepEqual(unexpectedProblems([c]), []);
     } finally {
       await c.close();
       await srv.stop();

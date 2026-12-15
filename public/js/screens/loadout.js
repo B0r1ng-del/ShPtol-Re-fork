@@ -116,12 +116,18 @@ const localSkillIcons = new Set([
   'skchr_kaitou_1',
   'skchr_kaitou_2',
   'skchr_leto_2',
+  'skchr_oblvns_1',
+  'skchr_oblvns_2',
+  'skchr_oblvns_3',
   'skchr_pianst_1',
   'skchr_pianst_2',
   'skchr_taraxa_1',
   'skchr_taraxa_2',
   'skchr_turdus_1',
   'skchr_turdus_2',
+  'skchr_yato2_1',
+  'skchr_yato2_2',
+  'skchr_yato2_3',
 ]);
 const dispatchSprite = name => '/assets/ui/native-dispatch/' + name + '.png';
 const getChess = id => data.lookup('chess', id);
@@ -178,8 +184,8 @@ function skillIconOf(m, rec) {
   const skills = m && typeof m === 'object' ? m.skills : null;
   if (!rec) return null;
   const id = rec.iconId || rec.skillId;
-  if (localSkillIcons.has(id)) return '/assets/ui/native-dispatch/skills/' + id + '.png';
   if (id && typeof skills?.[id] === 'string') return skills[id];
+  if (localSkillIcons.has(id)) return '/assets/ui/native-dispatch/skills/' + id + '.png';
   const alt = m?.skillsById?.[rec.skillId];
   return alt && typeof skills?.[alt] === 'string' ? skills[alt] : null;
 }
@@ -396,6 +402,8 @@ export function DeckCard({ m, chess, golden, entries, ops = {}, selected = false
   </div>`;
 }
 
+const MemoDeckCard = memo(DeckCard);
+
 export function TierMark({ m, tier, count }) {
   return html`<div class=${cx('lo-tmark', 'material-tier__rail', `tier--${tier}`)} aria-hidden="true">
     <${Img} src=${uiUrl(m, `shopLevelSprite/shop_level_tag_${tier}`)} class="lo-tmark__art"
@@ -471,8 +479,11 @@ function DeckView({ m, list, getChess, st, selId, quick, onPick, onChange, onOps
   //   没有才回落到按等阶 —— 保留原来的自选卡（DiyDeckCard）只在按等阶时出现。
   // dispatchGroups 返回的字段是 `list`，本地 TIERS 回落用的是 `items` —— 统一走 itemsOf，两边都能读。
   const itemsOf = (g) => g.items || g.list || [];
-  const groups = groupsProp || TIERS.map((tier) => ({ tier, items: list.filter((c) => c.tier === tier) }))
-    .filter((g) => g.items.length || (!filtered && diySlots.some((s) => s.tier === g.tier)));
+  const groups = useMemo(
+    () => groupsProp || TIERS.map((tier) => ({ tier, items: list.filter((c) => c.tier === tier) }))
+      .filter((g) => g.items.length || (!filtered && diySlots.some((s) => s.tier === g.tier))),
+    [groupsProp, list, filtered, diySlots],
+  );
   const raf = useRef(0);
   useEffect(() => () => cancelAnimationFrame(raf.current), []); // no tier report after the deck is gone
   // 底部阶位栏的跳转: scroll sideways to that tier's marker. `seq` bumps on every click, so asking for the same tier twice
@@ -556,7 +567,7 @@ function DeckView({ m, list, getChess, st, selId, quick, onPick, onChange, onOps
       ${g.tier ? html`<${TierMark} m=${m} tier=${g.tier} count=${itemsOf(g).length} />`
         : html`<div class="lo-tgroup__bond material-tier__rail"><${Img} src=${bondIconUrl(m, g.bond)} class="dispatch-group-bond" alt=${g.name || ''} /><span>${g.name || ''}</span></div>`}
       <div class=${cx('lo-tgrid', 'material-tier__cards', oneSlotGroup(g) && 'is-one-slot')}>
-        ${itemsOf(g).map((c) => html`<${DeckCard} key=${c.chessId} m=${m} chess=${c} golden=${c.goldenId ? getChess(c.goldenId) : null}
+        ${itemsOf(g).map((c) => html`<${MemoDeckCard} key=${c.chessId} m=${m} chess=${c} golden=${c.goldenId ? getChess(c.goldenId) : null}
           entries=${st.entries} ops=${st.ops} selected=${c.chessId === selId} quick=${quick} onPick=${onPick} onChange=${onChange} onOps=${onOps}
           notOwned=${(st.notOwned || []).includes(c.chessId)} />`)}
         ${!filtered ? html`<${DiyDeckCard} m=${m} tier=${g.tier} slots=${diySlots} picks=${diyPicks} onOpen=${onDiy} />` : null}
@@ -991,13 +1002,14 @@ function LoadoutScreen({ st, leaving }) {
   const relevantOps = filters.changedOnly ? st.ops : null;
   const chessData = data.get('chess');
   const packsSig = data.packsSig();
-  const roster = useMemo(() => rosterOf(data.list('chess')), [ready, data.locale(), packsSig]); // (names follow a language switch)
+  const contentId = data.contentId();
+  const roster = useMemo(() => rosterOf(data.list('chess')), [ready, data.locale(), packsSig, chessData, contentId]); // (names follow a language switch)
   /*
    * 培养 tab (潜能 / 练度): does ANY loaded record carry a 潜能 chain (potBelow / potMin)? It is a property of the DATA, not
    * of the selected operator, and walking 266 records per render would be wasteful — so it is memoised on the data load.
    * This build's data carries no chain, and the panel says so instead of offering controls that do nothing.
    */
-  const potentialSupported = useMemo(() => anyPotentialData(data.get('chess') || {}), [ready]);
+  const potentialSupported = useMemo(() => anyPotentialData(data.get('chess') || {}), [ready, chessData]);
   const bonds = useMemo(() => {
     const used = new Set(roster.flatMap((c) => c.bonds || []));
     return (data.list('bonds') || []).filter((b) => b && used.has(b.bondId))

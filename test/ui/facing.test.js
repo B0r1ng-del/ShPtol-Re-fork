@@ -292,22 +292,15 @@ describe('client range preview = sim range (every rangeGrid of chess / tokens / 
   });
 });
 
-describe('wheel stripes go under the units on the 3D board (review regression)', () => {
-  test('stripeMount: between the 3D canvas and the Pixi canvas only when the 3D board is on; stripePolys offsets', async () => {
-    const { stripeMount, stripePolys } = await import('../../public/js/ui/facingWheel.js');
-    const host = { insertBefore() {} };
-    const canvas = { parentElement: host, getBoundingClientRect: () => ({ left: 10, top: 20 }) };
-    const cam = { project: (x, y) => ({ x: x * 10, y: 100 - y * 10, s: 10 }) };
-    const view = (board3d) => ({ raw: { debug: { app: { view: canvas }, cam, board3d, tiles: { heightAt: () => 0 } } } });
-    assert.deepEqual(stripeMount(view({ on: true })), { host, before: canvas }, '3D board: under the Pixi canvas');
-    assert.equal(stripeMount(view(null)), null, '2D board (opaque Pixi canvas): overlay');
-    assert.equal(stripeMount({ raw: { tileScreen: () => null } }), null, 'DOM fallback view: overlay');
-    assert.equal(stripeMount(null), null);
-    const polys = stripePolys(view({ on: true }), [[9, 2]], 10, 20);
-    assert.equal(polys.length, 1);
-    // tile (9,2): corners (±0.5) projected, + canvas offset (10,20), − host offset (10,20)
-    assert.equal(polys[0].pts, '15.0,5.0 25.0,5.0 25.0,15.0 15.0,15.0');
-  });
+test('facing range is projected by the board and cleared on release', async () => {
+  const { showRange } = await import('../../public/js/ui/facingWheel.js');
+  const calls = [];
+  const view = { highlightTiles: (tiles, style) => calls.push({ tiles, style }) };
+  const tiles = showRange(view, [[0, 0], [0, 1]], 9, 4, 'RIGHT');
+  assert.ok(tiles.length > 0);
+  showRange(view, null, 9, 4, null);
+  assert.deepEqual(calls.map(c => c.style.group), ['facing', 'facing']);
+  assert.deepEqual(calls[1].tiles, []);
 });
 
 describe('wheel on the mirrored Final Assault half (research 09 §1.2: RIGHT ↔ LEFT for the right-hand player)', () => {

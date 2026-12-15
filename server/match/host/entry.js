@@ -34,7 +34,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { getData, setData } from '../../data.js';
+import { getData, setData, setPackCatalog } from '../../data.js';
 import { installOfficialBounds } from '../../../shared/plugins/officialBounds.js';
 import { contentHashOf } from '../../../shared/plugins/identity.js';
 import { DEFAULT_VERSION, versionOfData } from '../../../shared/versions.js';
@@ -52,11 +52,24 @@ let scripts = [];
 let sandbox = false;
 /** PLUGIN API v2: the content set's interaction windows (docs/PLUGINS.md §10b) — data, injected into every match. */
 let offers = [];
+let extras = null;
 let options = {};
-const adopt = (init) => { ({ cs, hashInput, files, bounds = null, scripts = [], sandbox = false, offers = [] } = init || {}); options = (init && init.options) || {}; };
+let reportPreBootCrash = null;
+const adopt = (init) => { ({ cs, hashInput, files, bounds = null, scripts = [], sandbox = false, offers = [], extras = null } = init || {}); options = (init && init.options) || {}; };
 if (viaWorker) adopt(workerData);
 // a child process whose parent is gone has nothing left to do
-if (!viaWorker) process.on('disconnect', () => process.exit(0));
+if (!viaWorker) {
+  process.on('disconnect', () => process.exit(0));
+  reportPreBootCrash = (err) => {
+    if (booted) return;
+    const msg = String(err?.message || err || 'uncaught pre-boot error').slice(0, 300);
+    post({ type: 'boot-error', error: msg });
+    log.error('[host] child host failed before ready', err);
+    setTimeout(() => process.exit(1), 50);
+  };
+  process.on('uncaughtException', reportPreBootCrash);
+  process.on('unhandledRejection', reportPreBootCrash);
+}
 const text = (a) => a.map((x) => (x instanceof Error ? (x.stack || x.message) : typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch { return String(x); } })())).join(' ').slice(0, 4000);
 const log = {
   info: (...a) => post({ type: 'log', level: 'info', text: text(a) }),
@@ -148,6 +161,16 @@ async function boot() {
   /** @type {Record<string, any>} */
   const data = {};
   for (const name of Object.keys(hashInput.data)) data[name] = JSON.parse(decoder.decode(files[name]));
+  if (extras && typeof extras === 'object') {
+    if (extras.tables && typeof extras.tables === 'object') {
+      for (const [k, v] of Object.entries(extras.tables)) {
+        if (!Object.hasOwn(data, k) && v != null) data[k] = v;
+      }
+    }
+    if (extras.packCatalog && typeof extras.packCatalog === 'object') {
+      setPackCatalog(extras.packCatalog);
+    }
+  }
   setData(data);
   installOfficialBounds(bounds && bounds.v === 1 ? bounds : null);
   if (Object.values(data.garrisons ?? {}).some(g => g.operatorTrait)) {
@@ -297,6 +320,10 @@ function handle(m) {
 function run() {
   boot().then(async () => {
     installed = getData();
+    if (reportPreBootCrash) {
+      process.off('uncaughtException', reportPreBootCrash);
+      process.off('unhandledRejection', reportPreBootCrash);
+    }
     booted = true;
     post({ type: 'ready' });
     for (const m of queue.splice(0)) handle(m);

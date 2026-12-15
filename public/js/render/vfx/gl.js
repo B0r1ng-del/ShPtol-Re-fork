@@ -28,6 +28,7 @@ export class FxGL {
     this.lib = lib;
     this.programs = new Map();     // `${kind}|${mat.key}` → program record
     this.textures = new Map();     // `${key}|${half}` → { tex, bytes }
+    this.textureClock = 0;
     this.meshes = new Map();       // mesh key → { vao, vbo, ibo, sub: [{ first, count }], type }
     this.defaults = {};
     this.stats = { draws: 0, programs: 0, textures: 0, texBytes: 0, quads: 0, meshes: 0, tris: 0 };
@@ -157,7 +158,7 @@ export class FxGL {
   texture(key, half) {
     const id = `${key}|${half ? 1 : 0}`;
     const t = this.textures.get(id);
-    if (t) return t.tex;
+    if (t) { t.used = ++this.textureClock; return t.tex; }
     const src = this.lib.texture(key, half);
     if (!src || !src.image) return null;
     const gl = this.gl, img = src.image, info = src.info || {};
@@ -180,7 +181,7 @@ export class FxGL {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, point ? gl.NEAREST : mips ? (info.filter === 'trilinear' ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR_MIPMAP_NEAREST) : gl.LINEAR);
     gl.bindTexture(gl.TEXTURE_2D, null);
     const bytes = (img.width || 1) * (img.height || 1) * 4 * (mips ? 1.34 : 1);
-    this.textures.set(id, { tex, bytes });
+    this.textures.set(id, { tex, bytes, used: ++this.textureClock });
     // the decoded image is on the GPU now: the library lets it go (it is decoded again only after a context loss)
     this.lib.release?.(key, half);
     this.stats.textures++;
@@ -426,7 +427,20 @@ export class FxGL {
     gl.colorMask(!!(cm & 8), !!(cm & 4), !!(cm & 2), true);
   }
 
-  /** Free GPU memory of textures not used for `ttl` frames (called by the system between battles). */
+  /** Only at battle boundaries, never evict a texture in mid-draw. */
+  trimTextures(limit) {
+    if (this.stats.texBytes <= limit) return;
+    for (const [id, t] of [...this.textures].sort((a, b) => a[1].used - b[1].used)) {
+      this.gl.deleteTexture(t.tex);
+      this.textures.delete(id);
+      this.lib.onGpu.delete(id);
+      this.stats.texBytes -= t.bytes;
+      if (this.stats.texBytes <= limit) break;
+    }
+    this.stats.textures = this.textures.size;
+    if (!this.textures.size) this.stats.texBytes = 0;
+  }
+
   dropTextures() {
     const gl = this.gl;
     for (const t of this.textures.values()) gl.deleteTexture(t.tex);

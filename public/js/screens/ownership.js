@@ -10,6 +10,7 @@
 // ui/ownershipModel.js. Styles: css/screens/loadout.css (own-*).
 
 import { useMemo, useState } from '../../vendor/hooks.module.js';
+import { memo } from '../../vendor/preact-compat.module.js';
 import { html, TierChip, Icon } from '../ui/components.js';
 import { OperatorImage } from '../ui/gameComponents.js';
 import { data } from '../data.js';
@@ -53,6 +54,8 @@ export function OwnCard({ m, chess, backups, owned, onToggle }) {
   </button>`;
 }
 
+const MemoOwnCard = memo(OwnCard);
+
 /**
  * The tab's body.
  * @param {{ m: any, roster: any[], notOwned: string[], onToggle: (chessId: string, owned: boolean) => void }} props
@@ -60,8 +63,8 @@ export function OwnCard({ m, chess, backups, owned, onToggle }) {
 export function OwnershipPanel({ m, roster, notOwned, onToggle }) {
   const [offOnly, setOffOnly] = useState(false);
   const backups = data.get('backups');
-  const list = offOnly ? roster.filter((c) => !isOwned(notOwned, c.chessId)) : roster;
-  const groups = rosterByTier(list);
+  const list = useMemo(() => (offOnly ? roster.filter((c) => !isOwned(notOwned, c.chessId)) : roster), [offOnly, roster, notOwned]);
+  const groups = useMemo(() => rosterByTier(list), [list]);
   return html`<main class="own" data-testid="ownership">
     <div class="own__bar">
       <p class="own__lead">${t('未持有的干员由官方指定的替补干员上场：商店、整备区、作战区与结算都显示替补干员（模型、技能、天赋、攻击范围），盟约、特质、阶级、价格与合成仍按原干员。预设干员无论是否持有都由本人上场，不在此列。')}</p>
@@ -72,7 +75,7 @@ export function OwnershipPanel({ m, roster, notOwned, onToggle }) {
       ${groups.length ? groups.map((g) => html`<section key=${g.tier} class="own-tier" data-tier=${g.tier} aria-label=${t('{tier}阶', { tier: g.tier })}>
         <h3 class="own-tier__head"><${TierChip} tier=${g.tier} size="sm" />${tParts('{tier}阶', { tier: html`<span class="num">${ROMAN[g.tier]}</span>` })}<span class="num t-dim">${g.list.length}</span></h3>
         <div class="own-grid">
-          ${g.list.map((c) => html`<${OwnCard} key=${c.chessId} m=${m} chess=${c} backups=${backups} owned=${isOwned(notOwned, c.chessId)} onToggle=${onToggle} />`)}
+          ${g.list.map((c) => html`<${MemoOwnCard} key=${c.chessId} m=${m} chess=${c} backups=${backups} owned=${isOwned(notOwned, c.chessId)} onToggle=${onToggle} />`)}
         </div>
       </section>`) : html`<p class="lo-empty t-dim">${offOnly ? t('全部持有：没有由替补干员上场的棋子') : t('没有可下掉的干员')}</p>`}
     </div>

@@ -73,6 +73,9 @@ function sceneKind(phase, prev) {
  * 同一 nodeId 可能有多条 patch（如 root_icon 出现两次），按出现顺序合并。
  * @param {any} packet @param {string} status
  */
+/** boss 面板本来就没有回合概念；见 buildPatches 里的 root_round 注释。 */
+const NO_ROUND_STATUSES = new Set(['hud_boss', 'hud_boss_settled']);
+
 export function buildPatches(packet, status) {
   const rows = packet?.statuses?.[status] || [];
   const out = {};
@@ -113,6 +116,27 @@ export function buildPatches(packet, status) {
       hideSubtree(cid);
     }
   };
+
+  // ★ boss 面板没有回合概念（第 129 轮，用户领袖战截图）：「回合」在
+  //   /group_hud/root_round 这棵**独立子树**里，不在 group_normal 的五棵子树内，
+  //   而 ac_n_initial.json 的 8 个 status 从未关过它 —— hud_boss 只关了
+  //   group_rest / group_battle / group_coop 并开了 group_boss，于是领袖战顶栏
+  //   一直露着「回合 N」。这里按 status 补一条隐藏，仍走同一条子树传播。
+  //   不改 packet：它是客户端导出物，手改会被下次导出覆盖。
+  if (NO_ROUND_STATUSES.has(status)) {
+    for (const [id, n] of Object.entries(packet?.nodes || {})) {
+      if (n?.name === 'root_round') out[id] = { ...(out[id] || {}), active: false };
+      if (n?.name === 'root_frame') {
+        for (const childId of n.children || []) {
+          const frame = packet.nodes[childId];
+          if (frame?.name === 'group_normal' || frame?.name === 'group_boss') {
+            out[childId] = { ...out[childId], active: frame.name === 'group_boss' };
+          }
+        }
+      }
+    }
+  }
+
   for (const [id, p] of Object.entries(out)) {
     if (p.active === false) hideSubtree(id);
   }
@@ -225,7 +249,7 @@ const HUD_PANEL_URL = {
   frame_deco_txt2: HUD_PANEL_DIR + 'frame_deco_txt2.png',
   frame_deco_txt3: HUD_PANEL_DIR + 'frame_deco_txt3.png',
   frame_left: HUD_PANEL_DIR + 'frame_left.png',
-  frame_mid_boss: HUD_PANEL_DIR + 'frame_mid_boss.png',
+  frame_mid_boss: '/assets/ui/native-autochess/boss-prompt/hud-frame_mid_boss.png',
   frame_mid_normal: HUD_PANEL_DIR + 'frame_mid_normal.png',
   hp_bar: HUD_PANEL_DIR + 'hp_bar.png',
   icon_battle: HUD_PANEL_DIR + 'icon_battle.png',

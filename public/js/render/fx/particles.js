@@ -53,9 +53,10 @@ export class FxParticles {
     sp.tint = o.tint ?? 0xffffff;
     sp.rotation = o.rot ?? 0;
     p.x = x; p.y = y; p.vx = o.vx || 0; p.vy = o.vy || 0; p.g = o.g || 0; p.drag = o.drag ?? 0; p.life = 0; p.max = o.life || 0.5;
+    p.life = -Math.max(0, o.delay ?? 0);
     p.s0 = o.s0 ?? 1; p.s1 = o.s1 ?? o.s0 ?? 1; p.sx = o.sx ?? 1; p.a0 = o.a0 ?? 1; p.a1 = o.a1 ?? 0; p.spin = o.spin || 0; p.fadeIn = o.fadeIn || 0;
     sp.scale.set(p.s0 * p.sx, p.s0);
-    sp.alpha = p.fadeIn > 0 ? 0 : p.a0;
+    sp.alpha = p.life < 0 || p.fadeIn > 0 ? 0 : p.a0;
     this.parts.push(p);
     return p;
   }
@@ -64,7 +65,7 @@ export class FxParticles {
   _o() {
     const o = this._po;
     o.add = true; o.tint = 0xffffff; o.vx = 0; o.vy = 0; o.g = 0; o.drag = 0; o.life = 0.5; o.s0 = 1; o.s1 = 1; o.sx = 1;
-    o.a0 = 1; o.a1 = 0; o.spin = 0; o.fadeIn = 0; o.rot = 0; o.anchorX = 0.5; o.ay = 0.5;
+    o.a0 = 1; o.a1 = 0; o.spin = 0; o.fadeIn = 0; o.delay = 0; o.rot = 0; o.anchorX = 0.5; o.ay = 0.5;
     return o;
   }
 
@@ -83,17 +84,20 @@ export class FxParticles {
     let w = 0;
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
+      const previousLife = p.life;
       p.life += dt;
+      if (p.life < 0) { list[w++] = p; continue; }
       if (p.life >= p.max) { this._freeParticle(p); continue; }
       const k = p.life / p.max;
-      if (p.drag) { const d = Math.max(0, 1 - p.drag * dt); p.vx *= d; p.vy *= d; }
-      p.vy += p.g * dt;
-      p.x += p.vx * dt; p.y += p.vy * dt;
+      const step = previousLife < 0 ? p.life : dt;
+      if (p.drag) { const d = Math.max(0, 1 - p.drag * step); p.vx *= d; p.vy *= d; }
+      p.vy += p.g * step;
+      p.x += p.vx * step; p.y += p.vy * step;
       const sp = p.sp;
       sp.position.set(p.x, p.y);
       const s = p.s0 + (p.s1 - p.s0) * k;
       sp.scale.set(s * p.sx, s);
-      if (p.spin) sp.rotation += p.spin * dt;
+      if (p.spin) sp.rotation += p.spin * step;
       let a = p.a0 + (p.a1 - p.a0) * k;
       if (p.fadeIn > 0 && p.life < p.fadeIn) a *= p.life / p.fadeIn;
       sp.alpha = clamp(a, 0, 1);

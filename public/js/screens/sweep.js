@@ -69,7 +69,7 @@ const hasMissing=names=>names.some(n=>data.status(n)==='missing');
 function ReportStatus({names,ready=false}){
  const missing=names.filter(n=>data.status(n)==='missing');
  if(!missing.length&&ready)return null;
- return html`<div class="sw-status" role=${missing.length?'alert':'status'} aria-live="polite">
+ return html`<div class=${missing.length ? 'sw-status' : 'sw-status sw-loading'} role=${missing.length?'alert':'status'} aria-live="polite">
   <p>${missing.length?t('报告资料读取失败，可以重试。'):t('正在读取报告…')}</p>
   ${missing.length?html`<button type="button" onClick=${()=>missing.forEach(n=>data.invalidate(n))}>${t('重试')}</button>`:null}
  </div>`;
@@ -607,7 +607,7 @@ export function SweepReport({ onClose, leaving = false }) {
   const [bondSel, setBondSel] = useState(null);
   const [bandSel, setBandSel] = useState(null);
   const [equipmentSel, setEquipmentSel] = useState(null);
-  const equipment = useMemo(()=>ready && tab==='equipment' ? regulationEquipmentCatalog20261110(data.list('items')) : [],[ready,tab,data.get('items')]);
+  const equipment = useMemo(()=>ready && tab==='equipment' ? regulationEquipmentCatalog20261110(data.list('items')) : [],[ready,tab,data.get('items'),data.packsSig()]);
   const selectedEquipment = equipment.find(row=>row.id===equipmentSel) || equipment[0] || null;
   const [enemySel, setEnemySel] = useState(null);
   const [codex, setCodex] = useState(null);

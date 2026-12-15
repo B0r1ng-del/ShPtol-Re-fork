@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PHASE } from '../../shared/constants.js';
+import { UNITE_BANNER_LEAD_MS } from '../../server/match/match/common.js';
 import { validateC2S, isBattleResult } from '../../shared/protocol.js';
 import { buildBattleSpec, createBattleFromSpec, resultDigest, compactResult, LocalBossPool, jsonClone } from '../../server/sim/spec.js';
 import { DataSource } from '../../server/sim/simdata.js';
@@ -363,6 +364,10 @@ test('联防 under client-side combat: helpers\' reported end state (HP%, SP) ca
   const id = chessOfTier(1, (c) => c.position === 'MELEE').find((x) => m.pool.has(x));
   const unit = give(m, ps1, id, 'board', [...ps1.deployMap()].find(([, v]) => v === 'melee')[0].split(',').map(Number));
   h.drive(() => m.phase === PHASE.UNITE);
+  // The 联防 field is held back until the client's UNITE banner has played (UNITE_BANNER_LEAD_MS — see
+  // _startUniteClient), so no field is on the map the instant the phase flips. Let that lead elapse; the banner
+  // itself is a client concern and does not exist here.
+  h.sched.advance(UNITE_BANNER_LEAD_MS);
   const f = fields(h)[0];
   assert.equal(f.fieldId, 'u');
   assert.deepEqual(f.players, ['p_1', 'p_2']);

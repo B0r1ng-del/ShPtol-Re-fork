@@ -87,6 +87,7 @@ describe('element gauge row in headless Chrome (user playtest #6)', { skip }, ()
     try {
       await page.evaluate((meta) => {
         const v = window.__demo.view;
+        v.setSettings({ battleHudStyle: 'web' });
         v.enterBattle(meta);
         v.setCamera('normal', { rect: meta.rect, side: 'L', instant: true });
         v.setLocalFeed({ on: true, speed: 2 });
@@ -146,6 +147,7 @@ describe('element gauge row in headless Chrome (user playtest #6)', { skip }, ()
       try {
         await page.evaluate(() => {
           const v = window.__demo.view;
+          v.setSettings({ battleHudStyle: 'web' });
           const U = (id, side, spine, x, y) => ({ id, kind: side === 'enemy' ? 'enemy' : 'op', side, defId: spine, spine, avatar: spine, x, y, maxHp: 1000, facing: 1, dir: side === 'enemy' ? undefined : 'RIGHT', tier: 3 });
           const units = [3, 4, 5, 6, 7].map((c, i) => U(i + 1, 'ally', i % 2 ? 'char_1016_agoat2' : 'char_102_texas', c, 10))
             .concat([U(6, 'enemy', 'enemy_1000_gopro_2', 3, 11.4), U(7, 'enemy', 'enemy_1000_gopro_2', 6, 11.4)]);

@@ -4061,6 +4061,76 @@ count +1 ⇒ **层数自然上去**。这是一条**纯数据**通道：不需�
 （**37 → 38**：那 38 是两条线各自加的一格 —— 我们的 `callBudget`（§36.52）与这一格 —— 相加而来，
 **不是**「数字一样取一边」）、`test/modSurface.test.js` 的锚点。
 
+
+### 36.58 Official versions are a second data root (a pack must reach them too)
+
+A version directory (`data/versions/<slug>/`) holds the 16 tables of that official period and **no** workshop
+overlay of its own. The pack set is served two different ways, and the second one used to be missing:
+
+| Surface | Reads | Overlay applied |
+|---|---|---|
+| `/data/<name>.json` | `loadData(DATA_DIR, { workshopDir })` | yes — the default root |
+| `/data/versions/<slug>/<name>.json` | `loadData(versionDataDir(id), { workshopDir: null, packs })` | **this is the one that was broken** |
+
+`load()` in `server/versions.js` called `loadData` with neither option. `loadData` then fell back to its own
+default `workshopDir` and read the **unpruned** workshop directory — bypassing `applyModRegistry`,
+`adjudicatePackGraph` and `dropUnavailablePreDispatchPacks`. A pack could therefore appear in a version
+even when the registry had disabled it, and a pack that was pruned for a broken dependency could still leak
+a record into an official period.
+
+**The two arguments are a pair.** `packs` alone is not enough: with `workshopDir` left at its default the
+merged tables and the on-disk ones are both read, and the result depends on load order. Pass
+`workshopDir: null` **together with** `packs`, which is exactly what the default root does through
+`loadData(DATA_DIR, { workshopDir, packs })`.
+
+#### `cs` must hash what HTTP actually sends
+
+The client (`public/js/content.js` `loadVersionSet`) verifies every version file by **sha256 and byte count**
+against the manifest at `/cs/<cs16>/index.json`. So the hash the server publishes has to be computed over
+the same bytes it serves — file by file, not table by table:
+
+* a table the packs touched ⇒ hash `Buffer.from(JSON.stringify(merged[name]))`, and serve that same merged
+  body from `/data/versions/<slug>/<name>.json` (`versions.mergedFile`);
+* a table no pack touched ⇒ hash the **on-disk file**, and serve the on-disk file.
+
+Passing the whole merged object to `versionContentOf` looks harmless and is not: `JSON.stringify` of an
+untouched table differs from the file on disk (key order, whitespace), so `cs` would describe bytes the
+server never sends, and the browser would reject the version. `workshopTouchedFiles(loaded)` is the single
+source of truth for “touched” — it already maps `units → backups` and folds `assets` into the art tables.
+
+**With no pack installed the `cs` is byte-identical to before this change**: `contentOf` only consults
+`merged` when the touched set is non-empty, and `dataBytes` reads from disk in the same case.
+
+#### Lazy content, and why `content()` caches nothing on failure
+
+`cs` cannot be computed at startup any more (the merge needs the version tables loaded, and there are four
+versions). `createVersionSets` therefore builds the registry from file **existence** and materialises `cs`
+on first use via `contentOf(id)`, which calls `load(id)` once and memoises `v.content`. Callers that need
+it — `indexOf`, `csOf`, `idOfCs`, `content`, `dataOfCs`, `welcome`, `file`, `get` — all go through
+`contentOf`, so the first HTTP request or lobby handshake pays the load, not the boot.
+
+`content(id)` takes a **version id**, not a `cs`. Passing a `cs` returns `null` (it is not in `ids`) —
+that mistake surfaces as a bare `Cannot read properties of null (reading 'cs')` in tests.
+
+#### Art-bearing packs in a version root
+
+Version directories carry 16 tables and deliberately **not** `assets.json`, so a pack that ships avatars or
+spine models reports `MANIFEST_MISSING` there — `mergeWorkshopArt` needs a manifest to extend and refuses to
+invent one. That is a reported degradation, not a crash: the pack's **data** tables still merge, and the
+client's art view (`data.setView('assets', …)` in `content.js`) still resolves the default root's manifest.
+Do not “fix” this by copying `assets.json` into a version directory — it would make every period's art
+depend on whichever period last ran `npm run assets`.
+
+#### `keySpace` keeps kits reachable in both roots
+
+`loadWorkshopKits` decides whether a kit's target exists from the `knownIds` gate set (`server/workshop.js`
+Gate 1) and drops the kit with `KIT_NO_TARGET` when it is missing. An operator that exists **only** in a
+version table would pass the default root and fail the version root. `server/index.js` therefore unions
+`versions.keySpace('chess')` and `versions.keySpace('tokens')` into `knownIds` / `knownTokenIds`. `keySpace`
+reads only the keys of `<dir>/<file>.json` — it does not trigger a full `load()`, so the boot cost stays flat.
+
+判据：`test/version-workshop-overlay.test.js`（包的干员出现在版本数据里、未被触及的表逐字节等于磁盘）、
+`test/version-data-http.test.js`（HTTP 送达的字节就是清单声明哈希的那一份）。
 **节号说明（我方口径）**：本节内容吸收自下游 fork，在那里编号是 §36.52；它与我方既有的 §36.52
 （`callBudget`）撞号，所以按「我们是上游、编号以我方为准」排到我方现有最大号之后，定为 **§36.54**。
 代码与文档里对它的引用一律按**能力**归一到 §36.54，不做机械的号段平移。

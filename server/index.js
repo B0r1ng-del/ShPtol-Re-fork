@@ -45,7 +45,8 @@ if (!process.env.UV_THREADPOOL_SIZE) process.env.UV_THREADPOOL_SIZE = '8';
 
 import http from 'node:http';
 import path from 'node:path';
-import { getData, loadData } from './data.js';
+import { getData, loadData, setPackCatalog } from './data.js';
+import { extractPackCatalog } from '../shared/packData.js';
 import { getBotStrategy } from './match/botStrategies.js';
 import { noteLlmIgnored, releaseIgnoresExternalAi, validateExternalConfig } from './match/llmGate.js';
 import { ROOT, listenAddress, bindCandidates, serveDirs, makeLogger, parseTrustProxy, assetIndexOptionsFrom, versionsFrom, parseRoomCode } from './http/config.js';
@@ -185,7 +186,6 @@ export async function startServer(opts = {}) {
   // the content hashes of the art (built in the background once listening) and the manifests served with them
   const indexOptions = assetIndexOptionsFrom(opts, publicDir);
   const assetIndex = indexOptions ? createAssetIndex({ publicDir, log, ...indexOptions }) : null;
-  const views = createManifestViews({ dataDir, index: assetIndex, log });
   // the visual sets of the cosmetic plugins (DESIGN §32 P1a): what a room's host switches on, served at /vs/ and /p/
   const visual = createVisualSets({ registry: packs, log });
   // the server owner's policy (plugins/config.json), the content sets of the gameplay plugins (served at /cs/<cs16>/…),
@@ -239,6 +239,7 @@ export async function startServer(opts = {}) {
   data = (opts.dataDir || opts.workshopDir !== undefined)
     ? loadData(dataDir, { log, workshopDir: null, packs: pruned.packs })
     : getData({ dir: dataDir, log, workshopDir: null, packs: pruned.packs });
+  setPackCatalog(extractPackCatalog(data));
   const contents = createContentSets({ registry: packs, vanillaData: data, log, maxSets: () => policy.get().maxSets });
   const roomSets = createRoomSets({ registry: packs, visual, contents, policy });
   // a child process per content set; SP_MATCH_HOST=worker asks for a worker thread instead (match/host/index.js header:
@@ -248,7 +249,10 @@ export async function startServer(opts = {}) {
   // the official versions (DESIGN §35.23, M1): which ones (the option, else SP_VERSIONS …), their content, and — only
   // when one beyond 第二期下半 is enabled — the match hosts their rooms play in (counted apart from the plugin hosts)
   const versionCfg = versionsFrom(opts, log);
-  const versions = createVersionSets({ enabled: versionCfg.enabled, defaultId: versionCfg.default, dataDir, vanilla: content, defaultData: data, log });
+  // ★ `packs: pruned.packs` —— 版本是**第二份数据根**，包必须像叠加默认数据那样叠加它（DESIGN §36）。传的是同一个
+  // 裁剪后数组，所以 `applyModRegistry` / `adjudicatePackGraph` / `dropUnavailablePreDispatchPacks` 裁掉的包不会从
+  // 版本这条支路回来。没有包时 `createVersionSets` 里每一次判断都短路，版本身份与字节逐字节不变。
+  const versions = createVersionSets({ enabled: versionCfg.enabled, defaultId: versionCfg.default, dataDir, vanilla: content, defaultData: data, packs: pruned.packs, log });
   // (the test options of matchHost apply to both pools, but never the version pool's kind or its own SP_MAX_VERSION_HOSTS)
   const versionHosts = versions.nonDefault.length
     ? createMatchHosts({ contents: versions, log, options: { transport, ...(opts.matchHost || {}), kind: 'version', maxWorkers: Math.max(1, versionCfg.maxHosts) } })
@@ -266,16 +270,24 @@ export async function startServer(opts = {}) {
   // 也没有新的静态路径。
   const notices = workshopNotices(workshopLoaded, { changelogPath: path.join(ROOT, 'CHANGELOG.md'), log });
   workshopJson.set('notices', Buffer.from(JSON.stringify(notices.body), 'utf8'));
+  // 合并了工坊资源的 assetsOverride 必须在 workshopJson 之后构造 views，否则 /data/assets.json 视图会只读磁盘原文件把工坊图集遮掉。
+  const views = createManifestViews({ dataDir, index: assetIndex, log, assetsOverride: workshopJson.get('assets') || null });
   // 行为层的**两个键空间**（docs/WORKSHOP.md §4.7）：一个 `kits/<id>.js` 的 id 要么是**干员键**（`kitOf`），
   // 要么是**召唤物键**（token 记录的 id）。两边都要被告知，装载器才判得出「这条 kit 到底给谁」—— 只给 chess 表
   // 的话，一个包的召唤物 kit 会被当成未知目标丢掉（而那正是「包能做数据、做不了行为」这个缺口）。
+  // ★ 目标表必须覆盖**每一个启用的版本**，否则规程版本独有的干员写 kit 会被判成「没有目标」整条丢掉（Gate 1,
+  // server/workshop.js KIT_NO_TARGET）—— 那正是「包在默认版本能用、进规程就没了行为」的一半原因。这里只读 `chess.json`
+  // / `tokens.json` 的 key，绝不触发整份版本数据加载（那是 4.6–5.2 MB × 版本数的启动开销）。
+  const versionChessIds = versions.keySpace('chess');
+  const versionTokenIds = versions.keySpace('tokens');
   const workshopKits = await loadWorkshopKits(workshopLoaded, {
     log,
     knownIds: new Set([
       ...Object.keys(data.chess || {}),
+      ...versionChessIds,
       ...((workshopLoaded.packs || []).flatMap((p) => Object.keys(p.operators || {}))),
     ]),
-    knownTokenIds: new Set(Object.keys(data.tokens || {})),
+    knownTokenIds: new Set([...Object.keys(data.tokens || {}), ...versionTokenIds]),
   });
   // a pack's OWN art (`<pack>/assets/**`, served read-only under WORKSHOP_ASSET_PREFIX) — the one path the client must
   // be able to fetch for ported content to render at all.

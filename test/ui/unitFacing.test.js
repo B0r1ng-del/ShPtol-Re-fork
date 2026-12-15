@@ -152,4 +152,29 @@ describe('ground wedge in combat (research 09 §1.2: "prep and combat") — revi
     bench.update(1 / 60, cam(), 0);
     assert.ok(!bench.facingArrow || !bench.facingArrow.visible, 'own bench piece: none');
   });
+
+  test('delegates facing indicator to 3D layer when use3dFacing is true and falls back to 2D when toggled off', () => {
+    let mode3d = true;
+    const ctx = fakeViewCtx(fake.P, {
+      assets: store({ back: false }),
+      cam,
+      use3dFacing: () => mode3d,
+    });
+    const v = new UnitView(ctx, { id: 99, side: 'ally', kind: 'chess', defId: 'char_x', spine: 'char_x', tier: 3, x: 4, y: 2, maxHp: 1000, dir: 'UP' }, { prep: true });
+    v._showFacing = true;
+    v.update(1 / 60, cam(), 0);
+
+    assert.ok(!v.facingArrow || !v.facingArrow.visible, '2D facingArrow stays absent/hidden in 3D mode');
+    assert.ok(v._facing3d, 'emits 3D facing descriptor');
+    assert.equal(v._facing3d.x, 4);
+    assert.equal(v._facing3d.y, 2);
+    assert.deepEqual(v._facing3d.step, [0, 1]);
+    assert.ok(v._facing3d.alpha > 0);
+
+    mode3d = false;
+    v.update(1 / 60, cam(), 1 / 60);
+    assert.equal(v._facing3d, null, 'clears 3D facing descriptor in 2D mode');
+    assert.ok(v.facingArrow && v.facingArrow.visible, 'restores 2D facingArrow on fallback');
+    v.destroy();
+  });
 });

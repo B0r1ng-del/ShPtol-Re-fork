@@ -2245,26 +2245,11 @@
 .prep-diy-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  /* The tip line and 「不带入自选」 were removed at the owner's request; the confirm group is the only footer content and stays right-aligned. */
+  justify-content: flex-end;
   gap: calc(14 * var(--pu));
   padding-top: calc(6 * var(--pu));
   flex-shrink: 0;
-}
-.prep-diy-foot__tips {
-  display: flex;
-  align-items: center;
-  gap: calc(8 * var(--pu));
-  flex-wrap: wrap;
-  font-size: calc(12 * var(--pu));
-  color: rgba(235, 242, 240, 0.78);
-}
-.prep-diy-foot__tips img {
-  width: calc(18 * var(--pu));
-  height: calc(18 * var(--pu));
-  object-fit: contain;
-}
-.prep-diy-foot__tips p {
-  margin: 0;
 }
 .prep-diy-foot__actions {
   position: relative;
@@ -2282,26 +2267,6 @@
   position: relative;
   z-index: 1;
 }
-.prep-diy-none-btn {
-  height: calc(28 * var(--pu));
-  padding: 0 calc(12 * var(--pu));
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(20, 26, 30, 0.8);
-  color: rgba(235, 242, 240, 0.88);
-  font-size: calc(11.5 * var(--pu));
-  font-weight: 700;
-  cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease;
-}
-.prep-diy-none-btn:hover:not(:disabled) {
-  border-color: rgba(3, 251, 185, 0.5);
-  background: rgba(30, 40, 44, 0.92);
-}
-.prep-diy-none-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 .prep-diy-bandpop {
   display: flex;
   flex-direction: column;
@@ -3449,28 +3414,6 @@
 }
 .prep-diy-foot {
   padding-top: calc(4 * var(--pu));
-}
-.prep-diy-foot__tips {
-  padding: calc(8 * var(--pu)) calc(18 * var(--pu));
-  background: rgba(18, 22, 24, 0.72);
-  border-radius: calc(20 * var(--pu));
-  gap: calc(10 * var(--pu));
-  flex-wrap: nowrap;
-  white-space: nowrap;
-}
-.prep-diy-foot__tips img {
-  width: calc(24 * var(--pu));
-  height: calc(24 * var(--pu));
-}
-.prep-diy-foot__tips p {
-  font-size: calc(15 * var(--pu));
-  color: rgba(215, 225, 222, 0.72);
-}
-.prep-diy-none-btn {
-  height: calc(30 * var(--pu));
-  padding: 0 calc(12 * var(--pu));
-  font-size: calc(13 * var(--pu));
-  border-radius: calc(3 * var(--pu));
 }
 .prep-diy-foot__bg {
   display: none;
@@ -4842,10 +4785,6 @@
   .prep-diy-cards {
     justify-content: flex-start;
     flex-wrap: wrap;
-  }
-  .prep-diy-foot {
-    flex-direction: column;
-    align-items: stretch;
   }
   .prep-diy-foot__actions {
     flex-wrap: wrap;

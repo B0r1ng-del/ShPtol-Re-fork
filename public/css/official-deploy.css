@@ -19,7 +19,7 @@
 .fwheel--native.has-direction .fwheel__native-tip{opacity:1}
 .fwheel--native.has-direction .fwheel__native-thumb{opacity:.35}
 .fwheel__native-fallback{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-/* Selection controls use viewport coordinates and upright screen-space sizes; camera perspective only moves their anchor. */
+/* Selection controls project through the board's perspective tile homography via matrix3d. */
 body .gm__hud>.uframe.uframe--native{position:fixed;left:0;top:0;transform:none}
 .gm__hud .native-selection__plane{will-change:transform}
 /* The native skill face subtracts 22×14 from its holder: 212×204 yields a true 190px square icon. */

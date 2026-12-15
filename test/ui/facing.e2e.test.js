@@ -51,7 +51,7 @@ describe('facing wheel keyboard (mock match, headless Chrome)', { skip: !ENABLED
       await page.mouse.move(from.x, from.y); await page.mouse.down();
       await page.mouse.move(from.x + 20, from.y, { steps: 4 }); // a drag also when the piece re-orients on its own tile
       await page.mouse.move(to.x, to.y, { steps: 12 }); await sleep(80); await page.mouse.up();
-      await page.waitForSelector('.fwheel__dia');
+      await page.waitForSelector('.fwheel__plane');
       await sleep(200);
     };
     const preview = async (key) => {
@@ -122,8 +122,11 @@ describe('facing wheel keyboard (mock match, headless Chrome)', { skip: !ENABLED
     const before = await h.sent();
     // walk the focus past ✕ to the HUD behind the wheel: every button reached gets an Enter
     const seen = new Set();
-    for (let i = 0; i < 80 && seen.size < 6; i++) {
+    for (let i = 0; i < 80 && !(seen.size >= 6 && [...seen].some((c) => /readybtn|gm__gear/.test(c))); i++) {
+      // Walk backwards with Shift+Tab so focus never crosses document end into browser chrome (window.blur closes the wheel).
+      await h.page.keyboard.down('Shift');
       await h.page.keyboard.press('Tab');
+      await h.page.keyboard.up('Shift');
       const a = await h.active();
       if (!a.button || seen.has(a.cls)) continue;
       seen.add(a.cls);

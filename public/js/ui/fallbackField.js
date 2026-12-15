@@ -72,19 +72,30 @@ export function fallbackTileClass(stage, row, col) {
  * Official mode keeps only a marked red integer (including 0) and a yellow MISS. The slot stays above the unit;
  * the random offset of the Pixi numbers is not repeated here [ASSUMED].
  * @param {any[]} e
- * @param {{ damageNumbers?: boolean, officialDamageNumbers?: boolean }} settings
+ * @param {{ damageNumbers?: boolean, officialDamageNumbers?: boolean, battleHudStyle?: 'web'|'official' }} settings
+ * @param {(id: any) => (string|undefined)} [sideOf] 受击者阵营查询；返回 'ally' 时隐藏干员一侧的伤害与 MISS 飘字（2026-12-15 需求）
  * @returns {{ id: any, text: string, type: string }|null}
  */
-export function fallbackFloat(e, settings) {
+export function fallbackFloat(e, settings, sideOf) {
   if (!settings?.damageNumbers || !Array.isArray(e)) return null;
+  const allySide = (id) => typeof sideOf === 'function' && sideOf(id) === 'ally';
   if (settings.officialDamageNumbers === true) {
-    if (e[0] === 'fx' && e[1] === 'dodge' && e[4] && e[4].num === 'm') return { id: e[4].id, text: 'MISS', type: 'miss' };
-    if (e[0] !== 'dmg' || e[4] !== 'r') return null;
+    if (e[0] === 'fx' && e[1] === 'dodge' && e[4] && e[4].num === 'm') return allySide(e[4].id) ? null : { id: e[4].id, text: 'MISS', type: 'miss' };
+    if (e[0] !== 'dmg' || e[4] !== 'r' || allySide(e[1])) return null;
     const amount = Math.round(Number(e[2]) || 0);
     if (!Number.isFinite(amount) || amount < 0) return null;
     return { id: e[1], text: String(amount), type: 'crit' };
   }
+  if (settings.battleHudStyle === 'official') {
+    if (e[0] === 'fx' && e[1] === 'dodge' && e[4] && e[4].num === 'm') return allySide(e[4].id) ? null : { id: e[4].id, text: 'MISS', type: 'miss' };
+    if (e[0] === 'dmg' && e[4] === 'r' && !allySide(e[1])) {
+      const amount = Math.round(Number(e[2]) || 0);
+      if (!Number.isFinite(amount) || amount < 0) return null;
+      return { id: e[1], text: String(amount), type: 'crit' };
+    }
+  }
   if (e[0] !== 'dmg' && e[0] !== 'heal') return null;
+  if (e[0] === 'dmg' && allySide(e[1])) return null;
   const amount = Math.round(Number(e[2]) || 0);
   if (amount <= 0) return null;
   const type = e[0] === 'heal' ? 'heal' : (e[3] === 'arts' ? 'arts' : e[3] === 'true' ? 'true' : 'phys');
@@ -109,9 +120,10 @@ export function createFallbackView(host, opts = {}) {
     stage: null, camera: 'prep', rect: { ...GEO.NORMAL_RECT }, side: 'L', deployField: 'normal',
     mode: 'prep', priv: null, editable: false, canPlace: null,
     field: null, units: new Map(), snapUnits: new Map(), highlight: new Map(), hlGroups: new Map(), held: new Map(), dirs: new Map(),
-    drag: null, hoverTarget: null, floats: [], settings: { damageNumbers: true, officialDamageNumbers: false, ...(opts.settings || {}) },
+    drag: null, hoverTarget: null, floats: [], settings: { damageNumbers: true, officialDamageNumbers: false, battleHudStyle: opts.settings?.battleHudStyle === 'web' ? 'web' : 'official', ...(opts.settings || {}) },
     size: { w: 0, h: 0 }, destroyed: false, pen: [], myId: null, players: [],
   };
+  root.classList.toggle('is-official-hud', st.settings.battleHudStyle === 'official');
 
   const emit = (type, payload) => {
     for (const fn of [...(listeners.get(type) || [])]) {
@@ -503,7 +515,7 @@ export function createFallbackView(host, opts = {}) {
           st.units.set(e[1].id, e[1]);
           if (!st.snapUnits.has(e[1].id)) st.snapUnits.set(e[1].id, [e[1].id, e[1].x, e[1].y, e[1].maxHp, e[1].maxHp, e[1].sp || 0, e[1].spMax || 0, 0, 6]);
         } else if (st.floats.length < 60) {
-          const spec = fallbackFloat(e, st.settings);
+          const spec = fallbackFloat(e, st.settings, (id) => st.units.get(id)?.side);
           if (spec) st.floats.push({ key: `${now}:${Math.random()}`, id: spec.id, text: spec.text, type: spec.type, at: now });
         }
       }
@@ -531,7 +543,11 @@ export function createFallbackView(host, opts = {}) {
       }
       schedule();
     },
-    setSettings(s) { st.settings = { ...st.settings, ...(s || {}) }; schedule(); },
+    setSettings(s) {
+      st.settings = { ...st.settings, ...(s || {}) };
+      root.classList.toggle('is-official-hud', st.settings.battleHudStyle === 'official');
+      schedule();
+    },
     setMe(id) { st.myId = id; schedule(); },
     setSkins(players) { st.players = players || []; schedule(); },
     on(type, fn) {

@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PHASE } from '../../shared/constants.js';
+import { UNITE_BANNER_LEAD_MS } from '../../server/match/match/common.js';
 import { Battle } from '../../server/sim/Battle.js';
 import { createBattleFromSpec } from '../../server/sim/spec.js';
 import { DataSource } from '../../server/sim/simdata.js';
@@ -54,6 +55,10 @@ function scenario(clientCombat) {
 /** The 联防 field's battle input and a real battle built from it, as each combat mode builds it. */
 function uniteBattle(m, clientCombat) {
   if (clientCombat) {
+    // The 联防 field is held back until the client's UNITE banner has played (UNITE_BANNER_LEAD_MS —
+    // _startUniteClient), so m.fields still holds the previous battle's field here. Let the lead elapse first; the
+    // banner is a client concern and never runs in these server-only tests.
+    if (!m.fields.some((x) => x && x.kind === 'unite')) m.sched.advance(UNITE_BANNER_LEAD_MS);
     const f = m.fields[0];
     assert.equal(f.fieldId, 'u');
     // a browser (authority or display replica) builds the battle from the spec over its own copy of the data

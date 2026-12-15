@@ -172,6 +172,26 @@ export function PlayerDetailBanner({
     e.preventDefault();
     e.stopPropagation();
   };
+  // ★ 2026-12-13（用户：「盟约圆盘可以用鼠标滚轮左右滚动」）：这两条格子是 overflow-x: auto 的横向条，
+  // 但此前**只有指针拖拽**能滚（down/move/up 绑在 .team__fly-rows 上），滚轮完全没有处理 ——
+  // 竖滚轮落在它们身上什么都不会发生。这里把滚轮的纵向位移映射成横向滚动。
+  // ★ 只在**真的能横向滚**时接管并 preventDefault：没有溢出的格子（或已到边界）必须把事件让出去，
+  // 否则页面/战场那边的滚轮行为会被这两个格子无声吞掉。
+  // ★ deltaMode 三种都要归一成像素：0=像素、1=行（×16）、2=页（× 客户端高度）。
+  // 触控板横向两指（deltaX）优先，没有 deltaX 才用 deltaY —— 这样触控板的自然横滑也照常工作。
+  const wheel = (e) => {
+    const cell = cellAt(e);
+    if (!cell) return;
+    const max = cell.scrollWidth - cell.clientWidth;
+    if (max <= 1) return;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? cell.clientHeight : 1;
+    const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!raw) return;
+    const next = Math.max(0, Math.min(max, cell.scrollLeft + raw * unit));
+    if (next === cell.scrollLeft) return;
+    cell.scrollLeft = next;
+    e.preventDefault();
+  };
 
   const rowBackUrl = m?.sprites?.['player_clum_back_-6566276858697942573']?.url || null;
 
@@ -185,8 +205,14 @@ export function PlayerDetailBanner({
     const rawPlayer = playerMap.get(r.playerId);
     const h = rowH?.[r.playerId];
     const dead = !r.alive;
-    const bonds = seatBonds?.[r.playerId] ?? rawPlayer?.bonds ?? r.bonds;
-    const ops = flyOps?.[r.playerId] ?? r.ops;
+    // ★ 2026-12-13（用户：「所有人的盟约信息和干员信息都展示出来」）：`??` 只回退 null / undefined，
+    // 空数组被当成「有值」⇒ seatBonds[pid] === [] 时 rawPlayer.bonds 那条永远读不到，整行就空着。
+    // 这里改用「跳过空数组」的回退链：空数组是「这一层没有」而不是「这一层确认没有」——
+    // 确认没有由 mergeFlyOps 的 `key in peek` 表达（它保证 ops 的键一定有值），盟约这一侧没有这种语义，
+    // 因为 m.public 对存活座位恒发非空 bonds，空的一定是「这一层没拿到」。
+    const pick = (...xs) => xs.find((x) => Array.isArray(x) && x.length > 0) ?? [];
+    const bonds = pick(seatBonds?.[r.playerId], rawPlayer?.bonds, r.bonds);
+    const ops = pick(flyOps?.[r.playerId], r.ops);
     return html`<div
       key=${r.playerId}
       class=${cx('team__fly-row', 'team__fly-row--banner', r.isSelf && 'is-self', dead && 'is-dead')}
@@ -205,7 +231,7 @@ export function PlayerDetailBanner({
   return html`<div class=${cx('team__fly', open && 'is-open')}>
     ${open ? html`<div ref=${windowRef} class="team__fly-window" id="team-bonds" role="region" aria-label=${t('同盟盟约速查')}>
       <div class="team__fly-rows" ref=${rowsRef} onPointerDown=${down} onPointerMove=${move}
-        onPointerUp=${up} onPointerCancel=${up} onClickCapture=${clickCapture}>${detailRows.map(row)}</div>
+        onPointerUp=${up} onPointerCancel=${up} onClickCapture=${clickCapture} onWheel=${wheel}>${detailRows.map(row)}</div>
     </div>` : null}
     ${bandPop ? html`<${BandPopup} band=${bandPop} onClose=${() => setBandPop(null)} />` : null}
   </div>`;

@@ -8,6 +8,39 @@ import { customAvatarUrl } from '../../../shared/avatars.js';
 
 const str = (v) => (typeof v === 'string' && v ? v : null);
 const obj = (v) => (v && typeof v === 'object' ? v : null);
+const own = (o, k) => (o !== null && typeof o === 'object' && !Array.isArray(o) && Object.hasOwn(o, k) ? o[k] : undefined);
+
+/** Strip a trailing `_1` / `_2` art-phase suffix (data/chess.json asset ids). */
+export function baseCharId(id) {
+  const s = str(id);
+  if (!s) return null;
+  return s.replace(/_(1|2)$/, '');
+}
+
+/**
+ * Operator avatar URL by charId / art id (`_2` implies E2), honoring `opts.skin` and `opts.e2` without loading assets.js.
+ * @param {any} m manifest
+ * @param {string} id
+ * @param {{ e2?: boolean, skin?: string|null }} [opts]
+ */
+export function avatarUrl(m, id, opts) {
+  const s = str(id);
+  if (!s) return null;
+  const chars = own(m, 'chars');
+  let rec = own(chars, s), e2 = !!(opts && opts.e2);
+  if (!rec) {
+    rec = own(chars, baseCharId(s));
+    if (rec && /_2$/.test(s)) e2 = true;
+  }
+  if (!rec) return null;
+  const wanted = opts && str(opts.skin) ? String(opts.skin) : null;
+  const skin = wanted ? own(own(rec, 'skins'), wanted) : null;
+  if (skin) {
+    const art = str(e2 && skin.avatarE2) || str(skin.avatar);
+    if (art) return art;
+  }
+  return str(e2 && rec.avatarE2) || str(rec.avatar) || null;
+}
 
 /** Skin pictures belong to the effective operator, never the original chess of a stand-in / DIY slot. */
 function skinPicture(m, chess, skinId, field) {

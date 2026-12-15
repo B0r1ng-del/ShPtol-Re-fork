@@ -28,6 +28,7 @@ import { APP_VERSION } from '../../shared/constants.js';
 import { TRAFFIC_CATEGORIES, trafficCategory } from '../../shared/assetPaths.js';
 import { DEFAULT_VERSION } from '../../shared/versions.js';
 import { roomVersion, shownVersion } from './versions.js';
+import { memoryBudget } from './memoryBudget.js';
 
 export const LOG_MAX = 40;
 export const STACK_LINES = 6;
@@ -325,7 +326,19 @@ export function buildDiagnostics(input) {
       b.done ? 'done' : b.loading ? 'loading' : 'running', b.paused ? 'paused' : null, Number.isFinite(b.speed) ? `${b.speed}x` : null)}`);
   }
   if (settings) {
-    lines.push(`settings: ${join(`quality ${settings.quality}`, settings.damageNumbers ? 'damage numbers' : null, settings.officialDamageNumbers ? 'official damage numbers' : null, settings.ammoEnergyCount ? 'ammo and energy counts' : null, settings.bondTimers ? 'bond timers' : null, settings.combatMetrics ? 'combat metrics' : null, settings.officialFx && settings.officialFx !== 'auto' ? `official fx ${settings.officialFx}` : null, settings.muted ? 'muted' : null, settings.prepDeployFold === false ? 'deploy fold off' : null)}`);
+    lines.push(`settings: ${join(`quality ${settings.quality}`, settings.memoryTier && settings.memoryTier !== 'balanced' ? `memory ${settings.memoryTier}` : null, settings.damageNumbers ? 'damage numbers' : null, settings.officialDamageNumbers ? 'official damage numbers' : null, settings.battleHudStyle === 'web' ? 'battle hud web' : null, settings.ammoEnergyCount ? 'ammo and energy counts' : null, settings.bondTimers ? 'bond timers' : null, settings.combatMetrics ? 'combat metrics' : null, settings.officialFx && settings.officialFx !== 'auto' ? `official fx ${settings.officialFx}` : null, settings.muted ? 'muted' : null, settings.prepDeployFold === false ? 'deploy fold off' : null)}`);
+  }
+  const m = input.memory;
+  if (m && m.tier) {
+    const mods = Object.entries(m.modules || {}).map(([name, st]) => {
+      if (!st || typeof st !== 'object') return null;
+      const mb = Number.isFinite(st.estimatedBytes) ? `${(st.estimatedBytes / (1024 * 1024)).toFixed(1)}MiB`
+        : Number.isFinite(st.bytes) ? `${(st.bytes / (1024 * 1024)).toFixed(1)}MiB` : null;
+      const count = Number.isFinite(st.entries) ? `${st.entries}` : Number.isFinite(st.count) ? `${st.count}` : null;
+      if (!mb && !count) return null;
+      return `${name}=${[count, mb].filter(Boolean).join('/')}`;
+    }).filter(Boolean);
+    lines.push(`memory: ${join(`tier ${m.tier}`, mods.length ? mods.join(' ') : null)}`);
   }
   const tl = trafficLine(trafficTotals);
   if (tl) lines.push(`traffic: ${tl}`);
@@ -386,5 +399,5 @@ export function browserEnv() {
  * @param {{ state: any, settings?: any, attachBattle?: boolean }} opts
  */
 export function diagnosticsText({ state, settings = null, attachBattle = false, personal = [] }) {
-  return buildDiagnostics({ state, settings, env: browserEnv(), battle: attachBattle ? currentBattle() : null, traffic: trafficSummary(), personal });
+  return buildDiagnostics({ state, settings, env: browserEnv(), battle: attachBattle ? currentBattle() : null, traffic: trafficSummary(), memory: memoryBudget.snapshot(), personal });
 }

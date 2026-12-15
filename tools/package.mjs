@@ -257,11 +257,12 @@ export function selectTracked(paths) {
 }
 
 export function trackedFiles(root) {
-  const cached = spawnSync('git', ['-C', root, 'ls-files', '-z'], { maxBuffer: 64 * 1024 * 1024 });
+  const safeRoot = path.resolve(root).replace(/\\/g, '/');
+  const cached = spawnSync('git', ['-c', `safe.directory=${safeRoot}`, '-C', root, 'ls-files', '-z'], { maxBuffer: 64 * 1024 * 1024 });
   if (cached.error || cached.status !== 0) throw new Error('git ls-files failed: the package takes tracked files only, run it in a git checkout');
   const tracked = cached.stdout.toString('utf8').split('\0').filter((rel) => rel && isFile(path.join(root, rel)));
   const seen = new Set(tracked);
-  const untracked = spawnSync('git', ['-C', root, 'ls-files', '-o', '--exclude-standard', '-z'], { maxBuffer: 64 * 1024 * 1024 });
+  const untracked = spawnSync('git', ['-c', `safe.directory=${safeRoot}`, '-C', root, 'ls-files', '-o', '--exclude-standard', '-z'], { maxBuffer: 64 * 1024 * 1024 });
   if (!untracked.error && untracked.status === 0) {
     for (const rel of untracked.stdout.toString('utf8').split('\0')) {
       if (!rel || seen.has(rel) || rel.startsWith('packs/') || !isFile(path.join(root, rel))) continue;
@@ -274,7 +275,8 @@ export function trackedFiles(root) {
 
 /** Tracked files of `files` with uncommitted changes (staged or not). */
 export function dirtyFiles(root, files) {
-  const r = spawnSync('git', ['-C', root, 'status', '--porcelain=v1', '-z', '--untracked-files=no'], { maxBuffer: 64 * 1024 * 1024 });
+  const safeRoot = path.resolve(root).replace(/\\/g, '/');
+  const r = spawnSync('git', ['-c', `safe.directory=${safeRoot}`, '-C', root, 'status', '--porcelain=v1', '-z', '--untracked-files=no'], { maxBuffer: 64 * 1024 * 1024 });
   if (r.error || r.status !== 0) throw new Error('git status failed');
   const want = new Set(files);
   const out = [];

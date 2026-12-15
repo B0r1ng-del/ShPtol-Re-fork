@@ -1,5 +1,6 @@
 // Original client UI hierarchy: RectTransforms and nine-slice borders, not a stretched composite.
 import {h} from '../../vendor/preact.module.js';
+import {ShopMergeParticles} from './shopMergeParticles.js';
 import {useEffect,useLayoutEffect,useMemo,useState,useRef} from '../../vendor/hooks.module.js';
 import {t} from '../../../shared/i18n.js';
 import {PHASE} from '../../../shared/constants.js';
@@ -206,6 +207,28 @@ export function altArtSprite(sp){
   return next?{...sp,url:next}:sp;
 }
 /** Overrides bind live state to original node paths; all other geometry comes from the prefab. */
+const BOSS_PROMPT_TEXTURES = {
+ img_uifx_circle_3923346133184672720:'img_uifx_circle',
+ 'img_uifx_basicmask_05_-6430009488404583125':'img_uifx_basicmask_05',
+ team_blood_line_l_3999366029651347579:'team_blood_line_l',
+ team_blood_line_s_6888965458872371660:'team_blood_line_s',
+ team_blood_line_2r_4634163874375647988:'team_blood_line_2r',
+ 'team_blood_line_3r_l_-2713332641142131421':'team_blood_line_3r_l',
+ 'team_blood_line_3r_s_-720054563306972104':'team_blood_line_3r_s',
+ boss_clear_icon_add_5214669766863263729:'boss_clear_icon_add',
+};
+// _Color values read from the boss prompt materials in the source bundle.
+const BOSS_PROMPT_INK = {
+ blood_glow_out:'#00e5b0',
+ blood_line_add:'#00e5b0',
+ blood_round_g:'#22e8bd',
+ blood_round_add:'#00ffcb',
+ blood_round_r:'#db331c',
+ blood_round_r_add:'#db331c',
+ mat_boss_img_clear_add_normal:'#ff7110',
+ mat_boss_img_clear_add_sp:'#ff3636',
+};
+
 export function NativeNode({node:original,m,bind=()=>null,root=false,animations}){
  if(!original)return null;
  const node=nativeAnimatedNode(original,animations);
@@ -214,11 +237,12 @@ export function NativeNode({node:original,m,bind=()=>null,root=false,animations}
  if(o.show===false||(dormant&&!o.keepInDom))return null;
  const st=root?{position:'relative',width:'100%',height:'100%'}:nativeRectStyle(node.rect);
  if(dormant)st.visibility='hidden';
- if(node.alpha!=null)st.opacity=node.alpha;if(node.mask)st.overflow='hidden';
- if(node.interactable===false||o.pointerEvents==='none')st.pointerEvents='none';
+ if(node.alpha!=null)st.opacity=node.alpha;if(node.mask)st.overflow='hidden'; if(node.interactable===false||o.pointerEvents==='none')st.pointerEvents='none';
  const image=node.image,sp=image&&altArtSprite(m.sprites[image.key]);
  let visual=null;
  if(sp&&node.maskGraphic!==false&&!o.hideImage){const color=image.color,material=image.material;const imgStyle={position:'absolute',inset:0,opacity:o.imageOpacity??color?.a??1,pointerEvents:'none'};
+  const bossInk = BOSS_PROMPT_INK[material?.name];
+  const bossTexture = bossInk && BOSS_PROMPT_TEXTURES[image.key];
   if(material?.imageControl){
    // [ASSUMED] The source UI-FX vertexR/G control dissolve and B carries intensity; matched against source curves
    // and the stable reference frames. Reverse second-dissolve uses scalar coverage rather than the native noise.
@@ -234,11 +258,18 @@ export function NativeNode({node:original,m,bind=()=>null,root=false,animations}
    else if(image.fillMethod===1)imgStyle.clipPath=origin?`inset(0 0 ${(1-f)*100}% 0)`:`inset(${(1-f)*100}% 0 0 0)`;
    else if(image.fillMethod===4){const start=[180,90,0,270][origin]||0,span=f*360;imgStyle.maskImage=`conic-gradient(from ${image.fillClockwise===false?start-span:start}deg,#000 0deg ${span}deg,transparent ${span}deg)`;}
   }
-  const url=image.palette?.[o.palette]||image.url||sp.url;
+  const promptBg = /^(?:\/multi_boss_prepare_dialog|\/hidden_boss_prepare_dialog)\/bg_mask\//.test(node.path)
+   ? { team_boss_start_bg_999372755888385278:'team_boss_start_bg', 'bg_type_01_-6837376516625004084':'bg_type_01' }[image.key] : null;
+  const url=promptBg ? `/assets/ui/native-autochess/boss-prompt/${promptBg}.png` : image.palette?.[o.palette]||image.url||sp.url;
   if((image.type===1||image.type===2)&&sp.border.some(Boolean)&&!o.flatImage){
    const[l,b,r,top]=sp.border;Object.assign(imgStyle,{borderStyle:'solid',borderColor:'transparent',borderWidth:`${top}px ${r}px ${b}px ${l}px`,borderImageSource:`url("${url}")`,borderImageSlice:`${top} ${r} ${b} ${l} fill`,borderImageRepeat:image.type===2?'repeat':'stretch',boxSizing:'border-box'});
   }else Object.assign(imgStyle,{backgroundImage:`url("${url}")`,backgroundSize:image.type===2?`${sp.size[0]}px ${sp.size[1]}px`:'100% 100%',backgroundRepeat:image.type===2?'repeat':'no-repeat'});
-  if(o.tint){delete imgStyle.backgroundImage;Object.assign(imgStyle,{backgroundColor:o.tint,maskImage:`url("${sp.url}")`,maskSize:'100% 100%',maskRepeat:'no-repeat'});}
+  if(bossTexture){
+   // Vertex RGB carries dissolve and intensity controls. The material supplies the visible ink.
+   delete imgStyle.backgroundImage;delete imgStyle.borderStyle;
+   Object.assign(imgStyle,{backgroundColor:bossInk,maskImage:`url("/assets/ui/native-autochess/boss-prompt/${bossTexture}.png")`,maskMode:'luminance',maskSize:'100% 100%',maskRepeat:'no-repeat'});
+  }
+  else if(o.tint){delete imgStyle.backgroundImage;Object.assign(imgStyle,{backgroundColor:o.tint,maskImage:`url("${sp.url}")`,maskSize:'100% 100%',maskRepeat:'no-repeat'});}
   else if(color&&(color.r!==1||color.g!==1||color.b!==1)){
    // Unity 的 Image.m_Color 是**顶点色乘算**：把贴图当遮罩、颜色走 background-color 才等价。
    // 原先这里只取了 color.a，RGB 被直接丢弃 ⇒ 所有「纯白模板 + 染色」的件（self_dead 的全屏压暗层、
@@ -248,7 +279,7 @@ export function NativeNode({node:original,m,bind=()=>null,root=false,animations}
    delete imgStyle.backgroundImage;delete imgStyle.borderStyle;
    Object.assign(imgStyle,{backgroundColor:hex,backgroundBlendMode:'multiply',maskImage:`url("${url}")`,maskSize:'100% 100%',maskRepeat:'no-repeat',maskPosition:'center'});
   }
-  visual=h('span',{class:'native-ui-image',style:imgStyle,'aria-hidden':'true'});
+  visual=h('span',{class:'native-ui-image',style:imgStyle,'data-material-ink':bossTexture?'1':undefined,'aria-hidden':'true'});
  }
  if(node.maskGraphic===false&&sp){st.maskImage=`url("${sp.url}")`;st.maskSize='100% 100%';st.maskRepeat='no-repeat';}
  const text=o.text??node.text?.value;
@@ -539,7 +570,7 @@ export function NativeShopCardBackground({item=false,promotable=false}){
   promotable&&!item?h('span',{class:'scard__triple-fx',style:{position:'absolute',left:0,top:0,width:'158px',height:'175px',transform:`scale(${scale})`,transformOrigin:'0 0',zIndex:5,pointerEvents:'none'}},
    h('span',{class:'scard__triple-sweep'}),
    h('span',{class:'scard__triple-outline'}),
-   h('span',{class:'scard__triple-sparks'},h('i'),h('i'),h('i'),h('i'),h('i'),h('i'))):null);
+   h(ShopMergeParticles)):null);
 }
 
 // The authored bg/LEVEL share a frame across shop states; CSS exposes the small LEVEL only while folded.
@@ -675,7 +706,7 @@ export function NativeBattleWaiting({title='',subtitle=''}){
  if(!m)return null;
  const root=m.layouts.battle_waiting_dialog;
  if(!root)return null;
- const animations=motion.clips?.battle_waiting_loop_anim?[{clip:motion.clips.battle_waiting_loop_anim,time:motion.time,root:root.path}]:undefined;
+ const animations=motion.clips?.battle_waiting_loop_anim?[{clip:motion.clips.battle_waiting_loop_anim,time:motion.time,root:root.path,loop:true}]:undefined;
  const bind=n=>{
   if(n.name==='text_continue')return{text:title,style:{justifyContent:'flex-start'}};
   if(n.name==='text_waiting')return{text:subtitle,style:{justifyContent:'flex-start'}};
@@ -768,53 +799,81 @@ export function NativeShopBondItem({icon,name,off=false}){
 }
 export function NativePrepReady({ready=false,multi=false,label=null}){
  void multi;
- const m=useNativeUi(),scale=useNativeScale(),source=m&&nativeFind(m.layouts.panel_prep_ready,ready?'/btn_ready/group_cancel':'/btn_ready/group_ready');
- if(!source)return null;
- const text=label??(ready?t('取消准备'):t('准备就绪'));
+ const m=useNativeUi(),clips=useNativeClips('full'),scale=useNativeScale();
+ const btnRoot=m&&nativeFind(m.layouts.panel_prep_ready,'/btn_ready');
+ const frameNode=btnRoot&&nativeFind(btnRoot,'/group_ready/frame');
+ const switchClip=clips?.btn_ready_switch||null,frameLoopClip=clips?.btn_ready_frame_loop||null;
+ const switchDur=(switchClip&&nativeClipDuration(switchClip))||(1/3);
+ const reduced=!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+ const[,setTick]=useState(0);
+ const animRef=useRef(null);
+ if(!animRef.current)animRef.current={switchTime:ready?switchDur:0,loopTime:reduced?1.1667:0,ready,dur:switchDur,lastNow:0};
+ const st=animRef.current;
+ if(st.dur!==switchDur){if(st.ready&&Math.abs(st.switchTime-st.dur)<1e-4)st.switchTime=switchDur;st.dur=switchDur;}
+ useEffect(()=>{
+  st.ready=ready;
+  st.lastNow=globalThis.performance?.now?.()??Date.now();
+  if(reduced){
+   const nextSw=ready?switchDur:0;
+   if(st.switchTime!==nextSw||st.loopTime!==1.1667){st.switchTime=nextSw;st.loopTime=1.1667;setTick(v=>v+1);}
+   return undefined;
+  }
+  const stillSwitching=ready?st.switchTime<switchDur:st.switchTime>0;
+  if(!stillSwitching&&ready)return undefined;
+  let alive=true,raf=0;
+  const step=now=>{
+   if(!alive)return;
+   if(globalThis.document?.hidden){st.lastNow=now;raf=requestAnimationFrame(step);return;}
+   const dt=Math.min(0.05,Math.max(0,(now-st.lastNow)/1000));
+   st.lastNow=now;
+   st.switchTime=ready?Math.min(switchDur,st.switchTime+dt):Math.max(0,st.switchTime-dt);
+   const moving=ready?st.switchTime<switchDur:st.switchTime>0;
+   if((!ready||moving)&&frameLoopClip)st.loopTime+=dt;
+   setTick(v=>v+1);
+   if(!ready||moving)raf=requestAnimationFrame(step);
+  };
+  raf=requestAnimationFrame(step);
+  return()=>{alive=false;cancelAnimationFrame(raf);};
+ },[ready,switchDur,reduced,!!switchClip,!!frameLoopClip]);
+ if(!btnRoot)return null;
+ const animations=[];
+ if(switchClip)animations.push({clip:switchClip,time:reduced?(ready?switchDur:0):st.switchTime,root:btnRoot.path,loop:false});
+ if(frameLoopClip&&frameNode&&(!ready||(!reduced&&st.switchTime<switchDur)))animations.push({clip:frameLoopClip,time:reduced?1.1667:st.loopTime,root:frameNode.path,loop:true});
  // ★ 三个锚点全是 (1,1) 的固定点锚：nativeRectStyle 会算成 calc(100% + …)，所以 stage 必须显式给
  //   prefab 的真实画布尺寸（195.44×68.23），否则父级 0 尺寸会让整颗按钮塌成一条细线。
  const W=195.44,H=68.23;
+ const titleText=p=>{const cancel=p.includes('/group_cancel/');return label&&cancel===!!ready?label:t(cancel?'取消准备':'准备就绪');};
  const bind=n=>{
-  // group_cancel ships alpha=0 (the original cross-fades it in), so showing it without lifting opacity renders nothing.
-  if(n===source)return{show:true,style:{opacity:1}};
-  if(n.name==='pc_key_holder')return{show:false};
-  // T2 (Fig 1): hide static frame/add overlay and render 48x49 ready_bg flat to eliminate 9-slice crosshair seams
-  if(n.name==='frame'||n.name==='add')return{show:false};
-  if(n.name==='bg')return{flatImage:true};
-  // The shared refs duplicate the two live states behind the button; they are never shown at the same time.
-  if(n.name==='single_ref'||n.name==='multi_ref')return{show:false};
-  // text_title ships sizeDelta.x = 0 (BestFit, centred by the pivot); without a width the box collapses to the
-  // label's natural width and the 18px ink spills below the plate.
-  // text_title ships sizeDelta.x = 0 (BestFit, centred by the pivot) and a 41px-tall box; nailing the box to the
-  // plate centre is what puts the 18px label on the art instead of below it.
-  // text_title sits LEFT of the icon inside panel_content (the icon is pinned at x = -19.7 of a 0-wide box, i.e.
-  // hard against its right edge), so the label box stops short of it instead of overlapping the glyph.
-  // text_title sits LEFT of the icon inside panel_content (the icon is pinned at x = -19.7 of a 0-wide box, i.e.
-  // hard against its right edge). panel_content is 0 wide, so the label is sized to the WORDS and hung off that
-  // right edge — a fixed px width clipped 准备就绪 / 取消准备 on a four-character row.
+  if(n===btnRoot)return{show:true};
+  // group_cancel ships alpha=0 (the original cross-fades it in); while clips load, show only the active state at alpha=1.
+  if(n.name==='group_ready')return{show:switchClip?true:!ready,style:{left:0,top:0,...(switchClip?{}:{opacity:ready?0:1})}};
+  if(n.name==='group_cancel')return{show:switchClip?true:ready,style:{left:0,top:0,...(switchClip?{}:{opacity:ready?1:0})}};
+  if(n.name==='hotspot'||n.name==='pc_key_holder'||n.name==='single_ref'||n.name==='multi_ref')return{show:false};
+  // 1:1 还原源包 panel_prep_ready：保留 frame 边框与 add 光效叠加层，动画由 btn_ready_frame_loop 驱动，bg 走原版九宫格。
+  if(n.name==='frame')return frameLoopClip?null:{style:{opacity:0.1}};
+  if(n.name==='add')return{imageOpacity:frameLoopClip?undefined:0,style:{mixBlendMode:'plus-lighter',filter:'brightness(2)',pointerEvents:'none'}};
   // panel_content ships sizeDelta.x = 0 because a HorizontalLayoutGroup sizes it at runtime — the extraction keeps
   // the pre-layout box, so text_title (x=0) and icon (x=-19.7) collapse onto the same point and overlap.
   // Restore the layout group instead of nudging pixels: a centred flex row — glyph first (it sits at -19.7, i.e.
   // left), a 4px gap, then the label. Both children drop their absolute rects and become flex items.
   // ★ 不再叠加 prefab 的 +17.6px：那个 x 是「0 宽盒 + 布局组居中」时的落点，换成真 flex 居中后再加就偏 22px。
   if(n.name==='panel_content')return{style:{position:'absolute',left:'50%',top:'50%',width:'auto',height:'49px',translate:'-50% -50%',display:'flex',flexDirection:'row',alignItems:'center',justifyContent:'center',gap:'4px'}};
-  if(n.name==='text_title')return{text,style:{position:'static',order:2,inset:'auto',width:'max-content',translate:'none',lineHeight:'20px',whiteSpace:'nowrap'}};
-  if(n.name==='icon')return{style:{position:'static',order:1,inset:'auto',width:'25px',height:'25px',flex:'none',translate:'none'}};
+  if(n.name==='text_title')return{text:titleText(n.path),style:{position:'static',order:2,inset:'auto',width:'max-content',translate:'none',lineHeight:'20px',whiteSpace:'nowrap'}};
+  if(n.name==='icon'){const sz=n.path.includes('/group_cancel/')?'23px':'25px';return{style:{position:'static',order:1,inset:'auto',width:sz,height:sz,flex:'none',translate:'none'}};}
   // panel_player is the ready-count row (multi only); the original fills its avatars at runtime.
   // ★ 实测（headless Edge）：这一行只有 bg + frame_l/frame_r 三块空美术，container_player 里没有头像可填
   //   ⇒ 屏幕上留一个空括号框，纯噪声。原版的空行不会这样露出来（它总会填人）。
-  //   文字去掉之后剩下的空框一并隐掉；成员就绪人数由 .readywrap__count 在外面显示。
+  //   文字去掉之后剩下的空框一并隐掉；成员就绪人数由 .readywrap__count 与 ReadyPlayerPips 在外面显示。
   if(n.name==='panel_player')return{show:false};
   // ★ 用户 2026-12-03 报「下面取消准备也多余了」：这里曾把 label 塞进 container_player，
- //   而 container_player 是 panel_player（已就绪人数头像行）的内容格子 —— 于是按钮下方
- //   多出一行同样的「取消准备」。头像行只放头像，不写字。
- if(n.name==='container_player')return null;
-  // panel_content stays where the prefab puts it (a 0-wide centring box); only the label is nudged.
+  //   而 container_player 是 panel_player（已就绪人数头像行）的内容格子 —— 于是按钮下方
+  //   多出一行同样的「取消准备」。头像行只放头像，不写字。
+  if(n.name==='container_player')return null;
   return null;
  };
  return h('span',{class:'native-prep-ready','aria-hidden':true,style:{display:'block',position:'absolute',inset:0}},
   h('span',{style:{position:'absolute',left:0,top:0,width:W+'px',height:H+'px',transform:`scale(${scale})`,transformOrigin:'0 0'}},
-   h(NativeNode,{node:source,m,bind,root:true})));
+   h(NativeNode,{node:btnRoot,m,bind,root:true,animations})));
 }
 export function NativeShopFunds({value}){
  const host=useRef(null),[scale,setScale]=useState(1),text=String(value);
@@ -1084,31 +1143,69 @@ function bondTierMark(tier,active,disabled,maxTier){
  if((maxTier|0)<2)return null;
  return BOND_TIER_ROMAN[n]||String(n);
 }
-/**
- * 盟约圆盘底图（用户 2026-12-03：「bondBoardIcon 对应的是盟约圆盘」）。
- *
- * layout 的 /root_icon/bg 是 80×80 空节点，底图由这里给。原先走 native-autochess/bond_<n>_<m>.png
- * （统一 77×77 画布，环外留 5~6px 透明边），改用 bondBoardIcon 那批：
- *   · 满格态 1_1 / 2_2 / 3_3 / 4_4 = 77×77，内容盒 66×65 @(5,6) —— 与 native 版逐像素差异仅 4.9%，同一张图
- *   · 非满格 1_0 / 2_1 / … / 4_3 = 65×65，内容盒 ≈54×52 @(5,7) —— 即 77×77 版中心裁掉外围透明边
- * 所以两者「环」的大小与中心完全一致，只是画布留白不同；直接换会因画布变小而让环放大 18%。
- * 这里统一按 77×77 的画布比例缩放非满格图：中心不动，视觉直径不变。
- * ★ 文件缺失时回退 native 那批，不出现空圆盘。
- */
+export function bondDiscAppearance({ active = false, disabled = false, members = 0, required = 1 } = {}) {
+  if (disabled) return { state: 'disabled', progress: 0 };
+  if (active) return { state: 'active', progress: 100 };
+  const threshold = Math.max(1, required);
+  return { state: 'inactive', progress: 100 * Math.max(0, Math.min(threshold - 1, members)) / threshold };
+}
+
+const BOND_FACE_ASSETS = '/assets/ui/native-autochess/';
+
+function BondDiscFace({ state, progress, segments, icon }) {
+  const [baseReady, setBaseReady] = useState(false);
+  const [ringReady, setRingReady] = useState(false);
+  const board = segments <= 4 ? segments : 1;
+  const ring = `${BOND_FACE_ASSETS}bond_${board}_${board}.png`;
+  const bitmapsReady = baseReady && ringReady;
+  return h('span', {
+    class: 'native-bond-disc__face', 'data-state': state, 'data-bitmap': bitmapsReady ? '1' : undefined,
+    style: { '--bond-fill': `${progress}%`, '--bond-angle': `${progress * 3.6}deg`, '--bond-ring-art': `url("${ring}")`,
+      '--bond-step': `${360 / segments}deg`, '--bond-gap': segments > 1 ? '5deg' : '0deg' },
+  }, h('img', {
+    class: 'native-bond-disc__base-art', src: `${BOND_FACE_ASSETS}bond_1_0.png`, alt: '',
+    onLoad: () => setBaseReady(true), onError: () => setBaseReady(false),
+  }), h('img', {
+    class: 'native-bond-disc__ring-preload', src: ring, alt: '',
+    onLoad: () => setRingReady(true), onError: () => setRingReady(false),
+  }), icon && h('i', { class: 'native-bond-disc__glyph', style: { maskImage: `url("${icon}")` } }));
+}
+
 export function NativeBondDisc({name='',icon,layers,tier=0,maxTier=3,active=false,disabled=false,onClick,title,selected=false,members=0,required=1}){
  const m=useNativeUi(),nativeScale=useNativeScale(),scale=nativeScale*.85;if(!m)return null;
  const mark=bondTierMark(tier,active,disabled,maxTier);
- const source=m.layouts.autochess_hud_bond_item,n=Math.max(1,Math.min(4,maxTier)),need=Math.max(1,Math.min(4,required)),partial=Math.max(0,Math.min(need-1,members)),board=active?`${n}_${n}`:partial?`${need}_${partial}`:'1_0';
+ const source=m.layouts.autochess_hud_bond_item;
+ const {state,progress}=bondDiscAppearance({active,disabled,members,required});
+ const lit=state==='active';
+ const segments=Math.max(1,required|0);
  const bind=node=>{
   if(node.name==='group_fx'||node.name==='root_mask'||node.name==='fx_glow1')return {show:false};
   if(node.name==='group_select')return {show:selected};
-  if(node.path.endsWith('/root_icon/bg'))return {content:h('span',{class:'native-bond-disc__theme-art',
-   'data-state':active?'active':'inactive',style:{'--bond-fill':active?'100%':need>1?`${partial/need*100}%`:'0%'}},
-   h('img',{src:'/assets/ui/native-autochess/bond_'+board+'.png',alt:''}))};
-  if(node.path.endsWith('/root_icon/icon'))return {content:icon?h('i',{style:{display:'block',width:'100%',height:'100%',maskImage:`url("${icon}")`,maskSize:'contain',maskPosition:'center',maskRepeat:'no-repeat',background:active?'#031712':'rgba(184,184,184,.8)'}}):null};
+  // 选中光晕 select_glow 不渲染（用户要求「去除」那层浅绿）。贴图 67x59 实测最大 alpha 仅 56/255（22%），
+  // 颜色 rgb(14,227,190) —— 它本身就是一层薄荷绿。深灰盘上无论 normal 还是 screen 都会留下浅绿：
+  //   normal = 色罩；screen = 提亮（深灰 #2c3432 也会被推成浅绿）。两次实测都确认过，所以只能不画。
+  // 选中态靠括号（frame_left/right）与盘面自身的 active 亮绿表达，不靠这层雾。
+  // ★ 必须按完整路径匹配：group_fx/glow_active、group_fx/glow_increase、group_main/fx_glow1
+  //   都叫 glow*，只判 name 会误伤。
+  if(node.path.endsWith('/group_select/glow'))return {show:false};
+  // 选中框（左侧【与右侧】各 21x61）跟着容器一起被缩过。用户在 +20% 之后又要求「单独把括号放大 30%」，
+  // 所以是累计 1.2 x 1.3 = 1.56：1.043478（= 1.2/1.15，相对圆盘的 +20%）再乘 1.3 = 1.356521。
+  // ★ 不能写 1.3 —— 那等于把上一轮的 +20% 撤掉，净效果反而比现在小。
+  // 用 CSS scale 独立属性而不是 transform —— nativeRectStyle 已给这两节点写了 transform
+  // （frame_right 是 scale(-1,1) 镜像），独立属性与之并列合成，镜像方向不变。
+  // ★ 位移用 CSS 变量交给 bond-status.css 算，不写死 px —— 换算系数 u = nativeScale x zoom 随视口变，
+  // 写死只在一个视口精确。这里只标记「往哪边推」：frame_left 在 +34.5（视觉右侧），frame_right 在 −34.5
+  // （镜像，视觉左侧），所以两者符号相反。
+  if(node.name==='frame_left')return {style:{scale:'1.356521','--bond-bracket-push':'1'}};
+  if(node.name==='frame_right')return {style:{scale:'1.356521','--bond-bracket-push':'-1'}};
+  if(node.path.endsWith('/root_icon/bg'))return {content:h(BondDiscFace,{key:segments,state,progress,segments,icon})};
+  if(node.path.endsWith('/root_icon/icon'))return {show:false};
   if(node.name==='stack_grp')return {show:layers!=null&&!disabled};
-  if(node.name==='text_num')return {text:layers??0,style:{color:active?'#fff':'#b2b2b2'}};
-  if(node.name==='text_name')return {text:name,style:{color:active?'#f4f4f4':'#f4f4f4b2'}};
+  if(node.name==='text_num')return {text:layers??0,style:{color:lit?'#fff':'#b2b2b2',translate:'0 5px',fontSize:'16.7px'}};
+  // 圆盘下方的盟约名：字号在 16.7px（= 16 × 1.2 / 1.15，容器已放大 1.15 的补偿值）基础上再 +15%
+  // ⇒ 19.2px；下移量 9 → 17px（实测原间距为 0，即字顶边贴着盘面底边，用户要求离盘 8px）；
+  // 加深色描边式阴影，压在盘面与底图之间仍可读。
+  if(node.name==='text_name')return {text:name,style:{color:lit?'#f4f4f4':'#c8c6c1',translate:'0 20.6px',fontSize:'19.2px',fontWeight:500,textShadow:'0 1px 2px rgba(0,0,0,.85), 0 0 4px rgba(0,0,0,.6)'}};
   return null;
  };
  // 阶段徽标：放在原生预制体外、同一个圆盘按钮内，不新增点击目标。
@@ -1117,7 +1214,7 @@ export function NativeBondDisc({name='',icon,layers,tier=0,maxTier=3,active=fals
  const badge=mark?h('span',{class:'native-bond-disc__tier','aria-hidden':'true'},mark):null;
  const label=mark?name+' '+mark:name;
   const nativeLayer=h('div',{class:'native-bond-disc__native-layer','aria-hidden':'true',style:{position:'absolute',left:0,top:7*scale+'px',width:'83px',height:'84px',transform:`scale(${scale})`,transformOrigin:'0 0'}},h(NativeNode,{node:source,m,bind,root:true}));
-  return h('button',{type:'button',class:'native-bond-disc',onClick,title:title||name,'aria-label':label,'data-tier':mark||undefined,'data-bond-active':active?'1':'0',style:{width:83*scale+'px',height:104*scale+'px','--bond-native-scale':scale}},nativeLayer,badge);
+  return h('button',{type:'button',class:'native-bond-disc',onClick,title:title||name,'aria-label':label,'data-tier':mark||undefined,'data-bond-active':lit?'1':'0',style:{width:83*scale+'px',height:104*scale+'px','--bond-native-scale':scale}},nativeLayer,badge);
 }
 
 export function NativeRoundStartPlate({round,gain,left,watching=false,outAt=1.666}){

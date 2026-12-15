@@ -210,7 +210,7 @@ export function capsuleModel(pub, hud, miss = null) {
     },
     bossText: boss ? {
       [BOSS_TEXT.tag]: t('敌方领袖'),
-      [BOSS_TEXT.num]: total == null ? '' : String(total),
+      [BOSS_TEXT.num]: total == null ? '' : `${cur}/${total}`,
     } : null,
   };
 }
@@ -419,6 +419,50 @@ export function tempReadyReason(priv) {
 }
 
 /**
+ * Multiplayer ready indicator slots (source panel_player + panel_prep_ready_player): tracks previous readyCount/ready
+ * with hooks inside a child component so ReadyToggle itself stays hook-free when invoked directly in unit tests.
+ * @param {{ ready: boolean, readyCount?: number, total: number }} props
+ */
+function ReadyPlayerPips({ ready, readyCount, total }) {
+  const count = readyCount || 0;
+  const prevRef = useRef({ count, ready });
+  const timerRef = useRef(0);
+  const [anim, setAnim] = useState(() => ({ entering: new Set(), leaving: new Set(), unfold: false }));
+  useEffect(() => {
+    const prev = prevRef.current;
+    const entering = new Set();
+    const leaving = new Set();
+    for (let i = prev.count; i < count; i++) entering.add(i);
+    for (let i = count; i < prev.count; i++) leaving.add(i);
+    const unfold = !prev.ready && ready;
+    prevRef.current = { count, ready };
+    if (!entering.size && !leaving.size && !unfold) return undefined;
+    setAnim({ entering, leaving, unfold });
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setAnim({ entering: new Set(), leaving: new Set(), unfold: false }), 360);
+    return () => clearTimeout(timerRef.current);
+  }, [count, ready]);
+  return html`<div class=${cx('readywrap__players', ready && 'is-on', anim.unfold && 'is-unfold')} role="status" aria-label=${`${t('已就绪')} ${readyCount}/${total}`}>
+    <span class="readywrap__pips" aria-hidden="true">
+      <span class="readywrap__pips-bg"></span>
+      <span class="readywrap__br readywrap__br--l"></span>
+      <span class="readywrap__piprow">${Array.from({ length: total }, (_, i) => {
+        const on = i < count;
+        const enter = on && anim.entering.has(i);
+        const leave = !on && anim.leaving.has(i);
+        return html`<span key=${i} class=${cx('readypip', on ? 'is-ready' : 'is-wait', enter && 'is-entering', leave && 'is-leaving')}>
+          <img class="readypip__noinfo" src="/assets/ui/effectChoose/source-extra/player_ready.png" alt="" />
+          <span class="readypip__ready"></span>
+          <span class="readypip__glow"></span>
+        </span>`;
+      })}</span>
+      <span class="readywrap__br readywrap__br--r"></span>
+    </span>
+    <span class="readywrap__count">${t('已就绪')} <b class="num">${readyCount}</b>/<span class="num">${total}</span></span>
+  </div>`;
+}
+
+/**
  * Ready toggle (PREP only). Disabled while the temp row holds pieces or a personal choice (教鞭) is open — the reason shows
  * under it (not only on hover): "临时整备区 N 个单位待处理" (user playtest #3 item 3), "请先完成教鞭选择".
  * @param {{ priv:any, onToggle:(ready:boolean)=>void, busy?:boolean, readyCount?:number, total?:number }} props
@@ -442,7 +486,7 @@ export function ReadyToggle({ priv, onToggle, busy, readyCount, total }) {
     ${why ? html`<span class="readywrap__why" id="readywrap-why" role="status" data-testid="ready-why">
       <${Icon} name="warn" />${choice ? html`<span>${reason}</span>`
         : html`<span>${tParts('临时整备区 {n} 个单位待处理', { n: html`<b class="num">${temp.count}</b>`, count: temp.count })}</span>`}</span>` : null}
-    ${Number.isFinite(total) && total > 1 ? html`<span class="readywrap__count">${t('已就绪')} <b class="num">${readyCount}</b>/<span class="num">${total}</span></span>` : null}
+    ${Number.isFinite(total) && total > 1 ? html`<${ReadyPlayerPips} ready=${ready} readyCount=${readyCount} total=${total} />` : null}
   </div>`;
 }
 

@@ -229,7 +229,8 @@
 
 import { aiTakeover, resetAiTakeover, reconcileAiTakeover } from './aiTakeover.js';
 import { randomBytes, randomInt } from 'node:crypto';
-import { DIFFICULTIES, ERR, MAX_SEATS, MAX_SPECTATORS, acceptedSpectatorSeats, ROOM_CODE_LEN, modeIdFor, HOST_CONFIG_KEYS, HOST_CONFIG_SOLO_KEYS, HOST_CONFIG_DEFAULTS, HOST_ENEMY_KEYS, HOST_ENEMY_DEFAULTS, HOST_ENEMY_MAX_STEPS, MOD_KEYS, MOD_DEFAULTS, normalizeMods, roomSeatCap, ULTIMATE_DIFFICULTY, CRISIS_ROOM_MODE, CRISIS_ROOM_DIFFICULTY, crisisSeatCap } from '../shared/constants.js';
+import { DIFFICULTIES, ERR, MAX_SEATS, MAX_SPECTATORS, acceptedSpectatorSeats, ROOM_CODE_LEN, modeIdFor, HOST_CONFIG_KEYS, HOST_CONFIG_SOLO_KEYS, HOST_CONFIG_DEFAULTS, HOST_ENEMY_KEYS, HOST_ENEMY_DEFAULTS, HOST_ENEMY_MAX_STEPS, MOD_KEYS, MOD_DEFAULTS, PACK_KEYS, normalizeMods, roomSeatCap, ULTIMATE_DIFFICULTY, CRISIS_ROOM_MODE, CRISIS_ROOM_DIFFICULTY, crisisSeatCap } from '../shared/constants.js';
+import { hasDataPacksOn, overlayPackData } from '../shared/packData.js';
 import { checkCrisis, crisisRules, crisisTag, crisisTargetRounds, crisisMissingTargets, isCrisisSeed } from '../shared/crisis.js';
 import { arcTag } from '../shared/crisisArc.js';
 import { setupMatchWaves } from './match/waves.js';
@@ -2340,7 +2341,22 @@ export class Lobby {
     if (v !== DEFAULT_VERSION) {
       try {
         const d = this.versions?.data(v);
-        if (d) return d;
+        if (d) {
+          if (room && hasDataPacksOn(room.mods)) {
+            const sig = PACK_KEYS.filter((k) => room.mods?.[k] === true).join(',');
+            const cache = (this._versionOverlayCache ||= new Map());
+            const key = `${v}\u0000${sig}`;
+            let hit = cache.get(key);
+            if (!hit || hit.base !== d) {
+              const cat = this.versions?.packCatalog?.();
+              hit = { base: d, data: cat ? overlayPackData(room.mods, d, cat) : d };
+              if (cache.size > 32) cache.clear();
+              cache.set(key, hit);
+            }
+            return hit.data;
+          }
+          return d;
+        }
         this.warnOnce(`[lobby] the data of ${v} is not available`);
       } catch (e) { this.log.error(`[lobby] ${room?.code ?? '----'} the data of ${v} failed`, e); }
       return Object.freeze({});
@@ -2597,6 +2613,7 @@ export class Lobby {
         seed,
         // 弧光作战: the 开局种子 that fixes the enemy schedule (setupMatchWaves arcSeed); a normal room omits the key
         ...(room.crisis && room.crisis.season === 'arc' && Number.isInteger(room.crisis.seed) && room.crisis.seed > 0 ? { arcSeed: room.crisis.seed } : {}),
+        ...(room.crisis ? { crisis: room.crisis } : {}),
         // the room's match number: with the seed it keeps battleIds unique across the room's matches (DESIGN §14)
         matchNo: room.matchCount + 1,
         // the room's content hash (header "Content identity"): copied into every BattleSpec; its visual set too (a

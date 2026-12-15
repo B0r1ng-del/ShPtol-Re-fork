@@ -80,7 +80,7 @@
 .home-actors{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:15px;max-height:150px;overflow:auto}.home-actors button{padding:7px 13px;background:#1b2630;border:1px solid #ffffff30;color:#fff;cursor:pointer}.home-actors .is-on{border-color:#ef9b39;color:#ffb558}.home-actors small{font-size:10px;color:#e4b46a}
 .home-position{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0;color:#ddd}.home-position label{display:grid;gap:5px;flex:1;min-width:130px;font-size:13px}.home-position input{width:100%;accent-color:#efa23d}.home-position button{color:#fff;background:#263440;border:1px solid #617480;padding:7px}
 .home-setup .lobby-body{position:relative;display:grid;grid-template-columns:1fr 1fr;max-height:65vh;overflow:auto;gap:12px;padding:8px;background:#0b1119}.home-setup .lobby-other{display:none}.home-setup .lobby-left,.home-setup .lobby-right{min-height:0;padding:0}
-.lobby-dynamic-assistant{position:absolute;inset:0;pointer-events:none;transform:translate(calc(var(--scene-x,0px)*1.4),calc(var(--scene-y,0px)*1.4))}.lobby-dynamic-assistant canvas{display:block;pointer-events:none}
+.lobby-dynamic-assistant{position:absolute;inset:0;pointer-events:none}.lobby-dynamic-assistant canvas{display:block;pointer-events:none}
 /* 背景板：骨架不含这张图（皮肤 bundle 里的大背景纹理不在任何 atlas 页内），由组件按骨架 bounds 定位 */
 .lobby-dynamic-assistant__backdrop{position:absolute;pointer-events:none;object-fit:fill;will-change:transform}.assistant-interact{position:absolute;width:28%;height:70%;z-index:1;background:transparent;border:0;cursor:pointer;touch-action:manipulation}.assistant-interact:focus-visible{outline:2px dashed #ffbe6c;outline-offset:-12px}
 /* ★ 用户 2026-11-30：「把台词框移到图二画红框的位置，可以适当缩小字号，
@@ -377,20 +377,16 @@
  *   · 视差     = lobbyScene.js 写的 --scene-x/y（整个场景含背景，带旋转只在背景图上）
  *   · 助理跟随 = --scene-x/y * 1.4 的纯位移（本规则）
  */
-.lobby-dynamic-assistant,
-.lobby-dynamic-assistant canvas,
-.lobby-dynamic-assistant > div {
+/* 位移只加在容器上一次：画布与背景板是它的子节点，随之移动。
+   旧规则把同一条 transform 同时写在容器和 canvas 上，助理跟随被叠加成 2.8 倍，
+   而背景板 <img> 不在规则内 —— 立绘动、背景板不动。 */
+.lobby-dynamic-assistant {
   transform: translate(calc(var(--scene-x, 0px) * 1.4), calc(var(--scene-y, 0px) * 1.4));
-  rotate: 0deg;
-  scale: none;
-  skew: 0deg;
   transform-origin: 50% 100%;
   will-change: transform;
 }
 @media (prefers-reduced-motion: reduce) {
-  .lobby-dynamic-assistant,
-  .lobby-dynamic-assistant canvas,
-  .lobby-dynamic-assistant > div { transform: none; }
+  .lobby-dynamic-assistant { transform: none; }
 }
 
 /* spine 画布必须铺满容器，否则立绘只占左上角一小块（动态立绘"看起来消失了"的第二个原因） */
@@ -672,30 +668,8 @@
    ★ 保留上面的 @keyframes home-enter：它仍被 [data-login-enter] > .assistant-interact 使用
      （见下方 Title → home only 那组规则），删掉会让登录进场的助理动画一起失效。
    ★ 不再有「减少动态效果」分支：本组规则删掉后这里没有任何动画需要关闭。 */
-/* ══════════════════════════════════════════════════════════════════════════════
-   主界面助理：静态图 → Spine 动态立绘的**交叉淡入**（第 43 轮 · /motion-design）
-   ──────────────────────────────────────────────────────────────────────────────
-   问题（用户：「主界面助理的动态立绘还是会闪跳」）：
-     助理有两套绘制来源，切换是**硬切**：
-       · `lobbyScene.js` 的 canvas 画**静态立绘图**（带布料飘动），条件是 `!dynamicReady`
-       · `DynamicAssistant` 里的 **Spine** 画动态立绘，加载完 `onReady(true)` 后接管
-     Spine 一加载完就把静态图从画面上换掉，两者造型/位置并不逐像素一致，
-     切换瞬间就是一次**跳**；而 `.lobby-dynamic-assistant` 本身**没有任何 opacity 过渡**，
-     所以它是「啪」地出现。
-
-   按 motion-design：
-     · 分类：**State Change**（不是 entrance）⇒ 主属性 = opacity，
-       且「Never opacity-only for important state changes」在这里不适用 ——
-       因为位置/形态由两套渲染器各自负责，我们能控制的只有图层透明度。
-     · 时长：Card 档 200–350ms。取 **280ms**（偏中上，让过渡足够"看得见是渐变"）。
-     · 缓动：**on-screen 状态**用 ease-in-out 族，取 MD3 Standard `cubic-bezier(.2,0,0,1)`。
-       ★ 不用进场曲线（ease-out）：这里不是"出现"，是"两种画法互相接替"，两端都该平滑。
-     · 层次：Spine 容器在静态图之上 ⇒ 只需让 Spine 从 0 淡到 1，
-       静态图自然被覆盖（不必两个都动，避免出现两边都半透明的"重影帧"）。
-   ══════════════════════════════════════════════════════════════════════════════ */
-/* 加载中/未就绪：整层不可见（避免 Spine canvas 空白期也占位露出黑框） */
+/* 首套动态立绘就绪后淡入。切换时由助理渲染器保留上一套，直到下一套可绘制。 */
 .lobby-dynamic-assistant{opacity:0}
-/* 就绪（DynamicAssistant 会写 data-loaded=<actorId>）：淡入接替静态图 */
 .lobby-dynamic-assistant[data-loaded]{
   opacity:1;
   transition:opacity 280ms cubic-bezier(.2,0,0,1);

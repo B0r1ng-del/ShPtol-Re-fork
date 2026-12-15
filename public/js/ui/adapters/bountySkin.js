@@ -138,7 +138,7 @@ const CSS = `
 .spov .spcard {
   position: relative;
   isolation: isolate;
-  background: url('/assets/ui/effectChoose/card_bg_normal.png') center / 100% 100% no-repeat;
+  background: url('/assets/ui/effectChoose/source-cards/normal.png') center / 100% 100% no-repeat;
   border: 0;
   box-shadow: none;
   outline: none;
@@ -151,11 +151,11 @@ const CSS = `
 .spov .spcard.is-pickable { cursor: pointer; }
 .spov .spcard.is-pickable:hover {
   transform: translateY(-4px);
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .55)) drop-shadow(0 0 10px rgba(255, 255, 255, .25));
 }
 /* 已被选走：官方中灰竖纹底 card_bg_selected */
 .spov .spcard.is-taken {
-  background: url('/assets/ui/effectChoose/card_bg_selected.png') center / 100% 100% no-repeat;
+  background-image: url('/assets/ui/effectChoose/source-cards/taken.png');
+  background-size: 94.7% 90.1%;
   border: 0;
 }
 .spov .spcard.is-taken > :not(.spcard__taker) { opacity: .95; filter: none; }
@@ -169,23 +169,39 @@ const CSS = `
 /* 选中：官方选中边框 card_select_frame */
 .spov .spcard.is-armed,
 .spov .spcard.is-armed:hover {
-  background: url('/assets/ui/effectChoose/card_bg_selected.png') center / 100% 100% no-repeat;
+  background: url('/assets/ui/effectChoose/source-cards/normal.png') center / 100% 100% no-repeat;
   border: 0;
   transform: translateY(-6px) scale(1.02);
   padding-bottom: clamp(44px, 5.8vh, 66px);
-  box-shadow: 0 0 24px rgba(255, 224, 148, .52), 0 8px 22px rgba(0, 0, 0, .55);
+  box-shadow: none;
   filter: none;
 }
 .spov .spcard.is-armed::before {
   content: '';
   position: absolute;
-  inset: -18px;
-  z-index: 0;
+  inset: -8% -9%;
+  z-index: -1;
   pointer-events: none;
-  background: url('/assets/ui/effectChoose/card_select_glow.png') center / 100% 100% no-repeat;
+  border: clamp(16px, 4vh, 38px) solid transparent;
+  border-image: url('/assets/ui/effectChoose/source-cards/glow.png') 77 75 78 76 stretch;
+  opacity: .3;
 }
 .spov .spcard.is-armed::after {
-  content: none;
+  content: '';
+  position: absolute;
+  inset: 1% 3.8% 10.6%;
+  pointer-events: none;
+  border: 6px solid transparent;
+  border-image: url('/assets/ui/effectChoose/source-cards/frame.png') 8 stretch;
+}
+.spov .spcard.is-taken::before {
+  content: '';
+  position: absolute;
+  inset: 13% 9.5%;
+  z-index: -1;
+  pointer-events: none;
+  background: url('/assets/ui/effectChoose/source-cards/lines.png') repeat;
+  opacity: .15;
 }
 .spov .spcard__confirm {
   position: absolute;
@@ -194,7 +210,7 @@ const CSS = `
   bottom: -14px;
   z-index: 4;
   padding: clamp(16px, 2vh, 22px) 0;
-  background: url('/assets/ui/effectChoose/card_btn_bg.png') center / 100% 100% no-repeat;
+  background: url('/assets/ui/effectChoose/source-cards/confirm.png') center / 100% 100% no-repeat;
   color: #1b1e1e;
 }
 .spov .spcard__cbox {
@@ -202,7 +218,7 @@ const CSS = `
   border-radius: 0;
   width: clamp(16px, 1.8vh, 26px);
   height: clamp(16px, 1.8vh, 26px);
-  background: url('/assets/ui/effectChoose/card_btn_icon.png') center / contain no-repeat;
+  background: url('/assets/ui/effectChoose/source-cards/check.png') center / contain no-repeat;
 }
 .spov .spcard__cbox .icon { display: none; }
 .spov .spcard__taker {
@@ -239,11 +255,19 @@ const CSS = `
 /* 悬赏图标：参考图是**方框内嵌图**，1px 浅描边，直角 */
 .spov .spcard__icon {
   /* 参考图实测：图标框白边距卡片边框 13px、亮度 159（比卡片外框 198 略暗），2px 宽度 */
-  border: 2px solid rgba(180, 184, 182, .86);
+  position: relative;
+  border: 0;
   background: #1e201f;
   flex: none;
 }
-.spov .spcard--bounty .spcard__icon { border-color: rgba(180, 184, 182, .86); background: #1e201f; }
+.spov .spcard__icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 8px solid transparent;
+  border-image: url('/assets/ui/effectChoose/source-cards/icon-frame.png') 12 stretch;
+}
 .spov .spcard--bounty .spcard__icon img { object-fit: cover; filter: none; }
 /* 图标 76×89 @1939×941 ⇒ 3.92vw × 9.46vh（按视口比例，缩放时跟随） */
 .spov .spov__grid--3 .spcard__icon { width: clamp(44px, 3.92vw, 120px); height: clamp(52px, 9.46vh, 140px); padding: 0; }

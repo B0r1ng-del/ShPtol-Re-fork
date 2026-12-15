@@ -80,6 +80,6 @@ test('useData re-renders on a pack change, and the roster memo keys on it', () =
   assert.match(DATA_SRC, /packsSig: \(\) => packsSig,/, 'the signature is readable');
   // loadout: the memo that builds the roster depends on it as well as on the file's own readiness and the locale
   assert.match(LOADOUT_SRC, /const packsSig = data\.packsSig\(\);/);
-  assert.match(LOADOUT_SRC, /const roster = useMemo\(\(\) => rosterOf\(data\.list\('chess'\)\), \[ready, data\.locale\(\), packsSig\]\)/,
+  assert.match(LOADOUT_SRC, /const roster = useMemo\(\(\) => rosterOf\(data\.list\('chess'\)\), \[ready, data\.locale\(\), packsSig[^\]]*\]\)/,
     'the roster memo re-runs when the pack set moves');
 });

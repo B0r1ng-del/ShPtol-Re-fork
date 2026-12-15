@@ -1,28 +1,46 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { nativeAnimatedNode, nativeClipDuration } from '../../public/js/ui/nativeUiAnimation.js';
 
 // 第 184 轮批次 1：准备就绪按钮改由原版 panel_prep_ready 承载。
 // 原版 prefab 里 group_ready / group_cancel 是两套完整美术（含各自的勾/叉图标与底图），
-// 之前 CSS 里那套「薄荷绿描边 + 方框勾」是照着原版描的仿件。这条守卫钉三件事：
-//   ① 两态各取各的子树；② 布局组用 flex 还原（不是逐个挪像素）；③ 手绘外观不许长回来。
+// 之前 CSS 里那套「薄荷绿描边 + 方框勾」是照着原版描的仿件。这条守卫钉：
+//   ① 两态共同挂载 btn_ready 并由 btn_ready_switch / btn_ready_frame_loop 驱动；
+//   ② 布局组用 flex 还原（不是逐个挪像素）；③ 手绘外观不许长回来；④ 源包曲线与多人指示灯真实可用。
 
 const read = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const NATIVE = read('public/js/ui/nativeAutocheUi.js');
 const HUD = read('public/js/ui/hud.js');
 const GAME_CSS = read('public/css/screens/game.css');
 
-test('准备按钮两态取自原版 panel_prep_ready 的 group_ready / group_cancel', () => {
+const findNode = (node, suffix) => {
+  if (!node) return null;
+  if (node.path.endsWith(suffix)) return node;
+  for (const c of node.children || []) {
+    const hit = findNode(c, suffix);
+    if (hit) return hit;
+  }
+  return null;
+};
+
+test('准备按钮两态共同挂载 /btn_ready 并接入 btn_ready_switch 与 btn_ready_frame_loop', () => {
   assert.match(NATIVE, /export function NativePrepReady\(\{ready=false,multi=false,label=null\}\)/,
     'the component exists with the documented props');
-  assert.match(NATIVE, /ready\?'\/btn_ready\/group_cancel':'\/btn_ready\/group_ready'/,
-    'ready=true shows group_cancel, ready=false shows group_ready');
+  assert.match(NATIVE, /nativeFind\(m\.layouts\.panel_prep_ready,'\/btn_ready'\)/,
+    'mounts shared btn_ready parent so group_ready and group_cancel can cross-fade');
+  assert.match(NATIVE, /clips\?\.btn_ready_switch/, 'uses btn_ready_switch clip');
+  assert.match(NATIVE, /clips\?\.btn_ready_frame_loop/, 'uses btn_ready_frame_loop clip');
+  assert.match(NATIVE, /clip:switchClip,time:.*,root:btnRoot\.path,loop:false/, 'passes switch clip animation');
+  assert.match(NATIVE, /clip:frameLoopClip,time:.*,root:frameNode\.path,loop:true/, 'passes frame loop animation');
 });
 
-test('group_cancel 的 alpha:0 被显式抬到 1', () => {
+test('clips 未就绪时兜底显隐 group_ready / group_cancel，就绪后交回曲线', () => {
   // 原版 prefab 里 group_cancel 出厂就是 alpha:0（运行时淡入）。只 show:true 会渲染成一块空白板。
-  assert.match(NATIVE, /if\(n===source\)return\{show:true,style:\{opacity:1\}\};/,
-    'the active subtree needs both show and opacity');
+  assert.match(NATIVE, /if\(n\.name==='group_ready'\)return\{show:switchClip\?true:!ready,style:\{left:0,top:0,\.\.\.\(switchClip\?\{\}:\{opacity:ready\?0:1\}\)\}\};/,
+    'group_ready falls back cleanly before animations.json arrives and hands opacity to switchClip once loaded');
+  assert.match(NATIVE, /if\(n\.name==='group_cancel'\)return\{show:switchClip\?true:ready,style:\{left:0,top:0,\.\.\.\(switchClip\?\{\}:\{opacity:ready\?1:0\}\)\}\};/,
+    'group_cancel falls back cleanly with opacity 1 before animations.json arrives and hands opacity to switchClip once loaded');
 });
 
 test('文字与图标用 flex 还原布局组，不靠逐个挪像素', () => {
@@ -30,9 +48,9 @@ test('文字与图标用 flex 还原布局组，不靠逐个挪像素', () => {
   // 提取出的 text_title(x=0) 与 icon(x=-19.7) 会塌到同一点。修法是还原布局组。
   assert.match(NATIVE, /display:'flex',flexDirection:'row',alignItems:'center',justifyContent:'center',gap:'4px'/,
     'a real flex row replaces the collapsed layout group');
-  assert.match(NATIVE, /if\(n\.name==='icon'\)return\{style:\{position:'static',order:1/,
+  assert.match(NATIVE, /if\(n\.name==='icon'\)\{[^}]*position:'static',order:1/,
     'the glyph is a flex item, order 1 (it sits at -19.7, i.e. left of the label)');
-  assert.match(NATIVE, /if\(n\.name==='text_title'\)return\{text,style:\{position:'static',order:2/,
+  assert.match(NATIVE, /if\(n\.name==='text_title'\)return\{text:titleText\(n\.path\),style:\{position:'static',order:2/,
     'the label is a flex item, order 2');
 });
 
@@ -89,4 +107,64 @@ test('按钮不再叠一层四角焦点框（用户 2026-12-03 截图报的）',
   //   全局角框的真实载体是 .brackets::after；本轮按需求方要求去掉了这类四角框，.brackets::after 已是 content: none。
   assert.match(read('public/css/theme.css'), /\.brackets::after \{\s*content: none;/,
     'the global bracket corners are off (the rule that draws them, not a phantom :where() one)');
+});
+
+test('btn_ready_frame_loop 曲线真实驱动 frame 外扩与 add 闪光', () => {
+  const layouts = JSON.parse(read('public/assets/ui/native-autochess/layouts.json'));
+  const clips = JSON.parse(read('public/assets/ui/native-autochess/animations.json'));
+  const clip = clips.btn_ready_frame_loop;
+  const frame = findNode(layouts.layouts.panel_prep_ready, '/group_ready/frame');
+  const add = findNode(frame, '/frame/add');
+  assert.ok(clip && frame && add, 'frame loop clip and nodes exist');
+  assert.ok(Math.abs(nativeClipDuration(clip) - 1.3333) < 1e-3, 'loop clip duration matches 1.3333s');
+  const evalAt = (time) => ({
+    frame: nativeAnimatedNode(frame, [{ clip, time, root: frame.path, loop: true }]),
+    add: nativeAnimatedNode(add, [{ clip, time, root: frame.path, loop: true }]),
+  });
+  const t0 = evalAt(0);
+  const tPeak = evalAt(0.35);
+  const tMid = evalAt(0.6);
+  const tEnd = evalAt(1.1667);
+  assert.ok(Math.abs(t0.frame.rect.m_SizeDelta.x - 125.98) < 0.05 && t0.frame.alpha === 0);
+  assert.ok(Math.abs(tPeak.frame.alpha - 1) < 1e-4 && tPeak.frame.rect.m_SizeDelta.x > t0.frame.rect.m_SizeDelta.x);
+  assert.ok(tMid.frame.rect.m_SizeDelta.x > tPeak.frame.rect.m_SizeDelta.x && tMid.add.image.color.a < 0.5 && tMid.add.image.color.a > 0);
+  assert.ok(Math.abs(tEnd.frame.rect.m_SizeDelta.x - 161) < 0.05 && Math.abs(tEnd.frame.rect.m_SizeDelta.y - 57) < 0.05);
+  assert.ok(Math.abs(tEnd.frame.alpha - 0.1) < 1e-4 && tEnd.add.image.color.a === 0);
+});
+
+test('btn_ready_switch 曲线真实驱动两态交叉淡入淡出与微缩', () => {
+  const layouts = JSON.parse(read('public/assets/ui/native-autochess/layouts.json'));
+  const clips = JSON.parse(read('public/assets/ui/native-autochess/animations.json'));
+  const clip = clips.btn_ready_switch;
+  const btnRoot = findNode(layouts.layouts.panel_prep_ready, '/btn_ready');
+  const readyGrp = findNode(btnRoot, '/group_ready');
+  const readyBtn = findNode(readyGrp, '/panel_btn');
+  const cancelGrp = findNode(btnRoot, '/group_cancel');
+  const cancelBtn = findNode(cancelGrp, '/panel_btn');
+  assert.ok(clip && btnRoot && readyGrp && readyBtn && cancelGrp && cancelBtn, 'switch clip and nodes exist');
+  const dur = nativeClipDuration(clip);
+  assert.ok(Math.abs(dur - 0.3333) < 1e-3, 'switch clip duration matches 0.3333s');
+  const evalNode = (n, time) => nativeAnimatedNode(n, [{ clip, time, root: btnRoot.path, loop: false }]);
+  const startR = evalNode(readyGrp, 0), startC = evalNode(cancelGrp, 0);
+  const midR = evalNode(readyGrp, 0.13), midC = evalNode(cancelGrp, 0.13);
+  const endR = evalNode(readyGrp, dur), endC = evalNode(cancelGrp, dur);
+  assert.equal(startR.alpha, 1);
+  assert.equal(startC.alpha, 0);
+  assert.ok(midR.alpha > 0 && midR.alpha < 1 && midC.alpha > 0 && midC.alpha < 1, 'both groups cross-fade around 130ms');
+  assert.equal(endR.alpha, 0);
+  assert.equal(endC.alpha, 1);
+  assert.equal(evalNode(readyBtn, 0).rect.m_LocalScale.x, 1);
+  assert.ok(Math.abs(evalNode(readyBtn, 0.2).rect.m_LocalScale.x - 0.95) < 1e-4);
+  assert.ok(Math.abs(evalNode(cancelBtn, 0.0667).rect.m_LocalScale.x - 0.95) < 1e-4);
+  assert.equal(evalNode(cancelBtn, dur).rect.m_LocalScale.x, 1);
+});
+
+test('多人指示灯使用源辉光贴图、具备按压反馈且 ReadyToggle 保持无 hook', () => {
+  assert.match(GAME_CSS, /\.readypip__glow\s*\{[^}]*player_ready_glow\.png/, 'pip glow uses extracted source sprite');
+  assert.doesNotMatch(GAME_CSS, /\.readypip__glow\s*\{[^}]*radial-gradient/, 'pip glow does not hand-draw radial-gradient');
+  assert.match(GAME_CSS, /\.readybtn:active:not\(:disabled\)\s*\{\s*filter:\s*brightness\(0\.784\);/, 'hotspot pressed color matches source');
+  assert.match(HUD, /function ReadyPlayerPips\(/, 'ReadyPlayerPips child component isolates hooks');
+  const toggleMatch = /export function ReadyToggle\([\s\S]*?\n\}/.exec(HUD);
+  assert.ok(toggleMatch, 'ReadyToggle body located');
+  assert.doesNotMatch(toggleMatch[0], /\buse(Ref|State|Effect|Memo|Callback|LayoutEffect)\b/, 'ReadyToggle itself stays hook-free for direct unit-test calls');
 });

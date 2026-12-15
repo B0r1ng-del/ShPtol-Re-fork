@@ -156,16 +156,28 @@ export function contentIndexOf(content, { dataUrl = '/data/', version = null, bo
  * browser runs the same sim) with the version's own data files (gameplayDataFiles of its directory: the 16 gameplay
  * tables, no art manifest) and `cs = contentHashOf({ app, sim, data })`. Hashes the bytes only (no JSON parse). No index:
  * server/versions.js writes it (contentIndexOf with the version's URL and bounds). Null when the directory has no data file.
+ *
+ * ★ `merged` is the other half of the identity (DESIGN §36: a version is a SECOND DATA ROOT, so a pack overlays it too).
+ * When the caller passes the already-merged tables (server/versions.js hands over what `loadData(dir, { packs })` produced),
+ * the hash is taken over `JSON.stringify` of those tables instead of the on-disk bytes — because those are the bytes the
+ * server actually plays AND the bytes the browser is served (static.js serves the merged view for a touched file). A `cs`
+ * that hashed the disk while HTTP served the merge would make the browser's own sha256 check fail on every modded file.
+ * Keys are the same `gameplayDataFiles` set either way, so an UNMODDED version hashes byte-identically to before (with no
+ * packs the merge is a no-op and the caller does not pass `merged` at all).
  * @param {{ vanilla: VanillaContent, dataDir: string, dataUrl: string, version: string, hash?: (bytes: Buffer) => string,
- *   log?: { warn: Function } }} opts dataDir: the version's directory; dataUrl: its URL prefix ('/data/versions/<slug>/')
+ *   merged?: Readonly<Record<string, any>> | null, log?: { warn: Function } }} opts dataDir: the version's directory;
+ *   dataUrl: its URL prefix ('/data/versions/<slug>/'); merged: its tables AFTER the workshop overlay, when one applied
  * @returns {(Omit<VanillaContent, 'index'> & { version: string, dataUrl: string }) | null}
  */
-export function versionContentOf({ vanilla, dataDir, dataUrl, version, hash = nodeSha256, log = noopLog }) {
+export function versionContentOf({ vanilla, dataDir, dataUrl, version, hash = nodeSha256, merged = null, log = noopLog }) {
   /** @type {VanillaContent['data']} */
   const data = {};
   for (const f of gameplayDataFiles(dataDir)) {
     try {
-      const buf = fs.readFileSync(f.abs);
+      // The merged table wins when the caller has one: that is what the match runs and what /data/versions/ serves.
+      const buf = merged && Object.hasOwn(merged, f.name) && merged[f.name] != null
+        ? Buffer.from(JSON.stringify(merged[f.name]), 'utf8')
+        : fs.readFileSync(f.abs);
       data[f.name] = { file: f.file, sha256: hash(buf), bytes: buf.length };
     } catch (e) { log.warn(`[versions] cannot read ${version} ${f.file}: ${e?.code || e?.message || e}`); }
   }

@@ -42,7 +42,6 @@ export function rememberMods(mods) {
   const next = normalizeMods(mods);
   savePref(PREF_MODS, next);
   // the room's own set (when there is one) is the authority; `packKeysOnly` keeps this to the 内容包 half
-  if (!data.get('bonds')) return;
   data.setPacks(next);
 }
 

@@ -159,16 +159,16 @@ export function parseStage(stage, band = [0, ROWS - 1], field = [0, 13]) {
 const hash2 = (r, c) => ((r * 73856093) ^ (c * 19349663)) >>> 0;
 
 /** Stripe spacing (tiles, along x) of striped range highlights. */
-const STRIPE_STEP = 0.2;
+const STRIPE_STEP = 0.5;
 /**
  * Diagonal stripes (world x − y = const, like the official striped range tiles) clipped to tile (r, c)'s top at
  * height z, drawn as light orange lines into `g`.
  */
-export function stripeSegments(r, c, inset = 0, step = STRIPE_STEP) {
+export function stripeSegments(r, c, inset = 0, step = STRIPE_STEP, phase = 0) {
   const a = 0.5 - inset;
   const x0 = c - a, x1 = c + a, y0 = r - a, y1 = r + a;
   const out = [];
-  const dStart = Math.ceil((x0 - y1) / step) * step;
+  const dStart = (Math.ceil((x0 - y1) / step + phase) - phase) * step;
   for (let d = dStart; d < x1 - y0; d += step) {
     // points of x − y = d inside the square: x from max(x0, y0 + d) to min(x1, y1 + d)
     const xa = Math.max(x0, y0 + d), xb = Math.min(x1, y1 + d);
@@ -176,15 +176,28 @@ export function stripeSegments(r, c, inset = 0, step = STRIPE_STEP) {
   }
   return out;
 }
-function drawStripes(g, cam, r, c, z, inset, lw, p) {
-  g.lineStyle(lw, 0xffad33, 0.68, 0.5);
-  for (const [xa, ya, xb, yb] of stripeSegments(r, c, inset)) {
-    cam.project(xa, ya, z, p);
-    g.moveTo(p.x, p.y);
-    cam.project(xb, yb, z, p);
-    g.lineTo(p.x, p.y);
-  }
+function drawStripes(g, cam, r, c, z, p, phase) {
   g.lineStyle(0);
+  // Clip both edges to the tile in board space. Thick strokes spill onto adjacent tiles.
+  const points = [];
+  const vertex = (x, y) => {
+    cam.project(c + x, r + y, z, p);
+    points.push(p.x, p.y);
+  };
+  for (let d = -1 - phase * STRIPE_STEP; d < 1; d += STRIPE_STEP) {
+    const lo = Math.max(-1, d), hi = Math.min(1, d + STRIPE_STEP * .44);
+    if (hi <= lo) continue;
+    points.length = 0;
+    vertex(Math.max(-.5, lo - .5), Math.max(-.5, -.5 - lo));
+    vertex(Math.min(.5, lo + .5), Math.min(.5, .5 - lo));
+    if (lo < 0 && hi > 0) vertex(.5, .5);
+    vertex(Math.min(.5, hi + .5), Math.min(.5, .5 - hi));
+    vertex(Math.max(-.5, hi - .5), Math.max(-.5, -.5 - hi));
+    if (lo < 0 && hi > 0) vertex(-.5, -.5);
+    g.beginFill(0xff9014, .72);
+    g.drawPolygon(points.slice());
+    g.endFill();
+  }
 }
 function drawFacingChevron(g, cam, r, c, z, dir, color, p) {
   let vx = 1, vy = 0;
@@ -570,34 +583,36 @@ export class TileField {
     const cam = this.cam;
     if (!cam || !this.highlights.size) return;
     const p = this._p;
-    const inset = 0.05;
     for (const { tiles, style, circle } of this.highlights.values()) {
+      const inset = style.stripes ? 0 : 0.05;
       if (circle) { this._drawCircleRange(circle, style); continue; }
-      for (const [r, c] of tiles) {
-        const h = this.heightAt(r, c);
-        let g = this.hlGfx;
-        if (h > 1e-3) {
-          // on a raised top: drawn with that block row (after the blocks, under the units standing there)
-          const s = this.surfaceLayer(r);
-          if (s) {
-            if (!s._hl) { s._hl = new this.P.Graphics(); s.addChildAt(s._hl, 0); }
-            g = s._hl;
+      if (!(this.external && style.stripes)) {
+        for (const [r, c] of tiles) {
+          const h = this.heightAt(r, c);
+          let g = this.hlGfx;
+          if (h > 1e-3) {
+            // on a raised top: drawn with that block row (after the blocks, under the units standing there)
+            const s = this.surfaceLayer(r);
+            if (s) {
+              if (!s._hl) { s._hl = new this.P.Graphics(); s.addChildAt(s._hl, 0); }
+              g = s._hl;
+            }
           }
+          const z = h + 0.012;
+          const cs = [c - 0.5 + inset, r + 0.5 - inset, c + 0.5 - inset, r + 0.5 - inset, c + 0.5 - inset, r - 0.5 + inset, c - 0.5 + inset, r - 0.5 + inset];
+          const pts = new Array(8); // Graphics keeps a reference to the polygon's points: never reuse this array
+          for (let k = 0; k < 4; k++) {
+            cam.project(cs[k * 2], cs[k * 2 + 1], z, p);
+            pts[k * 2] = p.x; pts[k * 2 + 1] = p.y;
+          }
+          const sc = cam.scaleAt(c, r, z);
+          const lw = Math.max(1.5, sc * 0.035);
+          g.lineStyle(lw, style.color, style.line, 0.5);
+          g.beginFill(style.color, style.fill);
+          g.drawPolygon(pts);
+          g.endFill();
+          if (style.stripes) drawStripes(g, cam, r, c, z, p, this.time % 1);
         }
-        const z = h + 0.012;
-        const cs = [c - 0.5 + inset, r + 0.5 - inset, c + 0.5 - inset, r + 0.5 - inset, c + 0.5 - inset, r - 0.5 + inset, c - 0.5 + inset, r - 0.5 + inset];
-        const pts = new Array(8); // Graphics keeps a reference to the polygon's points: never reuse this array
-        for (let k = 0; k < 4; k++) {
-          cam.project(cs[k * 2], cs[k * 2 + 1], z, p);
-          pts[k * 2] = p.x; pts[k * 2 + 1] = p.y;
-        }
-        const sc = cam.scaleAt(c, r, z);
-        const lw = Math.max(1.5, sc * 0.035);
-        g.lineStyle(lw, style.color, style.line, 0.5);
-        g.beginFill(style.color, style.fill);
-        g.drawPolygon(pts);
-        g.endFill();
-        if (style.stripes) drawStripes(g, cam, r, c, z, inset, Math.max(1.5, sc * 0.05), p);
       }
       if (style.origin && Number.isInteger(style.origin.row) && Number.isInteger(style.origin.col) && style.origin.dir) {
         const or = style.origin.row, oc = style.origin.col;
@@ -748,6 +763,14 @@ export class TileField {
   /** Per-frame animation (dt seconds). */
   update(dt) {
     this.time += dt;
+    if (!this.external) {
+      for (const { style, circle } of this.highlights.values()) {
+        if (style.stripes && !circle) {
+          this._drawHighlights();
+          break;
+        }
+      }
+    }
     const t = this.time;
     for (const a of this.animSprites) {
       const s = a.sprite, px = a.s || 40;

@@ -34,11 +34,8 @@ import { cloneElement } from '../../vendor/preact.module.js';
 import { useRef } from '../../vendor/hooks.module.js';
 // 长按 2 秒解锁拖动（用户要求 2026-12-03「让局内这类面板可以长按拖动」）—— 与干员详情面板同一套手势
 import { useLongPressDrag } from './useLongPressDrag.js';
-import { html, Icon, MicroLabel, Tooltip } from './components.js';
-// 盟约圆盘改用原版预制体（离线演示版 js/ui/bondStrip.js:40 同款接法）。
-// components.js 的 BondDisc 是旧的自绘 SVG 圆环（尺寸/字形/描边都靠手算，视觉上是拼凑的），
-// nativeAutocheUi 的 NativeBondDisc 走 autochess_hud_bond_item 预制体 + bond_N_M.png 原生底图，
-// 尺寸/层数进度/禁用态/主题皮都由 assets 里的 layout 决定。
+import { html, Icon, MicroLabel } from './components.js';
+// The HUD disc keeps the layout slots for its icon, name and count. Its face is drawn from match state.
 import { NativeLayersDisabled, NativeBondDisc as BondDisc } from './nativeAutocheUi.js';
 import { RichText, UnitThumb, BondGlyph, GIcon } from './gameComponents.js';
 import { sortBonds, bondMembers, nextThreshold, bondTier, bondPhased, bondStage, harmonyMembers, HARMONY_BOND, memberHeadCount, briefingBondTip, diyGetter, diyRecordFor, memberStandIn, standInForText } from './gameLogic.js';

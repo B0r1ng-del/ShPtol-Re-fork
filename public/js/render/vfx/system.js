@@ -23,6 +23,7 @@ import { FxGL } from './gl.js';
 import { Effect } from './effect.js';
 import { FrameData, cameraBasis } from './geom.js';
 import { mat4, mat4Mul } from './math.js';
+import { memoryBudget } from '../../memoryBudget.js';
 
 export const TIERS = Object.freeze(['off', 'lite', 'full']);
 export const MAX_EFFECTS = Object.freeze({ lite: 90, full: 220 });
@@ -31,6 +32,7 @@ export const MAX_PARTICLES = Object.freeze({ lite: 2500, full: 6000 });
 export const LATE_START = 0.6;
 /** Finished instances kept per prefab for reuse (at most; `_preloadCnt` sets the share of each). */
 export const POOL_MAX = 12;
+const POOL_DEFS = 32;
 /** Battle seconds a one-shot without an authored duration (it loops) may play before it is stopped. */
 export const ONE_SHOT_TTL = 4;
 /** Battle seconds a looping effect nobody owns lasts at most (the wiring stops a cast loop at its end event). */
@@ -119,6 +121,7 @@ export class OfficialFx {
     this.P = ctx.P;
     this.renderer = ctx.renderer;
     this._ownLib = !ctx.lib;
+    this.generation = 0;
     this.lib = ctx.lib || new FxLibrary({ assets: ctx.assets });
     this.glr = null;
     this.unsupported = false;
@@ -149,6 +152,19 @@ export class OfficialFx {
     };
     this.ground = mk('ground');
     this.over = mk('over');
+    this._offMem = memoryBudget.register('official-fx', {
+      onProfile: () => this.trimMemory(false),
+      trim: (reason, opts) => this.trimMemory(!!opts?.aggressive || reason === 'background'),
+      purge: (scope) => {
+        if (scope === 'match' || scope === 'background' || scope === 'all') this.trimMemory(true);
+      },
+      stats: () => ({
+        effects: this.effects.length,
+        pooled: this.pooled,
+        textures: this.glr ? this.glr.stats.textures : 0,
+        estimatedBytes: this.glr ? this.glr.stats.texBytes : 0,
+      }),
+    });
   }
 
   /** Load the file list; resolves to `available`. */
@@ -166,9 +182,11 @@ export class OfficialFx {
     if (tier === this.tier) return;
     const wasLite = this.tier === 'lite';
     this.tier = tier;
-    if (tier === 'off') this.clear();
-    else if (wasLite !== (tier === 'lite')) this.clear(); // the instances were built for the other tier
-    if (wasLite !== (tier === 'lite')) this.pool.clear();
+    if (tier === 'off' || wasLite !== this.lite) {
+      this.clear(true);
+      this.pool.clear();
+      if (this._ownLib) this.glr?.dropTextures?.();
+    }
   }
 
   /**
@@ -294,9 +312,15 @@ export class OfficialFx {
   _recycle(fx) {
     if (fx.lite !== this.lite) return;
     let list = this.pool.get(fx.def);
-    if (!list) { list = []; this.pool.set(fx.def, list); }
+    if (list) this.pool.delete(fx.def);
+    else list = [];
+    this.pool.set(fx.def, list);
+    if (this.pool.size > POOL_DEFS) this.pool.delete(this.pool.keys().next().value);
     const cap = Math.min(POOL_MAX, Math.max(2, Number((fx.def.pe || fx.def.proj || {})._preloadCnt) || 2));
-    if (list.length < cap) { fx.handle = null; fx.track = null; fx.onFinish = null; list.push(fx); }
+    if (list.length < cap) {
+      fx.handle = fx.track = fx.onFinish = fx.owner = fx.data = null;
+      list.push(fx);
+    }
   }
 
   /** A pooled instance of a prefab, reset for another play (null when none is free). */
@@ -304,6 +328,7 @@ export class OfficialFx {
     const list = this.pool.get(def);
     const fx = list && list.pop();
     if (!fx) return null;
+    if (!list.length) this.pool.delete(def);
     this.pooled++;
     return fx.reset(seed);
   }
@@ -316,8 +341,30 @@ export class OfficialFx {
     this.timers = [];
   }
 
+  /** Trim GPU texture cache and idle effect pool to memory budget limits. */
+  trimMemory(aggressive = false) {
+    const budget = memoryBudget.getProfile().vfxGpuBytes;
+    const cap = aggressive ? Math.floor(budget / 2) : Math.min(this.lite ? 12 * 1048576 : 32 * 1048576, budget);
+    if (aggressive && this.effects.length === 0 && this.pending.length === 0) {
+      this.pool.clear();
+      this.pooled = 0;
+      if (this._ownLib) this.lib.dropDecoded();
+      this.glr?.trimTextures?.(0);
+      return;
+    }
+    this.glr?.trimTextures?.(cap);
+  }
+
   /** Remove every effect (battle reset). */
-  clear() {
+  clear(discardGpu = false) {
+    this.generation++;
+    this.warmQueue.length = 0;
+    this.items.ground.length = this.items.over.length = 0;
+    if (this._ownLib) {
+      this.lib.dropDecoded();
+      const budget = Math.min(this.lite ? 12 : 32, Math.max(1, Math.round(memoryBudget.getProfile().vfxGpuBytes / 1048576))) * 1048576;
+      if (!discardGpu) this.glr?.trimTextures?.(budget);
+    }
     for (const fx of this.effects) fx.kill();
     this.effects.length = 0;
     for (const h of this.pending) h.cancelled = true;
@@ -419,11 +466,10 @@ export class OfficialFx {
   }
 
   destroy() {
-    this.clear();
+    try { this._offMem?.(); } catch { /* ignore */ }
+    this._offMem = null;
+    this.clear(true);
     this.pool.clear();
-    this.warmQueue.length = 0;
-    this.items.ground.length = 0;
-    this.items.over.length = 0;
     try { this.glr?.destroy(); } catch { /* the context may be gone */ }
     this.glr = null;
     if (this._ownLib) this.lib?.dropImages?.();

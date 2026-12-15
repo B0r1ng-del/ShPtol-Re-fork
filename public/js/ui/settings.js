@@ -28,6 +28,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from '../../vendor/hooks
 import { html, Modal, Portal, Button, Icon, MicroLabel, Tooltip, confirmDialog, NumberStepper } from './components.js';
 import { GIcon } from './gameComponents.js';
 import { useStore, savePref, store } from '../store.js';
+import { memoryBudget } from '../memoryBudget.js';
 import { settingsStore } from './settingsStore.js';
 export { settingsStore } from './settingsStore.js';
 import { sanitizeSettings, HOTKEY_ACTIONS, DEFAULT_HOTKEYS, hotkeyLabel, rebindHotkey, isDefaultHotkeys, captureHotkey, VOICE_LANGS, TEXT_SIZES, DEFAULT_SETTINGS, HOME_UI_SCALE_RANGE, sanitizeHomeUiScale } from './gameLogic.js';
@@ -101,6 +102,7 @@ settingsStore.subscribe((s) => {
   applyTextSize(s.textSize);
   applyHomeUiScale(s.homeUiScale);
   setAppearanceFirst(s.workshopSkins);
+  memoryBudget.setTier(s.memoryTier);
 });
 audio.setVolumes(settingsStore.get());
 audio.setVoiceLang(settingsStore.get().voiceLang, settingsStore.get().voiceOverrides);
@@ -111,6 +113,7 @@ applyHomeUiScale(settingsStore.get().homeUiScale);
 // 与 applyTextSize 同一条纪律：**第一帧之前**把工坊外观的门控同步好。否则首帧用的是链的默认值、
 // 下一帧才改成玩家的选择（那一下闪动就是「装了时装却先画官方图」）。
 setAppearanceFirst(settingsStore.get().workshopSkins);
+memoryBudget.setTier(settingsStore.get().memoryTier);
 
 /** @param {Partial<ReturnType<typeof sanitizeSettings>>} patch */
 export function updateSettings(patch) {
@@ -178,6 +181,9 @@ function Toggle({ label, micro, value, onChange, icon }) {
 const SETTINGS_TABS = [['game', N_('游戏'), 'gear'], ['sound', N_('声音'), 'mic'], ['controls', N_('操作'), 'key'], ['other', N_('其他'), 'dots']];
 
 const QUALITY = [['low', N_('低')], ['medium', N_('中')], ['high', N_('高')]];
+const MEMORY_TIER_OPTS = [['low', N_('省内存')], ['balanced', N_('均衡')], ['high', N_('高清')]];
+/** 战斗 HUD 样式: 'web' = 网页版样式, 'official' = 原版样式 (default). Live-switched via fieldView.setSettings. */
+const BATTLE_HUD_STYLE_OPTS = [['web', N_('网页版样式')], ['official', N_('原版样式')]];
 /** 帧率上限: stored values are FRAME_RATES ('off' = no limit); shown lowest first, the same direction as 画面质量. */
 const FRAME_RATE = [['60', N_('60')], ['120', N_('120')], ['240', N_('240')], ['off', N_('无上限')]];
 /**
@@ -586,6 +592,14 @@ export function SettingsModal({ open, onClose }) {
             class=${s.quality === id ? 'is-on' : ''} onClick=${() => updateSettings({ quality: id })}>${t(label)}</button>`)}
         </div>
       </div>
+      <div class="set-row" data-testid="memory-tier">
+        <span class="set-row__label"><${Icon} name="gauge" />${t('内存占用')}<${MicroLabel}>MEMORY<//></span>
+        <div class="set-seg" role="radiogroup" aria-label=${t('内存占用')}>
+          ${MEMORY_TIER_OPTS.map(([id, label]) => html`<button key=${id} type="button" role="radio" aria-checked=${s.memoryTier === id ? 'true' : 'false'}
+            class=${s.memoryTier === id ? 'is-on' : ''} onClick=${() => updateSettings({ memoryTier: id })}>${t(label)}</button>`)}
+        </div>
+      </div>
+      <p class="set-hint">${t('控制看板助理贴图精度、缓存上限与后台清理力度；「省内存」适合浏览器长时间游玩或低配设备。')}</p>
       <label class="set-row set-home-scale">
         <span class="set-row__label"><${Icon} name="expand" />${t('UI 缩放')}<${MicroLabel}>UI SCALE<//></span>
         <input class="set-range" type="range" id="set-home-ui-scale" name="home-ui-scale" min=${HOME_UI_SCALE_RANGE.min} max=${HOME_UI_SCALE_RANGE.max} step=${HOME_UI_SCALE_RANGE.step} value=${s.homeUiScale} style=${'--pct:'+((s.homeUiScale-75)/50*100)+'%'} onInput=${event=>updateSettings({ homeUiScale: Number(event.currentTarget.value) })} />
@@ -601,6 +615,14 @@ export function SettingsModal({ open, onClose }) {
         </div>
       </div>
       <p class="set-hint">${t('限制每秒最多绘制多少帧，用来省电和降低显卡占用。只影响画面刷新，不影响战斗速度；显示器刷新率低于所选档位时，实际帧率仍以显示器为准。')}</p>
+      <div class="set-row">
+        <span class="set-row__label"><${Icon} name="layers" />${t('战斗 HUD 样式')}<${MicroLabel}>BATTLE HUD<//></span>
+        <div class="set-seg" role="radiogroup" data-testid="battle-hud-style">
+          ${BATTLE_HUD_STYLE_OPTS.map(([id, label]) => html`<button key=${id} type="button" role="radio" aria-checked=${s.battleHudStyle === id ? 'true' : 'false'}
+            class=${s.battleHudStyle === id ? 'is-on' : ''} onClick=${() => updateSettings({ battleHudStyle: id })}>${t(label)}</button>`)}
+        </div>
+      </div>
+      <p class="set-hint">${t('切换战斗中血条、技能条、损伤圆环与伤害数字的显示风格；默认使用原版样式，可随时切换并立即生效。')}</p>
       <${Toggle} label=${t('显示伤害数字')} micro="DAMAGE NUMBERS" icon="hash" value=${s.damageNumbers} onChange=${(v) => updateSettings({ damageNumbers: v })} />
       <${Toggle} label=${t('官方伤害数字')} micro="OFFICIAL NUMBERS" icon="hash" value=${s.officialDamageNumbers} onChange=${(v) => updateSettings({ officialDamageNumbers: v })} />
       <p class="set-hint">${t('只显示达到官方暴击条件的红色数字。关闭时仍显示每一次命中。')}</p>

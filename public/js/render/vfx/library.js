@@ -98,6 +98,7 @@ export class FxLibrary {
     this.meshLoads = new Map(); // key → Promise
     this.images = new Map();    // `${key}|${half}` → { image, flipped, info } | null
     this.imageLoads = new Map();
+    this.imageEpoch = 0;
     this.onGpu = new Set();     // the same ids once FxGL holds them (their images were let go: not decoded again)
     this.queue = [];
     this.active = 0;
@@ -282,16 +283,18 @@ export class FxLibrary {
   loadTexture(key, half) {
     const id = `${key}|${half ? 1 : 0}`;
     const revision = this.pluginRevision || 0;
-    const stale = () => key.startsWith('plugin:') && revision !== (this.pluginRevision || 0);
     if (this.images.has(id)) return Promise.resolve(this.images.get(id));
     if (this.onGpu.has(id)) return Promise.resolve(null);
     let p = this.imageLoads.get(id);
     if (!p) {
+      const stale = () => this.imageLoads.get(id) !== p ||
+        (key.startsWith('plugin:') && revision !== (this.pluginRevision || 0));
       p = Promise.all([this.init(), this.texInfo()]).then(async ([, infos]) => {
+        if (stale()) return null;
         const e = this.groups?.['fx/tex']?.[key];
         const url = isObj(e) ? (half && typeof e.half === 'string' ? e.half : e.path) : null;
         if (!url) return null;
-        const img = await this._limit(() => this._image(url));
+        const img = await this._limit(() => stale() ? null : this._image(url));
         return img ? { image: img.image, flipped: img.flipped, info: infos[key] || {} } : null;
       }).then((r) => {
         if (stale()) { r?.image?.close?.(); return null; }
@@ -329,13 +332,14 @@ export class FxLibrary {
 
   /** Load prefabs (and the effects they chain), their meshes and textures. */
   async preload(keys, o = {}) {
+    const epoch = this.imageEpoch;
     const seen = new Set();
     const loadKey = async (k) => {
       const key = String(k || '').toLowerCase();
       if (!key || seen.has(key)) return;
       seen.add(key);
       const def = await this.load(key);
-      if (!def) return;
+      if (!def || epoch !== this.imageEpoch) return;
       const jobs = def.textures.map((t) => this.loadTexture(t, !!o.half));
       if (o.refs !== false) for (const r of def.refs) jobs.push(loadKey(r));
       await Promise.all(jobs);
@@ -361,10 +365,15 @@ export class FxLibrary {
   _notify() { for (const fn of this.listeners) { try { fn(); } catch { /* ignore */ } } }
 
   /** Release decoded images (a context loss, the end of a session). */
-  dropImages() {
+  dropDecoded() {
+    this.imageEpoch++;
     for (const r of this.images.values()) if (r && r.image && typeof r.image.close === 'function') r.image.close();
     this.images.clear();
     this.imageLoads.clear();
+  }
+
+  dropImages() {
+    this.dropDecoded();
     this.onGpu.clear();
   }
 }

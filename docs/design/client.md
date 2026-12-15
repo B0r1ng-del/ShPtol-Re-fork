@@ -291,8 +291,72 @@ history and the open points: DESIGN §32.14.25.
 ## 10. Client UI (screens & components)
 
 Look & feel: research 06 §11–§12 (near-black green-grey panels, mint `#4ed8af` accents, gold prices, bracket frames, hexagon badges, bond discs, 7-segment countdown). Fonts: Noto Sans SC (Google Fonts with local fallback), Bender/Novecento self-hosted for numerals and Latin micro-labels.
+In-match bond discs render at **55.2% of the native disc pitch** (`zoom: .649411765` = `.552 / .85` in
+`public/css/bond-status.css`). The chain is 80% → 64% → 56% → 40% → 46% → 55.2% on 2026-12-13: the maintainer
+asked for successive cuts, then for 15% back on the disc, 20% on the text and 20% on the selection
+brackets, and finally for 20% on all three together. That last step is one `zoom` change alone: the disc,
+the text and the brackets all sit inside the button own `zoom`, so all three grow by the same 1.2 and the
+`1.043478` above — their ratio to the disc — does not move. The factor lives in one `zoom` declaration
+and nothing else scales with it: `--bstrip-tier-h`
+(18) and the disc height (73.1) stay at their design pixels, so the tier badge keeps its overlap with the
+face instead of the disc being squashed twice.
+The text and the `[ ]` brackets are scaled **inside** the disc own transform layer, so the
+container already multiplies them by the same 1.15. Their bind therefore writes `1.2 / 1.15 = 1.043478`
+(`fontSize: 16.7px` for the tier number and the name, `scale: 1.356521` for `frame_left` / `frame_right`);
+the maintainer then asked for the brackets alone to grow another 30%, so that value is the 20% ratio
+times 1.3 — 1.2 x 1.3 = 1.56 in total. Writing `1.3` there would undo the 20% and leave the brackets
+smaller than before.
+a plain 1.2 there would render at 1.38x. The brackets use the standalone `scale` property rather
+than `transform`, because `nativeRectStyle` already owns their `transform` (the right bracket is
+`scale(-1, 1)`, a mirror) and the two properties compose side by side.
+The two `[ ]` brackets sit **50px apart**, measured as the clear gap between their inner edges
+(`.gm .bstrip .native-bond-disc [data-native-path$="/frame_left"], …/frame_right { translate: calc(15.75px * var(--bond-bracket-push)) }`).
+The push is a **fixed design unit, deliberately not derived from `--bond-native-scale`**: that variable
+reports the design-base scale (1.275 at 1600x1000), while the real render adds a stage-fit scale on top
+(the effective factor there is 0.690). Deriving from the variable computed 15.97px and left the gap short;
+the fixed 15.75px lands at 49.70 / 50.30 across the two viewports. The sign comes from the JS side
+(`--bond-bracket-push: 1` on `frame_left`, `-1` on `frame_right`) because the two brackets sit at
+`±34.5` in the prefab and `frame_right` is mirrored. `translate` is used, not `transform`, because
+`nativeRectStyle` already owns `transform` for the mirror.
 
-Screens: **Title** (season art backdrop, 开始 → nickname), **Lobby** (laid out like the event's entry, PR #643 split 6: the official entry backdrop `entry/entry_bkg_01` / `entry_bkg_02` and emblem `entry/season_logo` in radar rings — a dark field and the title's dot emblem without the art pack —, or one of the generated 大厅场景 (夜巡 / 霜原 / 烬野 / 静默, `ui/hubScene.js`, original drawings) and the player's own picture / video over it with its 暗度 (大厅背景与音乐, `ui/lobbyMedia.js`, PR #643 split 8 — the same dialog sets the player's own lobby music: `audio.setLobbyTrack`, every screen whose BGM key is `lobby`, decoded from the file's bytes; the files stay in this browser's IndexedDB, and the site CSP's `media-src 'self' blob:` is that video) —, the 成就统计 card — the lobby's statistics entry, the top bar has no 统计数据 chip (the maintainer's decision of 2026-10-21) — (a dusk scene with the emblem, the official trophy medal `medalIcon/*` and count — the same trophy number as 统计数据's 获得奖杯 — and the LV, counted from this browser's records as the settlement counts it; read without writing, again whenever 统计数据 closes; it opens the 成就统计 window — `screens/stats.js` AchievementDialog, a `Modal` under an orange banner with the profile, bond and strategy records of this browser, no gameplay-plugin match in its peak or strategy marks (`ui/stats.js` achievementRecords, also 统计数据's unless 含插件对局), loading chess / items / backups for the lineup, 查看完整统计 → 统计数据; on screens ≤ 520 px tall, where the left column gives way, a 成就统计 plate under the right column's two opens it [ASSUMED: remake layout]), the 密钥加入 tile (a remake shortcut to 选择同盟方式 [ASSUMED]) and 作战提示 at the left, the light S.W.E.E.P.报告 / 干员调配 plates at the right, the 独立模拟 / 同盟模拟 entries at the bottom right (the cards follow 文字大小 as a whole — 2.3 × 1.34 `--t`, the icon .42 `--t`, the names .3 `--t` wrapping between words (Korean between words only, `word-break: keep-all`), the text below the icon (the card's top padding; on a short screen the decorative line beside it, .44rem), both cards one height; Japanese never starting a line with a small kana or ー (`line-break: strict`); on a short screen the entries are at least 128 px wide and their text is its 中 size plus a pixel a step (`--t-step`, theme.css); a plate's label wraps beside its glyph rather than an ellipsis; the title follows 文字大小 while it fits on one line clear of the side columns [ASSUMED: the sizes, §35.18 text-fit review and its review]); 独立模拟 opens 选择模拟协议 — a full-screen `Modal`: the selected difficulty's scene and brief at the left (`ui/protocolScene.js`: the official `modeChoice/*_rhodes_island` picture as an SVG `<image>`; around it original drawings [ASSUMED: no official source] — a survey grid, two squares of defenders (more with the difficulty, decoration only), a cable with a light running down it, a callout; the drawn hull when the picture fails to load; it comes up dark, then in the new colour, on each change), the four difficulty cards down the right (a 5.6rem column, at least 300 px [ASSUMED]; the chosen one slides out with the 已选定 stamp; where they do not fit their column — 大 / 特大, a small window, a long language — they drop their descriptions, then show their names only, the brief adding the chosen difficulty's effects and rounds: `pickCardFit`, `data-fit` [ASSUMED]), the test-room box in test mode, 开始独立模拟 —; 同盟模拟 (or 密钥加入) opens 选择同盟方式 — a full-screen `Modal`: a radar (original drawing, `ui/allyArt.js`; its read-outs hold still with reduced motion) with 玩法说明, the 创建同盟 card, which creates the room at once at the remembered difficulty, changed by the host in the room (the event's 联合模拟, research 06 §3.2; the maintainer's decision of 2026-10-21 — `room.create` without a difficulty also starts at 标准, server/lobby.js `DEFAULT_DIFFICULTY` [ASSUMED]), the test-room box under it in test mode, and the 加入同盟 card: the key field (the project's `TextField`: IME-safe Enter, the normalised key written back, no length cap before `normalizeCode`, so a long pasted invite link keeps its key; its placeholder the field's name 同盟密钥 on a short screen and wherever the whole 输入同盟密钥 / 粘贴邀请链接 does not fit the field — `TextField placeholderShort`) with 观战, the recent keys, which only fill it, 加入同盟; the difficulty is remembered (`sp.pref.lobby.difficulty`: 独立模拟's pick and the host's room pick once the server took it); 转场 (PR #643): the hub and both dialogs come up from black, their panels sliding in one after another, and the 已选定 ring is drawn on each pick — none with reduced motion; a 设置 button left of 玩法说明 opens the title screen's settings dialog, GitHub #238; the S.W.E.E.P. plate opens the read-only **S.W.E.E.P.报告** — `screens/sweep.js`, a full-screen `Modal`: 盟约报告 / 策略报告 / 敌方资料 after the event's report screen, and the enemy codex whose per-stat letter grades are the official handbook bands, factions.json `handbookLevels` from enemy_handbook_table `levelInfoList`, the enemy's own number beside each), **Room** (laid out like the event's room: 4 tall seat cards — P#, 创建者, the ready state at the bottom, the name plate under the card; a doctor's card shows its 名片干员 portrait: the player's pick from 更换立绘 on one's own card (the project's `Modal`: search, rarity tabs, 默认, its tiles in one's own outfits, at least 6.6em of the names' font so the names wrap whole; a pref — `ui/seatArt.js cardStore` — sent as `room.card` by `ui/loadoutSync.js installCardSync`, which retries RATE / TIMEOUT / OFFLINE, and which the room sees as `room.state.seats[].card`) [ASSUMED: a pick kept in this browser stands in for the event's account assistant, 名片形象], else one of the 5★/6★ operators chosen by the player id, the same on every client (`ui/seatArt.js`) [ASSUMED: a remake rule]; the portrait wears the player's outfit (the maintainer's decision 4 of 2026-10-21, docs/SKINS.md: one's own card this browser's choice at once, another doctor's the map that seat published — `room.state.seats[].skins` — unless 「显示其他玩家的皮肤」 is off, the default art when this page lacks the appearance; `ui/seatArt.js seatCardSkin`, also on the draft's name cards); without the art pack the avatar frame; the card's text in flow — the badge, 更换立绘 and the tags at the top, the operator's name and the state at the bottom —, wrapping (Korean between words only, `word-break: keep-all`), capped on a short screen at their 中 size plus half a pixel a step above it (`--t-step`, theme.css), the avatar frame (2rem at 小, less as the text grows) shrinking first; the 连接中断 band in flow, hidden on a short screen where the state says it, as is a modded room's 插件内容就绪 tag and your plate's 你 tag (the corner mark says it, `role="img"` named 你 for screen readers); the state as wide as the card (it takes the art's side padding back); Japanese never starting a line with a small kana or ー (`line-break: strict`), and no last line of a single character where a line above can give it one (`text-wrap: pretty` on the paragraphs — the room's status line, 独立模拟's briefing, the hub's tips, 选择模拟协议's description and hint —, `pretty` on 选择模拟协议's big button label too, which grows with it, while the room's big button wraps plainly, since Safari's `pretty` broke its Japanese 「シミュレー|ション開始」 inside the word; `balance` on the short labels — 添加 AI 队友, 等待博士加入, the picker's names —, since WebKit's `pretty` adds lines to short labels; `balance`: Chrome 114+, Safari 17.5+, Firefox 121+; `pretty`: Chrome 117+, Safari 26+, Firefox wraps as before; Japanese strict in every dialog too, and Japanese phrase breaks — `word-break: auto-phrase`, Chrome 119+ — on 添加 AI 队友 and 选择同盟方式's note); on a phone an AI teammate's plate drops the name's 「AI·」 prefix (the avatar's badge and the AI 队友 tag say it) and English 「Copy」 sits higher in its button above 中 (2 px at 特大); 独立模拟's card 2.7 × `--t`, on a short screen at most 3.4rem as a co-op one, its briefing there up to `min(11rem, 62vw)` and tighter above 中 so it does not scroll, the difficulty's code in its title on one line [ASSUMED: the order and caps, §35.18 text-fit review and its reviews]; an empty seat: 邀请 (copies the key) and the host's 添加 AI 队友 (it wraps); the host's 移出 / 移除 AI 队友 at a card's top right —, the 同盟密钥 with 复制 / the link and 干员调配 at the top right, the bottom: the ready count and status, the difficulty pill and ⚙ 同盟设置 — the room's settings, since a co-op room is created before its difficulty is chosen: the host's pill (or ⚙'s 模拟难度 row) opens 选择模拟协议 with 确认, which sends `room.setDifficulty` and closes only once the server took it, its hint giving the server's rules (the other doctors ready again; a plugin mode is left); ⚙ lists the 模拟难度 and the co-op 「AI 队友最后选择」 switch (host, off by default); the others open both read-only (the cards disabled, 由创建者选择 / 由创建者设置) and get a toast when the host changes the difficulty [ASSUMED: a remake aid] —, the big 开始模拟 / 准备就绪 button (its label wraps onto a second line and the button grows rather than cutting it — its own rules in `css/screens/room.css`, 18–20 px on a short screen at 小 / 中 and a pixel more a step above [ASSUMED] —; never squeezed by the status line beside it, a spectator's 观战中 with its eye in the mark's place; a disabled reason in the project's Tooltip; ⚙ takes the event's 快速搜寻 place — matchmaking is dropped, PR #643 keep / drop list of 2026-10-15; a plugin mode shows as an orange chip beside the mode name); the same 设置 button; 转场 (PR #643, [ASSUMED]: the design and timings are the PR's, not a recording of the event): the room comes up from black, the seats rise one after another, and a seat that turns ready (or an AI teammate added while the room is open) flashes once — `ui/transitions.js` useRise, none with reduced motion), **Briefing** (INFO_CHECK, laid out like the event's, PR #643, video 6:29–7:51: a step header — exit and ping, the difficulty, 1/2 确认本局信息 — over one column of sections that come up one after another: 本局遭遇敌方 (the boss art, name, final-assault round, abilities, the stage and the special enemies with icon, name and description — the shared `ui/matchEnemies.js` block, §35.6; the name under each icon and the description in PR #828's Tooltip — hover, keyboard focus on the icon (focusable, named by the type, `aria-describedby` an `.sr-only` copy of the text) or a long press (≥ 450 ms) on touch, with a 10 px floor on phones —, the maintainer's decision of 2026-10-22 (decision 8 of 2026-10-21, variant (b)); [ASSUMED] the layout, no official screenshot of the screen), 核心盟约, 附加盟约 with the legend, 本局禁用干员; 已就绪 x/4 (no colon, research 06 §4.1) and 准备就绪 at the bottom; the setup reroll strip when it applies), **Band draft** (2/2 选择策略: the step header with 本局信息 beside the difficulty and the turn line at the right — 👆 请选择策略 with 跳过选择 / 无法跳过, X 正在选择策略… with an hourglass, 策略选择完成 · 正在进入模拟…; the order as name cards — the doctor's 名片干员 art from `ui/seatArt.js`, the avatar, the best trophy medal of this browser, the state box, a ✓ that flashes in on a pick; a 4-wide wall of strategy portraits with 已被选择 / SELECTED and the official orange corner badge (`statistics/strategyBadge`) on a strategy with its `bands.victorCount` of clears — `ui/stats.js` strategyBadgeIds, the stats page's rule, via `bandDraft.js` draftRecords, read in an idle callback after the screen is up — and 已通过模拟 N 次 in the detail pane [ASSUMED: local records in place of account data]; a tap opens the detail pane from the right — the order narrows —, 确认选择; after the own pick 已选定策略 replaces the wall; the official 请选择策略 band (`ui/turnBanner.js`) with the 轮到你 sound when the pick becomes the player's, co-op and solo alike (the maintainer's decision of 2026-10-21; [ASSUMED] for solo, the footage shows co-op turns only), once its art is in — the sprites are fetched as a room is entered (`main.js warmGameData`), the match screen opens and the draft mounts; a turn whose art is still loading plays the band as soon as it arrives (it never takes a click), up to 5 s (`TURN_BANNER_LATE_MS`, [ASSUMED]) after the turn began; 本局信息 opens the briefing's leader (name, abilities and final-assault round), battlefield, special enemies (icon, name and description), bond rows, legend and banned operators again in a read-only dialog — shared `ui/matchEnemies.js` and `ui/matchInfo.js` blocks, §21.28, §35.6; when the draft is over the screen stays `DRAFT_HOLD_MS` 0.7 s on 已选定策略 from the last draft snapshot — `gameLogic/draft.js` heldDraftPub —, inert, and goes to black), **协议启动！** (BATTLE_CHECK: the official battleReady/* boot screen as in the event's footage, video 7:43.3–7:46 — the Rhodes Island ship builds up near white out of the screen, shrinks into the ring as it darkens (transform and opacity only, so it stays smooth while the match screen sets up under it), the panel comes with a teal wash, the cards per doctor open out from their avatars with lines into the ship, 协议启动！ settles from large, 正在连接… last (in by 2.1 s); shown from the match screen's first frame and at least `BOOT_MIN_MS` 2.3 s — once its sprites are loaded, else the 协议启动 banner; `ui/protocolBoot.js`. The held draft and this minimum together are the official 3 s BATTLE_CHECK (activity_table enterStepList 协议启动 time 3, `timers.battleCheck`; the maintainer's decision of 2026-10-21), so it starts to leave as 回合开始 begins and the round-1 plate comes in under its 350 ms fade, inside 回合开始's 2 s — [ASSUMED] the 0.7 / 2.3 s split; PR #643 held 1.6 s + at least 3 s off the footage, where the event's client presumably also loads the battle behind 协议启动！), **Game** (Pixi field + DOM HUD: top bar laid out like the event's (PR #643 / #827, §35.18, video 8:01: [🔍] and [🔍▶▶] in bracket frames, + marks, one long band with 回合 N — the number flips on a change — on its left half and the LP tower on its right half — white in a normal round, never over the pending-leak red of GitHub #479 —, the phase capsule as a bevelled plate in the middle with its scenes kept on the pill inside it, and the official deco type above — `hudPanel/frame_deco_txt1` / `txt3` RHODES ISLAND TERMINAL SERVICE over the halves, `frame_deco_txt2` STRONGHOLD PROTOCOL over the plate, aria-hidden, the same words as text without the art pack — a text that gives way under 768 px, where it is wider than the narrowed band — (`ui/hud.js` DecoType); [ASSUMED] the deco placement, the colours, the flip and the second + mark, and the CSS frames, halves, round chip and plate standing in for the unpainted hudPanel `bg_check_btn` / `frame_mid_normal` / `frame_mid_boss` / `bg_round`; under 768 px the halves shrink to their content so a boss round's capsule clears the corners; the HUD waits hidden only while 协议启动！ shows and comes in as soon as it leaves — the plate drops in, the band opens to both sides, the frames slide out, the corners, the team column and the shop follow, ~1.2 s, order and timings [ASSUMED] —, `screens/game.js` hudIn; a capsule scene due meanwhile waits for it, so the round-1 回合开始 kettles and plate play over the visible bar (the maintainer's decision of 2026-10-21); never held behind a plugin window, none with reduced motion) with round/phase capsule (the kill counter reads 已解决 / the round's own enemies: a leak counts, a split child or summon is in neither number, §14; at each phase change the capsule plays a 2–3 s scene of the official hudPanel/trans_* sprites — kettles at 回合开始, the robot meeting the enemy at 作战 / 联防 — none with reduced motion or without the art pack, `ui/hud.js` capsuleFxKind)/LP (live during the own battle, §17.5)/timer/ready, and beside the latency a 观战席 capsule (eye + count, a roster with the host's ✕) while the room has spectators (GitHub #120); bond strip + popups; left team panel with LP/status/emote bubbles, click to watch (a boss round frames the viewer's pair in green, §15); bottom shop bar (level card, 3–5 chess cards — a slot the upgrade just opened is a bare frame until the next refresh, GitHub #332 —, item card, funds, refresh, freeze, collapse; 准备就绪 folds it and cancelling unfolds it, GitHub #138; picking up a piece on the own prep board — 部署干员 / 装备 / reposition, and a legal drop's direction wheel — folds it and zooms to the shop-collapsed prep camera for the interaction's duration, then restores the player's own fold state (the drag never writes it), GitHub #602); detail panel on click/hover (header with bonds, then 特质 — the operator's own effect — right under it, 特性, stats (live: the battle's own numbers / the start-of-battle ones in prep, §18.5), skill, module, equipped items, talents: §17.5); enemy preview drawer (next round enemies with counts, factions; its 本局信息 tab lists the briefing's disabled bonds and banned operators, §21.28); 机变 overlay (the official 悬赏决策 look, the event's video 9:59 – 10:16: the header 「name | description」 over the timing line, the player deciding or 当前轮到你决策 and the countdown at the right — the pick order is no list of its own but a ✓ (picked) / ••• (deciding) on the team panel's portraits, `choiceOverlay.js spMarks`; the official card: a charcoal card in a light frame, framed icon + name, the effect text — data `descRaw` — under it, the taker's round avatar on the top-right corner, a taken card flat grey; two taps — the armed card in a white frame with a ☑ 确认选择 strip, §18.2, §20.7; when a shared draft's pick comes round to the player, and as a solo draft opens (the maintainer's decision of 2026-10-22, decision 7 extended; [ASSUMED] for solo), the official 轮到你选 disc — effectChoose/* sprites, `ui/turnPopup.js` — pops over it for 1.2 s with the 轮到你 sound, after the round plate and the 机变阶段 banner when a draft opens on the player's turn (the wait restarts as each mounts: at most 2 s for the plate, 1.8 s for the banner; [ASSUMED] the order and the bounds), none without the art pack or with reduced motion); merge reward overlay (the promotion reward, or a special offer — 凯瑟琳's 定向投放 … — as item / chess cards under its source's label, with the count of offers queued behind it, §21.2); phase banners, and the official round plate at 回合开始 (`ui/matchPopups.js`, the `roundStartDialog` sprites: the robot · 回合 NN · 获得 +N, the income as m.private.funds rose since the phase before; a watcher — eliminated or a spectator seat — gets 观战中 under it and no 获得, GitHub #236; the 剩余 N 回合 strip from three rounds before the final assault; inside 回合开始's 2 s — in round 1 it comes in as 协议启动！ starts to leave, with the HUD's entry, never over the hidden top bar) and, for 联防, the same plate in orange with the official 联防 faces (`hudPanel/trans_coop4` / `trans_coop3`) and the banner's words; and, once their official art is in, 最终攻势 opens with the merged-LP plate and 隐秘核心 with 隐秘核心已解锁, and the run's end (击败了全部领袖！ / 未能击破隐秘核心 / 模拟中断) shows inside the server's pause before RESULT, never delaying it (`ui/bossPlates.js`); the round's result box at SETTLE (the official 「作战结束」 + 「全员无伤！」 / 「生命值减少 −N」 for the viewer's own LP — after a 联防 the server's charge, `m.public.uniteResult.losses` — with the matching BATTLEOVER sound; none in the boss rounds or for a viewer not in the round; GitHub #235, PR #112); ticker (by broadcast priority, highest first; a leader-damage line plays only in its round and a player's newer one replaces the older, §21.10); toasts; the 协议已失效 dialog when the player's own LP runs out while the team plays on (the project's Modal over the official map, an original pixel face — no sprite exists —, 继续观战 / 离开模拟; `ui/downedPlate.js`); emote wheel; settings (volume, quality, show damage numbers, the optional ammo count)), **Result** (the official settlement flow in the official `settle/*` art, each sprite with a text / CSS fallback, `screens/settle.js`: a radar intro; 个人战报 — the viewer's own outcome (模拟完成 / 模拟中断), rounds, leader medals, the ten lineup slots, bonds, trophies and the level settlement against the official 60 cumulative 卫戍认证 levels (`config.rewards.milestones`) with 每日防卫目标 (`config.rewards.daily`), counted from this device's official records [ASSUMED]; 同盟 — a card per seat, the team's rounds, time and date, the 「非官方」 mark and the `result.tab` plugin slot, 数据详情 = the full report `screens/result.js ResultView` (victory/defeat, rounds, per-player lineup, stats, titles), back to room; a spectator opens on 同盟).
+Pushing the brackets out means their outer edge reaches **49.89px** from the disc centre while the half
+pitch is only 36.48px, so the strip can no longer clip horizontally — `overflow-x: clip` cut the outermost
+bracket off entirely (its left edge landed at 41.08, outside the strip at 60). The strip rule is now
+`overflow: visible`. The disc width is content-driven (280.88px), so releasing the clip changes no width
+and creates no scrollbar. The bracket reaches into the neighbouring disc by 5.89px; it is
+`pointer-events: none` decoration and only one disc carries brackets at a time, so nothing is blocked.
+The selected glow is **not rendered**. `group_select/glow` uses
+`select_glow_-1780358939882778457.png` (67x59), whose peak alpha is only **56/255 (22%)** and whose
+colour is `rgb(14,227,190)` — the texture *is* a mint wash, not a neutral light. That node carries no
+`material`, so it rendered as `normal` at `opacity: 1`: a flat green veil on the disc face. Blending it
+with `screen` was tried next and **still left a light-green tint** — on the dark grey face (`#2c3432`)
+`screen` is pure brightening, and 22% mint brightens towards green. The player rejected both, so the node
+is bound to `{show: false}`. The selected state is carried by the brackets and the face's own `active`
+green; nothing else needs the haze. Hide it by **full path** (`/group_select/glow`), never by `name`:
+`group_fx` has `glow_active` and `glow_increase`, `group_main` has `fx_glow1`. And do not put
+`show: false` on `group_select` itself — that is what owns the brackets.
+
+Two things this round established about `NativeNode`, worth keeping in mind for any future texture
+tweak. (1) `o.style` is merged into the **outer `div`** (`Object.assign(st, o.style)`, `:256`), while the
+texture is the inner `span.native-ui-image` built at `:221`; a `mixBlendMode` returned in `style` changes
+the container and leaves the texture alone. The first fix did exactly that: the container's computed value
+read `screen`, the test went green, and the wash stayed on screen — a test measuring the wrong element.
+Texture-level properties belong in `imgStyle` (where `imageOpacity` lives). (2) Judge the result on the
+**inactive** face: on the `active` face (`#00ffbb`) a mint veil is invisible, so a quick look at a lit
+disc proves nothing. The isolation screenshots are in `.cache/glow-probe/` (`D`/`E` = glow on/off,
+`F`/`G` = `screen` on the texture vs off, `H`/`I`, `J`/`K` = the final state).
+The discs sit **15px apart** (`.gm .bstrip { gap: 15px !important }`). The gap belongs on the strip,
+not on the disc: the disc carries the `zoom`, so a `gap` written there would be multiplied down to
+9.74px. `!important` is required because `topbar-reference.css` sets `gap: 0 !important` on the same
+element, and this file loads later (`index.html:92` after `:85`); without it a `strip.style.gap`
+assignment leaves the width unchanged. 15px is a CSS pixel, not a design pixel — the strip itself
+has no `zoom` to scale it.
+The hit target does not shrink with the visual: `min-width` is written as 67.8px (x .649412 =
+44.03px) and a `::after` layer keeps it tappable. Never write a value that lands on the floor exactly —
+44 / .649412 = 67.754 and floating point drops it under 44, the same trap that already fired four
+times (46.75, 66.785714, 93.5, 81.303) along this `/ .85` chain (`test/ui/bond-disc-scale.test.js` pins it).
+
+Screens: **Title** (season art backdrop, 开始 → nickname), **Lobby** (laid out like the event's entry, PR #643 split 6: the official entry backdrop `entry/entry_bkg_01` / `entry_bkg_02` and emblem `entry/season_logo` in radar rings — a dark field and the title's dot emblem without the art pack —, or one of the generated 大厅场景 (夜巡 / 霜原 / 烬野 / 静默, `ui/hubScene.js`, original drawings) and the player's own picture / video over it with its 暗度 (大厅背景与音乐, `ui/lobbyMedia.js`, PR #643 split 8 — the same dialog sets the player's own lobby music: `audio.setLobbyTrack`, every screen whose BGM key is `lobby`, decoded from the file's bytes; the files stay in this browser's IndexedDB, and the site CSP's `media-src 'self' blob:` is that video) —, the 成就统计 card — the lobby's statistics entry, the top bar has no 统计数据 chip (the maintainer's decision of 2026-10-21) — (a dusk scene with the emblem, the official trophy medal `medalIcon/*` and count — the same trophy number as 统计数据's 获得奖杯 — and the LV, counted from this browser's records as the settlement counts it; read without writing, again whenever 统计数据 closes; it opens the 成就统计 window — `screens/stats.js` AchievementDialog, a `Modal` under an orange banner with the profile, bond and strategy records of this browser, no gameplay-plugin match in its peak or strategy marks (`ui/stats.js` achievementRecords, also 统计数据's unless 含插件对局), loading chess / items / backups for the lineup, 查看完整统计 → 统计数据; on screens ≤ 520 px tall, where the left column gives way, a 成就统计 plate under the right column's two opens it [ASSUMED: remake layout]), the 密钥加入 tile (a remake shortcut to 选择同盟方式 [ASSUMED]) and 作战提示 at the left, the light S.W.E.E.P.报告 / 干员调配 plates at the right, the 独立模拟 / 同盟模拟 entries at the bottom right (the cards follow 文字大小 as a whole — 2.3 × 1.34 `--t`, the icon .42 `--t`, the names .3 `--t` wrapping between words (Korean between words only, `word-break: keep-all`), the text below the icon (the card's top padding; on a short screen the decorative line beside it, .44rem), both cards one height; Japanese never starting a line with a small kana or ー (`line-break: strict`); on a short screen the entries are at least 128 px wide and their text is its 中 size plus a pixel a step (`--t-step`, theme.css); a plate's label wraps beside its glyph rather than an ellipsis; the title follows 文字大小 while it fits on one line clear of the side columns [ASSUMED: the sizes, §35.18 text-fit review and its review]); 独立模拟 opens 选择模拟协议 — a full-screen `Modal`: the selected difficulty's scene and brief at the left (`ui/protocolScene.js`: the official `modeChoice/*_rhodes_island` picture as an SVG `<image>`; around it original drawings [ASSUMED: no official source] — a survey grid, two squares of defenders (more with the difficulty, decoration only), a cable with a light running down it, a callout; the drawn hull when the picture fails to load; it comes up dark, then in the new colour, on each change), the four difficulty cards down the right (a 5.6rem column, at least 300 px [ASSUMED]; the chosen one slides out with the 已选定 stamp; where they do not fit their column — 大 / 特大, a small window, a long language — they drop their descriptions, then show their names only, the brief adding the chosen difficulty's effects and rounds: `pickCardFit`, `data-fit` [ASSUMED]), the test-room box in test mode, 开始独立模拟 —; 同盟模拟 (or 密钥加入) opens 选择同盟方式 — a full-screen `Modal`: a radar (original drawing, `ui/allyArt.js`; its read-outs hold still with reduced motion) with 玩法说明, the 创建同盟 card, which creates the room at once at the remembered difficulty, changed by the host in the room (the event's 联合模拟, research 06 §3.2; the maintainer's decision of 2026-10-21 — `room.create` without a difficulty also starts at 标准, server/lobby.js `DEFAULT_DIFFICULTY` [ASSUMED]), the test-room box under it in test mode, and the 加入同盟 card: the key field (the project's `TextField`: IME-safe Enter, the normalised key written back, no length cap before `normalizeCode`, so a long pasted invite link keeps its key; its placeholder the field's name 同盟密钥 on a short screen and wherever the whole 输入同盟密钥 / 粘贴邀请链接 does not fit the field — `TextField placeholderShort`) with 观战, the recent keys, which only fill it, 加入同盟; the difficulty is remembered (`sp.pref.lobby.difficulty`: 独立模拟's pick and the host's room pick once the server took it); 转场 (PR #643): the hub and both dialogs come up from black, their panels sliding in one after another, and the 已选定 ring is drawn on each pick — none with reduced motion; a 设置 button left of 玩法说明 opens the title screen's settings dialog, GitHub #238; the S.W.E.E.P. plate opens the read-only **S.W.E.E.P.报告** — `screens/sweep.js`, a full-screen `Modal`: 盟约报告 / 策略报告 / 敌方资料 after the event's report screen, and the enemy codex whose per-stat letter grades are the official handbook bands, factions.json `handbookLevels` from enemy_handbook_table `levelInfoList`, the enemy's own number beside each), **Room** (laid out like the event's room: 4 tall seat cards — P#, 创建者, the ready state at the bottom, the name plate under the card; a doctor's card shows its 名片干员 portrait: the player's pick from 更换立绘 on one's own card (the project's `Modal`: search, rarity tabs, 默认, its tiles in one's own outfits, at least 6.6em of the names' font so the names wrap whole; a pref — `ui/seatArt.js cardStore` — sent as `room.card` by `ui/loadoutSync.js installCardSync`, which retries RATE / TIMEOUT / OFFLINE, and which the room sees as `room.state.seats[].card`) [ASSUMED: a pick kept in this browser stands in for the event's account assistant, 名片形象], else one of the 5★/6★ operators chosen by the player id, the same on every client (`ui/seatArt.js`) [ASSUMED: a remake rule]; the portrait wears the player's outfit (the maintainer's decision 4 of 2026-10-21, docs/SKINS.md: one's own card this browser's choice at once, another doctor's the map that seat published — `room.state.seats[].skins` — unless 「显示其他玩家的皮肤」 is off, the default art when this page lacks the appearance; `ui/seatArt.js seatCardSkin`, also on the draft's name cards); without the art pack the avatar frame; the card's text in flow — the badge, 更换立绘 and the tags at the top, the operator's name and the state at the bottom —, wrapping (Korean between words only, `word-break: keep-all`), capped on a short screen at their 中 size plus half a pixel a step above it (`--t-step`, theme.css), the avatar frame (2rem at 小, less as the text grows) shrinking first; the 连接中断 band in flow, hidden on a short screen where the state says it, as is a modded room's 插件内容就绪 tag and your plate's 你 tag (the corner mark says it, `role="img"` named 你 for screen readers); the state as wide as the card (it takes the art's side padding back); Japanese never starting a line with a small kana or ー (`line-break: strict`), and no last line of a single character where a line above can give it one (`text-wrap: pretty` on the paragraphs — the room's status line, 独立模拟's briefing, the hub's tips, 选择模拟协议's description and hint —, `pretty` on 选择模拟协议's big button label too, which grows with it, while the room's big button wraps plainly, since Safari's `pretty` broke its Japanese 「シミュレー|ション開始」 inside the word; `balance` on the short labels — 添加 AI 队友, 等待博士加入, the picker's names —, since WebKit's `pretty` adds lines to short labels; `balance`: Chrome 114+, Safari 17.5+, Firefox 121+; `pretty`: Chrome 117+, Safari 26+, Firefox wraps as before; Japanese strict in every dialog too, and Japanese phrase breaks — `word-break: auto-phrase`, Chrome 119+ — on 添加 AI 队友 and 选择同盟方式's note); on a phone an AI teammate's plate drops the name's 「AI·」 prefix (the avatar's badge and the AI 队友 tag say it) and English 「Copy」 sits higher in its button above 中 (2 px at 特大); 独立模拟's card 2.7 × `--t`, on a short screen at most 3.4rem as a co-op one, its briefing there up to `min(11rem, 62vw)` and tighter above 中 so it does not scroll, the difficulty's code in its title on one line [ASSUMED: the order and caps, §35.18 text-fit review and its reviews]; an empty seat: 邀请 (copies the key) and the host's 添加 AI 队友 (it wraps); the host's 移出 / 移除 AI 队友 at a card's top right —, the 同盟密钥 with 复制 / the link and 干员调配 at the top right, the bottom: the ready count and status, the difficulty pill and ⚙ 同盟设置 — the room's settings, since a co-op room is created before its difficulty is chosen: the host's pill (or ⚙'s 模拟难度 row) opens 选择模拟协议 with 确认, which sends `room.setDifficulty` and closes only once the server took it, its hint giving the server's rules (the other doctors ready again; a plugin mode is left); ⚙ lists the 模拟难度 and the co-op 「AI 队友最后选择」 switch (host, off by default); the others open both read-only (the cards disabled, 由创建者选择 / 由创建者设置) and get a toast when the host changes the difficulty [ASSUMED: a remake aid] —, the big 开始模拟 / 准备就绪 button (its label wraps onto a second line and the button grows rather than cutting it — its own rules in `css/screens/room.css`, 18–20 px on a short screen at 小 / 中 and a pixel more a step above [ASSUMED] —; never squeezed by the status line beside it, a spectator's 观战中 with its eye in the mark's place; a disabled reason in the project's Tooltip; ⚙ takes the event's 快速搜寻 place — matchmaking is dropped, PR #643 keep / drop list of 2026-10-15; a plugin mode shows as an orange chip beside the mode name); the same 设置 button; 转场 (PR #643, [ASSUMED]: the design and timings are the PR's, not a recording of the event): the room comes up from black, the seats rise one after another, and a seat that turns ready (or an AI teammate added while the room is open) flashes once — `ui/transitions.js` useRise, none with reduced motion), **Briefing** (INFO_CHECK, laid out like the event's, PR #643, video 6:29–7:51: a step header — exit and ping, the difficulty, 1/2 确认本局信息 — over one column of sections that come up one after another: 本局遭遇敌方 (the boss art, name, final-assault round, abilities, the stage and the special enemies with icon, name and description — the ... (line truncated to 10000 chars)
 
 In narrow desktop windows (width ≤ 900 px, height > 520 px), the hub's simulation descriptions wrap in full; both
 reserve at least two lines to keep the cards aligned ([ASSUMED] layout, §35.60). Phones keep the short descriptions
@@ -1071,3 +1135,447 @@ window is [ASSUMED]; damage, attack timing and targeting are unchanged.
 Skill model fallback (#786, §35.90): when facing up, a skill with an authored Front clip and only an attack fallback
 on Back uses Front through the skill clip and ending. Back-authored skills keep Back. [ASSUMED] This model choice
 is presentation inferred from the available animation roles; simulation facing and targeting do not change.
+## The frozen shop card: the frost sits above the text
+
+A frozen operator card paints its frost **over** the name, the bonds and the tier/price row — the字 are
+blurred but still legible, the way the official card looks. This inverts an earlier requirement: round 72
+asked for the effect "on top, but let the operator name show through", and the implementation of that era
+sat the frost at `z-index: 4` with the text layers above it (`.scard__body` 5, `.scard__top` 6) and cut a
+hole in the frost over the name band (`.55` alpha). Both of those are gone.
+
+The layer that actually renders is **`.scard.is-frozen::after`** — not the canvas. `shopBar.js` used to
+carry a `FrostOverlay` component and `frostOverlay.js` a `paintFrost()` painter, but `FrostOverlay` was
+**never mounted anywhere**: `canvas.scard__frost` did not exist in the page, so that whole Canvas path was
+dead code, and `paintFrost` remains only as a standalone export. Anyone tweaking the freeze look must edit
+the `::after` rule at the end of `public/css/battle-shop-ui/20261030-r1/battle-shop.css`; editing the
+canvas CSS (`:1086`, `:1170`) changes nothing.
+
+Four constraints hold the current rule together:
+
+- **The stack is frost 7 < badge 8 < confirm 9.** Above `.scard__body` (5) and `.scard__top` (6); the
+  snowflake badge (`.scard__ice`) had to move to 8 because a `::after` pseudo-element paints after every
+  in-flow sibling — at equal z-index the frost simply covered the badge, and round 78 reported it missing.
+  The confirm strip rides along at 9: it is the "tap again" affordance and must never be covered or people
+  mis-tap. These three are one set; changing one means recomputing the other two.
+- **One full-card layer carved by a mask, not stacked bands.** Round 77 used `bottom / 100% 46%` plus
+  `top / 100% 24%`, and the top band showed up as a hard-edged rectangle: a `background-size` percentage
+  cuts the *image* on a straight line, so the mask feather worked on empty space past 24%. The fix is to
+  paint one `100% 100%` layer the size of the card and let the mask carve the upper half away — the shape
+  edge is now the card edge, where no seam can show. `ice_matte.png` is 90% transparent, so painting it
+  full-card thins it out; the layer is repeated to restore density in the lower half.
+- **The name keeps its own contrast.** Since the frost now covers it, `.scard.is-frozen .scard__name` gets a
+  cold glow plus a thin dark `-webkit-text-stroke`; `.scard__top` gets a drop shadow. Without these the
+  white frost swallows the white text.
+
+The snowflake corner badge (`.scard__ice`) is also `z-index: 7`; same-layer order puts it above the frost,
+which is correct — it is a badge sitting on the material, not another text layer.
+
+## The BOSS capsule's end brackets are mirrored, and the mirror value must live outside `DEF`
+
+The red BOSS banner in the top-bar capsule (`.cap4` inside `.nth-capslot`, rendered by
+`public/js/ui/capsule/bossEngine.js`) frames its content with four `boss_frame` nodes — a 3×23
+sprite whose artwork is a single `[`. Two sit around the enemy counter (`root_num/frame_left`,
+`root_num/frame_right`) and two around the HP bar (`root_hp/frame_left`, `root_hp/frame_right`).
+The right-hand pair is supposed to be the mirror image, so the group reads `[ … ]`.
+
+In the packet the mirror is carried by `rect.m_LocalScale.x = -1` on the two `frame_right`
+nodes. That information was lost when the layout was transplanted into `BOSS_DATA` in
+`public/js/ui/capsule/boss.js` — the `DEF` entries only carry `x/y/w/h/img`, so every node reads
+`sc = [1, 1, 1]` and the `if (sc[0] !== 1 || sc[1] !== 1)` guard in `layout()` never emits the
+`scale()` it is guarding. Both `frame_right` nodes therefore painted an unmirrored `[`, which is
+why the banner showed four identical brackets instead of two mirrored pairs.
+
+The fix is a constant table in the engine, `FRAME_MIRROR`, consulted as
+`d._sc || FRAME_MIRROR[p] || [1, 1, 1]`. It cannot go into `DEF`, because `play()` and `reset()`
+run `delete DEF[p]._sc` over every path to clear the values the animation curves wrote — a
+static field there would be wiped on the first play. Keeping it as a separate constant also
+preserves the ordering that matters: an animated `_sc`, when one exists, still wins.
+
+Two things make the mirror safe to apply: `transform-origin` on these nodes is the element
+centre (`1.5px 11.5px`, computed from the 3px width), so `scale(-1, 1)` flips the artwork in
+place and the bounding box does not move — measured displacement 0.00px on all four nodes. No
+`x` compensation is needed. And no curve in `CLIP.curves` targets a `frame_*` path, so the
+constant is the only writer and cannot fight the animation.
+
+Do not "fix" this by editing the packet: `ac_n_initial.json` is a client export and the next
+export overwrites hand edits. Do not flip `frame_left` either — it already points the right way,
+and mirroring all four would just invert the original defect.
+
+### The bond disc's name sits 8px below the disc, at 19.2px, with a shadow
+
+`text_name` (the bond name under each disc) is bound in `public/js/ui/nativeAutocheUi.js`:
+
+- **19.2px**, i.e. +15% on top of the 16.7px container-compensated size
+  (`16.7 = 16 x 1.2 / 1.15`). `text_num` — the stack count inside the disc — deliberately stays at
+  16.7px, so the two are no longer the same size; `bond-disc-scale.test.js` asserts the 1.15 ratio
+  instead of equality.
+- **`translate: 0 20.6px`** — measured gap from the disc face's bottom edge is **7.75px**, against
+  the requested 8px. Do not compute this from the old 9px: the font grew, so its box grew with it
+  and ate part of the offset. Measure, then nudge.
+- **`textShadow: 0 1px 2px rgba(0,0,0,.85), 0 0 4px rgba(0,0,0,.6)`** — the name sits over the
+  battlefield backdrop, so it needs its own contrast.
+
+The taller text overflows the strip: the label's bottom edge lands ~20px below the disc face.
+`bond-status.css` therefore carries **`+ 30px`** on `.bstrip`'s height. That allowance is added to
+`height`, **not** to `--bstrip-tier-h` — the variable is simultaneously `.native-bond-disc`'s
+`padding-top` and the native face's `top` reference, so raising it would push the whole disc down
+(there is a measured note about this further up the same file). Measured residual overflow after
+the bump: 0.46px, inside the shadow's own bleed.
+
+### The same disc needs a smaller zoom inside the teammate panel
+
+`NativeBondDisc` is rendered in two places with two different budgets, so the name needs two
+different treatments. The HUD strip can afford the name: it carries `padding-top:
+var(--bstrip-tier-h)` **and** `height: calc(73.1 * min(...) + var(--bstrip-tier-h) + 30px)` — that
+`+ 30px` exists precisely to hold the lowered 19.2px label. The teammate panel's bond preview
+(`.team__fly-bonds`, inside the `同盟盟约速查` flyout) has **neither**: its container is a
+`.team__fly-cell` whose height is `var(--fly-square)` (written at runtime by `teamPanel.js`
+`layout()` from the *shortest* roster row) and which is `overflow-y: hidden` for the horizontal
+drag-scroll. So whatever the disc-plus-name box exceeds gets clipped.
+
+Measured at 1264x771 with the flyout open: cell box **70**, `clientHeight` **68**, disc box
+**57.13 x 71.58**, and the name's bottom edge at **238.25** against a cell content bottom of
+**225.36** — clipped by **12.89px, about 58% of the 22.02px line box**. That is the "text pushed
+down and cut off" the user reported; it is not a new size regression.
+
+The fix is scoped to the panel only, in `public/css/screens/game.css`:
+
+- **`zoom: .66`** (was `.82`). `.68` fit at only 0.08px of bottom margin; `.66` keeps **1.07px**
+  and still renders the largest disc that fits (46.0px wide).
+- **`translate: 0 10.5px !important`** on the `text_name` node. The `!important` is not
+  superstition: `nativeRectStyle` writes the offset inline, and a same-weight CSS rule loses to an
+  inline declaration. `translate` (not `transform`) is required because the element already
+  carries an inline `transform`.
+
+Two things that look like fixes and are not:
+
+- **Do not resize the glyphs.** `zoom` already multiplies the computed `font-size` (19.2px becomes
+  11.85px). Setting `font-size` in the panel changes the *computed* value but makes the text box
+  taller, so it overflows **more** — measured: the name height stayed 22.02px at `zoom: .82` with
+  and without the override.
+- **Do not open `overflow-y` on the cell, and do not hard-code its height.** `hidden` carries two
+  contracts at once (the drag-scroll and the row-height mirroring), and the height has to keep
+  following `--fly-square`, which is data-driven.
+
+Likewise, do not change the shared `text_name` binding to serve the panel — that binding is what
+the HUD's measured 7.75px gap depends on.
+
+## The opening banner locks input
+
+回合开始 / 联防阶段 / 全局作战目标 的开场横幅播完之前，玩家不能展开商店、干员不能落地、敌人不能出门、
+不能进行任何操作。这三类横幅对应 `promptQueue.js` 的 `GAME_START`、`ROUND_START`、`UNITE`，
+由 `BattlePromptHost` 按 Unity clip 播放。
+
+**The lock is one module-level signal, not a timer.** `ui/dynamicUi/bannerLock.js` holds a single boolean with
+`bannerBlocking()` / `setBannerBlocking(on)` / `onBannerBlocking(fn)`. `BattlePromptHost` sets it from
+`centerBusy = !!snap.center || snap.centerQueue.length > 0` and clears it in `handleCenterComplete` at the
+`!after.center && !after.centerQueue.length` branch — the same condition that fires `onCenterIdle`, which the
+HUD entrance already waits on. Never replace this with a fixed `setTimeout`: `ROUND_START`'s out-clip starts at
+**2067 ms**, while the server's `DELAYS.ROUND_START` is **2000 ms** (`server/match/match/common.js:19`), so the
+phase window is shorter than the animation and any hardcoded duration drifts from what the player sees.
+
+**Why input leaked through in the first place.** `.dynamic-ui-host` and `.native-prompt-layer` are both
+`pointer-events: none` (`css/dynamic-ui.css:8` / `:16`) — only the ending plate `.is-ending` is `auto`. The
+banner therefore floats over a fully interactive board. The gates live in `screens/game.js` (`editable`,
+`showShop`, the shortcut `suspended`, all reading `bannerLocked`), and `data-banner-lock="1"` on the `gm` root
+plus a `pointer-events: none` rule on `.gm__field` / `.shopbar` catches any interaction a gate misses. The CSS is
+the net, not the judgement: it cannot explain itself, so every entry point still needs its own gate and copy
+(「开场横幅播放中」).
+
+**Two ways the lock must release.** `suspended` (pause / exit confirm / downed) is folded into the same effect as
+`setBannerBlocking(centerBusy && !suspended)`: while a banner is suspended the board has to be usable again, or a
+pause would lock the player out permanently. The component also clears the flag on unmount, because the signal is
+module-level and would otherwise follow the player into the next match.
+
+**Ending plate is excluded.** `.native-prompt-layer.is-ending` is already `pointer-events: auto` and covers the
+screen itself, so folding `ENDING` into this lock would only add a second, redundant block.
+
+**★ The shop needs a second, earlier gate — `hudIn` — or it flashes.** `bannerLocked` alone is not enough to keep
+the shop out of the first frame. The flag is set by `BattlePromptHost`'s `useEffect`, and a child's effects run
+**after** the parent has already rendered once. So on the frame the `gm` screen mounts, `bannerLocked` is still
+`false`, `showShop` is `true`, and the shop paints for one frame before the lock lands and takes it away. That
+single frame is the flash the user reported (「商店还是会闪出一下，然后又隐藏」).
+
+`hudIn` is the fix, and it works precisely because it is the parent's own `useState`
+(`useState(() => reducedMotion() ? null : 'wait')`): its initial value is `'wait'` **on the very first render**, so
+no ordering race exists. `showShop` therefore reads `!bannerLocked && hudIn !== 'wait' && …`. `onBannerIdle` (the
+`onCenterIdle` callback) moves `'wait' → 'enter'`, with a 4 s fallback so a dropped idle event cannot hide the shop
+forever. Declaration order matters: `hudIn` must be declared **above** `showShop`, or the reference is in the TDZ
+and the whole screen dies.
+
+Verify by counterfactual, not by reading: trace `.shopbar` across every frame of a load and count the transitions.
+With both gates the trace shows exactly one flip (`false → true`, after `gm__hud is-enter`), and `shop: false` on the
+frame `.screen.gm` first exists. Remove `hudIn !== 'wait'` and `shopAtGmMount` becomes `true` — reproducible on
+demand, which is what `test/ui/banner-lock-browser.test.js` now asserts.
+
+**★ The UNITE field also waits for its banner — on the server.** Gating `b.start` on the client would be a race:
+`b.start` and `m.public` are two messages dispatched in the same tick, so their arrival order is not guaranteed and
+the field could start on whichever arrives first. The start instant has to be authoritative, so `_startUniteClient`
+(`server/match/match/unitePhase.js`) does its work in two passes: watchers are registered and `markPublic()` runs
+immediately (who is spectating is public information and the banner needs it), then `_launch([f])` and every
+`_sendStart` are deferred by `UNITE_BANNER_LEAD_MS`.
+
+That constant is **3000 + 120 ms** (`server/match/match/common.js`). 3000 is measured, not guessed: the longest
+keyframe time across the 31 curves of `help_battle_dialog` in `public/assets/ui/native-autochess/animations.json`
+is exactly `3` s (control: `round_start_dialog_out` is 333 ms). The 120 ms is one frame of slack. It is deliberately
+**not** passed through `scaled()` — the banner is client real time and does not speed up with game speed.
+
+The deferred callback re-checks `if (this.phase !== PHASE.UNITE || this.disposed) return;` before launching, and
+`_finishUniteClient` gained `if (!f || f.kind !== 'unite') return;`. Both guards exist because during the lead window
+`this.fields` can still point at the previous battle's array — without them the stale plumbing is used as if it were
+this fight's.
+
+
+### The teammate flyout: the backdrop covers the roster, and the level column matches its neighbours
+
+Three things the `同盟盟约速查` flyout got wrong, all reported off an annotated screenshot: a black
+block behind every roster row, no mouse-wheel scrolling on the bond row, and the bond detail popup
+buried under the panel. Each had a different cause, and the first one took **two attempts** — the
+first fix was aimed at the wrong column.
+
+**The black block was the level column, not the row art.** `.team__fly-bg` is a *direct child of
+`.team`* — a sibling of `.team__fly`, not a descendant of it (`offsetParent` is `team has-fly`), and it
+is what the whole flyout sits on: `left: calc(-1 * var(--fly-x0))`, `width: calc(var(--fly-x0) +
+var(--fly-left) + var(--fly-w))`, where `--fly-x0` is the roster's left edge (measured 14px) and
+`--fly-left` is the flyout's start (143px). That sheet spans x 4.5 → 1256, covering the roster and the
+flyout as one piece — which is intended, and which the roster loses entirely if that span is narrowed
+to the flyout alone (measured: the roster shows the battlefield straight through it).
+
+The block the screenshot actually circled is the **first grid column**, `.team__fly-meta`, which holds
+the `Lv.N` badge. Two facts combine to produce it. The row's `--fly-row-art` sprite
+(`player_clum_back…`, 200×120) is near-uniform: sampled across its full width it is `rgb(10, 10, 10)`
+with alpha 163–168 everywhere, so it supplies one flat dark layer and creates **no column-to-column
+difference**. Columns 2 and 3 each carry a `.team__fly-cell` with `rgba(47, 47, 47, .6)` plus a 1px
+border and a 4px radius; the level column carried nothing. Measuring blank areas per column on a
+1:1 screenshot: level column **6**, bond cell **30**, ops cell **30**. The black block is not something
+painted on top — it is the one column that was never lifted, while its neighbours were.
+
+The fix gives that column the cell's own background and border, and `align-self: stretch` so it fills
+the row. The stretch is not cosmetic: the row is `align-items: center`, so without it the plate only
+wraps the badge (19.1px against a 70px row) and the strip below stays black. `.team__fly-shop` also
+drops its own `rgba(12, 18, 24, .78)` background and border under this row, or the badge repaints a
+second plate inside the new one. The alternative — removing the background from both cells instead —
+was rejected: the row would fall back to the sprite's own darkness (≈6) across its whole width, making
+the block larger and losing the row's panel texture.
+
+> **Method note.** The first attempt narrowed `.team__fly-bg` to the flyout and was reported back as
+> "you changed the wrong thing, restore the left background". The A/B that produced it *was* real —
+> hiding that element really does make the roster transparent — but it was run on the **roster side**
+> instead of inside the pixel range the user had circled. Run the A/B where the annotation is; a real
+> measurement of the wrong region still answers the wrong question.
+
+**The wheel had no handler at all.** The row scrolls sideways by pointer drag only — `onPointerDown` /
+`Move` / `Up` / `Cancel` are bound on `.team__fly-rows`, and nothing listened for `wheel`. The handler
+now mapped there converts the vertical wheel into `scrollLeft`, with three details that are load
+bearing: it only takes the event when the cell actually overflows (a non-overflowing cell must let the
+wheel through, or it silently eats page scrolling); it normalises all three `deltaMode` values to pixels
+(line = 16, page = `clientHeight`), because a real mouse wheel often reports line mode and the raw
+delta would scroll a fraction of what it should; and it prefers `deltaX` when the trackpad sends a
+horizontal gesture, falling back to `deltaY`.
+
+**The popup was below the panel by one step of the z ladder.** `.bpop` and `.team` are both children of
+`.gm__hud` (sibling order `… team(2) … bpop(9)`), and `.team.has-fly` is `z-index: 12` while `.bpop`
+bases at `8`. The override is `.gm:not(.has-sp) .gm__hud > .team.has-fly ~ .bpop { z-index: 13 }` —
+one step above the panel and nothing more.
+
+Two constraints on that selector. `:not(.has-sp)` is **required**, not defensive: `.gm.has-sp .bpop`
+sets `z-index: 28` for the spectator/replay ladder, but it scores three classes against this selector's
+four, so without the exclusion the override would quietly drag that ladder down to 13. And the rule is
+anchored on `.team.has-fly`, so a *collapsed* flyout keeps the original 8/10 ladder used by the
+`.bpop--beside` / `--besideR` / `--right` / `.is-over` docked placements — this change is about the
+expanded panel only.
+
+**The operator card had the same problem, and there it was not cosmetic.** `.dpanel` (the operator detail
+card) bases at `z-index: 9` while `.team.has-fly` is `12`, so a card opened *from* the flyout sat under it.
+Measured on a real page (1264×771), the card's overlap with `.team__fly-window` covered **54.4% of the card
+itself**, and `elementFromPoint` at its own centre returned `team__fly-cell team__fly-bonds` rather than the
+card. The consequence is worse than an obscured panel: the bond chips live *inside* `.dpanel`, so a real
+mouse could not reach them at all — the first probe's `page.mouse.click` never opened `.bpop`; only
+`element.click()`, which bypasses hit-testing, got it open. That is the whole shape of the report "the bond
+popup rises above the panel but the operator card does not": the `13` on `.bpop` only ever held for its own
+rectangle, never for the path in through the flyout.
+
+The fix mirrors the `.bpop` rule exactly, one line beside it:
+`.gm:not(.has-sp) .gm__hud > .team.has-fly ~ .dpanel { z-index: 13 }`. `.dpanel` is a direct child of
+`.gm__hud` and follows `.team` in the child order (`0:gtop 1:gm__bonds 2:team has-fly 3:gm__effects
+4:gm__watching 5:ui-slot 6:gm__corner 7:chat 8:dpanel`), so the `~` sibling combinator applies. The same two
+constraints hold, for the same reasons: `:not(.has-sp)` is required because `.gm.has-sp .dpanel` is `28` on
+three classes, and `13` is a **ceiling**, not a preference — it must clear `12` while staying under
+`.spov` (20), `.offerov` (24) and `.cheatball` (60). Specificity, not load order, is what makes it win:
+`screens/game.css` is loaded *before* `screens/game-panels.css`, so the four-class selector beats the base
+rule despite coming first.
+
+### Every seat shows its bonds and operators, not just the one you clicked
+
+The flyout used to fill in one teammate at a time. **The renderer was never the cause**: `row()` in
+`PlayerDetailBanner.js` calls `renderBonds` / `renderOps` unconditionally for *every* row, and `game.css`
+has no show-on-click rule. The defect was entirely in the data source.
+
+Two producers feed `flyOps`, and only one of them is seat-complete. `flyOpsFor` yields the viewer's own
+`priv.boardOps` plus any seat whose board is `onField` — and `onField` only recognises **the board currently
+on screen**, so it can supply at most one teammate by construction. `m.peek` is the complete one:
+`_peekVisible` returns `ps.playerId !== viewer.playerId` and `_peekSnapshot` walks `this.order` once to
+answer for every other seat. But `mergeFlyOps` treated the on-screen board as the authoritative layer and
+let `peek` only fill the gaps, so with an empty `peek` the result degenerated to exactly "whoever's board
+you are watching" — matching the report in both count and position.
+
+`mergeFlyOps` now gives `peek` the last word: a key it names wins, a key it omits falls back to `base`, and
+the test is `key in peek`, not `list.length`. That distinction matters — `[]` is a **conclusion** ("this
+seat has no operators"), not missing data, and the old `length` test silently discarded it, letting a stale
+`base` layout reappear for a seat that had genuinely emptied.
+
+`PlayerDetailBanner` needed a matching fix one level down. `??` only falls back on `null` / `undefined`, so
+once `seatBonds[playerId]` was `[]` the `rawPlayer.bonds` fallback could never be read. The row now picks
+the first non-empty array: `pick(...) = xs.find(x => Array.isArray(x) && x.length > 0) ?? []`.
+
+**Spectators and replays were a separate, harder gap.** `game.js` passed `onFlyToggle=${spectator ? null :
+actions.peek}`, so the seat never subscribed at all, and `platform.js` rejected any non-`g.watch` intent
+from a spectator seat with `ERR.SPECTATOR`. Both are now open: the toggle is always wired, and the seat
+handler lets `g.peek` through before the spectator guard. `g.peek` is already in the protocol schema and
+in `GAME_TYPES`, so the message validates.
+
+> **Why the mock cannot judge this defect.** `game-mock.js` answered `g.peek` through its `default: return
+> {}`, so `match.peek` stayed `null` forever, and `pushPublic` only backfilled `bonds` for `me`, leaving
+> every other seat at `bonds: []`. The `?variant=bond` recipe clicks the **top bar's** `.bslot .bond` and
+> never opens the flyout at all. Measured under those conditions the flyout shows one populated row and
+> three empty ones — which looks exactly like the reported bug but is a fixture artefact. The mock now
+> answers `g.peek` for every live seat, backfills `bonds` per seat, derives `priv.boardOps`, and ships
+> `?variant=fly`, which clicks a teammate's `.team__btn` (not the row — the row has no handler) and lets
+> the subscription settle. Use `?variant=fly` for any regression of this defect; `?variant=bond` will pass
+> no matter what you break.
+
+> **Fixture honesty.** The per-seat `bonds` in the mock are a rotated slice of the viewer's own list, not
+> real opponents' data — the mock has no boards for other seats. They exist so "every row has bonds" is
+> checkable in a screenshot or a test; do not build assertions on their contents.
+
+## The HUD's ready button and shop tools move together, and off-ally damage digits are hidden
+
+Three small owner-requested adjustments (2026-12-15) that all live in the same corner of the in-match HUD.
+
+**The ready button moves 20px right.** `.readybtn` in `screens/game.css` carried `translate: 45px 0`; it is now
+`translate: 65px 0`, with the width and height (`3.27rem x 1.13rem`) untouched. Measured in Chrome against the
+pre-change baseline on the same page: the box's `x` moves exactly `+20`, `y` and both dimensions do not change.
+
+**剩余可放置角色 / 冻结 / 刷新 move up 10px as one group.** The rule is
+`.gm .shopbar .shopbar__tools { transform: translateY(-10px); }` in `screens/game-shop.css`, placed after the base
+`.shopbar__tools` block. Two details are load-bearing:
+
+* **It must be `transform`, not `translate`.** `battle-shop-ui/20261030-r1/battle-shop.css:764` sets
+  `translate: 0 0` on the same element for the shop's expand transition (and `translate: none !important` in its
+  `prefers-reduced-motion` branch). That file loads *after* `screens/game-shop.css` and the selector has the same
+  specificity (`.gm .shopbar .shopbar__tools`), so a `translate` here loses the cascade and silently computes to
+  `0px`. `transform` has no competing rule on this element.
+* **Only the tools block moves.** `.shopbar__row` (cards, item, funds) is a sibling, not a descendant, so it stays
+  put — verified by measuring both boxes against the same baseline. The alternative — wrapping the tools in a
+  hit-area child — is ruled out because `battle-shop.css` gives `.shopbar__tools` a two-column grid and
+  `.shopbar__remain` spans it with `grid-column: 1/-1`; a wrapper collapses that grid.
+
+The pointer-events invariant from the banner-lock work is unchanged and now pinned in the browser suite:
+`.shopbar`, `.shopbar__tools` and `.shopbar__remain` stay `none`, `.shopbar__row` and each `.toolbtn` stay `auto`.
+Opening the tools block's empty box back up is the historical defect that swallowed bench-slot drags 5–9.
+
+**Damage digits for hits on our own operators are hidden; the colours are re-tuned.** `numbers.js` `damage()`
+returns early when `view.info?.side === 'ally'`, and `simfx.js` does the same for the dodge `MISS` tag. The filter
+sits after `view.onHit?.()` and after the spark/hit effects, so the *feedback* of being hit is kept and only the
+floating number disappears. `fallbackFloat()` in `fallbackField.js` takes the same `sideOf` predicate so the DOM
+fallback HUD behaves identically (heal is never filtered, and omitting `sideOf` restores the old behaviour).
+
+> **Why the filter keys off the victim, not the attacker.** `dmg` events carry no attacker field — only the id of
+> whoever took the hit — so "enemy hits our operators" and "our operators hit our operators" are
+> indistinguishable at this layer. Summons and self-damage on an ally are hidden too. A unit whose `info.side` is
+> missing is *not* filtered: the fallback must not silently swallow digits when the field is absent.
+
+Colour lives in one place, `DMG_PALETTE` in `render/style.js`:
+
+| Slot | Before | Now |
+| --- | --- | --- |
+| `DMG_STYLE` normal / arts / true / elem | near-white (`#ffe3a6` fill, `#fff` stroke) | `#ffb020` orange-yellow |
+| `OFFICIAL_DMG_STYLE` normal / arts / true / elem | white | `#ffb020` |
+| crit (`DMG_STYLE.fill[1]`, `OFFICIAL_DMG_STYLE.fill`) | `#FF3A00` orange-red | `#ff2020` red |
+| heal, miss, `HIT_TINT` | — | unchanged |
+
+The DOM fallback mirrors the same values (`.ff-float--phys/--arts/--true` = `#ffb020`, `.ff-float--crit` =
+`#ff2020`), and the browser suite reads the computed colour of both HUD variants.
+
+> **What "crit" means in the web HUD.** `damage()` only receives the damage *type*; the `mark === 'r'` crit tag
+> becomes a separate `crit` style only under `officialDamageNumbers` or `battleHudStyle === 'official'`. In the
+> plain web HUD same-type hits merge into one accumulating number, so the red crit style is reached on the
+> official and fallback paths. That is existing behaviour, not something this change introduced.
+## Battle HUD follow-up: shield cover, single-line HUD setting, DIY footer and the EP ring motion
+
+Four user-reported items from 2026-12-15 (screenshots + reference recording `1797311023921.mp4`).
+
+### Shield bar sits under the HP fill and only its right remainder shows
+
+`public/js/render/units.js`: in `_ensureOfficialHud` the draw order is now `hpTrack → hpGhost → shieldFill →
+shieldLine → hpFill → negFill`, so the HP fill paints over the shield and only the uncovered right end of the
+shield remains visible. The shield is right-anchored and sized by the same formula in both HUD styles:
+
+* official layer: `sw = Math.max(bw * 0.18, bw * (1 - hpK))`, then `shieldFill.position.x = x0 + bw - sw`,
+  `shieldLine.position.x = x0 + bw - sw`, `shieldLine.width = sw`;
+* web HUD `_updateHud`: same `sw`, `shieldBar.position.x = x0 + sw`, width `sw`, height `bh`.
+
+The `max(18 %, …)` term is the official minimum shield stub: at 60 % HP the shield is 40 % of the bar while
+the fill covers 60 %, so a small gap between the two is intentional and matches the official HUD formula.
+
+### Settings "HUD style" control renders on one line
+
+`public/css/settings-notices.css`: `.settings-modal .set-seg button { white-space: nowrap; flex: 1 1 auto;
+min-width: max-content; }`. The two segmented buttons keep their text on a single line and never overlap in
+`zh`/`en` at 1264×771, 1440×900 and 1024×700. Pinned by `test/ui/settings-hud-style-line-browser.test.js`
+(real Chrome; deleting the rule makes it fail).
+
+### DIY confirmation footer no longer shows the tips paragraph or the "don't bring customs" button
+
+`public/js/screens/diyCheck.js`: the entire `<div class="prep-diy-foot__tips">` (icon, per-tier carry copy and
+the `diy-check-none` button) is removed; `footer.prep-diy-foot` now holds only `__actions` (NineSliceBg,
+NativeReadyCounter, NativeConfirmButton `diy-check-confirm`). The confirm callback `confirm(slots)` is unchanged.
+`public/css/screens/prepare-native.css` drops the `.prep-diy-foot__tips`, `img`, `p` and `.prep-diy-none-btn`
+rules and the breakpoint that stacked them; `.prep-diy-foot` uses `justify-content: flex-end`. The now-unused
+i18n keys `不带入自选` (en/ja/ko) and the per-tier carry sentence (en) are deleted from the packs.
+
+### Element-gauge (EP) ring motion — three phases
+
+The reference recording shows the official EP ring (a translucent dark disc, a thick warm-white arc that fills
+clockwise from 12 o'clock, a saturated element-coloured outer halo, and on burst a gold flash with radial light
+threads) and its recovery (desaturating to a dim warm grey while the arc withdraws clockwise, then re-accumulating).
+
+Implementation:
+
+* `public/js/render/battleHudAssets.js` holds the tuned constants (`OFFICIAL_HUD.ep.motion`) and the real-PIXI
+  `SimpleMesh` `Radial360` texture ring (`createRadial360Ring` / `updateRadial360Ring`, 56 segments, last partial
+  segment drawn with its vertices clamped to the filled angle). Halo/flare/ray sprites use `sprite_ep_hit_spread`
+  (the extracted 76×78 official soft ring) or the white texture, additive-blended.
+* `public/js/render/epMotion.js` is the engine-free state machine: `createEpMotionState`, `resetEpMotion`,
+  `stepEpMotion(st, inp)`, `sampleEpMotion(st, inp)`. Fixed 12-key state (`el, isEnemy, prevFill, prevCooling,
+  hitT, breakT, flareT, backFrac, arcFrac, coolK, vanish, rays`), `rays` preallocated. Stepping allocates nothing.
+* `public/js/render/units.js` `_updateOfficialEp` / `_hideOfficialEp` feed it `{el, isEnemy, fill, cooling,
+  remaining, coolFrac, dt, t}` and copy the sampled outputs onto the sprites; `gameT` (written by `UnitView.sync`)
+  is the simulation clock used for `remaining = (elUntil - gameT) / elDur`.
+
+Phases:
+
+| Phase | Trigger | Visual |
+| --- | --- | --- |
+| Accumulating | `fill` rises | coloured outer halo grows with `sqrt(fill)`, dim disc becomes more opaque, warm-white arc (`#fff9ef`) fills clockwise; each real gain (`+0.005`) boosts and scales the halo once |
+| Full | `fill` reaches `≥ 0.999` from below | gold `flare` (peak alpha .92, ends within `flareDur` = .34 s); holding at full does not re-trigger |
+| Cooling | `cooling` goes false→true | `breakSpread`/`breakHint` expand once, 12 radial threads leave in a staggered ring (`age = -i × .016 s`), disc/halo/arc fade toward the dark warm grey, arc shrinks with `remaining`; all hidden once `fadeOut` reaches zero |
+
+Edge rules pinned in code and tests: the first observed frame (or an element/side change) is a baseline and
+never fires an edge, so a unit met mid-cooldown does not burst; repeated hits do not repeatedly reset the hit
+timer; switching HUD style or hiding the unit calls `_hideOfficialEp` which resets motion and clears all layers.
+
+Evidence & honesty notes:
+
+* The source bundle (`[uc]battlecommon.8942c7.ab`) ships no EP `AnimationClip` — all EP rings are runtime
+  Unity `Image` radial360 fill. So durations and amplitudes are **`[ASSUMED]`**, tuned against the 8 fps
+  downsample of the user's ~25 fps recording (168×176). The result approximates the three-phase look, it is
+  not a pixel-exact reproduction.
+* Official prefab facts used: char `ep_hit_spread` 76×78 soft halo, disc 28×28; enemy back 51×51, fill 12×12,
+  inner disc 17×17, `slider_ep_fill_back_enemy` solid (innerRatio 0).
+* Known deviation left untouched: the source enemy `anger` colour is `0xef2bcc` while `enemyColors.anger` here
+  is `0xb81f9e` (pre-existing value, not changed in this task).
+
+Tests: `test/render/ep-motion.test.js` (11 pure-state tests), `test/render/battle-hud-official.test.js` (6,
+including the shield-order assertion) and `test/render/ep-motion.browser.test.js` (real headless Chrome + PIXI:
+halo/arc/flare/rays/desaturation with zero page errors).

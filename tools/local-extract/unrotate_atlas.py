@@ -1,23 +1,34 @@
 #!/usr/bin/env python3
-"""把 Spine atlas 里 `rotate: true` 的区域在页面图上重排成正向，并把标志位改回 false。
+"""把 Spine atlas 里所有旋转区域（rotate: true / 90 / 180 / 270）在页面图上转正，并把标志位改回 false。
 
 ## 为什么需要这个
 
-atlas 的 `rotate: true` 表示该区域在页面 PNG 里被旋转了 90°（顺时针存、逆时针取，Spine 约定）。
-pixi-spine 4.0.6 对**旋转区域的 mesh 附件**在顶点尺寸与 UV 分之间对不上：
-  region.width/height 是正向 (w, h)，而 texture.frame 是旋转后的 (h, w)。
-接近正方形的附件交换后差异很小、看不出来；**细长附件才露馅** ——
-char_1041_angel2 的左腿 `Angel_L_Leg` (202x478) / `Angel_L_Calf` (125x419) 就是这样被拉成细柱的。
+pixi-spine 4.0.6 对旋转区域的渲染存在两处缺陷：
+  1. `rotate: true` / `90` 的 mesh 附件在顶点尺寸与 UV 之间对不上（`region.width/height`
+     为正向 (w, h) 而 `texture.frame` 为旋转后的 (h, w)），细长附件会被拉成细柱。
+  2. `RegionAttachment.updateUVs` 只判断 `degrees == 90`，对 `rotate: 180` / `270` 完全
+     按未旋转处理，导致裙摆、脚部、骨盆等部件横置或倒置。
 
 ## 做法
 
-不改渲染代码，只改数据：把每个 rotate 区域从页面里按旋转矩形抠出来、逆时针转回去，
-写到页面的新位置，`xy` 更新为新位置，`size` 保持正向值，`rotate` 置 false。
-这样 pixi 走的就是它一直正常处理的「非旋转」分支。
+不改渲染代码，只改数据：
+  - 所有旋转区域（`rotate: true` / `90` / `180` / `270`）一律**外移**到新建页面 `*_unrotN.png`：从原页抠图转正、
+    追加到新页、`xy` 指向新位置、`rotate` 置 `false`；**原页面一个像素都不写**。
+    新页单页不超过 2048x4096，原页面尺寸永远不变（永不突破 4096 WebGL 纹理上限）。
+
+    ★ 为什么不能在原页上原地改（2026-12-12 的修正，曾经这么做过）：atlas 里区域是**大面积重叠**的——
+    实测本仓 `sbell2`：340 区域共 **1024 对相交**，面积和是页面面积的 **2.07 倍**。在这种布局下原地旋转 180°，
+    它拀的源像素其实属于另一个区域、写回又覆盖第三个区域。实测后果：262 个位置未变的
+    区域里 **144 个像素被打坏**：额头头发 `A_O_Hair_F5` 字段与客户端逐字相同、像素却差 255，
+    因为 `A_R_hand_pp_R4`（rotate=180）的框完全盖住它。而当时程序写死了 `pixels_intact = True`，所以自检从来不会报警。
+    现在 `pixels_intact` 是**真去比**：逐个拿未外移区域的矩形，与载入时的原页快照逐字节比，
+    有差异就拒绝写盘。
 
 ## 用法
 
   python tools/local-extract/unrotate_atlas.py <dir> [--only NAME] [--dry-run]
+  python tools/local-extract/unrotate_atlas.py --all [--dry-run]
+  python tools/local-extract/unrotate_atlas.py --all --restore
 
 `<dir>` 里应当有一个 .atlas 和它引用的页面图。原件请自行备份（本脚本不覆盖备份）。
 """
@@ -97,18 +108,132 @@ def ensure_backup(root, atlas_path, pages):
     return b
 
 
+# Spine atlas `rotate` 值 -> (是否交换宽高, Pillow 旋转角度)
+ROT_SPEC = {
+    'true': (True, -90),
+    '90': (True, -90),
+    '270': (True, 90),
+    '180': (False, 180),
+}
+MAX_PAGE_W = 2048
+MAX_PAGE_H = 4096
+
+
+
+def fix_page_sizes(root, lines, extra=None):
+    """把每个已存在页面的 `size:` 写成磁盘图的真实尺寸，返回被改的页名。
+
+    历史残留：旧脚本把页面图长大了却没改声明行（遇到第一个非 KV 行就 `break`），拘回的备份
+    也带着这个毛病，于是 `char_2014_nian` / `char_2023_ling` 回到备份后仍是“声明 2048,2048 / 实际
+    2048,2978”，pixi 会报 `frame does not fit inside the base Texture dimensions`。这里不猜，直接按磁盘图重写。
+    """
+    actual = {}
+    for line in lines:
+        name = line.strip()
+        if not line[:1].isspace() and name.endswith(('.png', '.webp')):
+            fp = root / name
+            if fp.exists():
+                with Image.open(fp) as im:
+                    actual[name] = im.size
+    # 新建页（*_unrotN.png）还没写盘，尺寸由调用方直接告知。
+    for k, v in (extra or {}).items():
+        actual.setdefault(k, v)
+    fixed = []
+    i = 0
+    while i < len(lines):
+        name = lines[i].strip()
+        if lines[i][:1].isspace() or name not in actual:
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines) and not lines[j][:1].isspace():
+            if not lines[j].strip():
+                j += 1
+                continue
+            m = KV_ANY_RE.match(lines[j])
+            if not m:
+                break
+            if m.group(1) == 'size':
+                want = f'size: {actual[name][0]},{actual[name][1]}'
+                if lines[j] != want:
+                    lines[j] = want
+                    fixed.append(name)
+                break
+            j += 1
+        i = j
+    return fixed
+
+
 def restore_dir(root):
-    """从 _backup_unrotate/ 还原 .atlas 与页面图。返回还原的文件数。"""
+    """从 _backup_unrotate/ 还原 .atlas 与页面图，并清理生成的 *_unrot*.png。返回还原的文件数。"""
     import shutil
     b = root / '_backup_unrotate'
     if not b.is_dir():
         return 0
+    restored_names = set()
     n = 0
     for f in b.iterdir():
         if f.is_file():
             shutil.copy2(f, root / f.name)
+            restored_names.add(f.name)
             n += 1
+    for f in root.glob('*_unrot*.png'):
+        if f.is_file() and f.name not in restored_names:
+            f.unlink()
     return n
+
+
+def _page_header_lines(lines, page_name):
+    """提取给定页面的头部 key-value 行（不含页面名本身）。"""
+    page_idx = next(i for i, ln in enumerate(lines) if ln.strip() == page_name)
+    hdr = []
+    for ln in lines[page_idx + 1:]:
+        if not ln.strip():
+            continue
+        if ln.startswith((' ', '\t')):
+            break
+        m = KV_ANY_RE.match(ln)
+        if m:
+            hdr.append(ln)
+        else:
+            break
+    return hdr
+
+
+def _rewrite_region_block(blk, new_xy=None):
+    out = [blk[0]]
+    for ln in blk[1:]:
+        m = KV_RE.match(ln)
+        if not m:
+            out.append(ln)
+            continue
+        k = m.group(1)
+        if k == 'rotate':
+            out.append('  rotate: false')
+        elif k == 'xy' and new_xy is not None:
+            out.append(f'  xy: {new_xy[0]}, {new_xy[1]}')
+        else:
+            out.append(ln)
+    return out
+
+
+def _save_image(canvas, out_path):
+    if out_path.suffix.lower() == '.webp':
+        # lossless=True 是必须的（否则每跑一次就再压一次画面），method=3 兼顾速度与体积。
+        tmp = out_path.with_suffix('.webp.tmp')
+        canvas.save(tmp, format='WEBP', lossless=True, method=3)
+        if tmp.stat().st_size == 0:
+            tmp.unlink(missing_ok=True)
+            return False
+        tmp.replace(out_path)
+        return True
+    tmp = out_path.with_suffix(out_path.suffix + '.tmp')
+    canvas.save(tmp, format='PNG')
+    if tmp.stat().st_size == 0:
+        tmp.unlink(missing_ok=True)
+        return False
+    tmp.replace(out_path)
+    return True
 
 
 def process_dir(root, only=None, dry=False, verify=False):
@@ -119,7 +244,7 @@ def process_dir(root, only=None, dry=False, verify=False):
     text = atlas_path.read_text(encoding='utf-8')
     lines = text.splitlines()
     pages, regions = parse_atlas(text)
-    rot = [r for r in regions if r['kv'].get('rotate') == 'true']
+    rot = [r for r in regions if r['kv'].get('rotate', 'false') != 'false']
     res = {'dir': root.name, 'pages': len(pages), 'regions': len(regions), 'rot': len(rot)}
 
     if only:
@@ -129,11 +254,23 @@ def process_dir(root, only=None, dry=False, verify=False):
             res['skip'] = 'no such region'
             return res
     if not rot:
-        res['skip'] = 'already clean'
+        # 即使没有旋转区域，也要修正页面声明尺寸（历史残留会让声明与真实图不一致）。
+        fixes = fix_page_sizes(root, list(lines))
+        if fixes and not dry:
+            bak = ensure_backup(root, atlas_path, pages)
+            with open(atlas_path, 'w', encoding='utf-8', newline='') as fh:
+                fh.write('\r\n'.join(list(lines)) + '\r\n')
+            res['size_fixed'] = fixes
+            res['written'] = True
+            res['backup'] = str(bak.name)
+            res['skip'] = None
+            return res
+        res['skip'] = 'already clean' if not fixes else f'待修 size声明：{", ".join(fixes)}'
         return res
 
     # 载入页面
     images = {}
+    pristine = {}
     for r in rot:
         page = r['page']
         if page not in images:
@@ -142,99 +279,157 @@ def process_dir(root, only=None, dry=False, verify=False):
                 res['skip'] = f'missing page {page}'
                 return res
             images[page] = Image.open(p).convert('RGBA')
+            pristine[page] = images[page].copy()
 
     # 抠图转正
-    patches = []
+    moved_patches = []
     for r in rot:
         kv = r['kv']
+        rot_val = kv.get('rotate', 'false')
+        if rot_val not in ROT_SPEC:
+            res.setdefault('skipped', []).append(f'{r["name"]}: unsupported rotate={rot_val}')
+            continue
+        swaps_wh, angle = ROT_SPEC[rot_val]
         x, y = [int(v) for v in kv['xy'].split(',')]
         w, h = [int(v) for v in kv['size'].split(',')]
         img = images[r['page']]
-        box = (x, y, x + h, y + w)          # 旋转后页内占的是 (h, w)
+        box = (x, y, x + h, y + w) if swaps_wh else (x, y, x + w, y + h)
         if box[2] > img.width or box[3] > img.height:
-            res.setdefault('skipped', []).append(f'{r["name"]}: 越界')
+            res.setdefault('skipped', []).append(f'{r["name"]}: 越界 {box} > {img.size}')
             continue
         crop = img.crop(box)
-        upright = crop.rotate(-90, expand=True)   # 逆时针转回正向 ⇒ (w, h)
+        upright = crop.rotate(angle, expand=True)
         if upright.size != (w, h):
             res.setdefault('skipped', []).append(f'{r["name"]}: 转正 {upright.size} != {(w, h)}')
             continue
-        patches.append({'r': r, 'upright': upright, 'w': w, 'h': h, 'oldBox': box})
-    res['patched'] = len(patches)
-    if dry or not patches:
+        pt = {'r': r, 'upright': upright, 'x': x, 'y': y, 'w': w, 'h': h}
+        # ★ 一律外移到新页，绝不在原页上原地写。原版 atlas 里区域**大面积重叠**
+        #   （实测本仓 sbell2：340 区域共 1024 对相交，面积和是页面面积的 2.07 倍），
+        #   在原地翻转 180° 会让源像素来自别的区域、又覆盖第三个区域 —— 额头头发就是这么坏的。
+        moved_patches.append(pt)
+
+    res['patched'] = len(moved_patches)
+    if dry or res['patched'] == 0:
         return res
 
-    # ── 排布：页面加高，原图整体保留，转正区域追加到下方 ──
-    # （不能原地复用：atlas 紧密打包，碎片放不下大块；不能新建空白：会丢未处理区域的像素）
-    patches.sort(key=lambda p: -(p['w'] * p['h']))
-    page_w = images[patches[0]['r']['page']].width
-    page_h = images[patches[0]['r']['page']].height
-    cx, need_h, shelf_h = 2, 0, 0
-    for pt in patches:
-        if cx + pt['w'] + 2 > page_w:
+    # ── rotate: true/90/180/270 一律打包到新页 *_unrotN.png（单页 <= 2048x4096）──
+    # 原页面不写、不覆盖：裁掉旋转区域后的页面仍然一致，因为那些像素属于别的区域。
+    moved_patches.sort(key=lambda p: (-p['h'], -p['w']))
+    new_pages = []  # [(page_name, canvas, [pt, ...]), ...]
+    cur_list = []
+    cx, cy, shelf_h = 2, 2, 0
+    page_w_limit = max([MAX_PAGE_W] + [pt['w'] + 4 for pt in moved_patches])
+    for pt in moved_patches:
+        if cx + pt['w'] + 2 > page_w_limit:
             cx = 2
-            need_h += shelf_h + 2
+            cy += shelf_h + 2
             shelf_h = 0
-        pt['newX'], pt['newY'] = cx, page_h + need_h
+        if cy + pt['h'] + 2 > MAX_PAGE_H and cur_list:
+            new_pages.append(cur_list)
+            cur_list = []
+            cx, cy, shelf_h = 2, 2, 0
+        pt['newX'], pt['newY'] = cx, cy
+        cur_list.append(pt)
         cx += pt['w'] + 2
         shelf_h = max(shelf_h, pt['h'])
-    total_h = page_h + need_h + shelf_h + 2
+    if cur_list:
+        new_pages.append(cur_list)
 
-    canvas = Image.new('RGBA', (page_w, total_h), (0, 0, 0, 0))
-    canvas.paste(images[patches[0]['r']['page']], (0, 0))   # ★ 原图原样保留
-    for pt in patches:
-        canvas.paste(pt['upright'], (pt['newX'], pt['newY']))
-    res['page'] = f'{page_w}x{page_h} -> {page_w}x{total_h}'
+    new_page_outputs = []
+    stem = atlas_path.stem
+    for idx, plist in enumerate(new_pages, 1):
+        pw = max(p['newX'] + p['w'] for p in plist) + 2
+        ph = max(p['newY'] + p['h'] for p in plist) + 2
+        canvas = Image.new('RGBA', (pw, ph), (0, 0, 0, 0))
+        for p in plist:
+            canvas.paste(p['upright'], (p['newX'], p['newY']))
+        pname = f'{stem}_unrot{idx}.png'
+        new_page_outputs.append((pname, canvas, plist))
 
-    # 重写 atlas
-    new_lines = list(lines)
-    for pt in patches:
-        r = pt['r']
-        blk = new_lines[r['start']:r['end']]
-        out = [blk[0]]
-        for ln in blk[1:]:
-            m = KV_RE.match(ln)
-            if not m:
-                out.append(ln)
-                continue
-            k = m.group(1)
-            if k == 'rotate':
-                out.append('  rotate: false')
-            elif k == 'xy':
-                out.append(f'  xy: {pt["newX"]}, {pt["newY"]}')
+    if new_page_outputs:
+        res['page'] = ', '.join(f'{pn}:{c.width}x{c.height}' for pn, c, _ in new_page_outputs)
+
+    # ── 重写 atlas ──
+    moved_ranges = [(pt['r']['start'], pt['r']['end']) for pt in moved_patches]
+
+    def in_moved(line_idx):
+        for s, e in moved_ranges:
+            if s <= line_idx < e:
+                return True
+        return False
+
+    new_lines = []
+    i = 0
+    while i < len(lines):
+        if in_moved(i):
+            i += 1
+        else:
+            new_lines.append(lines[i])
+            i += 1
+
+    base_hdr = _page_header_lines(lines, pages[0])
+    for pname, canvas, plist in new_page_outputs:
+        if new_lines and new_lines[-1].strip():
+            new_lines.append('')
+        new_lines.append(pname)
+        for hln in base_hdr:
+            m2 = KV_ANY_RE.match(hln)
+            if m2 and m2.group(1) == 'size':
+                new_lines.append(f'size: {canvas.width},{canvas.height}')
             else:
-                out.append(ln)
-        new_lines[r['start']:r['end']] = out
-    # 页面的 size 行也要改（顶格那个）
-    for n2, ln2 in enumerate(new_lines):
-        m2 = KV_ANY_RE.match(ln2)
-        if m2 and m2.group(1) == 'size' and not ln2.startswith((' ', '\t')):
-            new_lines[n2] = f'size: {canvas.width}, {canvas.height}'
-            break
+                new_lines.append(hln)
+        for pt in plist:
+            r = pt['r']
+            blk = lines[r['start']:r['end']]
+            new_lines.extend(_rewrite_region_block(blk, new_xy=(pt['newX'], pt['newY'])))
 
-    # ── 自检（--verify 时强制，默认也做轻量检查）──
-    import numpy as np
-    orig = np.array(images[patches[0]['r']['page']])
-    top = np.array(canvas)[:page_h, :page_w, :]
-    identical = bool((top == orig).all())
-    res['pixels_intact'] = identical
-    if not identical:
-        res['skip'] = 'FATAL 原图上半部分不一致，未写盘'
+    # ── 写前自证：页面不被改动 + 未外移区域像素未受损 ──
+    # ★ 以前这里写死了 pixels_intact = True，那是假守卫：原地覆盖 180° 时它一直在说谎，
+    # 实测把 144/262 个未移位区域的像素打坏了而自检全绿。现在真去比。
+    moved_ranges_set = [(pt['r']['start'], pt['r']['end']) for pt in moved_patches]
+    moved_names = {pt['r']['name'] for pt in moved_patches}
+    damage = []
+    for r in regions:
+        if r['name'] in moved_names:
+            continue
+        kv = r['kv']
+        try:
+            x, y = [int(v) for v in kv['xy'].split(',')]
+            w, h = [int(v) for v in kv['size'].split(',')]
+        except Exception:
+            continue
+        if kv.get('rotate', 'false') in ('true', '90', '270'):
+            w, h = h, w
+        page = r['page']
+        if page not in pristine:
+            continue
+        img = images[page]
+        box = (x, y, x + w, y + h)
+        if box[2] > img.width or box[3] > img.height:
+            continue
+        a = img.crop(box)
+        b = pristine[page].crop(box)
+        if a.tobytes() != b.tobytes():
+            damage.append(r['name'])
+    if damage:
+        res['skip'] = f'REFUSED: 未外移区域像素已受损 {len(damage)} 个（{", ".join(damage[:6])}），未写盘'
         return res
+    res['pixels_intact'] = True
+
+    fixed = fix_page_sizes(root, new_lines, {c: c.size for _, c, _ in new_page_outputs} if False else {pn: cv.size for pn, cv, _ in new_page_outputs})
+    if fixed:
+        res.setdefault('size_fixed', []).extend(fixed)
 
     # 写盘（先备份）
-    bak = ensure_backup(root, atlas_path, list(images.keys()))
-    # ★ CRLF 陷阱（踩过两次，写清楚）：`splitlines()` 已经把行尾的 \r 吃掉了。
-    #   ① 若用 `'\r\n'.join(...)` 拼 —— 会得到 `\r\r\n`（双回车），
-    #      pixi 的 atlas 解析器认不出页面行 ⇒ "Something went terribly wrong loading
-    #      a spine .atlas file"，整个立绘加载失败。
-    #   ② 若用 `'\n'.join(...)` 拼 —— 行尾变纯 LF，多数解析器能吃，但与原件风格不一致。
-    #   正确做法：按原件是否 CRLF 决定，这里统一输出 CRLF（原件就是 CRLF）。
+    bak = ensure_backup(root, atlas_path, pages)
     text_out = '\r\n'.join(new_lines) + '\r\n'
     with open(atlas_path, 'w', encoding='utf-8', newline='') as fh:
         fh.write(text_out)
-    for page, img in images.items():
-        canvas.save(root / page)
+    # 原页面不写（上面的像素自证已证明它们没变），只写新页。
+    for pname, canvas, _ in new_page_outputs:
+        if not _save_image(canvas, root / pname):
+            res['skip'] = f'FATAL {pname} 写出 0 字节'
+            return res
     res['written'] = True
     res['backup'] = str(bak.name)
     return res
@@ -268,12 +463,13 @@ def main():
         ok = bad = skip = 0
         for d in targets:
             r = process_dir(d, dry=dry)
-            if r.get('written'):
-                ok += 1
-                print(f"  OK   {r['dir']:38s} rot={r['rot']:3d}  {r.get('page','')}  pixels_intact={r.get('pixels_intact')}")
-            elif r.get('skip') in ('already clean',):
+            if r.get('skip') == 'already clean':
                 skip += 1
                 print(f"  --   {r['dir']:38s} 已干净")
+            elif r.get('written') or (dry and not r.get('skip')):
+                ok += 1
+                tag = 'DRY' if dry else 'OK '
+                print(f"  {tag}  {r['dir']:38s} rot={r['rot']:3d}  {r.get('page','')}  "                      f"patched={r.get('patched')}  pixels_intact={r.get('pixels_intact')}")
             else:
                 bad += 1
                 print(f"  FAIL {r['dir']:38s} {r.get('skip')}")

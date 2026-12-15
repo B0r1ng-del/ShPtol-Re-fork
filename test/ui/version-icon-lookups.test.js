@@ -24,13 +24,16 @@ test('warm record indexes and art helpers follow every version, then restore the
     return { ok: true, json: async () => originals[url.split('/').at(-1).replace('.json', '')] };
   } });
   // fork: `data/*.json` ships with every ported pack on, and the store strips a switched-off pack (setPacks). All packs
-  // on is the identity filter, so this audit compares against the file as committed — the upstream baseline.
-  store.setPacks(Object.fromEntries(PACK_KEYS.map((k) => [k, true])));
+  // on is the identity filter for the default root, while non-default versions use `{}` so cross-version pack overlay
+  // is disabled when auditing raw on-disk version records.
+  const allPacksOn = Object.fromEntries(PACK_KEYS.map((k) => [k, true]));
+  store.setPacks(allPacksOn);
   await store.loadAll(...files);
   const view = makeData(store);
   const sets = VERSIONS.filter(v => v.dir).map(v => ({ id: v.id,
     values: Object.fromEntries(files.map(name => [name, read(`data/${v.dir}`, name)])) }));
   for (const set of [null, ...sets, null, ...sets.toReversed(), null]) {
+    store.setPacks(set ? {} : allPacksOn);
     store.setContent(set);
     const records = set?.values || originals;
     for (const file of files.filter(n => !['config', 'backups'].includes(n))) {

@@ -25,6 +25,7 @@
   background: rgba(6, 9, 12, 0.86);
 }
 
+
 .native-prompt-stage {
   z-index: 65;
 }
@@ -186,6 +187,20 @@
   min-width: 0.74rem;
   flex: none;
 }
+/* ★ 2026-12-13（用户圈图：「每列队友信息后面这里都有黑块」）：这一列原来**没有任何底色** ——
+   行底图 player_clum_back 实测近似均匀（rgb 10/10/10、alpha 163–168），而列 2/3 各有
+   .team__fly-cell 的 rgba(47,47,47,.6) 把底提亮，只有本列停在行底图自身的暗度上。
+   实测列亮度：本列 6、盟约格 30、战术格 30 ⇒ 那一块突兀的黑就是「别人被提亮了而它没有」。
+   修法取**补同款底色**（与 .team__fly-cell 逐值一致），而不是把两侧的底去掉 —— 后者会让整行
+   退回成一条纯黑带（行底图 ≈6），黑块更大，还丢掉原版行的格质感。 */
+.team__fly-row--banner .team__fly-meta {
+  /* 行是 align-items:center，本列默认只占内容高度（实测 48.7×19.1），而两侧 cell 是满行高（367×70）。
+     不拉满的话底色只盖住一颗小牌，下方那条仍会露出行底图的暗（≈6）—— 用户圈的就是满行高那一块。 */
+  align-self: stretch;
+  background: rgba(47, 47, 47, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+}
 
 .team__fly-meta.is-dead {
   opacity: 0.72;
@@ -199,6 +214,13 @@
   border-radius: 3px;
   background: rgba(12, 18, 24, 0.78);
   border: 1px solid rgba(164, 214, 232, 0.25);
+}
+/* ★ 同轮：本列现在有了与 .team__fly-cell 同款的底，徽标自己那层 rgba(12,18,24,.78) + 边框 + 圆角
+   会变成「块中块」（深底色里再套一层深色小牌）。这里只保留排版（inline-flex / gap / padding），
+   底色与边框交还给列本身。 */
+.team__fly-row--banner .team__fly-shop {
+  background: none;
+  border: 0;
 }
 
 .team__fly-shop-icon {
@@ -700,110 +722,46 @@
   cursor: default;
 }
 
-/* ---- 8. 商店可晋升卡牌扫光/金框/粒子（state_fx_triple · loop_triple 2.5s 周期） ----
-   ★ 第 185 轮：官方 loop_triple 驱动的是 fx_loop/fx_outline 的 _textureProperty1.offset.y（UV 滚动，
-     -0.53 → 1.0，4 关键帧）加上 m_Color.a 淡入后**保持** 0.55 / 0.8 —— 不是位移整块贴图，也不是呼吸。
-   原实现用 translateY 平移一张 256×256 的**纵向均匀**贴图（sweep_02 全部 256 行 alpha 恒为 126），
-   屏幕上等于一块亮度不变的白色蒙版上下飘，这就是「特效很一般」的机制原因。
-
-   现在改成真正的 UV 滚动：换用 img_uifx_sweep_repeat_01（实测首末行/首末列平均绝对差均为 0.0 ⇒ 纵向
-   完美平铺；RGB 亮度按行 min 0 / max 255 / 跨度 255，按列恒为 127 ⇒ 横向光带、纵向有明暗层次），
-   用 background-position-y 走一整屏高度完成一次循环，屏幕上是**有明暗条带的扫光带平稳上流**。
-   --striple-sweep-h 是滚动跨距，取卡高的两倍贴图高（175px 设计高 × 2），保证循环接缝不可见。 */
-/* 方案 4 · 多张同时可晋升时整体降噪（第 185 轮）。
-   卡的 is-merge 只在「差一张就成」时为真（shopBar.mergeHint：copies + 1 >= need），所以卡内没有
-   1/3 → 2/3 的分级空间。真正的观感问题是 6 张卡可能同时可晋升、全都满强度闪，读起来像廉价广告。
-   解法是让**并发的可晋升卡越多，每一张越克制**：.shopbar 上的 is-multi-merge（JS 数一次）统一降速降亮，
-   金框与粒子关掉，只保留缓慢流动的扫光。这样「能合了」这个信息还在，但不再抢占整个屏幕。 */
-.shopbar.is-multi-merge .scard__triple-sweep {
-  animation-duration: 8s;
-  filter: saturate(0.8) brightness(0.55);
-}
-
-.shopbar.is-multi-merge .scard__triple-outline,
-.shopbar.is-multi-merge .scard__triple-sparks {
-  display: none;
-}
-
+/* Shop promotion cue from ac_n_initial's loop_triple clip and material textures. */
 .scard__triple-fx {
   overflow: hidden;
   border-radius: 2px;
-}
-
-.scard__triple-sweep {
-  --striple-sweep-tile: 256px;
-  position: absolute;
-  inset: calc(var(--striple-sweep-tile) * -1) 0;
-  pointer-events: none;
-  background-image: url('/assets/ui/native-autochess/img_uifx_sweep_repeat_01_4360172075006479581.png');
-  background-size: 100% var(--striple-sweep-tile);
-  background-repeat: repeat-y;
-  background-position: 0 0;
   mix-blend-mode: screen;
-  opacity: 0;
-  /* 用户 2026-12-10：扫光走得太快，放慢。官方 loop_triple 是 2.5s 一轮（UV 走 1.5 个屏高），
-     这里保留官方**曲线形状**（淡入后保持），只把速度降到 5s 一轮 —— 光带以肉眼可跟的速度上流。 */
-  animation: triple-sweep 5s linear infinite;
 }
 
+.scard__triple-sweep,
 .scard__triple-outline {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: url('/assets/ui/shopCard/frame_outline.png') center / 100% 100% no-repeat;
-  mix-blend-mode: screen;
-  opacity: 0;
-  animation: triple-outline 5s ease-in-out infinite;
+  opacity: .549;
+  background: #ff9400;
+  mask: url('/assets/ui/shopCard/merge/sweep.png') 0 0 / 100% 291.667px repeat-y luminance;
+  animation: triple-uv 5s linear infinite;
 }
 
-.scard__triple-sparks {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.scard__triple-outline {
+  opacity: .8;
+  background: #ffd83d;
+  mask: url('/assets/ui/shopCard/merge/sweep.png') 0 0 / 100% 291.667px repeat-y luminance,
+    url('/assets/ui/shopCard/merge/frame.png') center / 100% 100% no-repeat,
+    url('/assets/ui/shopCard/merge/dissolve.png') center / 166.667% 166.667% no-repeat luminance;
+  mask-composite: intersect;
 }
+.scard__triple-particles { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
-.scard__triple-sparks i {
-  position: absolute;
-  bottom: 12px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: radial-gradient(circle, #fff3be 0%, #ffc94d 65%, transparent 100%);
-  box-shadow: 0 0 6px rgba(255, 206, 86, 0.85);
-  opacity: 0;
-  animation: triple-spark 5s ease-out infinite;
+/* Advance exactly one repeat tile. Both ends have the same texture phase. */
+@keyframes triple-uv {
+  from { --triple-y: 0px; }
+  to { --triple-y: -291.667px; }
 }
-
-/* 延迟按 5s 周期铺开（原来按 2.5s 分布，放慢后后半程会空掉）。 */
-.scard__triple-sparks i:nth-child(1) { left: 16%; animation-delay: 0.2s; }
-.scard__triple-sparks i:nth-child(2) { left: 32%; animation-delay: 1.2s; }
-.scard__triple-sparks i:nth-child(3) { left: 48%; animation-delay: 2.1s; }
-.scard__triple-sparks i:nth-child(4) { left: 64%; animation-delay: 0.7s; }
-.scard__triple-sparks i:nth-child(5) { left: 78%; animation-delay: 2.9s; }
-.scard__triple-sparks i:nth-child(6) { left: 88%; animation-delay: 3.7s; }
-
-/* UV 滚动：位移走 background-position-y，贴图自身纵向可平铺 ⇒ 循环无接缝。
-   opacity 保留官方 loop_triple 的**曲线形状**（淡入后保持 0.55，不是中段衰减的呼吸），
-   只把速度放慢到 5s 一轮；淡入点取 6% ≈ 0.3s（官方 0.333s 的同一手感，按新周期换算）。 */
-@keyframes triple-sweep {
-  0% { opacity: 0; background-position-y: 0; }
-  6% { opacity: 0.55; }
-  100% { opacity: 0.55; background-position-y: calc(var(--striple-sweep-tile) * 3); }
+@property --triple-y {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
 }
-
-/* 官方 m_Color.a：0 → 0.333s 到 0.8，之后保持不变。 */
-@keyframes triple-outline {
-  0% { opacity: 0; }
-  6% { opacity: 0.8; }
-  100% { opacity: 0.8; }
-}
-
-@keyframes triple-spark {
-  0% { opacity: 0; transform: translateY(0) scale(0.7); }
-  22% { opacity: 0.95; transform: translateY(-18px) scale(1); }
-  85% { opacity: 0.45; transform: translateY(-68px) scale(0.65); }
-  100% { opacity: 0; transform: translateY(-86px) scale(0.4); }
-}
+.scard__triple-sweep { mask-position: 0 var(--triple-y); }
+.scard__triple-outline { mask-position: 0 var(--triple-y), center, center; }
 
 /* ---- 9. 回合开始与开局目标原生裁切/圆盘自转动画 ---- */
 .native-round-book-mask {
@@ -837,16 +795,14 @@
   }
   .scard__triple-sweep,
   .scard__triple-outline,
-  .scard__triple-sparks i,
   .native-goal-ring-cw,
   .native-goal-ring-ccw {
     animation: none;
   }
-  /* 减少动效：不滚动、不闪，只留官方「淡入后保持」的那两级静态亮度（sweep 0.55 / outline 0.8）。 */
   .scard__triple-sweep {
-    opacity: 0.55;
-    background-position-y: 0;
+    display: none;
   }
+  .scard__triple-particles { display: none; }
   .scard__triple-outline {
     opacity: 0.8;
   }
@@ -916,4 +872,25 @@
   .rsd-gain-spark {
     opacity: 0;
   }
+}
+
+/* ---- 开场横幅播放期间的操作封锁（ui/dynamicUi/bannerLock.js） -------------------------------
+ * 需求：回合开始 / 联防阶段 / 全局作战目标 的开场横幅播完之前，商店不展开、干员不落地、
+ *       敌人不出门、玩家不能进行任何操作。
+ *
+ * ★ 这里是「兜底层」，不是主判据。主判据在 screens/game.js：
+ *   editable / showShop / 快捷键三处都读 bannerLocked，横幅播完由 BattlePromptHost 的
+ *   中央提示轨道排空（onCenterIdle，同一个信号）解锁。
+ *   之所以还要这一层：闸门可能漏接某个新加的交互入口，而 pointer-events 能一并兜住。
+ *
+ * ★ 为什么需要它（缺陷根源）：.dynamic-ui-host 与 .native-prompt-layer 都是
+ *   pointer-events: none（本文件 :8 / :16），所以横幅浮在上面时，下层照常可点 ——
+ *   这就是「横幅还在播、操作已经生效」的直接原因。
+ *
+ * 作用范围只到战场与商店：HUD 顶栏、暂停、退出确认不受影响 —— 否则玩家在横幅期间
+ * 连暂停都点不了，等于被锁死。
+ */
+.screen.gm[data-banner-lock="1"] .gm__field,
+.screen.gm[data-banner-lock="1"] .shopbar {
+  pointer-events: none;
 }

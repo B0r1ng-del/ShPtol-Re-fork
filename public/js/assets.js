@@ -51,6 +51,10 @@
 // caller falls back (docs/ASSETS.md "Other fallbacks").
 
 import { cosmetics, createCosmeticLayers, EMPTY_MANIFEST } from './cosmetics.js';
+import { memoryBudget } from './memoryBudget.js';
+import { RefLru } from './refLru.js';
+import { baseCharId, avatarUrl } from './ui/assetUrls.js';
+export { RefLru, baseCharId, avatarUrl };
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' && v ? v : null);
@@ -69,45 +73,6 @@ function isLowMemoryDevice() {
 }
 
 // ---- pure URL helpers (manifest first) ---------------------------------------------------------------------
-
-/** Strip a trailing `_1` / `_2` art-phase suffix (data/chess.json asset ids). */
-export function baseCharId(id) {
-  const s = str(id);
-  if (!s) return null;
-  return s.replace(/_(1|2)$/, '');
-}
-
-/**
- * Operator avatar. Accepts a charId (`char_002_amiya`) or an asset id with the E2 suffix (`char_002_amiya_2`).
- * `opts.e2` prefers the E2 art. Falls back to the base avatar, then null.
- *
- * `opts.skin` (docs/SKINS.md) asks for an appearance of that operator: the record under `chars[<charId>].skins[<skinId>]`
- * — written by a cosmetic plugin's overlay (docs/PLUGINS.md §9) — and its own `avatar` / `avatarE2` when it has them.
- * A skin that ships no picture, or a skinId the manifest does not hold, falls back to the operator's own avatar: the
- * renderer must never draw a broken face because a plugin replaced only the model.
- */
-export function avatarUrl(m, id, opts) {
-  const s = str(id);
-  if (!s) return null;
-  const direct = get(get(m, 'chars'), s);
-  let rec = direct, e2 = !!(opts && opts.e2);
-  if (!rec) {
-    const base = baseCharId(s);
-    rec = get(get(m, 'chars'), base);
-    if (rec && /_2$/.test(s)) e2 = true;
-  }
-  if (rec) {
-    // the skin is looked up on the OPERATOR's record, whatever form the id named (a `_2` art id resolves to the same one)
-    const wanted = opts && str(opts.skin) ? String(opts.skin) : null;
-    const skin = wanted ? get(get(rec, 'skins'), wanted) : null;
-    if (skin) {
-      const art = str(e2 && skin.avatarE2) || str(skin.avatar);
-      if (art) return art;
-    }
-    return str(e2 && rec.avatarE2) || str(rec.avatar) || null;
-  }
-  return null;
-}
 
 /**
  * Operator half-body portrait (`_1` base, `_2` E2), with `opts.skin` for an appearance of that operator (docs/SKINS.md:
@@ -351,298 +316,6 @@ export { createCosmeticLayers, cosmetics };
 
 // ---- generic caches ----------------------------------------------------------------------------------------
 
-/**
- * LRU cache of refcounted async resources. `load(key, arg)` → Promise<value>; `unload(key, value, record)` frees it
- * (`record` is the cache record the value belonged to) and may return a promise that settles once it is freed.
- * Entries with refs > 0 are never evicted; the cache may exceed `max` while everything is in use.
- * Failures are remembered for `failTtl` ms (so a missing model is not refetched every frame) and rethrown — except for
- * `acquire(key, arg, { retry: true })`, which drops a remembered failure nobody references and loads again (a view
- * retrying a failed or timed-out model: render/units.js). `restart(key, arg)` starts a load still in flight again (GitHub
- * #68: one begun in a hidden tab may never settle): a new attempt of the same entry — its refs and the promise its
- * holders wait on stay —, the earlier attempt is abandoned (its concurrency slot freed, a late result ignored: PIXI shares
- * its resources by URL, so nothing is unloaded), the first attempt to succeed settles the entry and only the newest
- * attempt's failure fails it. A load after a failure and a restart are `fresh` (`load(key, arg, { fresh: true })`).
- * Memory budget (optional): `weigh(key, value, arg)` → cost of a ready value; idle (refs 0) ready entries are evicted,
- * least recently used first, while their total weight exceeds `maxIdleWeight` — or `quietWeight` once nothing at all
- * has been referenced and no scene holds the cache (`hold()`) for `quietDelay` ms (no scene on screen; the instant zero
- * in the middle of a scene switch is not quiet) — once they have been idle for `idleGrace` ms (a scene switch releases
- * and re-acquires its models within that window, so it never reloads them); a timer sweeps what the grace held back.
- * `hold()` → release function: a scene that will reference its values again although it references none right now
- * (render/app.js in battle mode: the battle's views are built in animation frames, which a hidden tab does not run)
- * keeps the quiet budget off while it holds; the `maxIdleWeight` budget still applies.
- * `evictDelay` > 0: a release (or a finished load) schedules the eviction pass that much later instead of running it
- * at once, so a scene rebuilt in one go (every view destroyed, then the next scene's views built) never drops a value
- * it takes again.
- * A value whose unload is still in flight is never handed out again: a new load of that key waits for the unload to
- * settle (user playtest #3 item 1 — PIXI.Assets keeps an unloading skeleton in its loader cache until a microtask
- * later, so loading the same URL meanwhile returned the doomed skeleton, whose textures the unload then destroyed:
- * invisible operator models).
- */
-export class RefLru {
-  constructor({ load, unload = () => {}, max = 60, timeout = 20000, concurrency = 6, failTtl = 60000, now = () => Date.now(),
-    weigh = null, maxIdleWeight = Infinity, quietWeight, idleGrace = 0, quietDelay = 0, evictDelay = 0, timers } = {}) {
-    if (typeof load !== 'function') throw new TypeError('RefLru: load required');
-    this._load = load;
-    this._unload = unload;
-    this.max = Math.max(1, max | 0);
-    this.timeout = timeout;
-    this.concurrency = Math.max(1, concurrency | 0);
-    this.failTtl = failTtl;
-    this.now = now;
-    this._weigh = typeof weigh === 'function' ? weigh : null;
-    const budget = (v, d) => (typeof v === 'number' && v >= 0 ? v : d);
-    this.maxIdleWeight = budget(maxIdleWeight, Infinity);
-    this.quietWeight = budget(quietWeight, this.maxIdleWeight);
-    this.idleGrace = budget(idleGrace, 0);
-    this.quietDelay = budget(quietDelay, 0);
-    this.evictDelay = budget(evictDelay, 0);
-    this._timers = timers && typeof timers.set === 'function' ? timers : {
-      set: (fn, ms) => { const t = setTimeout(fn, ms); t?.unref?.(); return t; },
-      clear: (t) => clearTimeout(t),
-    };
-    this._sweep = null; // { timer, at } pending eviction pass (weight sweep / deferred eviction)
-    /** @type {Map<string, { key, promise, value, state: 'loading'|'ready'|'failed', refs: number, used: number, weight: number, idleSince: number|null, error?, failedAt? }>} */
-    this.map = new Map();
-    this._refs = 0;             // Σ refs of every entry
-    this._holds = 0;            // scenes holding the cache (hold()): never quiet meanwhile
-    this._quietAt = this.now(); // since when nothing has been referenced nor held (null while something is)
-    /** @type {Map<string, Promise<void>>} key → unload still in flight (settles, never rejects) */
-    this._unloading = new Map();
-    this._active = 0;
-    this._queue = [];
-    this._tick = 0;
-  }
-
-  /** Synchronous peek: the value if ready (does not change refs). */
-  peek(key) {
-    const e = this.map.get(key);
-    return e && e.state === 'ready' ? e.value : null;
-  }
-
-  has(key) { return this.map.has(key); }
-  get size() { return this.map.size; }
-
-  /**
-   * Acquire a reference; resolves to the value (or rejects). Always pair with release(key). `opts.retry`: a remembered
-   * failure that nobody references any more is dropped and the value loaded again (a failure still referenced — a
-   * caller that has not released it yet — is shared: dropping it would make that release hit the new entry).
-   */
-  acquire(key, arg, opts) {
-    let e = this.map.get(key);
-    let fresh = false;
-    if (e && e.state === 'failed' && (this.now() - e.failedAt > this.failTtl || (opts && opts.retry && e.refs === 0))) { this.map.delete(key); e = null; fresh = true; }
-    if (!e) {
-      e = { key, promise: null, value: null, state: 'loading', refs: 0, used: ++this._tick, weight: 0, idleSince: null, attempt: 0, abort: null, settle: null };
-      this.map.set(key, e);
-      e.promise = new Promise((resolve, reject) => { e.settle = { resolve, reject }; });
-      e.promise.catch(() => {});
-      this._attempt(e, key, arg, fresh);
-    }
-    e.refs++;
-    this._refs++;
-    this._quietAt = null;
-    e.idleSince = null;
-    e.used = ++this._tick;
-    return e.promise;
-  }
-
-  /**
-   * Start the load of `key` again while it is still in flight (see the header); false when it is not loading (ready,
-   * failed or unknown).
-   */
-  restart(key, arg) {
-    const e = this.map.get(key);
-    if (!e || e.state !== 'loading' || !e.settle) return false;
-    this._attempt(e, key, arg, true);
-    return true;
-  }
-
-  /** One load attempt of entry `e` (see the header): the first success settles it, only the newest attempt's failure. */
-  _attempt(e, key, arg, fresh) {
-    const n = ++e.attempt;
-    if (e.abort) { const abort = e.abort; e.abort = null; abort(); }
-    // an unload of this key still in flight: load again only once it has settled (never the doomed value)
-    const load = () => {
-      const pending = this._unloading.get(key);
-      const go = () => this._load(key, arg, fresh ? { fresh: true } : undefined);
-      return pending ? pending.then(go) : go();
-    };
-    const run = () => (n === e.attempt
-      ? this._withTimeout(load(), key, (abort) => { if (n === e.attempt) e.abort = abort; })
-      : Promise.reject(new Error(`load superseded: ${key}`)));
-    this._schedule(run).then(
-      (v) => {
-        const s = e.settle;
-        if (!s) return; // settled by another attempt: a late duplicate (PIXI shares its resources by URL — keep them)
-        e.settle = null; e.abort = null;
-        if (this.map.get(key) !== e) { this._unloadNow(key, v, e); s.resolve(v); return; }
-        e.value = v; e.state = 'ready';
-        if (this._weigh) { let w = 0; try { w = Number(this._weigh(key, v, arg)); } catch { /* ignore */ } e.weight = w > 0 ? w : 0; }
-        this._requestEvict();
-        s.resolve(v);
-      },
-      (err) => {
-        const s = e.settle;
-        if (!s || n !== e.attempt) return; // an abandoned attempt: the newest one decides
-        e.settle = null; e.abort = null;
-        e.state = 'failed'; e.error = err; e.failedAt = this.now();
-        s.reject(err);
-      },
-    );
-  }
-
-  /** Drop one reference (never below 0). */
-  release(key) {
-    const e = this.map.get(key);
-    if (!e) return;
-    if (e.refs > 0) {
-      if (--e.refs === 0) e.idleSince = this.now();
-      if (--this._refs <= 0) { this._refs = 0; if (this._holds === 0) this._quietAt = this.now(); }
-    }
-    e.used = ++this._tick;
-    this._requestEvict();
-  }
-
-  /**
-   * Hold the cache for a scene that will reference its values again (see the header): no quiet budget until the
-   * returned function is called (once; later calls do nothing). The quiet delay then counts from the release.
-   * @returns {() => void}
-   */
-  hold() {
-    this._holds++;
-    this._quietAt = null;
-    let held = true;
-    return () => {
-      if (!held) return;
-      held = false;
-      if (--this._holds <= 0) { this._holds = 0; if (this._refs === 0) this._quietAt = this.now(); }
-      this._requestEvict();
-    };
-  }
-
-  /** Is an unload of `key` still in flight (a new load of it waits for it)? */
-  unloading(key) { return this._unloading.has(key); }
-
-  /** Evict now, or (evictDelay > 0) in one pass a moment later. */
-  _requestEvict() {
-    if (this.evictDelay > 0) this._sweepIn(this.evictDelay);
-    else this._evict();
-  }
-
-  /**
-   * Evict least-recently-used unreferenced ready/failed entries above `max`, then idle ready entries past their
-   * grace while the idle weight is over budget (`maxIdleWeight`, or `quietWeight` once nothing has been referenced
-   * for `quietDelay` ms).
-   */
-  _evict() {
-    if (this.map.size > this.max) {
-      const idle = [...this.map.values()].filter((e) => e.refs === 0 && e.state !== 'loading').sort((a, b) => a.used - b.used);
-      for (const e of idle) {
-        if (this.map.size <= this.max) break;
-        this._drop(e);
-      }
-    }
-    if (!this._weigh) return;
-    let idleWeight = 0;
-    const idle = [];
-    for (const e of this.map.values()) {
-      if (e.refs === 0 && e.state === 'ready') { idleWeight += e.weight; idle.push(e); }
-    }
-    const now = this.now();
-    let budget = this.maxIdleWeight;
-    let wait = Infinity;
-    if (this._refs === 0 && this._holds === 0) {
-      const quietFor = now - (this._quietAt ?? now);
-      if (quietFor >= this.quietDelay) budget = this.quietWeight;
-      else if (idleWeight > this.quietWeight) wait = this.quietDelay - quietFor; // re-check once the quiet has lasted
-    }
-    if (idleWeight > budget) {
-      idle.sort((a, b) => a.used - b.used);
-      let graceWait = Infinity;
-      for (const e of idle) {
-        if (idleWeight <= budget) break;
-        const age = now - (e.idleSince ?? now);
-        if (age < this.idleGrace) { graceWait = Math.min(graceWait, this.idleGrace - age); continue; }
-        idleWeight -= e.weight;
-        this._drop(e);
-      }
-      if (idleWeight > budget) wait = Math.min(wait, graceWait);
-    }
-    if (wait < Infinity) this._sweepIn(wait);
-  }
-
-  _drop(e) {
-    this.map.delete(e.key);
-    if (e.state === 'ready') this._unloadNow(e.key, e.value, e);
-  }
-
-  /** Run the unload of a value; while a returned promise is pending, loads of that key wait (see the header). */
-  _unloadNow(key, value, rec) {
-    let p = null;
-    try { p = this._unload(key, value, rec); } catch { p = null; }
-    if (!p || typeof p.then !== 'function') return;
-    const done = Promise.resolve(p).then(() => {}, () => {}).then(() => { if (this._unloading.get(key) === done) this._unloading.delete(key); });
-    this._unloading.set(key, done);
-  }
-
-  /** Re-run eviction in `ms` (keeps the earliest pending pass). */
-  _sweepIn(ms) {
-    const at = this.now() + ms;
-    if (this._sweep && this._sweep.at <= at) return;
-    if (this._sweep) this._timers.clear(this._sweep.timer);
-    const timer = this._timers.set(() => { this._sweep = null; this._evict(); }, Math.ceil(ms) + 5);
-    this._sweep = { timer, at };
-  }
-
-  /** Unload everything (refs ignored; a scene's hold stays). */
-  clear() {
-    if (this._sweep) { this._timers.clear(this._sweep.timer); this._sweep = null; }
-    const all = [...this.map.values()];
-    this.map.clear();
-    this._refs = 0;
-    this._quietAt = this._holds > 0 ? null : this.now();
-    for (const e of all) if (e.state === 'ready') this._unloadNow(e.key, e.value, e);
-  }
-
-  stats() {
-    let ready = 0, loading = 0, failed = 0, refs = 0, weight = 0, idleWeight = 0;
-    for (const e of this.map.values()) {
-      if (e.state === 'ready') ready++; else if (e.state === 'loading') loading++; else failed++;
-      refs += e.refs;
-      weight += e.weight || 0;
-      if (e.refs === 0) idleWeight += e.weight || 0;
-    }
-    return { size: this.map.size, ready, loading, failed, refs, holds: this._holds, weight, idleWeight, active: this._active, queued: this._queue.length, unloading: this._unloading.size };
-  }
-
-  _schedule(fn) {
-    return new Promise((resolve, reject) => {
-      const run = () => {
-        this._active++;
-        let p;
-        try { p = Promise.resolve(fn()); } catch (err) { p = Promise.reject(err); }
-        p.then(resolve, reject).finally(() => {
-          this._active--;
-          const next = this._queue.shift();
-          if (next) next();
-        });
-      };
-      if (this._active < this.concurrency) run(); else this._queue.push(run);
-    });
-  }
-
-  /** `p` bounded by the timeout; `onAbort(abort)` receives a function that rejects it at once (a restart). */
-  _withTimeout(p, key, onAbort) {
-    if (!(this.timeout > 0) && !onAbort) return p;
-    return new Promise((resolve, reject) => {
-      const t = this.timeout > 0 ? setTimeout(() => reject(new Error(`load timeout: ${key}`)), this.timeout) : null;
-      const stop = () => { if (t !== null) clearTimeout(t); };
-      if (onAbort) onAbort(() => { stop(); reject(new Error(`load restarted: ${key}`)); });
-      p.then((v) => { stop(); resolve(v); }, (err) => { stop(); reject(err); });
-    });
-  }
-}
-
 /** URL of a local-client art entry from a data/local-assets.json manifest (`{ groups: { g: { name: { path } } } }`). */
 export function localAssetUrl(m, group, name) {
   const e = get(get(get(m, 'groups'), str(group) || ''), str(name) || '');
@@ -670,6 +343,23 @@ export async function loadSpineData(entry, opts) {
   const res = await PIXI.Assets.load(entry.skel);
   const data = res && (res.spineData || res);
   if (!data || !Array.isArray(data.animations)) throw new Error(`bad spine data: ${entry.skel}`);
+  // 禁用 Spine 贴图的 Mipmap，避免 512x512 等 POT 默认干员因 MIPMAP_MODES.POW2 采样降级而比 NPOT 皮肤模糊
+  const off = PIXI.MIPMAP_MODES?.OFF;
+  if (off !== undefined) {
+    const seen = new Set();
+    const disableMip = (bt) => {
+      if (!bt || seen.has(bt)) return;
+      seen.add(bt);
+      if (bt.mipmap !== off) bt.mipmap = off;
+    };
+    if (Array.isArray(res?.spineAtlas?.pages)) {
+      for (const p of res.spineAtlas.pages) disableMip(p?.baseTexture);
+    }
+    for (const sk of data.skins || []) {
+      const atts = typeof sk?.getAttachments === 'function' ? sk.getAttachments() : [];
+      for (const a of atts) disableMip(a?.attachment?.region?.page?.baseTexture);
+    }
+  }
   return data;
 }
 
@@ -791,6 +481,8 @@ export function unloadSpineData(entry, _value, keep) {
 
 /** Bound 2D decoded image cache entries by device tier (mobile/low-memory vs desktop). */
 export const IMAGE_CACHE_MAX = isLowMemoryDevice() ? 96 : 180;
+/** Bound 2D decoded image cache RGBA8 byte estimate by device tier. */
+export const IMAGE_CACHE_BYTES_MAX = (isLowMemoryDevice() ? 24 : 48) * 1024 * 1024;
 /** Spine LRU count cap by device tier. */
 export const SPINE_MAX = isLowMemoryDevice() ? 22 : 42;
 /** Spine LRU memory budget: estimated bytes (`spineDataWeight`) of idle skeletons kept while a scene is shown. */
@@ -966,18 +658,33 @@ export function createAssets(options) {
    */
   const failed = (u) => { try { return !!layers?.fail?.(u); } catch { return false; } };
 
-  const imageCacheMax = Number.isInteger(opts.imageMax) && opts.imageMax > 0 ? opts.imageMax : IMAGE_CACHE_MAX;
+  let imageCacheMax = Number.isInteger(opts.imageMax) && opts.imageMax > 0 ? opts.imageMax : IMAGE_CACHE_MAX;
+  let imageCacheBytesMax = Number.isFinite(opts.imageBytesMax) && opts.imageBytesMax > 0 ? opts.imageBytesMax : IMAGE_CACHE_BYTES_MAX;
+
+  const imageBytes = (img) => {
+    if (!img) return 0;
+    const w = Number(img.naturalWidth || img.width || 0);
+    const h = Number(img.naturalHeight || img.height || 0);
+    return w > 0 && h > 0 ? w * h * 4 : 0;
+  };
+
+  function totalImageBytes() {
+    let total = 0;
+    for (const rec of images.values()) total += rec.bytes || 0;
+    return total;
+  }
 
   /** Evict excess completed 2D images: large textures (scene/illust/skin/prepareBkg/entry/lm*) first, then LRU. */
-  function trimImages(maxEntries = imageCacheMax) {
-    if (images.size <= maxEntries) return;
+  function trimImages(maxEntries = imageCacheMax, maxBytes = imageCacheBytesMax) {
+    let bytes = totalImageBytes();
+    if (images.size <= maxEntries && bytes <= maxBytes) return;
     for (const [k, rec] of [...images]) {
-      if (images.size <= maxEntries) break;
-      if (rec.done && LARGE_IMAGE_RE.test(k)) images.delete(k);
+      if (images.size <= maxEntries && bytes <= maxBytes) break;
+      if (rec.done && LARGE_IMAGE_RE.test(k)) { bytes -= rec.bytes || 0; images.delete(k); }
     }
     for (const [k, rec] of [...images]) {
-      if (images.size <= maxEntries) break;
-      if (rec.done) images.delete(k);
+      if (images.size <= maxEntries && bytes <= maxBytes) break;
+      if (rec.done) { bytes -= rec.bytes || 0; images.delete(k); }
     }
   }
 
@@ -992,10 +699,10 @@ export function createAssets(options) {
       images.set(s, e);
       return e.promise;
     }
-    e = { value: null, done: false, promise: null };
+    e = { value: null, bytes: 0, done: false, promise: null };
     e.promise = Promise.resolve().then(() => loadImage(s)).then(
-      (img) => { e.value = img; e.done = true; if (!img) failed(s); trimImages(); return img; },
-      () => { e.done = true; failed(s); trimImages(); return null; },
+      (img) => { e.value = img; e.bytes = imageBytes(img); e.done = true; if (!img) failed(s); trimImages(); return img; },
+      () => { e.bytes = 0; e.done = true; failed(s); trimImages(); return null; },
     );
     images.set(s, e);
     trimImages();
@@ -1070,6 +777,27 @@ export function createAssets(options) {
     /** Cached image element promise (null on failure). */
     image,
     trimImages,
+    setLimits({ maxImages, maxImageBytes, spineMax, spineIdleBytes, spineIdleGrace } = {}) {
+      if (Number.isInteger(maxImages) && maxImages >= 0) imageCacheMax = maxImages;
+      if (Number.isFinite(maxImageBytes) && maxImageBytes >= 0) imageCacheBytesMax = maxImageBytes;
+      trimImages();
+      spine.configure({ max: spineMax, maxIdleWeight: spineIdleBytes, idleGrace: spineIdleGrace });
+    },
+    imageStats() {
+      return { entries: images.size, bytes: totalImageBytes(), maxEntries: imageCacheMax, maxBytes: imageCacheBytesMax };
+    },
+    trimAll({ aggressive = false } = {}) {
+      const held = spine.stats().holds > 0;
+      if (aggressive) {
+        trimImages(
+          held ? Math.floor(imageCacheMax / 2) : Math.min(imageCacheMax, 16),
+          held ? Math.floor(imageCacheBytesMax / 2) : Math.min(imageCacheBytesMax, 4 * 1024 * 1024),
+        );
+      } else {
+        trimImages();
+      }
+      spine.evictNow({ ignoreGrace: aggressive, ignoreQuietDelay: aggressive && !held });
+    },
     /**
      * Report a file that failed to load outside this store (a texture another loader made — render/app.js's shadow, an
      * `<img>` of the interface: public/js/content.js): a cosmetic plugin's file falls back. Whether it was one.
@@ -1077,7 +805,12 @@ export function createAssets(options) {
      */
     failed,
     /** Already-loaded image element or null (sync). */
-    imageNow(u) { const e = images.get(str(u) || ''); return e && e.done ? e.value : null; },
+    imageNow(u) {
+      const s = str(u) || '';
+      const e = images.get(s);
+      if (e) { images.delete(s); images.set(s, e); }
+      return e && e.done ? e.value : null;
+    },
     /**
      * Preload URLs; `onProgress(done, total, url)` after each. Resolves to { ok, failed } counts (never rejects).
      */
@@ -1117,3 +850,31 @@ export function createAssets(options) {
 
 /** Browser singleton (with the page's cosmetic layers). */
 export const assets = createAssets({ cosmetics });
+
+memoryBudget.register('assets', {
+  onProfile(p) {
+    assets.setLimits({
+      maxImages: p.imageCacheMax,
+      maxImageBytes: p.imageCacheBytesMax,
+      spineIdleBytes: p.spineIdleBytes,
+    });
+  },
+  trim(reason, opts) {
+    assets.trimAll({ aggressive: !!opts?.aggressive || reason === 'background' });
+  },
+  purge() {
+    assets.trimAll({ aggressive: true });
+  },
+  stats() {
+    const img = assets.imageStats();
+    const sp = assets.spine.stats();
+    return {
+      entries: img.entries,
+      bytes: img.bytes,
+      spineEntries: sp.size,
+      spineBytes: sp.weight,
+      spineIdleBytes: sp.idleWeight,
+      estimatedBytes: img.bytes + sp.weight,
+    };
+  },
+});

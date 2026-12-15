@@ -247,15 +247,26 @@ export function flyOpsFor({ myId, priv = null, field = null, players = null, cc 
 }
 
 /**
- * 浮窗的干员总表：屏上能显示的座位（game.js flyOpsFor）优先，其余——战场不在屏上的队友——取自 peek
- * （m.peek，server/match/match/peek.js）。空列表不覆盖非空列表（`m.peek` 在座位淘汰时发 `[]`：
- * 此时屏上本来也没有该行）。
- * 导出供 UI 测试使用。
+ * 浮窗的干员总表（用户 2026-12-13：「所有人的盟约信息和干员信息都展示出来，不要点那个展示哪个」）。
+ *
+ * ★ 权威层是 peek（m.peek，server/match/match/peek.js 的 _peekSnapshot）：它一次给出**除自己外全部座位**的
+ * 名册，与服务端 _peekVisible 的策略完全一致，不依赖「谁的战场在屏上」。所以 peek **优先**。
+ * base（game.js flyOpsFor：自己的 m.private.boardOps + 屏上那张战场的实时布局）只补 peek 里**没有这个键**的
+ * 座位 —— 一个 RTT 内 peek 还没到、或座位刚加入时，屏上那份比空列有用。
+ *
+ * ★ 判据是 `key in peek` 而不是 `list.length`：`[]` 是「该座位确实没有场上干员」的**确定结论**
+ * （已淘汰、准备期空场），不是缺数据。旧实现用 `list.length` 过滤两层，等于把 `[]` 当成「没有值」丢掉，
+ * 于是后排座位只能由屏上那张战场补 —— 结果就是「看谁的战场才显示谁的干员」。
+ *
+ * 签名与调用方不变。导出供 UI 测试使用。
  */
 export function mergeFlyOps(base, peek) {
   const out = {};
-  for (const [pid, list] of Object.entries(peek || {})) if (Array.isArray(list) && list.length) out[pid] = list;
-  for (const [pid, list] of Object.entries(base || {})) if (Array.isArray(list) && list.length) out[pid] = list;
+  for (const [pid, list] of Object.entries(peek || {})) if (Array.isArray(list)) out[pid] = list;
+  for (const [pid, list] of Object.entries(base || {})) {
+    if (pid in out) continue;
+    if (Array.isArray(list) && list.length) out[pid] = list;
+  }
   return out;
 }
 

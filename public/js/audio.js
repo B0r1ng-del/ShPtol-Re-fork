@@ -89,6 +89,7 @@ import { unhashedUrl } from '../../shared/assetPaths.js';
 // 与本仓逐字节相同，缺的是 audio 侧这条消费链接线 —— 见 bgmKeyFor 的 homeTrack 与 resolveBgm 的 home: 分支。
 import { musicById } from './musicPolicy.js';
 import { homeMusic } from './homeMusic.js';
+import { memoryBudget } from './memoryBudget.js';
 
 const MAX_VOICES = 8;
 // [ASSUMED] Remake anti-spam intervals, retained at high game speeds; not official audio pool parameters (#680).
@@ -797,11 +798,22 @@ export class AudioManager {
   _onVis() {
     try {
       if (!this.ctx) return;
-      if (this.win?.document?.hidden) this.ctx.suspend().catch(() => {});
-      else if (this.ctx.state !== 'running') {
-        // back on the page: resume, and keep a gesture ready in case the browser wants one first (iOS after a call)
-        this._armUnlock();
-        this.ctx.resume().then(() => { if (this.ctx?.state === 'running') this._dropUnlock(); }, () => {});
+      if (this.win?.document?.hidden) {
+        if (this.bgm?.audioEl && !this.bgm.audioEl.paused) {
+          this.bgm.pausedByHidden = true;
+          try { this.bgm.audioEl.pause(); } catch { /* ignore */ }
+        }
+        this.ctx.suspend().catch(() => {});
+      } else {
+        if (this.bgm?.audioEl && this.bgm.pausedByHidden) {
+          this.bgm.pausedByHidden = false;
+          try { this.bgm.audioEl.play()?.catch?.(() => {}); } catch { /* ignore */ }
+        }
+        if (this.ctx.state !== 'running') {
+          // back on the page: resume, and keep a gesture ready in case the browser wants one first (iOS after a call)
+          this._armUnlock();
+          this.ctx.resume().then(() => { if (this.ctx?.state === 'running') this._dropUnlock(); }, () => {});
+        }
       }
     } catch { /* ignore */ }
   }
@@ -998,6 +1010,26 @@ export class AudioManager {
     }
   }
 
+  /** Update PCM decode buffer caps from runtime memory tier and trim immediately. */
+  setLimits({ maxBuffers, maxBytes } = {}) {
+    if (Number.isInteger(maxBuffers) && maxBuffers >= 1) this.bufferCacheMax = maxBuffers;
+    if (Number.isFinite(maxBytes) && maxBytes > 0) this.bufferBytesMax = maxBytes;
+    this._trimBuffers();
+  }
+
+  /** Snapshot current decoded PCM cache metrics for memory diagnostics. */
+  memoryStats() {
+    let bytes = 0;
+    for (const n of this.bufBytes.values()) bytes += n || 0;
+    return {
+      entries: this.buffers.size,
+      bytes,
+      maxEntries: this.bufferCacheMax,
+      maxBytes: this.bufferBytesMax,
+      streaming: !!this.bgm?.audioEl,
+    };
+  }
+
   /**
    * Prune idle decoded PCM buffers after leaving a match: first drop long in-match voices/SFX (> 512 KB),
    * then evict oldest LRU buffers down to `maxBytes` / `maxEntries` while keeping lightweight UI SFX.
@@ -1070,7 +1102,9 @@ export class AudioManager {
     const b = this.bgm;
     if (!b || !this.ctx) return null;
     if (b.audioEl) {
-      const dur = Number.isFinite(b.audioEl.duration) && b.audioEl.duration > 0 ? b.audioEl.duration : b.duration;
+      const dur = Number.isFinite(b.audioEl.duration) && b.audioEl.duration > 0
+        ? (b.introDuration || 0) + b.audioEl.duration
+        : b.duration;
       if (!(dur > 0)) return null;
       const pos = b.audioEl.paused && b.introDuration > 0
         ? Math.max(0, this.ctx.currentTime - b.startedAt)
@@ -1144,7 +1178,9 @@ export class AudioManager {
    */
   setLobbyTrack(own) {
     const prev = this.lobbyTrack;
-    this.lobbyTrack = own && typeof own.read === 'function' && own.id ? { id: String(own.id), read: own.read } : null;
+    this.lobbyTrack = own && typeof own.read === 'function' && own.id
+      ? { id: String(own.id), read: own.read, blob: own.blob || null }
+      : null;
     if (prev && prev.id !== this.lobbyTrack?.id) { this.buffers.delete(LOCAL_BGM + prev.id); this.bufBytes.delete(LOCAL_BGM + prev.id); }
     const url = this.lobbyTrack ? LOCAL_BGM + this.lobbyTrack.id : null;
     if (url && own.decoded && this.ctx && !this.buffers.has(url) && pcmBytes(own.decoded) > 0) {
@@ -1183,9 +1219,11 @@ export class AudioManager {
   async _startBgm(key, track, token) {
     // kept by _trimBuffers while it loads (before the first await: a cache miss below trims at once)
     this.bgmStarting = { url: track.loop, token };
+    const isLocal = track.loop.startsWith(LOCAL_BGM);
+    const localBlob = isLocal ? this.lobbyTrack?.blob : null;
     const canStream = typeof this.win?.Audio === 'function'
       && typeof this.ctx?.createMediaElementSource === 'function'
-      && !track.loop.startsWith(LOCAL_BGM);
+      && (!isLocal || (!!localBlob && typeof URL?.createObjectURL === 'function'));
     const intro = track.intro ? await this._buffer(track.intro) : null;
     if (token !== this.bgmToken || !this.ctx) return;
     if (track.intro && !intro && this.fellBack.has(track.intro)) {
@@ -1198,12 +1236,14 @@ export class AudioManager {
 
   _startStreamingBgm(key, track, token, intro) {
     const ctx = this.ctx;
+    const isLocal = track.loop.startsWith(LOCAL_BGM);
     let el, mediaSource, loopGain, gain;
+    let objectUrl = null;
     const timers = [];
     let cleaned = false;
     let triedRaw = false;
     let loopStarted = false;
-    const mediaPrimary = mediaUrl(track.loop);
+    const mediaPrimary = isLocal ? null : mediaUrl(track.loop);
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
@@ -1214,11 +1254,19 @@ export class AudioManager {
         try { el.pause(); } catch { /* ignore */ }
         try { el.removeAttribute('src'); el.load(); } catch { /* ignore */ }
       }
+      if (objectUrl) {
+        try { URL.revokeObjectURL(objectUrl); } catch { /* ignore */ }
+        objectUrl = null;
+      }
       try { mediaSource?.disconnect(); } catch { /* ignore */ }
       try { loopGain?.disconnect(); } catch { /* ignore */ }
       try { gain?.disconnect(); } catch { /* ignore */ }
     };
     try {
+      if (isLocal) {
+        if (!this.lobbyTrack?.blob || typeof URL?.createObjectURL !== 'function') return false;
+        objectUrl = URL.createObjectURL(this.lobbyTrack.blob);
+      }
       gain = ctx.createGain();
       gain.connect(this.bgmGain);
       const t0 = ctx.currentTime + 0.05;
@@ -1228,8 +1276,8 @@ export class AudioManager {
       el = new this.win.Audio();
       el.preload = 'auto';
       el.loop = true;
-      el.crossOrigin = 'anonymous';
-      el.src = mediaPrimary;
+      if (!objectUrl) el.crossOrigin = 'anonymous';
+      el.src = objectUrl || mediaPrimary;
       mediaSource = ctx.createMediaElementSource(el);
       loopGain = ctx.createGain();
       mediaSource.connect(loopGain);
@@ -1285,7 +1333,7 @@ export class AudioManager {
 
       el.onerror = () => {
         if (cleaned || token !== this.bgmToken) return;
-        if (!triedRaw && mediaPrimary !== track.loop) {
+        if (!isLocal && !triedRaw && mediaPrimary !== track.loop) {
           triedRaw = true;
           try {
             el.src = track.loop;
@@ -1299,7 +1347,7 @@ export class AudioManager {
         }
         cleanup();
         if (this.bgm?.token === token) this.bgm = null;
-        if (this._failed(track.loop)) {
+        if (!isLocal && this._failed(track.loop)) {
           const again = this._bgmTrack(key);
           if (again && (again.loop !== track.loop || again.intro !== track.intro)) {
             this._startBgm(key, again, token);
@@ -1410,6 +1458,9 @@ export class AudioManager {
   _fadeOutBgm() {
     const cur = this.bgm;
     this.bgm = null;
+    // The fading source owns its buffer until stop. Remove its cache exemption
+    // even when no next track will trigger another decode.
+    if (cur) this._trimBuffers();
     if (!cur || !this.ctx) return;
     if (Array.isArray(cur.timers)) {
       for (const tid of cur.timers) clearTimeout(tid);
@@ -2094,6 +2145,21 @@ export class AudioManager {
 let manifestGetter = () => null;
 /** App-wide audio manager. */
 export const audio = new AudioManager({ getManifest: () => manifestGetter() });
+
+memoryBudget.register('audio', {
+  onProfile(p) {
+    audio.setLimits({ maxBuffers: p.audioBufferMax, maxBytes: p.audioBufferBytesMax });
+  },
+  trim(reason, opts) {
+    if (opts?.aggressive || reason === 'background') audio.trimIdleBuffers(2 * 1024 * 1024, 16);
+    else audio._trimBuffers();
+  },
+  purge(scope) {
+    if (scope === 'match') audio.trimIdleBuffers(4 * 1024 * 1024, 24);
+    else if (scope === 'background' || scope === 'all') audio.trimIdleBuffers(0, 0);
+  },
+  stats: () => audio.memoryStats(),
+});
 
 /**
  * 危机合约**界面**是否开着（ui/crisisEventPage.js 与 ui/crisisSelect.js 翻转它）。

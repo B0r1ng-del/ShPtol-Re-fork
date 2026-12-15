@@ -575,7 +575,11 @@ export class SpineActor {
      * already chose, so it stays the default; the skeleton backs `Combat` as the closer swing (char_140_whitew
      * reaches 15.3 world units further forward on Combat at the same phase).
      */
-    this.meleeClip = this.has('Combat') && this.has('Attack') ? { begin: null, loop: 'Combat', end: null } : null;
+    this.meleeClip = this.has('Combat') && this.has('Attack')
+      ? { begin: null, loop: 'Combat', end: null }
+      : (this.has('Attack01') && this.has('Attack02') && !this.has('Attack')
+        ? { begin: null, loop: 'Attack02', end: null }
+        : null);
     this._altOn = false;       // the two-swing combo's next swing is the other clip (_alternateFor, _attackRole)
     /**
      * Clipping attachments render as stencil masks (≈1.5 ms of GPU each per frame on tiled GPUs): such skeletons

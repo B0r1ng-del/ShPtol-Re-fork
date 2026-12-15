@@ -62,7 +62,7 @@ test('第 183 轮：game.js 不再 import / 渲染 / 持有这五样的任何状
   // 承载它们的 state
   for (const sym of ['roundPop', 'setRoundPop', 'banner', 'setBanner', 'resultBox', 'setResultBox',
     'bossPlate', 'setBossPlate', 'turnPop', 'setTurnPop', 'turnDue', 'setTurnDue', 'roundGain', 'resultSeq']) {
-    assert.doesNotMatch(g, new RegExp('\\b' + sym + '\\b'), sym + ' 这个 state 已删除');
+    assert.doesNotMatch(g, new RegExp('(?<!-)\\b' + sym + '\\b(?!-)'), sym + ' 这个 state 已删除');
   }
 });
 

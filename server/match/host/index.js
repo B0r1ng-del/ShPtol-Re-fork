@@ -111,54 +111,105 @@ export function createMatchHosts({ contents, log = noopLog, options = {} }) {
       this.ready = false;
       this.dead = null;
       this.idleTimer = null;
+      this._bootError = false;
+      this._fallbackUsed = false;
+      this._preReadyMsgs = [];
+      this._o = o;
+      this._scripts = scripts;
+      this._sandbox = sandbox;
       const init = {
         cs, hashInput: set.hashInput, files, bounds: set.bounds ?? null, scripts, sandbox,
+        ...(set.extras !== undefined ? { extras: set.extras } : {}),
         // PLUGIN API v2: the set's interaction windows (docs/PLUGINS.md §10b) — data only; the host injects them into
         // every match it runs (server/match/host/entry.js), so the engine owns the window and no plugin code runs here
         offers: Array.isArray(set.offers) ? set.offers : [],
         options: { heartbeatMs: o.heartbeatMs, matchOptions: o.matchOptions || {}, matchModule: o.matchModule || null, virtualTime: !!o.virtualTime },
       };
-      const failed = (e) => {
-        log.error?.(`${P} match host ${this.tag} (${this.plugins}) failed: ${e?.code || ''} ${e?.message || e}`);
-        this.stop(this.ready ? R.crash : R.start, `${e?.code || ''} ${e?.message || e}`.trim());
-      };
-      const exited = (code, signal) => {
+      this._init = init;
+      // a worker thread only when asked for by name (anything else: a child process — the header's measurement)
+      this.transport = !scripts.length && o.transport === 'worker' ? 'worker' : 'process';
+      if (this.transport === 'process') this._spawnProcess();
+      else this._spawnWorker();
+      log.info?.(`${P} match host ${this.tag} started for ${this.plugins} (${this.transport})`);
+    }
+
+    _tryWorkerFallback(reasonDetail) {
+      if (this.dead || this.ready || this._bootError || this._fallbackUsed || this._scripts.length || this._sandbox) return false;
+      this._fallbackUsed = true;
+      const prev = this.child;
+      this.child = null;
+      try { prev?.kill('SIGKILL'); } catch { /* gone */ }
+      log.warn?.(`${P} match host ${this.tag} (${this.plugins}) child process failed before ready (${reasonDetail}); retrying via worker thread`);
+      this.transport = 'worker';
+      this._spawnWorker();
+      for (const msg of this._preReadyMsgs) {
+        try { this.send(msg); } catch (e) { log.warn?.(`${P} match host ${this.tag} cannot replay queued message: ${e?.message || e}`); }
+      }
+      return true;
+    }
+
+    _spawnProcess() {
+      const o = this._o;
+      // a child process: its memory limit is its own (an out-of-memory abort ends it alone — see the header)
+      const mb = Math.max(64, Number(o.resourceLimits?.maxOldGenerationSizeMb) || HOST_DEFAULTS.resourceLimits.maxOldGenerationSizeMb);
+      const childEnv = { ...process.env };
+      delete childEnv.NODE_OPTIONS;
+      const child = this._sandbox
+        ? forkSandbox(ENTRY, { memoryMb: mb })
+        : fork(ENTRY, [], { execArgv: [`--max-old-space-size=${mb}`], env: childEnv, serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+      this.child = child;
+      // the last lines it printed (an abort's "FATAL ERROR …") go into the log when it dies
+      this.stderr = '';
+      child.stderr?.on('data', (d) => { if (this.child === child) this.stderr = (this.stderr + String(d)).slice(-2000); });
+      child.on('message', (m) => { if (this.child === child) this.onMessage(m); });
+      child.on('error', (e) => {
+        if (this.child !== child) return;
+        const msg = `${e?.code || ''} ${e?.message || e}`.trim();
+        if (this._tryWorkerFallback(msg || 'spawn error')) return;
+        log.error?.(`${P} match host ${this.tag} (${this.plugins}) failed: ${msg}`);
+        this.stop(this.ready ? R.crash : R.start, msg);
+      });
+      child.on('exit', (code, signal) => {
+        if (this.child !== child) return;
+        const stderrLine = this.stderr.trim() ? this.stderr.trim().split('\n').slice(0, 3).join(' | ') : '';
+        if (!this.dead && stderrLine) log.warn?.(`${P} match host ${this.tag} printed: ${stderrLine}`);
+        const why = `${signal ? `signal ${signal}` : `code ${code}`}${stderrLine ? ` (${stderrLine})` : ''}`;
+        if (this._tryWorkerFallback(why)) return;
         if (!this.dead) {
           log.warn?.(`${P} match host ${this.tag} (${this.plugins}) exited (${signal ? `signal ${signal}` : `code ${code}`})`);
           this.stop(this.ready ? R.crash : R.start, `the match host exited (${signal ? `signal ${signal}` : `code ${code}`})`);
         }
         if (hosts.get(this.cs) === this) hosts.delete(this.cs);
-      };
-      // a worker thread only when asked for by name (anything else: a child process — the header's measurement)
-      this.transport = !scripts.length && o.transport === 'worker' ? 'worker' : 'process';
-      if (this.transport === 'process') {
-        // a child process: its memory limit is its own (an out-of-memory abort ends it alone — see the header)
-        const mb = Math.max(64, Number(o.resourceLimits?.maxOldGenerationSizeMb) || HOST_DEFAULTS.resourceLimits.maxOldGenerationSizeMb);
-        this.child = sandbox ? forkSandbox(ENTRY, { memoryMb: mb }) : fork(ENTRY, [], { execArgv: [`--max-old-space-size=${mb}`], serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
-        // the last lines it printed (an abort's "FATAL ERROR …") go into the log when it dies
-        this.stderr = '';
-        this.child.stderr?.on('data', (d) => { this.stderr = (this.stderr + String(d)).slice(-2000); });
-        this.child.on('message', (m) => this.onMessage(m));
-        this.child.on('error', failed);
-        this.child.on('exit', (code, signal) => {
-          if (!this.dead && this.stderr.trim()) log.warn?.(`${P} match host ${this.tag} printed: ${this.stderr.trim().split('\n').slice(0, 3).join(' | ')}`);
-          exited(code, signal);
-        });
-        this.child.unref?.();
-        this.child.channel?.unref?.();
-        this.send = (m) => { if (this.child.connected) this.child.send(m); };
-        this.kill = () => { try { this.child.kill('SIGKILL'); } catch { /* gone */ } };
-        this.send({ type: 'init', ...(sandbox ? sandboxInit(init) : init) });
-      } else {
-        this.worker = new Worker(ENTRY, { workerData: init, resourceLimits: { ...o.resourceLimits }, stdout: false, stderr: false });
-        this.worker.unref?.();
-        this.worker.on('message', (m) => this.onMessage(m));
-        this.worker.on('error', failed);
-        this.worker.on('exit', (code) => exited(code, null));
-        this.send = (m) => this.worker.postMessage(m);
-        this.kill = () => { try { this.worker.terminate(); } catch { /* gone */ } };
-      }
-      log.info?.(`${P} match host ${this.tag} started for ${this.plugins} (${this.transport})`);
+      });
+      child.unref?.();
+      child.channel?.unref?.();
+      this.send = (m) => { if (child.connected) child.send(m); };
+      this.kill = () => { try { child.kill('SIGKILL'); } catch { /* gone */ } };
+      this.send({ type: 'init', ...(this._sandbox ? sandboxInit(this._init) : this._init) });
+    }
+
+    _spawnWorker() {
+      const o = this._o;
+      // execArgv: [] 避免继承主进程的 --input-type=module 等参数触发 ERR_INPUT_TYPE_NOT_ALLOWED
+      const worker = new Worker(ENTRY, { workerData: this._init, execArgv: [], resourceLimits: { ...o.resourceLimits }, stdout: false, stderr: false });
+      this.worker = worker;
+      worker.unref?.();
+      worker.on('message', (m) => { if (this.worker === worker) this.onMessage(m); });
+      worker.on('error', (e) => {
+        if (this.worker !== worker) return;
+        log.error?.(`${P} match host ${this.tag} (${this.plugins}) failed: ${e?.code || ''} ${e?.message || e}`);
+        this.stop(this.ready ? R.crash : R.start, `${e?.code || ''} ${e?.message || e}`.trim());
+      });
+      worker.on('exit', (code) => {
+        if (this.worker !== worker) return;
+        if (!this.dead) {
+          log.warn?.(`${P} match host ${this.tag} (${this.plugins}) exited (code ${code})`);
+          this.stop(this.ready ? R.crash : R.start, `the match host exited (code ${code})`);
+        }
+        if (hosts.get(this.cs) === this) hosts.delete(this.cs);
+      });
+      this.send = (m) => worker.postMessage(m);
+      this.kill = () => { try { worker.terminate(); } catch { /* gone */ } };
     }
 
     post(m) {
@@ -167,6 +218,9 @@ export function createMatchHosts({ contents, log = noopLog, options = {} }) {
         const p = this.matches.get(m.matchId);
         if (p) queueMicrotask(() => p.crash(this.dead.reason, this.dead.detail));
         return;
+      }
+      if (!this.ready && !this._fallbackUsed && this.transport === 'process' && this._preReadyMsgs.length < 256) {
+        this._preReadyMsgs.push(m);
       }
       try { this.send(m); } catch (e) { log.warn?.(`${P} match host ${this.tag} cannot take a message: ${e?.message || e}`); }
     }
@@ -190,8 +244,9 @@ export function createMatchHosts({ contents, log = noopLog, options = {} }) {
         fn?.call(log, `${this.tag} ${m.text}`);
         return;
       }
-      if (m.type === 'ready') { this.ready = true; this.lastBeat = Date.now(); log.info?.(`${P} match host ${this.tag} ready`); return; }
+      if (m.type === 'ready') { this.ready = true; this._preReadyMsgs.length = 0; this.lastBeat = Date.now(); log.info?.(`${P} match host ${this.tag} ready`); return; }
       if (m.type === 'boot-error') {
+        this._bootError = true;
         log.error?.(`${P} match host ${this.tag} (${this.plugins}) did not boot: ${m.error}`);
         this.stop(R.start, String(m.error || ''));
         return;

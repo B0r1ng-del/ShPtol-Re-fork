@@ -1,4 +1,14 @@
 /**
+ * ⚠ 当前未被生产路径使用（2026-12-13 起）。
+ *
+ * 冻结卡的实际视觉由 CSS `battle-shop.css` 的 `.scard.is-frozen::after` 一条规则完成
+ * （官方 `ice_matte.png` 霜带 + `frame_outline.png` 边霜）。
+ * 曾经引用它的 `FrostOverlay` 组件在 `shopBar.js` 里定义了却**从未被渲染** ——
+ * `canvas.scard__frost` 在页面里根本不存在，所以这段 Canvas 绘制一直是死代码，已删除。
+ * 文件保留：`paintFrost` 是纯函数，外部 mod 可能直接调用；若确实无人使用，可整文件删除。
+ *
+ * Canvas 2D frosted-glass overlay for a frozen shop card — 用户第 73 轮：「图1上面是原版游戏的冻结卡片特效，
+ * 下面是你做出来的冻结卡片特效，有点简陋，尝试使用 Canvas 2D 一比一还原原版游戏效果」。
  * Canvas 2D frosted-glass overlay for a frozen shop card — 用户第 73 轮：「图1上面是原版游戏的冻结卡片特效，
  * 下面是你做出来的冻结卡片特效，有点简陋，尝试使用 Canvas 2D 一比一还原原版游戏效果」。
  *

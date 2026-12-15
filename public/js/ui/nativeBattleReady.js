@@ -17,7 +17,6 @@ import {
   enemyTypeSpriteName,
 } from './nativePrepareShell.js';
 import { ensurePixi, releaseGl } from '../render/app/pixi.js';
-import { assets, spineEntry, validSpine } from '../assets.js';
 import { data } from '../data.js';
 import { t } from '../../../shared/i18n.js';
 
@@ -26,7 +25,7 @@ const LEAVE_MS = 340;
 const SKIP_LEAVE_MS = 160;
 const FALLBACK_ALLY_OPS = ['char_003_kalts', 'char_171_bldsk', 'char_010_chen', 'char_017_huang'];
 
-function resolveAllySpine(player, idx, assetsM, localAssets) {
+function resolveAllySpine(player, idx, assetsM, localAssets, { spineEntry, validSpine }) {
   const chars = assetsM?.chars;
   if (!chars) return null;
   const tryChar = (cid) => {
@@ -56,13 +55,13 @@ function resolveAllySpine(player, idx, assetsM, localAssets) {
   return null;
 }
 
-function resolveEnemySpine(enemyKey, assetsM, localAssets) {
+function resolveEnemySpine(enemyKey, assetsM, localAssets, { spineEntry, validSpine }) {
   if (!enemyKey || !assetsM) return null;
   const entry = spineEntry(assetsM, enemyKey, { local: localAssets });
   return validSpine(entry) ? { id: enemyKey, entry } : null;
 }
 
-function resolveFactionEnemySpines(types, factionMap, bossKey, assetsM, localAssets) {
+function resolveFactionEnemySpines(types, factionMap, bossKey, assetsM, localAssets, helpers) {
   const used = new Set(bossKey ? [bossKey] : []);
   const out = [];
   for (const type of types) {
@@ -71,7 +70,7 @@ function resolveFactionEnemySpines(types, factionMap, bossKey, assetsM, localAss
     let picked = null;
     for (const key of candidates) {
       if (!key || used.has(key)) continue;
-      const resolved = resolveEnemySpine(key, assetsM, localAssets);
+      const resolved = resolveEnemySpine(key, assetsM, localAssets, helpers);
       if (resolved) {
         picked = { type, ...resolved };
         used.add(key);
@@ -137,7 +136,7 @@ function placeStandingActor(actor, { x, groundY, targetH, maxW = null, fixedScal
  * Lightweight single-canvas pixi-spine stage for 4/4 "协议启动！" bottom lineup:
  * Left = ally operator Spine chibis facing right; Right = giant Boss + special enemy Spine squad facing left.
  */
-function BattleReadySpineStage({ allies, bossSpine, minionSpines, onLoaded }) {
+function BattleReadySpineStage({ players, leaderKey, types, factionMap, assetsM, localAssets, onLoaded }) {
   const hostRef = useRef(null);
 
   useEffect(() => {
@@ -152,65 +151,72 @@ function BattleReadySpineStage({ allies, bossSpine, minionSpines, onLoaded }) {
       }
     };
 
-    const specs = [];
-    // Left ally positions (normalized 0..1 across expanded stage width, evenly spaced on a uniform ground line)
-    const allyXsByCount = {
-      1: [0.12],
-      2: [0.09, 0.195],
-      3: [0.08, 0.18, 0.28],
-      4: [0.07, 0.16, 0.25, 0.34],
-    };
-    const allyXs = allyXsByCount[allies.length] || [0.07, 0.16, 0.25, 0.34];
-    allies.forEach((a, i) => {
-      if (!a?.entry) return;
-      specs.push({
-        entry: a.entry,
-        nx: allyXs[i] ?? (0.07 + i * 0.09),
-        ny: 0.91,
-        hFrac: 0.38,
-        uniformScale: true,
-        flipX: false,
-        z: 10 + i,
-      });
-    });
-
-    // Right giant Boss (back-right, kept well inside right/top bounds so tall/wide bosses never clip)
-    if (bossSpine?.entry) {
-      specs.push({
-        entry: bossSpine.entry,
-        nx: 0.855,
-        ny: 0.89,
-        hFrac: 0.72,
-        wFrac: 0.24,
-        flipX: true,
-        z: 5,
-      });
-    }
-
-    // Right special enemy minions staggered clearly in front-left & right-front of Boss
-    const minionSlots = [
-      { nx: 0.725, ny: 0.91, hFrac: 0.36, wFrac: 0.14, z: 12 },
-      { nx: 0.79, ny: 0.925, hFrac: 0.34, wFrac: 0.14, z: 14 },
-      { nx: 0.895, ny: 0.93, hFrac: 0.30, wFrac: 0.12, z: 13 },
-    ];
-    minionSpines.slice(0, 3).forEach((m, i) => {
-      if (!m?.entry) return;
-      const slot = minionSlots[i];
-      specs.push({
-        entry: m.entry,
-        nx: slot.nx,
-        ny: slot.ny,
-        hFrac: slot.hFrac,
-        wFrac: slot.wFrac,
-        flipX: true,
-        z: slot.z,
-      });
-    });
-
-    if (!specs.length) return undefined;
-
     (async () => {
       try {
+        const { assets, spineEntry, validSpine } = await import('../assets.js');
+        if (dead) return;
+        const helpers = { spineEntry, validSpine };
+        const allies = players.map((p, i) => resolveAllySpine(p, i, assetsM, localAssets, helpers));
+        const bossSpine = resolveEnemySpine(leaderKey, assetsM, localAssets, helpers);
+        const minionSpines = resolveFactionEnemySpines(types, factionMap, leaderKey, assetsM, localAssets, helpers);
+
+        const specs = [];
+        // Left ally positions (normalized 0..1 across expanded stage width, evenly spaced on a uniform ground line)
+        const allyXsByCount = {
+          1: [0.12],
+          2: [0.09, 0.195],
+          3: [0.08, 0.18, 0.28],
+          4: [0.07, 0.16, 0.25, 0.34],
+        };
+        const allyXs = allyXsByCount[allies.length] || [0.07, 0.16, 0.25, 0.34];
+        allies.forEach((a, i) => {
+          if (!a?.entry) return;
+          specs.push({
+            entry: a.entry,
+            nx: allyXs[i] ?? (0.07 + i * 0.09),
+            ny: 0.91,
+            hFrac: 0.38,
+            uniformScale: true,
+            flipX: false,
+            z: 10 + i,
+          });
+        });
+
+        // Right giant Boss (back-right, kept well inside right/top bounds so tall/wide bosses never clip)
+        if (bossSpine?.entry) {
+          specs.push({
+            entry: bossSpine.entry,
+            nx: 0.855,
+            ny: 0.89,
+            hFrac: 0.72,
+            wFrac: 0.24,
+            flipX: true,
+            z: 5,
+          });
+        }
+
+        // Right special enemy minions staggered clearly in front-left & right-front of Boss
+        const minionSlots = [
+          { nx: 0.725, ny: 0.91, hFrac: 0.36, wFrac: 0.14, z: 12 },
+          { nx: 0.79, ny: 0.925, hFrac: 0.34, wFrac: 0.14, z: 14 },
+          { nx: 0.895, ny: 0.93, hFrac: 0.30, wFrac: 0.12, z: 13 },
+        ];
+        minionSpines.slice(0, 3).forEach((m, i) => {
+          if (!m?.entry) return;
+          const slot = minionSlots[i];
+          specs.push({
+            entry: m.entry,
+            nx: slot.nx,
+            ny: slot.ny,
+            hFrac: slot.hFrac,
+            wFrac: slot.wFrac,
+            flipX: true,
+            z: slot.z,
+          });
+        });
+
+        if (!specs.length) return;
+
         const P = await ensurePixi();
         if (dead || !P?.spine?.Spine) return;
 
@@ -298,7 +304,7 @@ function BattleReadySpineStage({ allies, bossSpine, minionSpines, onLoaded }) {
       }
       releaseAll();
     };
-  }, [allies, bossSpine, minionSpines, onLoaded]);
+  }, [players, leaderKey, types, factionMap, assetsM, localAssets, onLoaded]);
 
   return html`<div class="prep-ready__spine-host" ref=${hostRef} aria-hidden="true"></div>`;
 }
@@ -371,19 +377,6 @@ export function NativeBattleReadyOverlay({ pub, gd, onDone }) {
 
   const assetsM = gd?.m || data.get('assets');
   const localAssets = data.get('local');
-
-  const allySpines = useMemo(
-    () => players.map((p, i) => resolveAllySpine(p, i, assetsM, localAssets)),
-    [players, assetsM, localAssets],
-  );
-  const bossSpine = useMemo(
-    () => resolveEnemySpine(leaderKey, assetsM, localAssets),
-    [leaderKey, assetsM, localAssets],
-  );
-  const minionSpines = useMemo(
-    () => resolveFactionEnemySpines(types, factionMap, leaderKey, assetsM, localAssets),
-    [types, factionMap, leaderKey, assetsM, localAssets],
-  );
 
   return html`<div
     class=${`prep-native prep-ready-overlay${leaving ? ' is-leaving' : ''}${spineReady ? ' has-spine' : ''}`}
@@ -472,9 +465,12 @@ export function NativeBattleReadyOverlay({ pub, gd, onDone }) {
 
     <div class="prep-ready__stage">
       <${BattleReadySpineStage}
-        allies=${allySpines}
-        bossSpine=${bossSpine}
-        minionSpines=${minionSpines}
+        players=${players}
+        leaderKey=${leaderKey}
+        types=${types}
+        factionMap=${factionMap}
+        assetsM=${assetsM}
+        localAssets=${localAssets}
         onLoaded=${setSpineReady} />
 
       <div class="prep-ready__lineup prep-ready__lineup--ally">

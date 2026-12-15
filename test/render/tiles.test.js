@@ -137,4 +137,58 @@ describe('TileField external board (the 3D board layer draws the tiles)', () => 
       fake.restore();
     }
   });
+
+  test('striped range highlights draw in 2D and yield to the 3D board in external mode without crashing', async () => {
+    const { installFakePixi } = await import('./fakepixi.js');
+    const fake = installFakePixi();
+    try {
+      const P = globalThis.PIXI;
+      P.Buffer = class { constructor(data) { this.data = data; } update() {} };
+      P.Geometry = class { addAttribute() { return this; } addIndex() { return this; } };
+      P.Shader = { from: (v, f, u) => ({ uniforms: { ...u } }) };
+      P.Mesh = class extends P.Container { constructor(g, s) { super(); this.geometry = g; this.shader = s; } };
+      P.BLEND_MODES = { ADD: 1, NORMAL: 0 };
+      const { TileField } = await import('../../public/js/render/tiles.js');
+      const { presetCamera } = await import('../../public/js/render/projection.js');
+      const layers = { ground: new P.Container(), overlay: new P.Container(), props: new P.Container(), anim: new P.Container() };
+      for (const l of Object.values(layers)) l.addChild = function (...kids) { for (const k of kids) { k.parent = this; this.children.push(k); } return kids[0]; };
+      const f = new TileField(layers);
+      const drawn = [];
+      const origDrawPolygon = P.Graphics.prototype.drawPolygon;
+      P.Graphics.prototype.drawPolygon = function (pts, ...rest) {
+        let isHl = this === f.hlGfx;
+        if (!isHl) for (const s of f.rowSurfaces.values()) if (s._hl === this) { isHl = true; break; }
+        if (isHl) drawn.push(pts.length);
+        return origDrawPolygon.call(this, pts, ...rest);
+      };
+      f.setView([6, 18], { r0: 7, r1: 12, c0: 0, c1: 10 }, [6, 13]);
+      f.setStage(stages.act2autochess_m01);
+      f.project(presetCamera('prep', { width: 1280, height: 720 }));
+      f.update(0);
+
+      drawn.length = 0;
+      f.setHighlights([[10, 4], [10, 5]], { color: 0xff951b, fill: 0.24, line: 0.12 }, 'selRange', { stripes: true });
+      assert.ok(drawn.length > 2, `2D mode draws tile quads and stripes (got ${drawn.length} polygons)`);
+      drawn.length = 0;
+      f.update(0.2);
+      assert.ok(drawn.length > 2, '2D mode redraws animated stripes in update(dt)');
+
+      f.setExternal(true);
+      drawn.length = 0;
+      f.setHighlights(
+        [[10, 4], [10, 5]],
+        { color: 0xff951b, fill: 0.24, line: 0.12, origin: { row: 10, col: 4, dir: 'RIGHT' } },
+        'selRange',
+        { stripes: true },
+      );
+      assert.equal(f.highlights.get('selRange').tiles.length, 2, 'highlights map is preserved for 3D board sync');
+      assert.equal(drawn.length, 1, 'external mode skips Pixi tile/stripe polygons and only draws facing chevron');
+      drawn.length = 0;
+      f.update(0.2);
+      assert.equal(drawn.length, 0, 'external mode does not redraw Pixi stripes in update(dt)');
+      f.destroy();
+    } finally {
+      fake.restore();
+    }
+  });
 });

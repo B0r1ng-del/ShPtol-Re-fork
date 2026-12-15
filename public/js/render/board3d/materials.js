@@ -334,8 +334,11 @@ export function smogMaterial(THREE, tex, focus) {
  * both the normal keyword set and the cutout set). A map without the keyword is not sampled (MT_Syracuse_metro_floor).
  * `direct` / `indirect` — gains of the key light and of the lightmap (1 = the scene's
  * own values). `range` — the display-space light a lightmap texel of 1.0 stands for when scene.json has no
- * lightRange. Not drawn: the realtime shadow map of the units (_ShadowStrength scales only that one), the
- * vertex-colour blend.
+ * lightRange. `_HG_VERTEX_COLOR_BLEND_ON` (SCENE_VCB, after Torappu/Scene/StandardRealtimeShadow in
+ * shaders/standardrealtimeshadow.e3fecf.ab): `blend = smoothstep(_BlendRangeCtrl.x, _BlendRangeCtrl.y, vColor.r)
+ * * _BlendStrength`, mixing albedo towards _BlendColor (before multiplying _Color), normal towards the geometric
+ * normal, and glossScale/metallic/glossiness (or _MetallicGlossSplit .ra/.gb) towards the secondary sand values.
+ * Not drawn: the realtime shadow map of the units (_ShadowStrength scales only that one).
  * [ASSUMED] (inferred, not read from the client):
  *   - `ambient` — the light of a mesh without a lightmap page;
  *   - SCENE_LM_V1 — a scene extracted before scene.json `lightEncoding` stores (L_linear / 8)^(1/2.2) per channel; the
@@ -346,9 +349,6 @@ export function smogMaterial(THREE, tex, focus) {
  *   - reflection probes — one cubemap per scene, chosen at the board's anchor: the baked cubemap of the
  *     ReflectionProbe whose box holds the board (act2autochess_m01 / m03, at the probe's intensity), else the
  *     scene's default reflection; a renderer outside that box and the blend at its edge are not reproduced;
- *   - the vertex-colour blend is left out on the reading that it is a tile buried in sand
- *     (mix(albedo, _BlendColor, smoothstep(colour.r) · _BlendStrength) in the program) which the client uncovers at
- *     run time by a rule not found yet; drawn as written it covers every patterned tile of the field.
  *   - the emission map is an sRGB colour map, sampled with toDisplay like albedo: the client's gamma shader reads
  *     the stored bytes as display values. The colour is colors._EmissionColor (rgb); there is no second key;
  *   - the sum, including emission, is then clamped to 0–1 with the rest of the lighting. The client writes that
@@ -402,7 +402,8 @@ export function sceneBlend(info) {
 
 /**
  * A lit material of an official scene, lit in display (gamma) space like the client (SCENE_LIGHT has the formula):
- * albedo `map` × _Color, the lightmap's baked light, the key light masked by the baked shadow (lightmap A), the
+ * albedo (`map` mixed towards `_BlendColor` by `aColor.r` when `_HG_VERTEX_COLOR_BLEND_ON` / `SCENE_VCB` is on) × _Color,
+ * the lightmap's baked light, the key light masked by the baked shadow (lightmap A), the
  * reflection of `env`, the normal and metallic-gloss maps, then emission; alpha test / blend by the material's
  * keywords; the focus falloff of the other board materials. Emission (`SCENE_EMIS`) is on only when the material's
  * `_EMISSION` keyword is on and `emissionMap` loaded: toDisplay(map) * _EmissionColor.rgb, added before the clamp.
@@ -425,6 +426,10 @@ export function sceneMaterial(THREE, o, focus) {
   const gamma = o.lightEncoding === 'gamma';
   const range = o.lightRange > 0 ? o.lightRange : (gamma ? SCENE_LIGHT.range : 8);
   const pbs = !!o.env;
+  const vcbStrength = floatOf(info, '_BlendStrength', 0);
+  const vcb = hasKeyword(info, '_HG_VERTEX_COLOR_BLEND_ON') && vcbStrength > 0;
+  const blendCol = vcb ? colorOf(info, '_BlendColor', [1, 1, 1, 1]) : [1, 1, 1, 1];
+  const blendRange = vcb ? colorOf(info, '_BlendRangeCtrl', [0, 1, 0, 0]) : [0, 1, 0, 0];
   // The client's program samples _EmissionMap only in the _EMISSION variant. Unity's unset colour is black.
   const emis = hasKeyword(info, '_EMISSION') && !!o.emissionMap;
   const emisCol = emis ? colorOf(info, '_EmissionColor', [0, 0, 0, 1]) : [0, 0, 0, 1];
@@ -442,6 +447,9 @@ export function sceneMaterial(THREE, o, focus) {
     uEmissionColor: { value: new THREE.Vector3(emisCol[0], emisCol[1], emisCol[2]) },
     // _BumpScale, metallic, smoothness (the gloss map's scale with a map, else the material's own two values)
     uSurface: { value: new THREE.Vector3(floatOf(info, '_BumpScale', 1), floatOf(info, '_Metallic', 0), floatOf(info, o.glossMap ? '_GlossMapScale' : '_Glossiness', o.glossMap ? 1 : 0)) },
+    uBlendColor: { value: new THREE.Vector3(blendCol[0], blendCol[1], blendCol[2]) },
+    uBlendCtrl: { value: new THREE.Vector3(blendRange[0], blendRange[1], vcb ? vcbStrength : 0) },
+    uSurface2: { value: new THREE.Vector4(floatOf(info, '_Metallic2', 0), floatOf(info, o.glossMap ? '_GlossMapScale2' : '_Glossiness2', 0), floatOf(info, '_MetallicGlossSplit', 0), floatOf(info, '_BumpScale2', 0)) },
     ...focus,
   };
   const m = new THREE.ShaderMaterial({
@@ -449,13 +457,21 @@ export function sceneMaterial(THREE, o, focus) {
     defines: {
       ...(o.map ? { SCENE_MAP: 1 } : {}), ...(o.lightMap ? { SCENE_LM: 1 } : {}), ...(o.lightMap && !gamma ? { SCENE_LM_V1: 1 } : {}),
       ...(pbs ? { SCENE_PBS: 1 } : {}), ...(pbs && o.normalMap ? { SCENE_NORMAL: 1 } : {}), ...(pbs && o.glossMap ? { SCENE_GLOSS: 1 } : {}),
+      ...(vcb ? { SCENE_VCB: 1 } : {}),
       ...(emis ? { SCENE_EMIS: 1 } : {}),
     },
     vertexShader: [
       'attribute vec2 aLm;',
+      '#ifdef SCENE_VCB',
+      '  attribute vec4 aColor;',
+      '  varying vec4 vColor;',
+      '#endif',
       'varying vec2 vUv; varying vec2 vLm; varying vec3 vN; varying vec3 vWorld;',
       'void main() {',
       '  vUv = uv; vLm = aLm;',
+      '  #ifdef SCENE_VCB',
+      '    vColor = aColor;',
+      '  #endif',
       '  vN = normalize(mat3(modelMatrix) * normal);',
       '  vec4 w = modelMatrix * vec4(position, 1.0);',
       '  vWorld = w.xyz;',
@@ -466,18 +482,28 @@ export function sceneMaterial(THREE, o, focus) {
       'uniform sampler2D uMap; uniform sampler2D uLm; uniform vec4 uColor; uniform float uCutoff;',
       'uniform float uLmScale; uniform float uAmbient; uniform vec3 uLightDir; uniform vec3 uLightColor;',
       'uniform samplerCube uEnv; uniform float uEnvScale; uniform sampler2D uNormal; uniform sampler2D uGlossMap; uniform vec3 uSurface;',
+      'uniform vec3 uBlendColor; uniform vec3 uBlendCtrl; uniform vec4 uSurface2;',
       'uniform sampler2D uEmissionMap; uniform vec3 uEmissionColor;',
       FOCUS_GLSL,
       'varying vec2 vUv; varying vec2 vLm; varying vec3 vN; varying vec3 vWorld;',
+      '#ifdef SCENE_VCB',
+      '  varying vec4 vColor;',
+      '#endif',
       // linear light ↔ display values (sRGB): the inverses of the texture decode and of <colorspace_fragment>
       'vec3 toDisplay(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }',
       'vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }',
       'void main() {',
-      '  vec4 a = uColor;',
+      '  vec3 baseRgb = vec3(1.0); float baseA = 1.0;',
       '  #ifdef SCENE_MAP',
       '    vec4 t = texture2D(uMap, vUv);',
-      '    a *= vec4(toDisplay(t.rgb), t.a);',
+      '    baseRgb = toDisplay(t.rgb); baseA = t.a;',
       '  #endif',
+      '  #ifdef SCENE_VCB',
+      '    float vt = clamp((vColor.r - uBlendCtrl.x) / max(uBlendCtrl.y - uBlendCtrl.x, 1e-5), 0.0, 1.0);',
+      '    float vcb = vt * vt * (3.0 - 2.0 * vt) * uBlendCtrl.z;',
+      '    baseRgb = mix(baseRgb, uBlendColor, vcb);',
+      '  #endif',
+      '  vec4 a = vec4(baseRgb, baseA) * uColor;',
       '  if (a.a < uCutoff) discard;',
       '  vec3 light = vec3(uAmbient); float shade = 1.0;',
       '  #ifdef SCENE_LM',
@@ -489,12 +515,23 @@ export function sceneMaterial(THREE, o, focus) {
       '    #endif',
       '    light += lm.rgb * uLmScale; shade = lm.a;',
       '  #endif',
-      '  vec3 n = normalize(gl_FrontFacing ? vN : -vN);',
+      '  vec3 ng = normalize(gl_FrontFacing ? vN : -vN); vec3 n = ng;',
       '  #ifdef SCENE_PBS',
       '    float metallic = uSurface.y, smoothness = uSurface.z;',
       '    #ifdef SCENE_GLOSS',
       '      vec4 mg = texture2D(uGlossMap, vUv);',
-      '      metallic = mg.r; smoothness = mg.a * uSurface.z;',
+      '      #ifdef SCENE_VCB',
+      '        vec2 mgPair = uSurface2.z > 0.5 ? mix(mg.ra, mg.gb, vcb) : mg.ra;',
+      '        metallic = mgPair.x;',
+      '        smoothness = mgPair.y * mix(uSurface.z, uSurface2.y, vcb);',
+      '      #else',
+      '        metallic = mg.r; smoothness = mg.a * uSurface.z;',
+      '      #endif',
+      '    #else',
+      '      #ifdef SCENE_VCB',
+      '        metallic = mix(uSurface.y, uSurface2.x, vcb);',
+      '        smoothness = mix(uSurface.z, uSurface2.y, vcb);',
+      '      #endif',
       '    #endif',
       '    #ifdef SCENE_NORMAL',
       // [ASSUMED] tangent frame from the screen-space derivatives (scene.bin has no tangents): t along +u, b along +v
@@ -506,6 +543,9 @@ export function sceneMaterial(THREE, o, focus) {
       '        vec3 nt = texture2D(uNormal, vUv).xyz * 2.0 - 1.0;',
       '        nt.xy *= uSurface.x;',
       '        n = normalize(normalize(tu) * nt.x + normalize(bv) * nt.y + n * nt.z);',
+      '        #ifdef SCENE_VCB',
+      '          n = normalize(mix(n, ng, vcb));',
+      '        #endif',
       '      }',
       '    #endif',
       '    float omr = 0.779083729 * (1.0 - metallic);',
@@ -851,4 +891,153 @@ export function softTexture(THREE, size = 64) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+/**
+ * Animated attack/heal range overlay on the 3D board (Torappu/Battle/AttackRange + range_material + sprite_attack_range):
+ * 2 soft-edged diagonal stripes per tile scrolling up-left at 1.0 period/s, clipped strictly per tile quad, with
+ * view-space Z depth bias (uZOffset) so ground seams/relief never Z-fight while keeping exact screen alignment.
+ */
+export function rangeMaterial(THREE, focus) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uZOffset: { value: 0.20 },
+      ...focus,
+    },
+    vertexColors: true,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: [
+      'uniform float uZOffset;',
+      'varying vec2 vUv;',
+      'varying vec3 vWorld;',
+      'varying vec3 vColor;',
+      'void main() {',
+      '  vUv = uv;',
+      '  vColor = color;',
+      '  vec4 w = modelMatrix * vec4(position, 1.0);',
+      '  vWorld = w.xyz;',
+      '  vec4 mv = viewMatrix * w;',
+      '  vec4 clip = projectionMatrix * mv;',
+      '  vec4 clipBiased = projectionMatrix * vec4(mv.xy, mv.z + uZOffset, 1.0);',
+      '  gl_Position = vec4(clip.xy, clipBiased.z * (clip.w / clipBiased.w), clip.w);',
+      '}',
+    ].join('\n'),
+    fragmentShader: [
+      'uniform float uTime;',
+      FOCUS_GLSL,
+      'varying vec2 vUv;',
+      'varying vec3 vWorld;',
+      'varying vec3 vColor;',
+      'vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }',
+      'void main() {',
+      '  float phase = fract((vWorld.x - vWorld.y) * 2.0 + uTime);',
+      '  float stripe = smoothstep(0.0, 0.14, phase) * (1.0 - smoothstep(0.46, 0.78, phase));',
+      '  float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));',
+      '  float border = (1.0 - smoothstep(0.0, 0.032, edgeDist)) * 0.28;',
+      '  vec3 baseSrgb = mix(vColor, vec3(1.0, 0.84, 0.50), 0.52);',
+      '  float baseA = 0.30;',
+      '  float stripeA = 0.80 * stripe;',
+      '  float alpha = clamp(baseA + (1.0 - baseA) * stripeA + border * (1.0 - baseA), 0.0, 0.88);',
+      '  vec3 srgb = mix(baseSrgb, vColor, clamp(stripe * 0.94 + border * 0.5, 0.0, 1.0));',
+      '  vec3 c = toLinear(clamp(srgb, 0.0, 1.0));',
+      '  gl_FragColor = vec4(c * focusMask(vWorld.xy), alpha);',
+      '  #include <colorspace_fragment>',
+      '}',
+    ].join('\n'),
+  });
+}
+
+/**
+ * 3D ground-plane facing indicator (white ring + orange direction chevron) with depth test against 3D terrain.
+ */
+export function facingMaterial(THREE, map, focus, colorHex = 0xffffff) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: map || null },
+      uTint: { value: new THREE.Color(colorHex) },
+      uHasMap: { value: map ? 1 : 0 },
+      ...focus,
+    },
+    vertexShader: [
+      'attribute float aAlpha;',
+      'varying vec2 vUv;',
+      'varying vec3 vWorld;',
+      'varying float vAlpha;',
+      'void main() {',
+      '  vUv = uv;',
+      '  vAlpha = aAlpha;',
+      '  vec4 w = modelMatrix * vec4(position, 1.0);',
+      '  vWorld = w.xyz;',
+      '  gl_Position = projectionMatrix * viewMatrix * w;',
+      '}',
+    ].join('\n'),
+    fragmentShader: [
+      'uniform sampler2D uMap;',
+      'uniform vec3 uTint;',
+      'uniform float uHasMap;',
+      FOCUS_GLSL,
+      'varying vec2 vUv;',
+      'varying vec3 vWorld;',
+      'varying float vAlpha;',
+      'void main() {',
+      '  vec4 tex = uHasMap > 0.5 ? texture2D(uMap, vUv) : vec4(1.0);',
+      '  float alpha = tex.a * vAlpha;',
+      '  if (alpha <= 0.002) discard;',
+      '  vec3 c = tex.rgb * uTint * focusMask(vWorld.xy);',
+      '  gl_FragColor = vec4(c, alpha);',
+      '  #include <colorspace_fragment>',
+      '}',
+    ].join('\n'),
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+}
+
+/** Procedural ring (128x128) and arrow (65x112) CanvasTextures when battle sprite URLs are absent or still loading. */
+export function makeFacingFallbackTextures(THREE) {
+  if (typeof document === 'undefined' || !THREE?.CanvasTexture) return { ring: null, arrow: null };
+  const make = (w, h, draw) => {
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const g = cv.getContext?.('2d');
+    if (!g) return null;
+    draw(g, w, h);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    return t;
+  };
+  const ring = make(128, 128, (g) => {
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.arc(64, 64, 58, 0, Math.PI * 2);
+    g.stroke();
+  });
+  const arrow = make(65, 112, (g) => {
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 8;
+    g.beginPath();
+    g.arc(-31, 56, 58, -0.78, 0.78);
+    g.stroke();
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.moveTo(63, 56);
+    g.lineTo(41, 39);
+    g.lineTo(41, 73);
+    g.closePath();
+    g.fill();
+  });
+  return { ring, arrow };
 }

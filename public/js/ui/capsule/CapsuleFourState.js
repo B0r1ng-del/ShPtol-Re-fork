@@ -132,7 +132,14 @@ export function CapsuleFourState({ tri = 'rest', boss = false, width = null, tex
 
   const boxW = Math.max(1, Math.round(designW * scale));
 
-  const urlOf = (img) => uiUrl(data.get('assets'), spriteKey(img)) || '';
+  const urlOf = (img) => {
+    const key = spriteKey(img);
+    const name = key.slice('hudPanel/'.length);
+    if (boss && ['boss_frame', 'icon_boss_num', 'icon_boss', 'hp_bar', 'boss_bg'].includes(name)) {
+      return `/assets/ui/native-autochess/boss-prompt/hud-${name}.png`;
+    }
+    return uiUrl(data.get('assets'), key) || '';
+  };
 
   // 订阅素材清单：它异步到达，到达后本组件要重绘才能拿到真实 URL（否则整屏是空节点）
   useData('assets');

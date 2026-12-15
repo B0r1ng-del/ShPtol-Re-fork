@@ -25,6 +25,16 @@ export const DELAYS = Object.freeze({
 });
 
 /**
+ * How long the client's 联防 (UNITE) opening banner runs before the field may start. The banner is `help_battle_dialog`
+ * (deriveUnitePrompt → stepsForPrompt 'UNITE'); its length is the largest keyframe time in
+ * public/assets/ui/native-autochess/animations.json (3.000 s — measured, not assumed), plus one frame of slack so the
+ * last keyframe has certainly painted. The client advances the banner on `onComplete`, so waiting less would let units
+ * land while the dialog is still on screen (the reported defect); waiting much longer just holds an empty field.
+ * Not passed through scaled(): the banner is client real time and does not speed up with gameSpeed.
+ */
+export const UNITE_BANNER_LEAD_MS = 3000 + 120;
+
+/**
  * Seconds of one turn of the co-op strategy draft (user playtest #4 item 4: the old 12 s per turn — research 06 §724,
  * itself [ASSUMED] — inside the 50 s step was far too little and counted apart from the header's 50 s). [ASSUMED]: the
  * official data only gives the whole BAND_CHECK step (autoChessData.enterStepList: 50 s, hint 15 s); the turn clock is

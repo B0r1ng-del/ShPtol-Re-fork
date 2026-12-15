@@ -54,6 +54,7 @@ describe('干员调配 overlay (real server, headless Chrome)', { skip: !ENABLED
     page.on('response', (r) => { if (r.status() >= 400) problems.push(`http ${r.status()}: ${r.url()}`); });
     await page.evaluateOnNewDocument(() => {
       localStorage.setItem('sp.name', '调配测试');
+      localStorage.setItem('sp.pref.settings', '{"lobbyIntro":false}');
       sessionStorage.setItem('sp.entered', '1');
     });
     await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });

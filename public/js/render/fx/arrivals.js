@@ -36,6 +36,19 @@ export class FxArrivals {
     this.ring(view.x, view.y, z, 0.3, 1.2, SKILL_GOLD, 0.7, 'hex');
     const c = this._chest(view, this._q);
     this.burst(c.x, c.y, s, this.rich ? 12 : 5, 0xffe28a, { speed: 1.5, up: 1.8, life: 0.8, tex: 'dot', size: 0.36 });
+    const stars = this.rich ? 8 : 4;
+    const rise = Math.max(s * 0.85, (gy - c.y) * 1.55);
+    for (let wave = 0; wave < 4; wave++) {
+      for (let i = 0; i < stars; i++) {
+        const angle = i / stars * Math.PI * 2 + wave * 0.65;
+        this.particle('spark', gx + Math.cos(angle) * s * 0.39, gy + Math.sin(angle) * s * 0.12, {
+          delay: wave * 0.32 + i * 0.025, life: 0.65, fadeIn: 0.07,
+          tint: i % 2 ? 0xffd46b : 0xfff6d4,
+          vx: Math.cos(angle) * s * 0.12, vy: -(rise / 0.65) * (1 + (i % 3) * 0.09),
+          s0: s / 64 * 0.85, s1: s / 64 * 0.25, a0: 1, a1: 0,
+        });
+      }
+    }
   }
 
   death(view) {

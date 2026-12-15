@@ -8,7 +8,7 @@ import { deriveSeed } from '../../sim/rng.js';
 import { uniteBattleOpts, uniteSurvivors } from '../unite.js';
 import { FieldRunner, timelineAt, uniteBillBounds } from '../fields.js';
 import { uniteLeft } from '../../sim/spec.js';
-import { FLOW_TICKER_PRIORITY, DELAYS } from './common.js';
+import { FLOW_TICKER_PRIORITY, DELAYS, UNITE_BANNER_LEAD_MS } from './common.js';
 import { msg } from '../../../shared/i18n.js';
 import { onStartUnite } from '../botEmotes.js';
 
@@ -90,19 +90,40 @@ export class MatchUnite {
     const f = this._ccField({ fieldId: 'u', kind: 'unite', players: plan.helpers.map((p) => p.playerId), opts: this._uniteOpts(plan, limit) });
     this.deadline = this.sched.instant ? 0 : this.sched.now() + Math.round((limit / this.gameSpeed) * 1000);
     this.watchers.clear();
-    this._launch([f]);
-    // helpers and everyone else (as observers, spectator seats included) simulate the same 联防 spec locally
-    for (const ps of this._viewers()) {
-      this.watchers.set(ps.playerId, 'u');
-      this._sendStart(ps.playerId, f, { watch: !f.players.includes(ps.playerId) });
-    }
+    // ★ 先放横幅，再起跑 —— 顺序不能换。
+    //
+    // 联防的开场横幅（UNITE，help_battle_dialog）是 markPublic 才排进客户端中央轨道的；而 _launch 一旦跑起来，
+    // 客户端就拿到 b.start 开始模拟，干员立刻落地。两者原本在同一次 tick 里发生，所以「横幅还在播、干员已经落地」。
+    //
+    // 为什么让服务端等、而不是让客户端等：b.start 与 m.public 是同一次 tick 发出的两条消息，客户端谁先到都不确定，
+    // 用客户端闸门去拦 b.start 会变成竞态；而且这是一场有 deadline 的实战，起跑时刻必须由权威端决定。
+    //
+    // 时长取 help_battle_dialog 的真实时长（animations.json 里该 clip 的关键帧上界 3000ms），不是拍一个整数。
+    // 它不吃 gameSpeed：横幅动画是客户端的真实时间，加速对局不会让动画变快（timerScale 只作用于相位计时，
+    // 而 deadline 已经按 gameSpeed 折算过）。
+    // Who is watching 联防 is decided now, not when the field starts: the banner is already up, the watcher map is
+    // the public answer to「我在看哪」, and a pause / watch switch inside the lead window must still be honoured.
+    for (const ps of this._viewers()) this.watchers.set(ps.playerId, 'u');
     this.markPublic();
+    // Only the field itself waits for the banner: _launch gives it its authority and startAt, and _sendStart hands
+    // the spec to each viewer — that is what makes units land. Everything above is bookkeeping.
+    this.later(UNITE_BANNER_LEAD_MS, () => {
+      if (this.phase !== PHASE.UNITE || this.disposed) return;
+      this._launch([f]);
+      // helpers and everyone else (as observers, spectator seats included) simulate the same 联防 spec locally
+      for (const ps of this._viewers()) this._sendStart(ps.playerId, f, { watch: !f.players.includes(ps.playerId) });
+      this.markPublic();
+    });
     this.tickerText(msg('联防阶段：{names} 迎战突破防线的敌人', { names: plan.helpers.map((p) => p.name) }), FLOW_TICKER_PRIORITY);
   }
 
   _finishUniteClient() {
     if (this.phase !== PHASE.UNITE) return;
     const f = this.fields[0];
+    // The banner lead (UNITE_BANNER_LEAD_MS, _startUniteClient) holds _launch back, so this can arrive before the
+    // 联防 field exists — `this.fields` would still be the previous battle's array. Nothing has run yet in that
+    // window, so there is no result to collect; bail out instead of reading a stale field.
+    if (!f || f.kind !== 'unite') return;
     const res = f.result;
     this._collectSimErrors(f, res);
     this._stopClientCombat();

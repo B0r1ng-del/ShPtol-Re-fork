@@ -25,6 +25,10 @@ export function budgetPortraitSystems(def,budget=Infinity) {
 /** Select authored action roots; keep transforms for children and bone followers. */
 export function portraitActionDescriptor(source, action) {
   const desc = structuredClone(source);
+  // GrabPass samples the already drawn scene. The lobby has no compatible
+  // scene capture for these shaders, and the basic fallback draws their
+  // replace-blended masks as solid shapes over the portrait.
+  if (desc.materials) desc.materials = desc.materials.map(material => /GrabPass/i.test(material?.shader || '') ? null : material);
   // The food sheet also contains a cactus. Use its authored pastry tile for
   // the held snack while preserving the native dissolve and movement.
   if (desc.key === 'char_1041_angel2') {
@@ -55,10 +59,12 @@ export function portraitActionDescriptor(source, action) {
 
 /** Authored portrait effects share the assistant's GL context and draw on both sides of Spine. */
 export class AssistantEffects {
-  constructor(P, app, spine, key, { lite = false, particleBudget = Infinity } = {}) {
+  constructor(P, app, spine, key, { lite = false, particleBudget = Infinity, idleLayer = 'authored', preload = false } = {}) {
     this.P = P; this.app = app; this.spine = spine; this.key = key; this.lite = lite;
     this.particleBudget = particleBudget;
-    this.lib = new FxLibrary({ listUrl: '/assets/lobby/native/files.json?v=held1' });
+    this.idleLayer = idleLayer;
+    this.preload = preload;
+    this.lib = new FxLibrary({ listUrl: '/assets/lobby/native/files.json?v=shu-scene1' });
     this.dead = false; this.effects = []; this.defs = new Map(); this.frame = 0; this.time = 0;
     this.fd = new FrameData(); this.vp = new Float32Array(16); this.items = [[], []];
     this.glr = null; this.layers = []; this.prepared = -1;
@@ -70,6 +76,11 @@ export class AssistantEffects {
     if (!source || this.dead) return false;
     await Promise.all(source.meshes.map(k => this.lib.loadMesh(k)));
     if (this.dead) return false;
+    if (this.preload) {
+      const textures = await Promise.all(source.textures.map(k => this.lib.loadTexture(k, this.lite)));
+      if (this.dead) { this.lib.dropImages(); return false; }
+      if (textures.some(texture => !texture)) return false;
+    }
     for (const action of [0, 3]) {
       const def = compileEffect(portraitActionDescriptor(source, action), this.lib);
       budgetPortraitSystems(def,this.particleBudget);
@@ -131,7 +142,8 @@ export class AssistantEffects {
         this.fd.reset(); this.items[0].length = this.items[1].length = 0;
         for (const fx of this.effects) fx.collect(cam, this.fd, item => {
           const z = fx.world[item.node]?.[14] || 0;
-          this.items[item.order < 0 || (item.order === 0 && z >= 0) ? 0 : 1].push(item);
+          const behind = (fx.data === 0 && this.idleLayer === 'behind') || item.order < 0 || (item.order === 0 && z >= 0);
+          this.items[behind ? 0 : 1].push(item);
         }, this.frame);
         for (const items of this.items) items.sort((a,b) => a.layer-b.layer || a.order-b.order || a.queue-b.queue || b.dist-a.dist);
         this.glr.upload(this.fd); this.prepared = this.frame;

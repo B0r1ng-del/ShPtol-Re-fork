@@ -164,7 +164,7 @@ const CS_FILE = /^\/cs\/([0-9a-f]{16})\/([A-Za-z0-9._\/-]{1,200})$/;
  *   views?: ReturnType<typeof import('./assetViews.js').createManifestViews> | null,
  *   visual?: ReturnType<typeof createVisualSets> | null,
  *   contents?: ReturnType<typeof import('../plugins/contentSets.js').createContentSets> | null,
- *   versions?: { file: (cs16: string, rel: string) => ({ body: Buffer, sha256: string, type: string } | null), servedDirs: () => string[] } | null }} dirs
+ *   versions?: { file: (cs16: string, rel: string) => ({ body: Buffer, sha256: string, type: string } | null), servedDirs: () => string[], mergedFile?: (slug: string, name: string) => Buffer | null } | null }} dirs
  *   packs: the server's plugin registry (default: one over publicDir, dataDir, packsDir and pluginsDir — ROOT/packs, and
  *   the plugins/ folder beside packsDir); content: the vanilla content (default: computed from simDir, sharedDir and
  *   dataDir on first use); assetIndex / views: the content hashes and the served manifests (none: plain URLs,
@@ -337,6 +337,23 @@ export function createStaticHandler({ publicDir, dataDir, sharedDir, simDir = pa
       if (view) {
         await serveBuffer(req, res, { body: view.body, hash: view.hash, type: MIME['.json'], cacheControl: 'no-cache', key: `view:${decoded}`, cache: gzipCache });
         return;
+      }
+    }
+    // ★ 规程 / 第二期上半这些非默认版本是**第二份数据根**（DESIGN §35.22 + §36）：包叠加进去之后，浏览器必须拿到
+    // **合并后**的字节，否则 `loadVersionSet` 的逐字节 sha256 校验会失败（或者更糟：校验通过但内容是磁盘原文、包里
+    // 的干员不存在）。`versions.mergedFile` 只为**被包触及**的文件返回 body —— 与下面 `/data/` 那条逐字同一条纪律，
+    // 未被触及的文件仍旧走普通静态路径。`?v=` 用的是 `cs` 里那个合并 sha256，所以缓存键天然跟着内容走。
+    if (versions && typeof versions.mergedFile === 'function' && decoded.startsWith('/data/versions/')) {
+      const rest = decoded.slice('/data/versions/'.length);
+      const slash = rest.indexOf('/');
+      const slug = slash > 0 ? rest.slice(0, slash) : '';
+      const tail = slash > 0 ? rest.slice(slash + 1) : '';
+      if (slug && tail.endsWith('.json') && !tail.includes('/')) {
+        const body = versions.mergedFile(slug, tail.slice(0, -'.json'.length));
+        if (body) {
+          await serveBuffer(req, res, { body, hash: null, type: MIME['.json'], cacheControl: 'no-cache', key: `vjson:${decoded}`, cache: gzipCache });
+          return;
+        }
       }
     }
     // 创意工坊 (工坊 mod 层移植, 2026-10-16, DESIGN §34): a data file a pack TOUCHED is served merged, not as the

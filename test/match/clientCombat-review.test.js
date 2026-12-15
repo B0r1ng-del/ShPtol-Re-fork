@@ -11,6 +11,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { PHASE } from '../../shared/constants.js';
+import { UNITE_BANNER_LEAD_MS } from '../../server/match/match/common.js';
 import { buildBattleSpec, createBattleFromSpec, compactResult, resultDigest } from '../../server/sim/spec.js';
 import { validateClientResult, specBounds, HeadlessPacer, HeadlessJob, runHeadless } from '../../server/match/fields.js';
 import { VirtualScheduler } from '../../server/match/scheduler.js';
@@ -286,6 +287,9 @@ test('a forged uniteRuntime on the escaped wave is refused and the server re-sim
   m.lastResults = results;
   m._afterCombat();
   assert.equal(m.phase, PHASE.UNITE);
+  // The 联防 field waits for the client's UNITE banner (UNITE_BANNER_LEAD_MS, _startUniteClient): nothing is on the
+  // map until that lead elapses. The banner is a client concern and does not exist here.
+  h.sched.advance(UNITE_BANNER_LEAD_MS);
   const f = m.fields.find((x) => x.kind === 'unite');
   assert.equal(f.mode, 'client');
   const leaked = [];
@@ -571,6 +575,9 @@ test('a player who quits while its field is the last one running is never picked
   h.run(() => m.phase !== PHASE.COMBAT);
   assert.equal(m.phase, PHASE.UNITE);
   assert.deepEqual(m.unitePlan.helpers.map((p) => p.playerId), ['p_2'], 'only the perfect player still in helps');
+  // The 联防 field waits for the client's UNITE banner (UNITE_BANNER_LEAD_MS, _startUniteClient): nothing is on the
+  // map until that lead elapses. The banner is a client concern and does not exist here.
+  h.sched.advance(UNITE_BANNER_LEAD_MS);
   assert.deepEqual(m.fields[0].spec.players.map((p) => [p.playerId, p.colOffset]), [['p_2', 0]], 'a lone helper on its own field (escaped_single)');
   const tickers = h.bc.slice(before).filter((x) => x.t === 'm.ticker').map((x) => x.text);
   assert.ok(!tickers.some((t) => t.startsWith('联防阶段') && t.includes(h.ps('p_1').name)), 'the departed player is not announced as a helper');

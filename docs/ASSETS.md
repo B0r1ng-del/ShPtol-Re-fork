@@ -975,6 +975,393 @@ The project's code is GPL-3.0-or-later (`LICENSE`); none of the items below is c
   - Both are mirrored from TimWangZi/The-font-of-Arknights.
   - Noto Sans SC and Noto Serif SC (SIL OFL) are loaded from Google Fonts, not self-hosted.
 
+### Rotated atlas regions stretch thin limbs in the lobby assistant
+
+**A legacy Spine atlas can store a region rotated 90° in its page image** (`rotate: true`) and stretch it back at
+load time. pixi-spine 4.0.6 mismatches the vertex size and the UV quad for that case: `region.width/height` is the
+upright `(w, h)` while `texture.frame` is the rotated `(h, w)`. Nearly-square attachments swap almost invisibly —
+**elongated ones do not**, and a limb turns into a pale slanted column. In `char_1041_angel2` the left leg is
+`rotate: true` (`Angel_L_Leg` 202×478, `Angel_L_Calf` 125×419) while the right leg is `rotate: false` — which is
+why exactly one leg of the lobby assistant looked broken.
+
+`public/vendor/pixi-spine.js` is **a verbatim copy of `node_modules`** (identical sha256, `tools/vendor.mjs` only
+copies), so there is no runtime patch to lean on. The fix is data-side, in `tools/local-extract/unrotate_atlas.py`:
+it lifts every rotated region out of the page, rotates it back upright, appends it below the existing image and
+flips the flag to `false`, so pixi takes the non-rotated branch it always handled correctly.
+
+```bash
+python tools/local-extract/unrotate_atlas.py public/assets/local/assistant/char_1041_angel2
+python tools/local-extract/unrotate_atlas.py --all --dry-run   # summary only, writes nothing
+python tools/local-extract/unrotate_atlas.py --all             # every bundle
+python tools/local-extract/unrotate_atlas.py --all --restore    # from _backup_unrotate/
+```
+
+Things worth knowing before running it:
+
+- **The page only grows downward.** The original pixels stay in place and upright regions are appended below
+  (re-packing in place would drop the pixels of regions nobody asked about). So the page height grows —
+  measure it first: `char_249_mlyss` projects to 4447 px and `char_1045_svash2` to 4127 px, above the 4096 WebGL
+  ceiling many drivers enforce. `char_1041_angel2` lands on 1964×4076.
+- **`pixels_intact` is the guard that matters.** Before writing, the script compares the untouched top half
+  against the original byte for byte and refuses to write on a mismatch (`FATAL 原图上半部分不一致，未写盘`).
+  After a run, the page's `size:` line must equal the real image dimensions or pixi rejects the atlas with
+  `Something went terribly wrong loading a spine .atlas file`.
+- **11 of the 30 assistant pages are `.webp`.** The script now saves those with `lossless=True`; a default save
+  would re-compress the artwork on every pass.
+- **`_backup_unrotate/` is what `--restore` reads** — and `tools/prune-assets.mjs --backups` deletes it. Do not
+  combine the two in one go if you might need to roll back.
+- **Two of the 30 atlases have two pages** (`char_2014_nian`, `char_2023_ling`). Only the page that
+  actually holds rotated regions is rewritten and only that page's `size:` line is updated. An earlier
+  revision got this wrong twice: it saved the same canvas into *every* page (both images ended up
+  byte-identical, 2990325 B, so page 2's artwork was lost) and it stopped at the *first* `size:` line
+  (which belongs to the other page), leaving page 2 upscaled but still declaring its old height. Both
+  break the load with `frame does not fit inside the base Texture dimensions`. After any run, compare
+  every page's declared `size:` against the real file — `rotate: true` reaching zero is *not* enough.
+- **Never rotate a region in place, even at 180° where the box keeps its size.** A Spine atlas packs
+  regions so that **the same pixels belong to several regions at once**; in
+  `char_1046_sbell2@ambienceSynesthesia#8` the page holds 340 regions with **1024 intersecting pairs**
+  (summed region area = 2.07× the page area). Rotating one region inside the page therefore overwrites
+  whatever else lives under that box. Measured case: `A_R_hand_pp_R4` (box 1556,1123–2230,1710) fully
+  covers `A_O_Hair_F5`, so an in-place 180° pass left `A_O_Hair_F5` **byte-identical in every atlas field**
+  while its pixels were alpha 255 / rgb 255 — the forehead hair rendered as a solid block. An audit of the
+  262 position-unchanged regions found **144 damaged, 118 clean**. The fix is that *every* rotation angle
+  (90, 180, 270, `true`) leaves the original page untouched and moves the region to a freshly grown page,
+  which bounds the extra area at the rotated total only (here 78 regions / 5.4 Mpx, under a 2019×4096 page).
+- **A pixel guard that is a constant is worse than none.** The script used to set `pixels_intact = True`
+  unconditionally, so every run reported success over damaged art. It now keeps a pristine copy of each page
+  at load and, before writing, compares **every non-moved region** against it, refusing the write on any byte
+  difference. Verify independently too, and distrust a quick checker: one version forgot to reset the current
+  region when it crossed a page header, so the next page's `size:` line was absorbed into the previous region
+  and a region looked corrupt for no reason.
+
+  ```bash
+  python tools/local-extract/unrotate_atlas.py --all --restore   # back to the client original
+  python tools/local-extract/unrotate_atlas.py --all             # move every rotated region out
+  ```
+
+  The `--all` run must end with `失败 0`, and afterwards every directory must satisfy all four checks:
+  region-name parity with the client atlas, `rotate` at zero, each page's `size:` equal to the real image,
+  and every unmoved region byte-identical to the client texture. Current state: **35 directories, 73 pages,
+  12359 regions, 0 defects**.
+
+- **A backdrop is decided by looking, not by a naming rule.** `backdrop` is an optional catalog field:
+  `public/js/ui/assistant/AssistantStage.js` appends it as a plain `<img>` under the canvas (`object-fit: fill`). Every
+  naming rule I tried failed on a real bundle: `nian_nian#4` (乐逍遥) paints its whole scene with a region
+  called `A/Background` and needs no backdrop, while `ling_nian#9` (濯缨) has a `BG_BLACK` that is a plain
+  black rectangle and very much does. Area ratios mislead too - the same `ling_nian#9` scores 1.00.
+
+  Evidence is an A/B screenshot of the real lobby: render the skin with its backdrop, hide the layer with
+  `visibility:hidden`, screenshot again, and measure the pixel delta over the character half of the frame.
+  A backdrop that does nothing shows ~0 %, an animated skin alone moves a few %, and a backdrop doing its
+  job moves tens of percent. Measured 2026-12-12 at 1918x911, left 52 % of the frame:
+
+  | skin | with / without the backdrop | verdict |
+  |---|---|---|
+  | 归溟幽灵鲨·生而为一 `ghost2_boc#6` | 55.6 % changed, mean delta 29.8 | backdrop is the scene |
+  | 夕·染尘烟 `dusk_nian#7` | 51.3 % changed, mean delta 36.4 | backdrop is the scene |
+  | 黍·春日宴 `shu_nian#11` | 48.7 % changed, mean delta 22.5 | backdrop is the scene |
+  | 浊心斯卡蒂·升华 `skadi2_boc#4` | 41.6 % changed, mean delta 16.2 | backdrop is the scene |
+  | 令·濯缨 `ling_nian#9` | 38.2 % changed, mean delta 17.4 | backdrop is the scene |
+  Skins that legitimately get **no** plate fall in two groups. One draws its own scene in the Spine layer
+  and a plate would double-paint it (乐逍遥 `nian_nian#4`, whose largest region is `A/Background`, plus
+  霹雳导演 `nian_cfa#1`, 愿清晓 `yu_nian#12`, 何处栖 `chyue_nian#10`, 青玉砚
+  `dusk_nian#12`). The other already had a plate before this pass (纯烬艾雅法拉·后来的故事
+  `agoat2_epoque#57`).
+
+  > **★ Corrected 2026-12-12 (second pass): the first pass listed 超新星 `wisdel_sale#14` and 令·崖高梦远**
+  > **`ling_ncg#1` as "no scene texture" - both were wrong.** They are the same bundle's textures that the
+  > atlas does not name, and one of them is the scene. Turning "no atlas region draws a scene" into "the
+  > bundle has no scene" is the mistake; **enumerate every Texture2D, look at each one, then measure.**
+
+  | skin | plate (Texture2D) | size | lum / white / coverage | result |
+  |---|---|---|---|---|
+  | 维什戴尔·超新星 `wisdel_sale#14` | `l2d_wisdel_01` | 1024² | 170.8 / 2.7 / 54.0 | + the white-and-red blast of the preview |
+  | 圣聆初雪·曙光祝颂 `sbell2@ambienceSynesthesia#8` | illustration cloud band (see below) | 1024x488 | 62.5 / 0.0 / 100.0 | + the purple cloud ring; needed four attempts |
+  | 令·崖高梦远 `ling_ncg#1` | `bg_01` | 1024² | 170.0 / 0.6 / 59.9 | + the snow mountain and cloud bank |
+
+
+  > **Corrected 2026-12-12 (third pass): `l2d_sbell2__009` was the wrong plate for 曙光祝颂.** Its
+  > alpha coverage is **29.6 %** - it is the golden starburst alone, so 70 % of the plate is
+  > transparent and the Rhodes Island base layer showed straight through the gaps. Attaching a plate
+  > is not the same as completing the background: **coverage is the fourth criterion, and it is the
+  > one that decides whether the result looks right.**
+
+  The spine skeleton does not paint the cloud ring either. Its `背景` slot has **no `bone` field**
+  in the shipped `dyn_illust_*.skel` and no attachment in any skin, and `getBounds()` reports
+  `1062x953` while the union of every attachment vertex is `1221x1219` - the ring lives outside the
+  bounds the layout fits to. Measured directly: with the skeleton scaled to 0.34 so its whole bounds
+  fit on screen, the ring still does not appear. **The official dynamic illustration simply drops
+  the ring the static art has.**
+
+  So the plate is composited offline from the bundle's own unused cloud textures -
+  `l2d_sbell2__013/035/037/038/039/041`, all `free` (the atlas never paints them), all purple cloud
+  bands. They are stacked over a dark purple wash into one opaque 1024x488 webp. **`backdrop` takes
+  exactly one URL per actor, so any multi-layer result has to be baked into a single file.**
+
+  Two rendering defects surfaced while wiring it, both in `placeBackdrop()`:
+
+  - **The plate could be sized before its bitmap decoded**, so `naturalWidth/naturalHeight` read a
+    stale ratio and the cover box locked to the wrong shape (a 1024x768 plate covered only 1918 of
+    2359 px). Fixed by re-placing on `load`, on `error` and after `decode()`.
+  - **The plate was centred on the pose anchor (`w*p.x/100`), not the viewport**, so a box wider than
+    the host left a bare strip on the far side. Fixed by centring on `w/2` and clamping the box to at
+    least the host box.
+
+
+  **Attempts 2-4 failed, and each failure is a rule worth keeping:**
+
+  - *Compositing the bundle's own `l2d_sbell2__013/035/037/038/039/041` cloud bands* looks like the
+    obvious answer and does not work: those textures carry **atlas bleed** (neighbouring regions
+    smeared into the margins). Tiled or stretched, the bleed reads as hard vertical streaks.
+  - *Tiling the illustration's pure-cloud strips* (left band, mirrored) produces a **kaleidoscope** --
+    mirror symmetry is immediately visible at this width.
+  - *Horizontal lerp-filling the figure zone* streaks for the same reason: the fill inherits the
+    column colours, which vary vertically.
+  - *Radial (polar) remapping* of the ring annulus into a rectangle turns the clouds into a
+    **starburst of thin spikes** -- it only works when the source band is genuinely rotationally
+    uniform, and this one is not.
+
+  What works is the least clever thing: take the illustration band, **blur only the rectangle the
+  figure occupies** (x 0.22-0.88), tint it violet so it reads as depth, and add a darker pool under
+  where the spine character stands. The outer ring stays pixel-sharp, nothing is duplicated, and no
+  texture from the bundle is used at all.
+
+  **A backdrop made from the illustration must not contain the figure.** The spine draws the
+  character again on top, so any recognisable body in the plate shows up as a ghost -- a second
+  head, a second skirt. Blur or remove the figure's rectangle; never tile or mirror strips across a
+  width where the character repeats.
+
+  Verified by pixel delta against the run without the plate: left 0-25 % mean 36.7 (59.8 % of pixels
+  changed by >12), left 25-50 % mean 53.8 (74.7 %), right 75-100 % mean 3.4 (UI panels only).
+
+  **`start_` textures are entrance effects, not scenes.** `l2d_wisdel_start_01` sits next to
+  `l2d_wisdel_01` in the same bundle and is a white corridor (lum 214.6, 17.5 % pure white by this
+  script's measure, 28.7 % by the baseline's): wiring it produced the full-screen white block the user
+  reported. `l2d_wisdel_start_02` is a red speed streak with no structure at all. **A name that differs by
+  one segment is a different picture - read the file, do not infer it from the name.** Same trap of
+  another shape: `l2d_sbell2__008` is a white starburst on black, 100 % opaque by alpha, and `bg_02` in
+  the `ling_ncg#1` bundle is near-white (lum 248.3) while `bg_01` is the scene.
+
+  The three-step check, in order - each step catches what the previous one cannot:
+
+```
+python tools/local-extract/backdrop-plate.py --list 'char_1035_wisdel_sale#14'   # 1. enumerate + measure
+                                                                                #    (DRAWN / free / near-white)
+                                                                                # 2. open the plate and look at it
+python tools/local-extract/backdrop-plate.py 'char_1035_wisdel_sale#14' \
+    l2d_wisdel_01 char_1035_wisdel_sale_14                                      # 3. copy the one you chose
+node tools/backdrop-baseline.mjs                                                #    then regenerate the baseline
+```
+
+  `--list` marks a texture `DRAWN` when an atlas page is it, because a page name is not the texture
+  name - the exporter re-spells `..._sale#14` into the page `..._sale_14-straight-rgba`, so the match is
+  a prefix test on the normalised forms. Shipping a `DRAWN` texture as a plate paints the same art twice.
+  `test/ui/assistantBackdrop.test.js` guards what a machine can still check: every backdrop a catalog actor
+  points at exists on disk, every file on disk is accounted for in the baseline, and no shipped backdrop is
+  near-white (limits live in `test/fixtures/backdrop-baseline.json`, regenerated by
+  `node tools/backdrop-baseline.mjs`, which decodes in Chrome and prints a `WOULD FAIL` marker). It
+  deliberately does **not** assert that "no scene texture means a backdrop must exist" - that rule was
+  wrong, and 乐逍遥 is the counterexample that made it wrong. Whether a backdrop belongs there stays a
+  judgement call, and the A/B screenshot above is how to make it.
+
+- **A skin entry's preview must be the skin's own illustration.** `image` is drawn in the picker at
+  `lobbyScene.js:240` and as the assistant itself at `:125`, so pointing it at the base operator
+  (`/assets/lobby/<id>.webp`) shows the wrong character. The skin art lives in `skinpack/char_<id>.ab` as a
+  texture named `char_<id>_<skin>#<n>` at full resolution (2448² here) — not in `chararts/`, which only
+  carries the default skin. Ship it under `public/assets/char/skin_illust/char_<id>_<skin>_<n>.webp` **in
+  lower case**: the existing skin illustrations are all lower case while atlas page names keep the client
+  mixed case, so the two namespaces differ on purpose.
+- **A manifest audit will never report this.** The lobby assistant models live in `public/assets/local/assistant/`
+  and are not listed in `data/assets.json`, so `setup --check` and the 0-missing manifest audits stay green with
+  every limb broken. Verify by rendering, not by auditing.
+### Lobby assistant dynamic illustrations (2026-12-12)
+
+`public/assets/lobby/catalog.json` drives the main-screen assistant picker, and until this change nothing in the
+repository produced it or the models under `public/assets/local/assistant/`: both were written by hand. The missing
+half of that pair is now `tools/local-extract/assistants.py`.
+
+The client keeps every dynamic illustration in one directory — `H:/Arknights/Arknights_Data/StreamingAssets/AB/
+Windows/arts/dynchars/`, 102 `.ab` bundles (~773 MB) as of this writing, `effect.ab` being a shared shader bundle
+rather than an illustration. Each bundle holds **four** skeletons, and taking the alphabetically first is wrong:
+
+| Skeleton | What it is | Use it? |
+| --- | --- | --- |
+| `dyn_illust_<stem>` | the full illustration | **yes** |
+| `dyn_illust_<stem>_Start` | a short entrance variant | no |
+| `sp_dyn_illust_<stem>` | the same art split over more pages for a low-memory build | no |
+| `dyn_portrait_<stem>` | a half-body portrait | no |
+
+`pick_illustration()` selects the exact `dyn_illust_<stem>_SkeletonData`, so `char_1045_svash2_sale#20` gets its
+929 KB illustration instead of the 465 KB `_Start` one.
+
+```
+python tools/local-extract/assistants.py --list
+python tools/local-extract/assistants.py 'char_1046_sbell2_ambiencesynesthesia#8'
+python tools/local-extract/assistants.py --all --dry-run
+```
+
+Three naming rules matter, and the script enforces all of them:
+
+- The directory is the stem with `#` replaced by `_` (`char_1046_sbell2_ambiencesynesthesia_8`), matching every
+  assistant already on disk.
+- The **page** name inside the bundle keeps a `#` (`..._ambienceSynesthesia#8.png`). A `#` in a URL starts a
+  fragment, so the lobby could never fetch that page; the script renames the file to `_` and rewrites the atlas
+  page line to agree with it. A page line that disagrees with the file name leaves pixi-spine with no texture.
+- Page pixels are **straight** (not premultiplied), same as the pages already installed. Measured on this bundle:
+  27 % of the semi-transparent pixels have `max(RGB) > A`, which premultiplied data cannot. Do not unpremultiply,
+  and do not add `pma: true` — `write_spine()` writes no `pma` line, which is correct.
+
+**Always follow it with the rotation pass.** `assistants.py` does not flatten rotated regions:
+
+```
+python tools/local-extract/unrotate_atlas.py public/assets/local/assistant/<dir>
+```
+
+`--all` runs that pass itself; a single-stem run prints the command to copy. Skipping it ships the sliver-limb
+defect described in the section above. Then compare every page's declared `size:` against the real image and check
+the page stays under 4096 (the WebGL texture ceiling) — the five bundles added on 2026-12-12 came out at
+2019×2317, 2013×1443, 1962×1343, 2035×2375 and 2043×1877 with `rotate` at zero and no size mismatch.
+
+Two things the client does **not** have, so do not go looking for them:
+
+- **「绝对主角」 (`char_1035_wisdel@game#9`, 成就之星/IX) has no dynamic illustration.** 维什戴尔 has exactly two
+  dynamic bundles (`char_1035_wisdel_2` default and `char_1035_wisdel_sale#14` 忒斯特收藏/XV), and the remote
+  `models_illust` index agrees. A skin existing in `data/assets.json` says nothing about a dynamic version.
+- **圣聆初雪 has no *default* dynamic illustration.** The client ships exactly one dynchars bundle for her,
+  `char_1046_sbell2_ambiencesynesthesia#8.ab`, which is the *skin*. The default naming is `char_<id>_2.ab`
+  (`char_1012_skadi2_2.ab`, `char_1023_ghost2_2.ab`); `char_1046_sbell2_2.ab` does not exist. So she enters the
+  lobby as **one** assistant whose tile comes from the skin, not as a base assistant plus a skin entry.
+- **圣聆初雪 has no native portrait effect.** `nativeFx` resolves through `public/assets/lobby/native/files.json`,
+  which contains no `sbell2` entry, so her catalog entry omits `nativeFx`: she renders and animates, just without
+  the particle layer. `dynamicBundle` is recorded for provenance but no code reads it.
+
+`catalog.json` is git-ignored and has no generator, so editing it is local-data work: copy it to `.cache/` first,
+keep the file's `indent=1` **and its CRLF line endings** (`json.dumps` writes LF and will otherwise rewrite all
+25 000 lines), and re-read the diff — the only change should be the entry you added.
+
+
+### A catalog skin id must match `data/assets.json` byte for byte (2026-12-12)
+
+The lobby reproduces a skin through two ids that have to agree exactly:
+
+- `lobbyScene.js` keeps `actorId` = the **base operator** and `chosenSkinId` = the skin, and renders
+  `assistantActorFor(catalog.actors, actorId, chosenSkinId)`.
+- The skin sub-tab is fed by `availableSkins(actorId)`, which reads `data/assets.json` →
+  `chars[<id>].skins`. Clicking a row calls `setSkin(actorId, skinId)` with **that** id.
+- `assistantActorFor` resolves the skin with `actors.find(a => a.id === skinId)` — an **exact**
+  string compare against the catalog.
+
+So a catalog entry that differs from the manifest by even one character never matches. There is no
+error: the base operator's own art is returned instead, the sub-tab keeps highlighting nothing, and
+the report sounds like "the skin does nothing". This shipped once — 圣聆初雪's skin was written as
+`@ambiencesynesthesia#8` (all lower-case) while the manifest says `@ambienceSynesthesia#8`; the
+operator's own name was also taken from the skin **group** (`音律联觉`) rather than the skin
+(`曙光祝颂`, group `音律联觉/IX`).
+
+Before adding a skin row, copy the id and the `name` out of the manifest, never retype them:
+
+```
+python - <<'PY'
+import json; a=json.load(open('data/assets.json',encoding='utf-8'))
+for cid,rec in a['chars'].items():
+    for sid,s in (rec.get('skins') or {}).items():
+        print(sid, '|', s.get('name'), '|', s.get('group'))
+PY
+```
+
+and then assert that every `char_x@skin#n` in the catalog is an exact key of that set — twelve out of
+twelve matched after this fix, and the one mismatch was the only skin whose dynamic never played.
+
+### The assistant grid holds operators, not skins (2026-12-12)
+
+`listActors` in `lobbyScene.js` filters `!a.id.includes('@')`: a skin is a sub-choice of its operator,
+reached through the 皮肤 sub-tab, so it never takes a grid tile of its own. Without that filter one
+operator occupies as many tiles as it has dynamic skins — 圣聆初雪 appeared **twice**, once as herself
+and once as `…@ambienceSynesthesia#8` labelled 圣聆初雪 · 音律联觉.
+
+`dynamicSkinBases` must stay, and it is easy to delete by mistake: an operator with **no** default
+dynamic (圣聆初雪, 魔王) reaches the grid only because one of its skins has a dynamic. Remove that set
+and those operators disappear from the picker entirely while their art sits on disk unused.
+
+After the filter the grid is 16 operators, every one of them animating; the count is history, not a
+constant — re-count it after any catalog edit instead of asserting it.
+
+
+### Assistant removal is a policy list, not a deletion (`assistantPolicy.js`, 2026-12-12)
+
+`REMOVED_ASSISTANTS` used to hold only `char_x@skin#n` ids, so it read as de-duplication. It now also holds whole
+operators, which changes what it has to guarantee:
+
+- Art is **never deleted**. `public/assets/` is git-ignored, so a deleted bundle can only be re-extracted from the
+  client; a constant is reversible and an `rm` is not.
+- A removed id must be **unreachable**, and that takes two steps. `assistantAllowed` filters the picker list, but
+  `assistantActorFor` reads the unfiltered catalog on purpose (a skin has to resolve back to its operator), so a
+  saved selection would keep rendering. `resolveAssistantId` is the second gate: it runs on load and falls back to
+  `FALLBACK_ASSISTANT` when the saved id — or its base — is removed.
+- Removing an operator means listing **its skin ids too**. `char_4064_mlynar@epoque#28` was already absent from the
+  picker as a skin entry, but a base operator that goes away has to take its skins with it.
+
+Measured effect of the 2026-12-12 list: the candidate pool drops from 32 entries to 16 (base-dynamic 19 → 15,
+skin entries 11 → 0, skin-only bases 2 → 1, 魔王 left). Those counts belong in a comment as history, not as an
+assertion — they move with every catalog edit.
+
+### A lobby skin option exists only if it can animate (2026-12-12)
+
+Rule (user, 2026-12-12): 「没有动态皮肤的皮肤选项就补全动态实在补不全的就删除选项」 — fill in the dynamic
+illustration, and where it genuinely cannot be filled, drop the option. Named exemplars that **can** be filled:
+归溟幽灵鲨 · 生而为一 (`char_1023_ghost2@boc#6`), 年 · 霹雳导演 (`char_2014_nian@cfa#1`), 年 · 乐逍遥
+(`char_2014_nian@nian#4`).
+
+**Whether a skin animates is decided by the client, not by the manifest.** `data/assets.json` lists the skin —
+`avatar`, `portrait`, `spine`, `name`, `group` — and none of that implies a dynamic illustration. The mapping is
+mechanical:
+
+```
+char_XXX_yyy_2.ab            -> the default illustration  (char_XXX@<no skin>)
+char_XXX_yyy_skin#n.ab       -> the skin illustration     (char_XXX_yyy@skin#n)
+```
+
+维什戴尔 is the counter-example that makes the distinction concrete: `H:/Arknights/…/arts/dynchars` holds
+`char_1035_wisdel_2.ab` and `char_1035_wisdel_sale#14.ab` and **nothing else for 1035** — a directory-wide search
+for `_game` returns zero hits. 「绝对主角」(`char_1035_wisdel@game#9`, 成就之星/IX/IX) is a real owned skin with
+avatar and portrait, and it has no dynamic anywhere. It therefore cannot be filled and is dropped instead:
+`NO_DYNAMIC_SKINS` in `assistantPolicy.js`.
+
+**The drop must be done in the lobby, never in `availableSkins()`.** `skins.js`'s `availableSkins` is shared with
+物资搭配处's skin picker (`skinPicker.js`) and the studio (`studio/js/editors/skins.js`), where a skin without a
+dynamic illustration is entirely normal — it is a still image and the UI expects exactly that. The lobby-only
+filter is `assistantSkinAllowed(s.id)` inside `lobbyScene.js`'s `skinsOfActor`, applied after the older
+`s.playable !== false` filter. Keep the `!s.id` branch: the 默认 row's id is the empty string.
+
+Extracting the fillable ones, per skin:
+
+```bash
+python tools/local-extract/assistants.py char_2014_nian#1        # 霹雳导演 … and the other 11
+python tools/local-extract/unrotate_atlas.py public/assets/local/assistant/char_2014_nian_cfa_1
+```
+
+and the preview illustration from the **skinpack**, not `chararts/` (which holds only the default art):
+
+```
+H:/Arknights/Arknights_Data/StreamingAssets/AB/Windows/skinpack/char_<base>.ab
+  texture  char_<base>_<skin>#<n>     at full resolution (1792²-2560² for the 12 skins added here)
+  -> public/assets/char/skin_illust/<lower_snake_case>.webp
+```
+
+A skinpack bundle holds the **same texture name at several sizes** (`char_2026_yu_nian#12` appears at 388² and
+2252²; `char_2015_dusk_nian#12` at 500² and 2560²). Taking the first match silently yields a thumbnail, so pick the
+largest area per name and skip the `…[alpha]` and `…b` companions. Lower-case the destination filename: every
+existing entry in `skin_illust/` is lower case, while atlas page names keep the client's mixed case on purpose.
+
+One trap when a bundle's atlas has more than one page: the client spells the second page `…_nian#7.png` +
+`…_nian#72.png` (the page index is appended **after** the `#`), and `extract.py` sanitises the texture names to
+`_` while the atlas keeps `#`. Single-page bundles hide this — the one-page fallback renames the page — but a
+two-page bundle fails outright with `atlas pages … do not match the textures …`. `write_spine` now normalises the
+atlas names the same way before giving up; the pages are then saved under the atlas spelling.
+
+See also the rotated-region section above: every extracted assistant directory **must** go through
+`unrotate_atlas.py`, and the acceptance is per directory — `rotate` back to zero, every page `size:` equal to the
+real image, no page over 4096.
 ### Skill attack banks (0.2.3, PR #410)
 
 `pickModeAttacks` / `pickModeHits` still group a uniform d/h/s bank by filename letter. `assignSkillModeSfx` (#679) places
@@ -996,3 +1383,221 @@ each selected bank separately; `attacks`/`hits` and `attackMix`/`hitMix` use mat
 manifest instead of importing an older PR's full JSON, preserving JP voices and current operators. See DESIGN §34.3.
 
 The 40th local token model is the original champagne bomb (`token_10031_swire2_gdtrap`, §29.5), extracted from the official `btl_pfb_tokens_0.ab` through `TOKEN_SPINES`. Its web fallback is retained. Failed board-pack/image requests can retry after connectivity/visibility recovers; a failed three.js module gets at most two fresh-URL retries per page because browser module failures are cached. Successful resources remain cached.
+### Register and preview a lobby assistant
+
+Use `node tools/assistant-catalog.mjs check` to check installed dynamic entries, or append an actor ID to check one entry. To register files that are already present under `public/assets/`, save an entry JSON with this shape. IDs and paths below are examples.
+
+```json
+{
+ "id": "example",
+ "name": "Example assistant",
+ "portrait": {
+  "image": "/assets/local/assistant/example/preview.webp",
+  "skeleton": "/assets/local/assistant/example/idle.skel?v=1",
+  "scene": { "src": "/assets/local/assistant/example/scene.webp", "mode": "cover" }
+ }
+}
+```
+
+1. Run `node tools/assistant-catalog.mjs register entry.json` to validate the entry. The command checks the files, atlas pages and binary skeleton animation table, and reports missing regions or an unregistered effects prefab.
+2. Add `--apply` to update the local catalog. Reload the game, open **背景替换 → 主界面助理**, and select the entry to preview it in the real stage. An ID of the form `base@skin` attaches a skin to an existing assistant. A skin registered only in this catalog has its own lobby preference.
+3. Inspect the idle pose, interaction, and a switch back to this assistant. The picker reports the resource error if the stage uses the static preview. Refresh the skeleton URL version when replacing atlas pages.
+
+`scene` is optional. A `cover` is a full-scene image with at least 99% average opacity. An `overlay` is a decoration and may contain transparency. It keeps its native aspect ratio, fits within the rendered artwork's dimensions, and follows the subject's final horizontal position after menu avoidance. Existing flat catalog entries still load through the legacy adapter. `effects` is optional and takes `{ "key": "registered-prefab", "idle": "authored" }`. Set `idle` to `behind` for an idle decoration that must sit behind the character. This leaves the interaction effect's ordering intact.
+
+For a rig whose subject uses unusual bone names, `focusBones` can list the exact names of its framing bones. Use stable bones around the head and torso. The stage reports a missing name during preview.
+
+The two 黍 skins use the scenery meshes from their optional local effect prefabs. Run `python tools/local-extract/assistant-effects.py 'char_2025_shu@nian#11' 'char_2025_shu@nlc#1'` to register them in a fresh installation with a local client. 春日宴 keeps its fallback plate until the scene textures have loaded. 源远流长 gets its scroll, waterwheel and riverbank from the prefab.
+
+The stage reuses its canvas and WebGL context across selection changes. It retains the previous portrait until the next skeleton is usable. See `test/ui/assistant-lobby.e2e.test.js` for a real-browser check using local packs and `SP_E2E=1` with `CHROME_PATH` set.
+
+### Spine 3.8 path chains and portrait refraction
+
+The installed pixi-spine 4.0.6 runtime places the Chain and ChainScale heading branches inside a duplicate Tangent check. Chain bones consequently use a zero-degree heading before any configured rotation offset. This folds the leg meshes of 新约能天使 and 浊心斯卡蒂’s 升华 and 红女爵, and flattens the right-hand dragon in 令·方遒卷. The portrait adapter uses the original path samples and evaluates the chain heading from the segment between them. A zero-spaced chain uses the sampled tangent. The browser test fixes the idle timeline at 1.5 seconds and checks bones in all four rigs.
+
+方遒卷’s `disturb_01` interaction particle uses a GrabPass shader that samples the scene framebuffer. Its ordinary fallback produced an opaque black disc over the artwork. Portrait effects skip GrabPass materials until scene refraction is supported. The other parts of the interaction continue rendering.
+
+### Previous lobby assistant investigation (2026-12-12)
+
+Four assistants were reported broken in one breath — 新约能天使 "legs twisted", 夕·青玉砚 "no face",
+黍·源远流长 "the operator is missing", 令·方遒卷 "no background". Several repair rounds had already
+passed the atlas audits (every page the size it declares, every region inside its page, `rotate`
+flat). They were correct and irrelevant: none of the four is an art defect. They are two runtime
+defects, and the fix for both lives in `public/js/ui/assistant/`.
+
+**1. Layout centred the whole skeleton, backdrop included (`layout.js`).**
+`place()` aligned the *bounds* centre on the saved pose. 源远流长's bounds are `x −2077 … 1027`
+(3104 wide) while her 165 body bones occupy `x −173 … 88`: the two centres are 485 units apart,
+so the body landed at screen x ≈ 1050 — behind the menu panel, which starts at x 657 on a 1264
+viewport. Nothing was missing; it was covered. 青玉砚's head sat on the panel edge for the same
+reason. The new layout centres the **subject** (bone union → slot vertices → bounds, in that order
+of preference) on the pose, then shifts it left until it clears the panel's measured left edge,
+capped so the artwork's right edge stays on screen. 方遒卷 caught the fallback: her rigs are named
+`O_Ling_head_Up10`, which the first bone pattern did not match, so one bone — a single point — was
+taken as the subject and she was pushed off the left edge (x −848). The pattern now accepts the
+operator's name after the prefix; 84 bones match.
+
+**2. pixi-spine 4.0.6 never retires a slot's clipping when an attachment timeline replaces it
+(`clipping.js`).**
+A slot's `clippingContainer` is created the first time it shows a ClippingAttachment and is never
+removed. In `SpineBase.update`'s grouping loop the condition is `slot.currentGraphics &&
+slot.getAttachment()` — not "the attachment is a clipping attachment". So once a timeline swaps the
+slot to a mesh, every *following* slot keeps being parented into the stale container, while its mask
+polygon is no longer written (only the Clipping branch calls `updateGraphics`).
+Measured on 青玉砚: the setup pose gives `Xi_R_EyeWhite2` (type 6); the Idle timeline swaps in
+`Xi_R_EyeWhite` (type 2, the eye white). The stale container then held **452 of 677 slots — the whole
+face — behind a mask with 0 points**. With the animation frozen (`state.timeScale = 0`), removing the
+four masks changed 147583 px (6.56 % of the framebuffer) and the face returned; calling
+`updateGraphics` by hand on that one slot filled 8 points that the library's own update never wrote.
+`releaseStaleClipping` drops `currentGraphics`/`clippingContainer` from every slot whose current
+attachment is not type 6, after each update; the next update re-parents the swallowed slots.
+
+A census of all 43 dynamic bundles (every animation, five points each) finds the stale state in
+**five**: `dusk_nian_12` (Idle, 1 slot), `chyue_cfa_1` (Idle, 3), `hsgma2`, `wang`, `pepe`
+(Interact, 1 each). Four of them had not been reported.
+
+**Why earlier rounds missed both.** The pixel A/B that "proved" a mask defect was taken without
+freezing the animation: the 122392 px it measured were the skeleton moving between two reads, and
+the same test frozen measures **0 px**. A second reading — "the mask polygon is empty, so the
+attachment has no vertices" — was wrong too: the vertices are fine (a 4-point rectangle over the
+eye); it is the *write* that stops. Rule for this surface: freeze `state.timeScale`, call
+`update(0)` once, change exactly one thing, render and read pixels.
+
+**What else moved.**
+- `renderer.js` reuses one PIXI Application and a dedicated `RefLru` for lobby portraits.
+  The visible skeleton stays referenced until its replacement is ready. Idle entries release
+  their skeletons and texture pages after a 350 ms grace period or earlier under capacity pressure.
+  Returning to an evicted portrait requires decoding its cached files again.
+- The layout is recomputed on resize, pose and skeleton change, never per frame.
+- The follow transform is written on the container once. The old rule wrote it on the container
+  *and* its canvas (2.8× the parallax) and left the backdrop `<img>` out, so the plate did not
+  follow the art.
+- `dynamicAssistant.js` and the unreferenced `lobbyBackdrop.js` are deleted;
+  `test/perf/lifecycle-leaks.test.js` now reads `assistant/renderer.js` for the same
+  `releaseGl(` before `app.destroy(` contract. `shopPresentation.js` keeps using the shared loader.
+- `assistantSpine.js` is unchanged from its committed form: a mask-restore patch written on the
+  unfrozen reading was reverted byte for byte.
+
+Tests: `test/ui/assistantLayout.test.js` (8), `test/ui/assistantClipping.test.js` (4).
+
+### The boss top bar has no round, and the packet never says so (2026-12-12)
+
+During a leader fight the top bar still showed `回合 N`. The state machine was right; the packet
+simply has no row that hides it.
+
+- `回合` lives in `/group_hud/root_round`, a subtree of its own with two children
+  (`text_title`, `round/text_num`). It is **not** inside any of the five `group_normal` nodes.
+- `buildPatches(packet, status)` folds `statuses[status]` into node patches. Checked against
+  `ac_n_initial.json`: **none of the eight statuses ever touches `root_round`**. `hud_boss`'s 64
+  rows only close `group_rest` / `group_battle` / `group_coop` and open `group_boss`, so
+  `root_round` stays `active: true` straight through a leader fight.
+- The fix belongs in JS, not the packet: `NO_ROUND_STATUSES` (`hud_boss`, `hud_boss_settled`) adds
+  one `active: false` on `root_round` before the existing `hideSubtree` pass runs, so the two
+  children are hidden by the same propagation as everything else. The packet is a client export —
+  hand-editing it would be overwritten by the next export.
+- Guarded by `test/ui/native-topbar-boss-round.test.js`: boss statuses must hide it, the other five
+  must not, and the packet itself must keep `active: true`.
+
+### A loop animation needs `loop: true` on the animations entry, not only on the timer (2026-12-12)
+
+The waiting-for-teammates animation played once and froze on its last frame. The timer looked
+correct, which is why this was missed.
+
+- `useNativeAnimation('waiting','battle_waiting_loop_anim',true)` keeps the **outer timer**
+  running forever. That third argument is not what makes the clip repeat.
+- The real fold-back is in `nativeUiAnimation.js`: `for (const { clip, time, root, loop = false }
+  of animations || [])` and then `at = loop && duration > 0 ? time % duration : time`. With no
+  `loop` on the entry, `at` keeps growing past `duration` and the pose sticks at the end.
+- So `NativeBattleWaiting` now passes `loop: true` on its `animations` entry. The default of
+  `false` in the destructure is deliberate — entry-level, not global.
+- Guarded by `test/ui/battle-waiting-native.test.js`: both the entry flag and the fold-back
+  expression are asserted, so dropping either fails.
+
+### A bond disc needs a file that exists — and the theme skins are not it (2026-12-12)
+
+Every un-activated covenant disc rendered as an empty cell. Two independent causes stacked:
+
+1. **The board file was a 404.** `NativeBondDisc` composed
+   `bond_<a>_<b>.png` from `active/need/partial`, but `native-autochess/` held only `bond_2_2.png`
+   — `1_0`, `1_1`, `2_1`, `3_2`, `3_3`, `4_3`, `4_4` all returned **404** (verified by HEAD). An
+   idle disc asks for `1_0`, so the common case was broken. The eleven boards now exist as
+   **77×77** canvases generated from `/assets/ui/bondBoardIcon/*.png`; partial-progress sources
+   (`27×55`, `27×40`, `27×27`) are scaled against the **full-disc canvas (55 px)** and centred, so
+   the ring diameter is identical across all eleven. Never normalise a partial disc by its own
+   bounding box — that inflates it.
+2. **CSS hid the only fallback.** `.native-bond-disc__theme-art img` was
+   `visibility: hidden` unconditionally, deferring to `--terminal-bond-inactive`. All six
+   `regulation-ui-20261110/bond-status/ac_*-active/inactive.png` are **404** too, so the element
+   had neither theme art nor fallback image. The rule is now scoped to `[data-skin="1"]`,
+   so the `<img>` stays visible until a theme art file is actually confirmed.
+- `NativeBondDisc` also carries an `onError` that falls back once (guarded by `data-fellBack`) to
+  `BOND_BOARD_FALLBACK`, so a future missing file degrades to a real disc instead of a blank cell.
+- Guarded by `test/ui/bond-disc-assets.test.js`: every name in `BOND_BOARD_FILES` must exist on
+  disk, the fallback must be inside that set, the `onError` guard must be present, and the CSS
+  hide rule must carry `[data-skin="1"]`.
+
+## Tier chips: one authoritative sprite set, `img_chess_level_1..6`
+
+The shop card's tier badge, the field's unit-head chip and the item badge all read from a single
+function, `public/js/tierChipUrl.js`. It must return
+`/assets/ui/shopCard/img_chess_level_<n>.png` for `n` in 1..6 and nothing else.
+
+These six files are extracted from the installed client: bundle
+`ui/autochess/[uc]autochesscommon.d7aa48.ab` in `<install>/Arknights_Data/StreamingAssets/AB/Windows`,
+Unity object names `img_chess_level_1` .. `img_chess_level_6` (Texture2D, 40x40). Re-extract with
+`tools/local-extract/` (its `aklz4.py` registers the client's LZ4AK decoder for UnityPy).
+
+**The installed sprites are the client's 40x40 textures re-laid onto the 45px canvas the shop bar
+was sized against** (`assets/local/ui/battle|common|outer/img_chess_level_<n>.png`, identical
+copies, 45x45 with the octagon border). Installing the raw 40x40 extraction directly makes the
+chips read visibly smaller than the version before it, because the client artwork only fills ~78%
+of its canvas while the bordered set fills it edge to edge.
+
+**There is a second copy of the same artwork at `shopCard/cardLevel/cardLevel_<n>.png`, and it is
+incomplete — it only contains 0/1/3/4/6.** Pointing the resolver at it produces two distinct defects:
+
+- tier 2 has no `cardLevel_2`, which is why the old code carried a one-off
+  `if (n === 2) return img_chess_level_2` special case;
+- tier 5 has no `cardLevel_5`, so its `<img>` errored, `TierChip` dropped `tier--img`, and the
+  chip fell back to the grey hand-drawn CSS octagon — visibly different from its coloured
+  neighbours (the "五级标志被换了" report).
+
+Do not re-point the resolver at `cardLevel/` unless that directory is filled in first, and do not
+delete it either: it is unreferenced but harmless.
+
+Two invariants ride on this set:
+
+1. `theme.css` samples `--tier-1` .. `--tier-6` **from these six sprites**, so the bitmap and the
+   CSS tier colours are one palette. Swapping the sprite set silently breaks that tie.
+2. `css/.../battle-shop.css` greys out **only** the fallback: `.tier:not(.tier--img){filter:grayscale(1)}`.
+   A chip that loses `tier--img` therefore turns grey as well as losing its artwork — which is how
+   the tier-5 defect read on screen.
+
+`ensureChipImages()` in `public/js/render/textures.js` preloads 1..6 only. There is no level-0
+sprite, so loading 0 would just 404 on every boot.
+
+## Runtime memory budget tiers (`low` / `balanced` / `high`)
+
+Player-selectable via 设置 → 游戏 → **内存占用** (`settings.memoryTier`, default `'balanced'`),
+defined in the zero-dependency module `public/js/memoryBudget.js` (`globalThis.__SP_MEM__`):
+
+- **Runtime assistant atlas scaling (`public/js/ui/assistantSpine.js`)**: when a lobby Spine sheet's
+  PNG/WebP page exceeds `profile.assistantMaxDim` (`1024` / `2048` / `4096`), pages are resized in
+  the browser via `createImageBitmap(..., { resizeWidth, resizeHeight, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })`,
+  atlas coordinates (`size`, `xy`, `orig`, `offset`, `bounds`, `offsets`, with `rotate` bounds
+  clamped inside target bounds) are scaled proportionally via `scaleAtlasText`, and each scaled
+  `BaseTexture` / `ImageBitmap` is tracked and explicitly destroyed/closed on `RefLru` unload.
+  Viewport DPR is capped per tier across the lobby assistant (`assistantMaxDpr`), 2D Pixi stage
+  (`fieldMaxDpr`), and 3D board (`boardMaxDpr`).
+- **Bounded subsystem caches**: 2D image decode cache (count + RGBA8 byte budget in `public/js/assets.js`),
+  Spine LRU (`spineIdleBytes`), procedural Pixi caches (`_groundTex`, `_downLabels`, `_diamonds` in
+  `public/js/render/textures.js`), 3D scene/theme packs (`board3d/load.js`, `board3d/scene.js`),
+  official VFX texture memory (`vfx/system.js`), decoded audio PCM buffers (`audio.js`), and idle
+  rehearsal/simulation Workers (`battle/rehearsal.js`, `battle/runner.js`).
+- **Scene isolation & background reclaim (`public/js/main.js`)**: entering `'game'` calls
+  `memoryBudget.purge('lobby')`; leaving `'game'` calls `memoryBudget.purge('match')`; tab
+  `visibilitychange` (hidden > 1.5 s) triggers `trim('background', { aggressive: true })`; and
+  `pagehide` triggers `purge('background')`. Custom lobby music (`LOCAL_BGM`) streams from
+  `URL.createObjectURL(blob)` when `Audio` + `createMediaElementSource` are available, revoking
+  the object URL on cleanup.
+

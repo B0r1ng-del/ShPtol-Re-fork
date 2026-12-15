@@ -23,6 +23,7 @@
 //   installRehearsal({ net, runner, createWorker, log }) → { pending(), clear(), dispose() } | null   (wired in main.js)
 
 import { battleRunner } from './runner.js';
+import { memoryBudget } from '../memoryBudget.js';
 
 /** The module Worker that simulates the candidates (public/ is served at the root). */
 export const WORKER_URL = '/js/battle/rehearsalWorker.js';
@@ -40,13 +41,19 @@ export function rehearsalSpecsAreOfficial(specs) {
 }
 
 /**
- * @param {{ net?: any, runner?: any, createWorker?: () => Worker, log?: object }} [deps] `net` = the app socket
+ * @param {{ net?: any, runner?: any, createWorker?: () => Worker, log?: object, idleTimeoutMs?: number,
+ *   timers?: { set: (fn: Function, ms: number) => any, clear: (id: any) => void } }} [deps] `net` = the app socket
  *   (default: none — the caller passes it), `runner` = the battle runner whose simulation data the worker is given
  *   (default: the browser singleton; its `ensureSim()` warms and caches it), `createWorker` = the Worker factory (tests)
- * @returns {null | { pending: () => number, clear: () => void, dispose: () => void }} null without a socket, or in Node
+ * @returns {null | { pending: () => number, hasWorker: () => boolean, clear: () => void, dispose: () => void }} null without a socket, or in Node
  */
-export function installRehearsal({ net, runner = battleRunner, createWorker = () => new Worker(WORKER_URL, { type: 'module' }), log = console } = {}) {
+export function installRehearsal({ net, runner = battleRunner, createWorker = () => new Worker(WORKER_URL, { type: 'module' }), log = console, idleTimeoutMs, timers } = {}) {
   if (!net || typeof net.on !== 'function' || !runner || typeof runner.ensureSim !== 'function') return null;
+  const setT = timers?.set || ((fn, ms) => { const t = setTimeout(fn, ms); t?.unref?.(); return t; });
+  const clearT = timers?.clear || ((t) => clearTimeout(t));
+  const getIdleMs = () => (Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0
+    ? idleTimeoutMs
+    : memoryBudget.getProfile().workerIdleMs);
   /** The tasks waiting for the worker, oldest first. */
   const queue = [];
   /**
@@ -55,8 +62,16 @@ export function installRehearsal({ net, runner = battleRunner, createWorker = ()
    * fresh flags and a late callback of the old one finds itself unknown (`w !== inst`).
    */
   let w = null;
+  let idleTimer = null;
   /** The browser cannot run a module Worker at all: every task is answered `error` at once. */
   let broken = false;
+
+  const clearIdleTimer = () => {
+    if (idleTimer != null) {
+      clearT(idleTimer);
+      idleTimer = null;
+    }
+  };
 
   const answer = (task, fields) => {
     if (task.settled) return;
@@ -75,10 +90,20 @@ export function installRehearsal({ net, runner = battleRunner, createWorker = ()
 
   /** Terminate the live worker (the only way to stop a simulation already running in it) and forget it. */
   const killWorker = () => {
+    clearIdleTimer();
     const dead = w;
     w = null;
     if (dead) { try { dead.port.terminate(); } catch { /* ignore */ } }
     return dead;
+  };
+
+  const armIdleTimer = () => {
+    clearIdleTimer();
+    if (!w || w.task || queue.length) return;
+    idleTimer = setT(() => {
+      idleTimer = null;
+      if (w && !w.task && !queue.length) killWorker();
+    }, getIdleMs());
   };
 
   /**
@@ -96,6 +121,7 @@ export function installRehearsal({ net, runner = battleRunner, createWorker = ()
 
   /** The live worker, created on the first task (null once this browser was found unable to run one). */
   function startWorker() {
+    clearIdleTimer();
     if (w || broken) return w;
     const inst = { port: null, ready: false, data: false, task: null };
     try {
@@ -144,7 +170,8 @@ export function installRehearsal({ net, runner = battleRunner, createWorker = ()
   function pump() {
     if (w && w.task) return; // the worker is busy
     const task = queue.shift();
-    if (!task) return;
+    if (!task) { armIdleTimer(); return; }
+    clearIdleTimer();
     const inst = startWorker();
     if (!inst) { answer(task, { error: true }); return; } // no module Worker: failWorker answered the rest of the queue
     inst.task = task;
@@ -200,12 +227,26 @@ export function installRehearsal({ net, runner = battleRunner, createWorker = ()
   const offTask = net.on('b.rehearsal', onTask);
   const offCancel = net.on('b.rehearsalCancel', onCancel);
   const offStatus = net.on('status', onStatus);
+  const offMem = memoryBudget.register('rehearsal-worker', {
+    onProfile() { if (w && !w.task && !queue.length) armIdleTimer(); },
+    trim(reason, opts) {
+      if ((reason === 'background' || opts?.aggressive) && w && !w.task && !queue.length) killWorker();
+    },
+    purge(scope) {
+      if (scope === 'match' || scope === 'background' || scope === 'all') clear();
+      else if (w && !w.task && !queue.length) killWorker();
+    },
+    stats: () => ({ active: !!w, busy: !!(w && w.task), queued: queue.length }),
+  });
   return {
     /** The tasks queued but not started (tests). */
     pending: () => queue.length,
+    /** Whether a rehearsal Worker instance is currently alive (tests). */
+    hasWorker: () => !!w,
     /** The match context is over (main.js): nothing of it may keep the worker busy. */
     clear,
     dispose() {
+      offMem();
       offTask();
       offCancel();
       offStatus();

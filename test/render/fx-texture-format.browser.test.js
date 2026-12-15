@@ -84,6 +84,13 @@ print(json.dumps(out))`], { encoding: 'utf8', env: { ...process.env, PYTHONDONTW
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.deleteFramebuffer(fb);
       }
+      const hot = fxgl.texture('png', false);
+      const cold = fxgl.textures.get('webp|0').tex;
+      fxgl.trimTextures(fxgl.textures.get('png|0').bytes);
+      if (fxgl.stats.textures !== 1 || !gl.isTexture(hot) || gl.isTexture(cold) || lib.onGpu.size !== 1)
+        throw new Error('FX texture eviction lost recency or GPU ownership');
+      await lib.loadTexture('webp', false);
+      if (!gl.isTexture(fxgl.texture('webp', false)) || gl.getError()) throw new Error('FX texture reload failed');
       results.push({ useBitmap, uploaded });
       fxgl.destroy(); lib.dropImages();
       gl.getExtension('WEBGL_lose_context')?.loseContext();

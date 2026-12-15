@@ -335,23 +335,7 @@ export function DiyPickerView({ m, slot, picks, kitted, onDone, onClose, filter,
              *
              * `proto`(原型干员)不设:那不是玩家持有的干员(官方「未持有的特许按1潜」+0 %),面板会说明而不是给一对死控件。
              */ null}
-          <${GrowthSection} chess=${{ charId: draft?.charId }} effects=${effects} proto=${!!ch.proto} />
-          ${/*
-             * 语音**不可折叠** (owner:「把语音的折叠取消」):这块详情面板本来就不长,而折叠栏让玩家以为语音没内容 ——
-             * 这里和「干员调配」不同,那边是一整屏的设置,折叠有意义。
-             */ null}
-          ${/*
-             * 换装在**这里**也放一份 (owner:「让自选编队干员跟随语音功能 将换肤加这里呗」).
-             *
-             * 语音下面、同一个详情面板里,理由和语音一样:自选编队是在这一屏挑的干员,挑完想顺手换装,不该再
-             * 切到「干员调配」去找同一个干员。
-             *
-             * 传的是 `{ chessId: 槽位id, charId: 选中的干员 }`:
-             *   · `charId` 用来列出**这个干员**有哪些皮肤;
-             *   · `chessId` 是**存储键** —— 和干员调配那边一致(那边存的是棋子的 id),提交时服务端再把它
-             *     归一成干员的 charId(见 server/lobby.js freezeSkins 的 DIY 分支)。
-             */ null}
-          <${SkinSection} chess=${{ chessId: slot.slotId, charId: draft?.charId }} />`
+          <${GrowthSection} chess=${{ charId: draft?.charId }} effects=${effects} proto=${!!ch.proto} />`
           : html`<p class="lo-empty t-dim">${t('选择一名干员以查看详情')}</p>`}
       </div>
     </div>
@@ -492,7 +476,7 @@ function DiyPresetEditor({ m, slot, initial, kitted, onConfirm, onCancel, ops, o
           </div>`
         : html`${!choices.proto && onOps ? html`<${CultivationSelects} charId=${focus} ops=${ops} onSet=${onOps}/>` : null}
           <${GrowthSection} chess=${base} effects=${data.get('effects')} proto=${choices.proto} />
-          <${SkinSection} chess=${{ chessId: slot.slotId, charId: focus }} />
+          <${SkinSection} charId=${focus} />
           <${OperatorVoice} charId=${base.assets?.voice || focus} />`}
         </div>`
         : html`<p class="diy-native-editor__placeholder">${t('选择一名干员以查看详情')}</p>`}

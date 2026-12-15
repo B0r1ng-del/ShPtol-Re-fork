@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { Client, hasChrome, problemsOf, sleep } from '../e2e/client.mjs';
 
 const enabled = process.env.SP_E2E === '1' && hasChrome();
-const ITEM = 'chess_item_2_07_e_a'; // 第一期: 迅捷作战粮; 第二期: 见钱眼开玩偶
-const PASSIVE = 'chess_item_2_01_e_a'; // 第一期: 歌利亚头盔; 第二期: 不屈弹射器
+const ITEM = 'chess_item_3_05_e_a'; // 第二期下半: 迅捷作战粮; 规程·序列Ⅰ: 歌利亚头盔
+const PASSIVE = 'chess_item_3_06_e_a'; // 第二期下半: 歌利亚头盔; 规程·序列Ⅰ: 阿戈尔重刃
 const req = (c, type, body = {}) => c.page.evaluate((type, body) => globalThis.__SP__.net.request(type, body), type, body);
 const command = (c, cmd, args) => req(c, 'g.test', { cmd, args });
 const versionReady = (c, version) => c.page.waitForFunction((version) => {
@@ -15,10 +15,22 @@ const versionReady = (c, version) => c.page.waitForFunction((version) => {
     && ['ready', 'idle'].includes(globalThis.__SP_CONTENT__.state().status);
 }, { timeout: 30000 }, version);
 
+const openPicker = async (c, triggerSel) => {
+  await c.page.waitForSelector(triggerSel, { visible: true, timeout: 15000 });
+  for (let i = 0; i < 4; i++) {
+    await c.click(triggerSel);
+    try { await c.page.waitForSelector('[data-testid="version-picker"]', { visible: true, timeout: 2500 }); break; } catch { /* retry after screen/dialog transition */ }
+  }
+  await c.page.waitForSelector('[data-testid="version-picker"]', { visible: true, timeout: 5000 });
+  await c.page.waitForFunction(() => !document.getAnimations()
+    .some(a => /^(tr|ps|rs|rseat)-/.test(String(a.animationName)) && a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity), { timeout: 10000 });
+};
+
 async function choose(c, version) {
   await c.page.waitForSelector('.lobby-screen', { visible: true });
+  await c.page.waitForSelector('button[data-testid="version-switch"]', { visible: true, timeout: 15000 });
   if (await c.page.$eval('[data-testid="version-switch"]', e => e.dataset.version) === version) return;
-  await c.click('[data-testid="version-switch"]');
+  await openPicker(c, 'button[data-testid="version-switch"]');
   await c.click(`.verpick__pick[data-version="${version}"]`);
   await versionReady(c, version);
 }
@@ -31,7 +43,11 @@ async function start(c, version, inRoom = false) {
   await c.waitFor(s => s.phase === 'INFO_CHECK', 'match information');
   await req(c, 'g.infoReady');
   await c.waitFor(s => s.phase === 'BAND_DRAFT', 'strategy draft');
-  await req(c, 'g.band', { bandId: 'band_bldsk' });
+  await c.page.waitForSelector('[data-band]', { timeout: 10000 });
+  const bandId = await c.page.evaluate(() => document.querySelector('[data-band]')?.dataset.band || globalThis.__SP__.data.list('bands')[0]?.bandId);
+  await req(c, 'g.band', { bandId });
+  const afterDraft = await c.waitFor(s => s.phase === 'PREP' || s.phase === 'CUSTOM_CHECK', 'custom deck or preparation');
+  if (afterDraft.phase === 'CUSTOM_CHECK') await req(c, 'g.diyBring', { slots: [] });
   await c.waitFor(s => s.phase === 'PREP', 'preparation');
   await command(c, 'funds', { amount: 1000 });
   for (let level = 2; level <= 5; level++) await req(c, 'g.levelUp');
@@ -63,7 +79,10 @@ async function buy(c, id) {
   assert.ok((await c.page.$eval('.dpanel', e => e.textContent)).includes(offer.name));
   await sleep(100);
   await c.click('.shopbar__item button.scard--item');
-  await c.page.waitForFunction((id) => globalThis.__SP__.store.get().match.private.hand.some(p => p?.id === id), {}, id);
+  await c.page.waitForFunction((id) => {
+    const p = globalThis.__SP__.store.get().match.private;
+    return [...(p.hand || []), ...(p.temp || [])].some(x => x?.id === id);
+  }, {}, id);
   return offer;
 }
 
@@ -76,33 +95,61 @@ async function plate(c, offer) {
   const observed = await c.page.evaluate(async (offer) => {
     const { assets } = await import('/js/assets.js');
     const { itemTexture } = await import('/js/render/textures.js');
+    const img = await assets.image(offer.url);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     const v = [...globalThis.__SP_VIEW__.raw.debug.views.values()].find(v => v.info.kind === 'item' && v.info.defId === offer.id);
-    const expected = itemTexture(`verification:${offer.url}`, await assets.image(offer.url), v.info.color);
+    const expected = itemTexture(`verification:${offer.url}`, img, v.info.color || 0x9aa5a0, v.info.tier);
     return { url: v.info.icon, actual: v.plate.texture.baseTexture.resource.source.toDataURL(),
       expected: expected.baseTexture.resource.source.toDataURL() };
   }, offer);
   assert.equal(observed.url, offer.url);
   assert.ok(observed.actual === observed.expected, `${offer.name}: preparation-area pixels must match the active shop icon`);
-  const uid = await c.page.evaluate(id => globalThis.__SP__.store.get().match.private.hand.find(p => p?.id === id).uid, offer.id);
+  const slot = await c.page.evaluate((id) => {
+    const p = globalThis.__SP__.store.get().match.private;
+    const hi = (p.hand || []).findIndex(x => x?.id === id);
+    if (hi >= 0) return { uid: p.hand[hi].uid, row: 7, col: hi };
+    const ti = (p.temp || []).findIndex(x => x?.id === id);
+    return { uid: p.temp[ti].uid, row: 8, col: 4 + ti };
+  }, offer.id);
   await c.page.keyboard.press('Escape');
-  const point = await c.piecePoint(uid);
+  await c.page.waitForFunction(() => !document.querySelector('.dpanel'), { timeout: 5000 }).catch(() => {});
+  const point = await c.tilePoint(slot.row, slot.col) || await c.piecePoint(slot.uid);
   assert.ok(point, 'bench item is visible');
+  await c.page.waitForFunction(({ x, y, uid }) => {
+    const cv = globalThis.__SP_VIEW__?.raw?.debug?.app?.view;
+    return cv && getComputedStyle(cv).pointerEvents !== 'none' && globalThis.__SP_VIEW__.raw.pieceAtClientPoint?.(x, y) === uid;
+  }, { timeout: 10000 }, { ...point, uid: slot.uid }).catch(() => {});
   await c.page.mouse.click(point.x, point.y, { button: 'right' });
   await c.page.waitForSelector('.dhead__icon img');
   assert.equal(await c.page.$eval('.dhead__icon img', e => e.getAttribute('src')), offer.url, 'bench detail');
   assert.ok((await c.page.$eval('.dpanel', e => e.textContent)).includes(offer.name));
   await c.page.keyboard.press('Escape');
+  await c.page.waitForFunction(() => !document.querySelector('.dpanel'), { timeout: 5000 }).catch(() => {});
 }
 
 async function equipped(c, offer) {
-  const chessId = await c.page.evaluate(() => globalThis.__SP__.data.list('chess')
-    .find(c => !c.isGolden && !c.isDiy && c.tier === 1 && c.position === 'MELEE').chessId);
+  const chessId = await c.page.evaluate(() => {
+    const { store, data } = globalThis.__SP__;
+    const pub = store.get().match.public;
+    const priv = store.get().match.private;
+    const mode = data.get('config')?.modes?.[pub?.modeId];
+    const banned = new Set([
+      ...(pub?.soloUnselectedCore || []), ...(pub?.disabledBonds || []),
+      ...(pub?.bannedBonds || []), ...(pub?.offBonds || []),
+      ...(mode?.disabledBonds || []), ...(mode?.offBonds || []),
+    ]);
+    const ok = x => x && !x.isGolden && !x.isDiy && !x.isHidden && !(x.bonds || []).some(b => banned.has(b));
+    const inShop = (priv?.shop?.slots || []).map(s => s?.kind === 'chess' && data.lookup('chess', s.id)).find(ok);
+    if (inShop) return inShop.chessId;
+    return (data.list('chess').find(x => ok(x) && x.tier === 1 && x.position === 'MELEE') || data.list('chess').find(ok)).chessId;
+  });
   await command(c, 'chess', { id: chessId });
   const { itemUid, targetUid } = await c.page.evaluate(({ item, chess }) => {
-    const hand = globalThis.__SP__.store.get().match.private.hand;
-    return { itemUid: hand.find(p => p?.id === item).uid, targetUid: hand.find(p => p?.id === chess).uid };
+    const p = globalThis.__SP__.store.get().match.private;
+    const pool = [...(p.hand || []), ...(p.temp || [])];
+    return { itemUid: pool.find(x => x?.id === item).uid, targetUid: pool.find(x => x?.id === chess).uid };
   }, { item: offer.id, chess: chessId });
-  const tile = await c.freeTileFor(targetUid);
+  const tile = await c.freeTileFor(targetUid, { prefer: 'blue' });
   assert.ok(tile, 'legal deployment tile');
   await req(c, 'g.move', { uid: targetUid, to: { area: 'board', row: tile.row, col: tile.col }, dir: 'RIGHT' });
   await req(c, 'g.equip', { itemUid, targetUid });
@@ -117,13 +164,16 @@ async function equipped(c, offer) {
       === itemTexture(`verification:${url}`, img, 0x4ed8af).baseTexture.resource.source.toDataURL();
   }, { uid: targetUid, url: offer.url });
   assert.ok(matches, 'equipped item pixels');
-  const point = await c.piecePoint(targetUid);
+  const point = await c.tilePoint(tile.row, tile.col) || await c.piecePoint(targetUid);
   assert.ok(point);
+  await c.page.waitForFunction(({ x, y, uid }) => globalThis.__SP_VIEW__?.raw?.pieceAtClientPoint?.(x, y) === uid,
+    { timeout: 10000 }, { ...point, uid: targetUid }).catch(() => {});
   await c.page.mouse.click(point.x, point.y, { button: 'right' });
   await c.page.waitForSelector('.ditem img');
   assert.equal(await c.page.$eval('.ditem img', e => e.getAttribute('src')), offer.url, 'operator equipment detail');
   assert.ok((await c.page.$eval('.ditem', e => e.textContent)).includes(offer.name));
   await c.page.keyboard.press('Escape');
+  await c.page.waitForFunction(() => !document.querySelector('.dpanel'), { timeout: 5000 }).catch(() => {});
 }
 
 async function finish(c, offer) {
@@ -151,9 +201,9 @@ async function finish(c, offer) {
 }
 
 for (const { route, versions } of [
-  { route: 'lobby', versions: ['act1autochess', 'act2autochess'] },
-  { route: 'lobby', versions: ['act2autochess', 'act1autochess'] },
-  { route: 'vote', versions: ['act1autochess', 'act2autochess', 'act1autochess'] },
+  { route: 'lobby', versions: ['act3autochess@V3_1', 'act2autochess'] },
+  { route: 'lobby', versions: ['act2autochess', 'act3autochess@V3_1'] },
+  { route: 'vote', versions: ['act3autochess@V3_1', 'act2autochess', 'act3autochess@V3_1'] },
 ]) {
   test(`${route}: ${versions.join(' → ')} item pixels on every surface and reload`, { skip: !enabled, timeout: 180000 }, async () => {
     const { startServer } = await import('../../server/index.js');
@@ -166,11 +216,15 @@ for (const { route, versions } of [
       c = new Client((await import('puppeteer-core')).default, srv.url, 'icons', { prefix: 'version-icon-cache', w: 1600, h: 900 });
       await c.open();
       await c.enter('Icon regression');
+      await c.page.evaluate(() => {
+        const cur = JSON.parse(localStorage.getItem('sp.pref.settings') || '{}');
+        localStorage.setItem('sp.pref.settings', JSON.stringify({ ...cur, lobbyIntro: false }));
+      });
       for (const [i, version] of versions.entries()) {
         const inRoom = route === 'vote' && i > 0;
         if (inRoom) {
           const code = (await c.st()).room.code;
-          await c.click('[data-testid="room-version"]');
+          await openPicker(c, '[data-testid="room-version"]');
           await c.click(`.verpick__pick[data-version="${version}"]`);
           await c.page.waitForFunction(version => (globalThis.__SP__.store.get().room?.version || 'act2autochess') === version, {}, version);
           assert.equal((await c.st()).room.code, code, 'vote switches without leaving the room');

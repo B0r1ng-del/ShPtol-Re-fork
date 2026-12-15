@@ -922,10 +922,20 @@ def write_spine(objects, sda, sub, name, out_root, manifest, log):
     atlas = texts[0] if len(texts) == 1 else '\n\n'.join(t.strip('\n') for t in texts) + '\n'
     names = atlas_pages(atlas)
     if set(names) != set(pages):
-        if len(names) != 1 or len(pages) != 1:
+        # The atlas and the textures can disagree on spelling only: the client names a page
+        # `..._ambienceSynesthesia#8.png` in the atlas but `..._ambienceSynesthesia_8.png` as the texture,
+        # and a multi-page atlas appends the page index after the `#` (`..._nian#7.png` + `..._nian#72.png`
+        # against `..._nian_7.png` + `..._nian_72.png`). Sanitising the atlas name the same way the texture
+        # name went through pairs them exactly, so match on that before giving up: the pages are then saved
+        # under the atlas spelling, which is what pixi-spine looks for.
+        by_norm = {safe_name(n[:-4]) + '.png': n for n in names if n.lower().endswith('.png')}
+        if set(by_norm) == set(pages):
+            pages = {by_norm[k]: img for k, img in pages.items()}
+        elif len(names) != 1 or len(pages) != 1:
             log(f'  warn {name}: atlas pages {names} do not match the textures {sorted(pages)}')
             return 0
-        pages = {names[0]: next(iter(pages.values()))}  # one page under another name: saved as the atlas names it
+        else:
+            pages = {names[0]: next(iter(pages.values()))}  # one page under another name: saved as the atlas names it
     files = {f'{stem}.skel': _text_bytes(ta),
              f'{stem}.atlas': normalize_atlas(atlas, {p: img.size for p, img in pages.items()}).encode('utf-8')}
     out_dir = Path(out_root) / sub

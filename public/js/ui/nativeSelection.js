@@ -29,23 +29,19 @@ function SellArt({ m, value, board = false }) {
     if (['collider', 'coin_panel'].includes(n.name)) return { show: false };
     if (n.name === 'pc_key_holder') {
       const k = hotkeyLabelOf('sell');
-      return k ? { style: { display: 'grid', placeItems: 'center' }, content: html`<span class="native-selection__hotkey native-selection__hotkey--sell">${k}</span>` } : { show: false };
+      return k ? { style: { left: '-18px', top: '-36px', width: '100px', height: '100px', display: 'grid', placeItems: 'center' }, content: html`<span class="native-selection__hotkey native-selection__hotkey--sell">${k}</span>` } : { show: false };
     }
-    // [ASSUMED] The supplied mode screenshot uses a square sale face rather than the prefab's short authoring face.
     if (n.name === 'btn') return {
       hideImage: true,
-      style: { height: '286px', top: 'calc(50% - 158.84px)' },
       content: html`<span class="native-selection__sell-background" style=${`background-image:url("${yellow}")`}></span>${(n.children || []).map(c => html`<${NativeNode} key=${c.path} node=${c} m=${m} bind=${bind}/>`)}`,
     };
-    if (n.name === 'icon') return { style: board
-      ? { width: '136px', height: '136px', left: 'calc(50% - 79.1px)', top: 'calc(50% - 124.2px)' }
-      : { width: '124px', height: '124px', left: 'calc(50% - 72px)', top: 'calc(50% - 116px)', transform: 'rotate(-8deg)' } };
-    if (n.name === 'btn_txt') return { text: t('出售'), style: { fontSize: '39px', height: '60px', top: 'calc(50% + 6px)', zIndex: 2 } };
-    if (n.name === 'price_root') return { style: { translate: '0 -32px', transform: 'scale(1.3)' } };
+    if (n.name === 'icon') return { style: { width: '86px', height: '86px', left: '137px', top: '0px', transform: 'none' } };
+    if (n.name === 'btn_txt') return { text: t('出售'), style: { left: '101px', width: '158px', top: '68px', height: '40px', fontSize: '33px', lineHeight: '1', zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'center' } };
+    if (n.name === 'price_root') return { style: { transform: 'translate(2px, 8px) scale(1.18)' } };
     if (n.name === 'price_txt') return { content: html`<${NativeNumber} parts=${['+' + value]} width=${70.43} height=${40.72} size=${39} color="#eee7bf" />` };
     return null;
   };
-  return html`<span class="native-selection__sell-art"><span class="native-selection__sell-canvas"><${NativeNode} node=${source} m=${m} bind=${bind} root=${true}/></span></span>`;
+  return html`<span class="native-selection__sell-art">${!board ? html`<span class="native-selection__sell-backing" aria-hidden="true"></span><span class="native-selection__sell-pointer" aria-hidden="true"></span>` : null}<span class="native-selection__sell-canvas"><${NativeNode} node=${source} m=${m} bind=${bind} root=${true}/></span></span>`;
 }
 
 function SkillArt({ m, info }) {
@@ -55,9 +51,9 @@ function SkillArt({ m, info }) {
     if (['skill_card_holder', 'slider_to_next', 'slider_casting', 'sprite_skill_ready', 'sprite_skill_ready_not_full', 'sprite_skill_stop',
       'sprite_skill_bullet', 'toggle_skill_range', 'panel_skill_retrigger', 'panel_skill_amount', 'text_auto_mark', 'anchor_btn_right'].includes(n.name)) return { show: false };
     if (n.name === 'btn_skill') return { content: html`<${Img} src=${skillRecordIconUrl(assetsFor(), info.skill, { empty: false })} class="native-selection__skill-icon" fallback=${html`<span class="native-selection__skill-fallback">${info.index == null ? '' : 'S' + info.index}</span>`}/>`,
-      style: { background: '#071e27', boxSizing: 'border-box' } };
-    if (n.name === 'sprite_skill_notready') return { show: info.hasSp };
-    if (n.name === 'text_sp_progress') return { show: info.hasSp, text: `${info.sp}/${info.cost}` };
+      style: { background: '#071e27', boxSizing: 'border-box', border: '2px solid rgba(190,198,205,.72)' } };
+    if (n.name === 'sprite_skill_notready') return { show: info.hasSp, style: { left: '-7.5px', width: '229px', top: '206px', height: '94px' } };
+    if (n.name === 'text_sp_progress') return { show: info.hasSp, text: `${info.sp}/${info.cost}`, style: { left: '54px', width: '140px', top: '206px', height: '48px', fontSize: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center' } };
     return null;
   };
   return html`<${NativeNode} node=${source} m=${m} bind=${bind} root=${true}/>`;
@@ -92,13 +88,13 @@ export function NativeSelectionMenu({ g, uid, actions, name, busy, onRetreat, on
   const retreatBind = n => {
     if (n.name === 'withdraw_card_holder') {
       const k = hotkeyLabelOf('retreat');
-      return k ? { content: html`<span class="native-selection__hotkey native-selection__hotkey--retreat">${k}</span>` } : { show: false };
+      return k ? { style: { left: '-40px', top: '-48px', width: '100px', height: '100px', display: 'grid', placeItems: 'center' }, content: html`<span class="native-selection__hotkey native-selection__hotkey--retreat">${k}</span>` } : { show: false };
     }
     return null;
   };
   const frame = m.sprites.sprite_character_menu_frame_6933798520532282872.url;
   return html`<div class=${`uframe uframe--native${board ? ' is-board' : ' is-bench'}`} data-uid=${uid} role="group" aria-label=${t('{name} 操作', { name: name || t('单位') })}>
-    <div class="native-selection__plane" style=${`left:0;top:0;transform:translate(${layout.x}px,${layout.y}px) scale(${layout.scale})`}>
+    <div class="native-selection__plane" style=${layout.plane ? `left:0;top:0;transform:${layout.plane.css}` : `left:0;top:0;transform:translate(${layout.x}px,${layout.y}px) scale(${layout.scale})`}>
       <div ref=${animRef} class="native-selection__anim">
         ${board ? html`<img class="native-selection__frame" src=${frame} style=${`width:${SELECTION_FRAME_SIZE}px;height:${SELECTION_FRAME_SIZE}px`} alt="" aria-hidden="true"/>` : null}
         ${actions.retreat ? html`<button type="button" class="uframe__btn uframe__btn--retreat" style=${style(layout.retreat)} disabled=${busy} onPointerDown=${stop}

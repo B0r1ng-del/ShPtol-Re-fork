@@ -105,6 +105,11 @@ function refreshPrivate() {
   const p = S.priv;
   p.deployCount = p.board.filter((x) => x.kind === 'chess').length;
   p.bonds = computeBonds(p);
+  // ★ 2026-12-13：mock 原来**根本没有** priv.boardOps ⇒ 浮窗里自己那一行的干员永远空着
+  // （真实对局由 m.private.boardOps 提供，views.js 的 _boardOps）。补一份同形投影：只含场上棋子，
+  // 精简为 { id, golden? }，与 m.peek 的载荷一致。
+  p.boardOps = p.board.filter((x) => x && x.kind === 'chess' && x.id)
+    .map((x) => ({ id: x.id, ...(x.golden ? { golden: 1 } : {}) }));
   p.canReady = !p.personalChoice && !p.temp.some(Boolean);
   const upg = [5, 8, 11, 12, 13];
   p.shop.maxLevel = 6;
@@ -113,6 +118,16 @@ function refreshPrivate() {
   store.patch('match', { private: JSON.parse(JSON.stringify(p)) });
   const me = S.pub.players.find((x) => x.playerId === ME);
   if (me) { me.bonds = p.bonds; me.boardCount = p.deployCount; me.lp = p.lp; me.ready = p.ready; if (S.pub.phase === PHASE.PREP) me.status = p.ready ? 'ready' : 'acting'; }
+  // ★ 2026-12-13：原来只给 me 回填 bonds，其余座位全程 bonds: [] ⇒ 浮窗里后排的盟约列也空着。
+  // 真实对局里 views.js:172 对**每个存活座位**恒发非空 m.public.bonds，这里补齐同一条契约。
+  // 夹具近似（如实记）：mock 没有其他座位的棋盘，所以拿观众自己的 bonds 按座位序号错位切片，
+  // 只为让「每行都有盟约」在截图与用例里可判；它不是真实的他人盟约，任何依赖具体内容的断言都不要建立在这上面。
+  const seats = (S.pub.players || []).filter((x) => x && x.playerId !== ME && x.alive !== false);
+  seats.forEach((pl, i) => {
+    if (Array.isArray(pl.bonds) && pl.bonds.length) return;
+    const shift = i + 1;
+    pl.bonds = p.bonds.slice(shift).concat(p.bonds.slice(0, shift)).map((b) => ({ ...b }));
+  });
   pushPublic();
 }
 function pushPublic() {
@@ -756,6 +771,31 @@ async function mockRequest(t, f = {}) {
       }
       return {};
     }
+    case 'g.peek': {
+      // ★ 2026-12-13（用户：「所有人的盟约信息和干员信息都展示出来」）：这个 case 原来不存在，g.peek 落进
+      // 下面的 default: return {} ⇒ match.peek 全程是 store.js:80 的 null，浮窗只有「屏上那张战场」那一行
+      // 有干员。于是「点谁显示谁」在 mock 里看起来像 UI 缺陷，其实是夹具缺口。
+      // 这里按 server/match/match/peek.js 的 _peekSnapshot() 形状回一份：**除自己外全部座位**，
+      // 每条只含 { id, golden? }（_peekOps 的精简投影：不含手牌 / 坐标 / 装备 id）。
+      // open:false 不回包（服务端只是解除订阅）。
+      if (!f.open) return {};
+      const ops = {};
+      for (const p of S.pub.players || []) {
+        if (!p || p.playerId === ME || p.alive === false) continue;
+        // 每个座位固定抽 4 个，让「每行都有干员」这件事在截图里一眼可见；seed 派生保证同一页面稳定
+        const n = 4;
+        const list = [];
+        for (let i = 0; i < n; i++) {
+          const c = S.pool[(p.playerId.length * 7 + i * 3) % S.pool.length];
+          if (!c) continue;
+          list.push({ id: c.chessId, ...(i === 0 ? { golden: 1 } : {}) });
+        }
+        list.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : (a.golden ? 1 : 0) - (b.golden ? 1 : 0)));
+        ops[p.playerId] = list;
+      }
+      store.patch('match', { peek: ops });
+      return {};
+    }
     case 'g.autoplay': case 'g.leave': case 'room.leave': return {};
     // the host frees a spectator seat (server/lobby.js removeSpectator; ?variant=spectators seats two, ?variant=notHost makes
     // another player the host)
@@ -786,6 +826,27 @@ function applyUiVariants() {
     tryPen();
   }
   if (VARIANTS.has('bond')) clickSel('.bslot .bond', 500);
+  // ★ 2026-12-13（用户：「队友信息面板打开后，所有人的盟约信息和干员信息都展示出来」）：
+  // ?variant=fly 打开的**就是队友浮窗本身**。注意 `bond` 变体点的是顶栏 `.bslot .bond`（.gm__bonds 的盟约圆盘），
+  // 压根没开队友浮窗 —— 想复现 / 回归这个缺陷必须用本变体，别拿 `bond` 当替身。
+  // 两步：① 点一个**非自己**的队友头像展开浮窗（.team__row 异步挂载，等它出现再点）；
+  //      ② 等一个 RTT 让 g.peek 回包（mock 的 g.peek 分支同步 patch store，但浮窗要先展开才发）。
+  if (VARIANTS.has('fly')) {
+    const t0 = Date.now();
+    const tryFly = () => {
+      // ★ 入口是行内的头像按钮 .team__btn，不是 .team__row 本身：点行什么都不发生
+      //   （teamPanel.js 的 click() 绑在 <button class="team__btn"> 上）。
+      const rows = [...document.querySelectorAll('.team__row')];
+      const row = rows.find((r) => !r.classList.contains('is-self')) || rows[1];
+      const btn = row?.querySelector('.team__btn');
+      if (!btn) {
+        if (Date.now() - t0 < 15000) setTimeout(tryFly, 100);
+        return;
+      }
+      btn.click();
+    };
+    tryFly();
+  }
   if (VARIANTS.has('emote')) {
     clickSel('.ewheel__btn', 400);
     setTimeout(() => {

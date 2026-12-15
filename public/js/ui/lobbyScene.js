@@ -1,9 +1,10 @@
 // i18n-ignore-file
-import {assistantAllowed,assistantActorFor,normalizeAssistant} from './assistantPolicy.js';
+import {assistantAllowed,assistantActorFor,assistantSkinAllowed,normalizeAssistant,resolveAssistantId} from './assistantPolicy.js';
 import { createAssistantPlayback } from './assistantPlayback.js';
 import { createAssistantInteraction } from './assistantInteraction.js';
 import { lobbyQuality } from './lobbyQuality.js';
-import { DynamicAssistant, hasDynamicAssistant } from './dynamicAssistant.js';
+import { AssistantStage, hasDynamicAssistant } from './assistant/AssistantStage.js';
+import { assistantPortrait } from './assistant/manifest.js';
 import { useSettings } from './settings.js';
 import { audio } from '../audio.js';
 import { resolveAssistantSpeech, formatAssistantText } from './assistantSpeech.js';
@@ -34,18 +35,41 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
  const speech=useRef(null),talkIndex=useRef(0);if(!speech.current)speech.current=createAssistantPlayback();
  const [catalog,setCatalog]=useState(null);
  const [selected,setSelected]=useState(()=>loadPref('lobby.scene','69_g1_rivercrossing'));
- const [actorId,setActorId]=useState(()=>{const saved=loadPref('lobby.actor','char_1023_ghost2'),migrate=!loadPref('lobby.defaultAssistantV2',false),id=normalizeAssistant(migrate&&saved==='char_1050_chen3'?'char_1023_ghost2':saved);if(id!==saved)savePref('lobby.actor',id);savePref('lobby.defaultAssistantV2',true);return id;});
+ const [actorId,setActorId]=useState(()=>{const saved=loadPref('lobby.actor','char_1023_ghost2'),migrate=!loadPref('lobby.defaultAssistantV2',false),id=resolveAssistantId(normalizeAssistant(migrate&&saved==='char_1050_chen3'?'char_1023_ghost2':saved));if(id!==saved)savePref('lobby.actor',id);savePref('lobby.defaultAssistantV2',true);return id;});
  // ★ 2026-11-28（第 117 轮）：这两行**必须**在 actorId 的 useState 之后 ——
  //   放到前面会命中 TDZ，实测报 “Cannot access 'actorId' before initialization”，整个大厅白屏。
- const chosenSkinId=(actorId&&localSkins&&localSkins[actorId])||'';
+ const [portraitSkins,setPortraitSkins]=useState(()=>loadPref('lobby.portraitSkins',{})||{});
+ const savedPortraitSkin=portraitSkins[actorId];
+ const chosenSkinId=(savedPortraitSkin&&catalog?.actors.some(a=>a.id===savedPortraitSkin&&a.portrait)&&savedPortraitSkin)||(actorId&&localSkins&&localSkins[actorId])||'';
  // 该干员可选的皮肤行（首行是 {id:'',own:true}「默认」）。依赖 gdReady 是因为 availableSkins 读的是
+// ★ 2026-12-12：再叠一层 assistantSkinAllowed —— 没有动态立绘的皮肤不进子页签（用户要求
+//   「补不全的就删除选项」）。这层只能在这里：availableSkins 与物资搭配处、工作室共用。
  // data.get('assets') 这份组合后的清单（插件 overlay 合进去后才有 skins），不是 React state。
- const skinsOfActor=useMemo(()=>{if(!actorId)return [];return availableSkins(actorId).filter(s=>s.playable!==false);},[actorId,gdReady]);
- const [dynamicReady,setDynamicReady]=useState(false);
- // ★ 第 45 轮：canvas 绘制循环**不能**依赖 dynamicReady —— 它一变 effect 就重建，
- //   resize() 会把 canvas 尺寸重设并清空，与静态图淡出叠加就形成「背景装饰闪一帧」。
- //   改用 ref 传值，effect 依赖里去掉 dynamicReady，绘制循环全程只建一次。
- const readyRef=useRef(false);readyRef.current=dynamicReady;
+ const skinsOfActor=useMemo(()=>{
+  if(!actorId)return [];
+  const rows=availableSkins(actorId).filter(s=>s.playable!==false&&assistantSkinAllowed(s.id));
+  const ids=new Set(rows.map(s=>s.id));
+  const additional=(catalog?.actors||[]).filter(a=>a.portrait&&a.baseId===actorId&&assistantAllowed(a)&&assistantSkinAllowed(a.id)&&!ids.has(a.id));
+  if(!additional.length)return rows;
+  const defaults=rows.length?rows:[{id:'',own:true}];
+  return [...defaults,...additional.map(a=>({id:a.id,name:a.name,portraitOnly:true}))];
+ },[actorId,gdReady,catalog]);
+ const chooseSkin=s=>{
+  const next={...portraitSkins};
+  if(s.portraitOnly)next[actorId]=s.id;
+  else {
+   delete next[actorId];
+   if(s.id)setSkin(actorId,s.id);else clearSkin(actorId);
+  }
+  setPortraitSkins(next);
+  savePref('lobby.portraitSkins',next);
+ };
+ const [dynamicError,setDynamicError]=useState('');
+ const failedPortrait=useRef(null);
+ const assistantReady=(available,error='',failedActor=null)=>{
+  failedPortrait.current=!available&&error?failedActor:null;
+  setDynamicError(error);
+ };
  const [category,setCategory]=useState('scene'),[pickerTab,setPickerTab]=useState('assistant');
  const [position,setPosition]=useState(()=>loadPref('lobby.assistantPosition',{x:29,y:2,scale:1}));
  const adjust=(key,value)=>{const next={...position,[key]:Number(value)};setPosition(next);savePref('lobby.assistantPosition',next);};
@@ -69,7 +93,12 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
  // ★ 已选皮肤决定渲染哪条 actor：皮肤在 catalog 里的 id 就是 `char_xxx@skin#n`，命中它就用那条（它的 image 与
  //   dynamic 已经是皮肤资源）；没命中退回基础干员那条。
  const actor=assistantActorFor(catalog?.actors,actorId,chosenSkinId);
- // 仅在菜单选项中过滤保留有动态立绘的助理（26 名基础动态 + 4 名仅皮肤动态 = 30 名）；
+ const portraitImage=assistantPortrait(actor)?.image;
+ // 仅在菜单选项中过滤保留有动态立绘的助理（基础动态 + 有皮肤动态的基础干员）。
+ // 2026-12-12：皮肤条目（`char_xxx@skin#n`）**一律不进这个网格** —— 皮肤是干员的从属选项，
+ // 经右侧「皮肤」子页签切换（`availableSkins` + `setSkin`），在这里各占一格只会让同一干员出现多次。
+ // 实测：整名下线 5 位 + 排除皮肤条目后为 16 项，每项都自带动态。`dynamicSkinBases` 必须保留 ——
+ // 圣聆初雪与魔王本身没有动态，只靠皮肤动态留在这个网格里。别再写死人数，改完自己数一遍）；
  // 完整 catalog.actors 仍保留给 assistantActorFor，不影响实际游戏与已保存状态。
  const dynamicSkinSet=useMemo(()=>{
   const out=new Set();
@@ -82,7 +111,7 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
   return out;
  },[catalog]);
  const listActors=useMemo(()=>{
-  const base=(catalog?.actors||[]).filter(a=>assistantAllowed(a)&&(hasDynamicAssistant(a)||dynamicSkinBases.has(a.id)));
+  const base=(catalog?.actors||[]).filter(a=>assistantAllowed(a)&&!a.id.includes('@')&&(hasDynamicAssistant(a)||dynamicSkinBases.has(a.id)));
   return [...base].sort((a,b)=>Number(hasDynamicAssistant(b))-Number(hasDynamicAssistant(a)));
  },[catalog,dynamicSkinBases]);
  const matchingActors=listActors.filter(a=>!actorQuery||a.name.toLocaleLowerCase().includes(actorQuery.toLocaleLowerCase()));
@@ -113,18 +142,14 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
   const profile=lobbyQuality({low:loadPref('settings',{})?.quality==='low'}),low=profile.lite;
   let drawn=0;
   const drops=Array.from({length:low?24:scene.weather==='rain'?90:55},(_,i)=>({x:(i*.618033)%1,y:(i*.414213)%1,z:.35+(i%7)/10}));
-  // ★ 第 43 轮：静态图的淡出进度。dynamicReady 一到就设 0.28s 的截止时刻，
-  //   之后 staticAlpha 从 1 线性降到 0，与 Spine 的 CSS 淡入（280ms）**同一节奏**，
-  //   保证任意时刻两层透明度之和 ≈ 1（接替而非跳变）。
-  let fadeUntil=Infinity;
-  const staticAlphaOf=()=>{if(!readyRef.current){fadeUntil=Infinity;return 1;}if(fadeUntil===Infinity)fadeUntil=performance.now()+280;const left=fadeUntil-performance.now();return left<=0?0:Math.max(0,Math.min(1,left/280));};
-  if(actor)image.src=actor.image;
+  const hasMotion=hasDynamicAssistant(actor);
+  if(portraitImage&&!hasMotion)image.src=portraitImage;
   if(scene.category==='cg')cg.src=scene.image;
   texture.src='/assets/lobby/'+(scene.weather==='rain'?'rain':'snow')+'.webp';
   const resize=()=>{w=el.clientWidth;h=el.clientHeight;const d=profile.resolution;c.width=w*d;c.height=h*d;ctx.setTransform(d,0,0,d,0,0);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';};resize();
   const observer=new ResizeObserver(resize);observer.observe(el);
   // ★ 2026-11-21（第 14 轮·跟随重构）：事件驱动自愈。
-  //   循环若已停（paused 曾为真、effect 因 dynamicReady 重建、rAF 被取消），指针一动就把它重新拉起来。
+  //   指针移动会重新启动已暂停的绘制循环。
   //   这样「跟随恢复」只依赖"用户移动鼠标"这一个必然事件，不再依赖「先进一次干员调配再退出」
   //   那种偶然的整页重新挂载 —— 后者正是旧实现唯一的救命稻草。
   // ★ 2026-11-21（第 15 轮·回到离线版原样）：上一轮在这里加过「!id 就 syncAmbient()」的自愈钩子。
@@ -163,14 +188,10 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
     }
    }
    const position=scenePose.current;
-   // ★ 第 43 轮（/motion-design）：静态图 → Spine 的**交叉淡入**。
-   //   原条件 `!dynamicReady` ⇒ Spine 一就绪静态图当帧就停画，而 Spine 侧才刚开始淡入（280ms），
-   //   中间出现「两边都不完整」的空窗，比硬切更闪。
-   //   改用 staticAlpha（由 dynamicReady 驱动、带 280ms 衰减）让静态图**陪着淡出**：
-   //   任意时刻两层之和 ≈ 1，视觉上是「接替」而非跳变。
-   const sAlpha=staticAlphaOf();
-   if(sAlpha>0.004&&actor&&image.complete&&image.naturalWidth){
-    ctx.globalAlpha=sAlpha;
+   // During loading the stage keeps its previous portrait. Draw the static
+   // fallback only for a static actor or after this specific actor fails.
+   if(actor&&failedPortrait.current===actor&&portraitImage&&!image.src)image.src=portraitImage;
+   if(actor&&(!hasMotion||failedPortrait.current===actor)&&image.complete&&image.naturalWidth){
     const ah=h*1.04*position.scale,aw=image.naturalWidth/image.naturalHeight*ah,ax=w*position.x/100-aw*.5,ay=h*position.y/100;
     if(profile.mobile){
      const breathe=reduced?0:Math.sin(phase*1.1)*1.5;
@@ -227,13 +248,13 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
  //   改成用 class 交给 CSS 做 opacity 过渡（visibility 仍然保留在 CSS 里，
  //   但只在过渡结束后才真正隐藏，这样它既不参与合成层重建，又不会挡住点击）。
  return html`<div ref=${host} class=${`lobby-scene ${scene?.category==='cg'?'is-cg':''}${occluded?' is-occluded':''}${swallow?' is-swallow':''}`} aria-hidden="true">
-  <div class="lobby-scene__image" style=${scene?`background-image:url("${scene.image}")`:''}></div><div class="lobby-scene__wash"></div><canvas ref=${canvas}></canvas><${DynamicAssistant} paused=${effectivePaused} actor=${actor} position=${livePosition} onReady=${setDynamicReady} />
+  <div class="lobby-scene__image" style=${scene?`background-image:url("${scene.image}")`:''}></div><div class="lobby-scene__wash"></div><canvas ref=${canvas}></canvas><${AssistantStage} paused=${effectivePaused} actor=${actor} position=${livePosition} onReady=${assistantReady} />
  </div>${actor?html`<button class="assistant-interact" aria-label=${t('与助理交谈')} style=${`left:${position.x-14}%;top:${Math.max(12,position.y+12)}%`} disabled=${interacting} aria-busy=${interacting} onClick=${interact}></button>`:null}
  ${dialogue?html`<aside class="assistant-dialogue" aria-live="polite"><button aria-label=${t('关闭')} onClick=${e=>{e.stopPropagation();setDialogue(null);}}>×</button><p>${formatAssistantText(dialogue.text,playerName)}</p></aside>`:null}<${Modal} open=${picker&&!editing} onClose=${onClose} title=${t('背景替换')} class="background-picker" veilClass="background-picker-veil" closeOnBackdrop=${false} actions=${html`<${Button} onClick=${onClose}>${t('完成')}<//>`}>
   <div class="background-picker__layout">
    <aside class="background-picker__preview">
     <div class="background-picker__art" style=${scene?{backgroundImage:`url("${scene.image||scene.thumb}")`}:undefined}>
-     ${actor?html`<img src=${actor.image} alt="" decoding="async" style=${{left:position.x+'%',top:position.y+'%',height:104*position.scale+'%'}}/>`:null}
+     ${portraitImage?html`<img src=${portraitImage} alt="" decoding="async" style=${{left:position.x+'%',top:position.y+'%',height:104*position.scale+'%'}}/>`:null}
      <span>${scene?.name}</span>
     </div>
     <div class="background-picker__current">
@@ -242,11 +263,12 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
       <strong>${actor?.name||t('隐藏角色')}</strong>
       ${actor&&hasDynamicAssistant(actor)?html`<span class="background-picker__badge is-dyn">${t('官方动态')}</span>`:actor&&dynamicSkinBases.has(actorId)?html`<span class="background-picker__badge is-skin">${t('皮肤动态')}</span>`:null}
      </div>
+     ${dynamicError?html`<p class="t-dim" role="status">${dynamicError}</p>`:null}
     </div>
     ${actor&&skinsOfActor.length?html`<div class="background-picker__skins" role="group" aria-label=${t('皮肤')}>
      <span class="background-picker__eyebrow">${t('皮肤')}</span>
      ${/* 皮肤永远以基础干员 id（actorId）为键，不改实际游戏皮肤存储逻辑。 */''}
-     <div class="background-picker__skinlist">${skinsOfActor.map(s=>html`<button type="button" key=${s.id||'_own'} class=${`${(chosenSkinId||'')===s.id?'is-on':''}${dynamicSkinSet.has(s.id)?' is-dyn-skin':''}`.trim()} aria-pressed=${(chosenSkinId||'')===s.id} onClick=${()=>{if(s.id)setSkin(actorId,s.id);else clearSkin(actorId);}}>${dynamicSkinSet.has(s.id)?html`<i class="background-picker__dot" aria-hidden="true"></i>`:null}<span>${s.own?t('默认'):s.name}</span></button>`)}</div>
+     <div class="background-picker__skinlist">${skinsOfActor.map(s=>html`<button type="button" key=${s.id||'_own'} class=${`${(chosenSkinId||'')===s.id?'is-on':''}${dynamicSkinSet.has(s.id)?' is-dyn-skin':''}`.trim()} aria-pressed=${(chosenSkinId||'')===s.id} onClick=${()=>chooseSkin(s)}>${dynamicSkinSet.has(s.id)?html`<i class="background-picker__dot" aria-hidden="true"></i>`:null}<span>${s.own?t('默认'):s.name}</span></button>`)}</div>
     </div>`:null}
     <div class="home-position">${[['x','水平位置',0,100,1],['y','垂直位置',-40,50,1],['scale','助理大小',.5,1.8,.05]].map(([key,label,min,max,step])=>html`<label><span>${t(label)}</span><input type="range" min=${min} max=${max} step=${step} value=${position[key]} onInput=${e=>adjust(key,e.currentTarget.value)} /><output>${key==='scale'?`${Math.round(position.scale*100)}%`:`${Math.round(position[key])}%`}</output></label>`)}</div>
     <div class="background-picker__pose-actions">

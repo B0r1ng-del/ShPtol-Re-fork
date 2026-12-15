@@ -1087,7 +1087,9 @@ export function installExtra(battle) {
     const pid = p.playerId;
     for (const [bondId, effectId, fn] of EXTRA) {
       if (!S.bondActive(battle, pid, bondId)) continue;
-      const cur = S.bondRecord(bondId)?.effectId;
+      const bondRec = S.bondRecord(bondId);
+      if (bondId === 'ursusShip' && bondRec?.packId === 'packUrsus') continue;
+      const cur = bondRec?.effectId;
       if (cur && cur !== effectId) continue;
       const members = S.bondMembers(battle, pid, bondId);
       if (!members.length) continue;

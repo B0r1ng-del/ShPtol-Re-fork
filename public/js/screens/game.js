@@ -82,6 +82,7 @@ import { AiTakeoverPanel } from '../ui/aiTakeover.js';
 // phase). Its pill reads 观战中, never "你已被淘汰"; its exit only leaves the seat (ui/matchChrome.js ExitModal).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
+import { bannerBlocking, onBannerBlocking } from '../ui/dynamicUi/bannerLock.js';
 import { PHASE, GEO, ITEM_SELL_PRICE } from '../../../shared/constants.js';
 import { ruleOption } from '../../../shared/plugins/rules.js';
 import { html, Spinner, Icon, Button, confirmDialog, closeAllDialogs, useTicker, useLeaving } from '../ui/components.js';
@@ -160,7 +161,7 @@ import { data, getMode } from '../data.js';
 import { audio, resultSpeaker, resultVoiceSlot } from '../audio.js';
 import { useDocClass, FullscreenButton, reducedMotion } from '../ui/device.js';
 // MatchEnded, PausedOverlay, the highlight styles and keepEarly live in ./game/*.js.
-import { HUD_HZ_MS, MERGE_HL, SEL_RANGE, cx, createHudStore, hudEqual, topBarHudEqual } from './game/marks.js';
+import { HUD_HZ_MS, MERGE_HL, SEL_RANGE, DRAG_RANGE, cx, createHudStore, hudEqual, topBarHudEqual } from './game/marks.js';
 import { keepEarly, audioEarly } from './game/early.js';
 import { MatchEnded, PausedOverlay } from './game/overlays.js';
 import { inspectRange } from './game/range.js';
@@ -466,10 +467,34 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
    * 「插件规则优先，没声明就回落到 behaviour 的生效档（现在是 prep）」。客户端读同一个落点 ——
    * `loadoutSync` 已经把它算好了（`prepLoadoutAllowed()`，由 `roomMods.js` 的 `setPrepLoadout` 写入）。
    */
+  // ★ 开场横幅锁（用户需求：回合开始 / 联防 / 全局作战目标 的横幅播完之前，商店不展开、
+  //   干员不落地、敌人不出门、玩家不能操作）。
+  //
+  // 状态源是 ui/dynamicUi/bannerLock.js，由 BattlePromptHost 依「中央提示轨道是否排空」驱动 ——
+  //   与 HUD 入场用的 onCenterIdle 是同一个信号，所以真的是等动画播完，不是等一段写死的时长。
+  // 订阅而非直接读：横幅播完时要让本屏重渲染，商店与各闸门才会跟着放开。
+  const [bannerLocked, setBannerLocked] = useState(() => bannerBlocking());
+  // ★ 首次入场闸门：初值就是 'wait'，所以首帧（父组件第一次渲染）它就成立。
+  //   showShop 依赖它来消除「横幅刚出现时商店闪一下」—— 见下方 showShop 的注释。
+  //   null | 'wait' | 'enter'；reduced-motion 下不等（null）。
+  const [hudIn, setHudIn] = useState(() => (reducedMotion() ? null : 'wait')); // null | 'wait' | 'enter'
+  useEffect(() => onBannerBlocking(setBannerLocked), []);
+
   const prepLoadoutOpen = prepLoadoutAllowed();
   const hasOffers = !!pub?.offers?.length;
-  const editable = !offerBlocksPrep(pub?.offers) && phase === PHASE.PREP && !!priv && alive && !priv.ready && !watchingOther && !hasPersonalChoice;
-  const showShop = !!priv && alive && (phase === PHASE.PREP || phase === PHASE.SP_DRAFT || phase === PHASE.ROUND_START) && !watchingOther;
+  // ★ 横幅播放期间一律不可编辑（干员不能落地）。锁同 bannerLocked。
+  const editable = !bannerLocked && !offerBlocksPrep(pub?.offers) && phase === PHASE.PREP && !!priv && alive && !priv.ready && !watchingOther && !hasPersonalChoice;
+  // ★ 横幅播放期间商店不展开（等横幅播完）。
+  // ★ 横幅期间不展开商店，且**首帧就不展开**。
+  //
+  // 两个条件各管一段，缺一就会闪：
+  //   · hudIn !== 'wait' —— 首次入场闸门。它的初值就是 'wait'（见下方 hudIn 的 useState），
+  //     所以父组件第一帧渲染时它就成立，商店从第一帧起就不在 DOM 里。
+  //     只靠 bannerLocked 不够：那个值由子组件 BattlePromptHost 的 useEffect 置位，
+  //     而子组件的 effect 晚于父组件首次渲染 —— 首帧 bannerLocked 仍是 false，商店会闪出一下再收起。
+  //   · !bannerLocked —— 横幅在播期间（含后续轮次、BOSS、联防），由中央提示轨道驱动。
+  // prefers-reduced-motion 下 hudIn 初值是 null（不等），此时仍由 bannerLocked 兜住，与 HUD 入场分支一致。
+  const showShop = !bannerLocked && hudIn !== 'wait' && !!priv && alive && (phase === PHASE.PREP || phase === PHASE.SP_DRAFT || phase === PHASE.ROUND_START) && !watchingOther;
   // 联防默认不叠层（官方）；「联防不禁叠层」Mod 开关打开时，联防那一段不再置灰（m.public.mods，与 unitePhase.js 同一个开关）。
   const layersDisabled = (phase === PHASE.UNITE && !pub?.mods?.uniteLayers) || isBossPhase(phase);
   // 共享悬赏 off (房主配置, m.public.hostConfig.sharedBounty): a teammate's 悬赏 pick does not consume the card for me
@@ -539,7 +564,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
     getToken: gd.token, getItem: gd.item, getEffect: gd.effect, backups: gd.backups, morphMode,
   // itemSell is the fork's 房主配置 装备可售卖 (placeCtx) and stays in the dep list beside upstream's own.
   }), [priv, pub?.stageId, editable, gd.ready, deployField, data.locale(), morphMode]);
-  live.current = { pub, priv, field, view, editable, hasPersonalChoice, placeCtx, watching, watchWho, watchingOther, home, myId, alive, spectator, detail, drawer, bondOpen, emoteOpen, settingsOpen, exitOpen, drag, facing, sel, selBusy, pen, collapsedNow: collapsed, localDone: false, canPause: false, paused };
+  live.current = { pub, priv, field, view, editable, bannerLocked, hasPersonalChoice, placeCtx, watching, watchWho, watchingOther, home, myId, alive, spectator, detail, drawer, bondOpen, emoteOpen, settingsOpen, exitOpen, drag, facing, sel, selBusy, pen, collapsedNow: collapsed, localDone: false, canPause: false, paused };
 
   // ---- camera: every request goes through setCam, which remembers it for the pen's way back -----------------------
   // the own prep board: the normal board, or — in the prep of a boss round — the player's half of the boss field
@@ -1054,7 +1079,6 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   // 再整组入场 —— 横幅是新一局的第一眼，后面的 UI 不该抢在它前面出现。reducedMotion 下直接显示，不动画。
   //
   // 第 181 轮曾把 'wait' 去过一次：那时它只为遮住「协议启动！」。现在等的是横幅本身，不是遮罩。
-  const [hudIn, setHudIn] = useState(() => (reducedMotion() ? null : 'wait')); // null | 'wait' | 'enter'
   useEffect(() => {
     if (hudIn !== 'enter') return undefined;
     const id = setTimeout(() => setHudIn(null), 1200);
@@ -1291,7 +1315,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
     let moveOff = null;
     // the drop target is the tile under the pointer (render/drag.js; an item dropped on a unit's tile equips that unit —
     // user playtest #4 item 1); `tile` = the last target tile (tileHover), `released` = the pointer went up (not a cancel)
-    const ptr = { released: false, tile: null, clientX: null, clientY: null };
+    const ptr = { uid: null, released: false, tile: null, clientX: null, clientY: null };
     const lookups = { getChess: ownChess, getToken: gd.token, getItem: gd.item, chessRecord: (rec) => deployedRecord(rec, live.current.priv, ownChess, gd.backups) };
     const runIntent = async (intent) => {
       const L = live.current;
@@ -1316,6 +1340,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
       if (reason) toast(reason, 'warn');
     };
     const endDrag = () => {
+      ptr.uid = null;
       moveOff?.(); moveOff = null;
       setDrag(null);
       view.highlightTiles(null, null);
@@ -1378,6 +1403,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
         const { legal } = boardTargets(L.placeCtx, entry.piece.uid);
         view.highlightTiles(null, null);
         view.highlightTiles(legal, 'legal');
+        ptr.uid = entry.piece.uid;
         ptr.released = false; ptr.tile = null; ptr.clientX = null; ptr.clientY = null;
         moveOff?.();
         // capture phase: marked before the drag controller (canvas listener) ends the drag
@@ -1400,7 +1426,14 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
         ptr.tile = t && typeof t === 'object' ? t : null;
         // 六.F: a 科研装置 shows its own research range while it is dragged
         const L = live.current, entry = L.placeCtx?.pieces.get(ptr.uid), range = researchRange(entry?.piece);
-        if (!range) return;
+        if (!range) {
+          const piece = entry?.piece;
+          const grid = previewGrid(lookups, piece);
+          if (!grid) return;
+          const valid = t?.area === 'board' && canPlace(L.placeCtx, ptr.uid, t).ok;
+          showRange(view, valid ? grid : null, t?.row, t?.col, pieceDir(piece), DRAG_RANGE);
+          return;
+        }
         const style = { ...SEL_RANGE, group: 'researchPreview' };
         if (t?.area === 'board' && canPlace(L.placeCtx, ptr.uid, t).ok) showRange(view, range.grid, t.row, t.col, 'RIGHT', style, range.radius);
         else view.highlightTiles([], style);
@@ -1811,7 +1844,8 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
       if (shortcutBlocked(act, { modal: !!document.querySelector('.modal, .guide'), drawer: !!L.drawer })) return;
       // Spectating, eliminated, watching another board, or AI 托管: prep shortcuts do nothing. Esc still closes,
       // except a pending 教鞭 choice, whose overlay keeps Escape. Solo pause is below and does not run for these seats.
-      const suspended = prepShortcutsSuspended({
+      // ★ 开场横幅播放期间，除 Esc 外的快捷键一律不生效（与商店 / 落地同一把锁）。
+      const suspended = L.bannerLocked || prepShortcutsSuspended({
         spectator: L.spectator,
         alive: L.alive,
         watchingOther: L.watchingOther,
@@ -2127,7 +2161,8 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   const offBonds = modeOffBonds(getMode(pub?.modeId), pub?.mods);
 
   return html`<div class=${cx('screen', 'gm', `gm--${mode}`, drag && 'is-dragging', barCollapsed && 'is-collapsed', (sp || hasPersonalChoice || offerBlocksPrep(pub?.offers)) && 'has-sp', sp && 'has-spdraft', spCollapsed && 'has-sp-collapsed', pen && 'is-pen', readyWhy && 'has-readywhy')}
-      data-camera=${pen ? 'pen' : camKind}>
+      data-camera=${pen ? 'pen' : camKind}
+      data-banner-lock=${bannerLocked ? '1' : null}>
     <div class="gm__field" ref=${hostRef} onContextMenu=${(e) => e.preventDefault()}></div>
     ${viewKind === 'loading' ? html`<div class="gm__loading"><${Spinner} label="LOADING FIELD" /></div>` : null}
     <div class="gm__vignette" aria-hidden="true"></div>
@@ -2197,7 +2232,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
         seatBonds=${Object.fromEntries((Array.isArray(pub?.players) ? pub.players : []).filter((p) => p && typeof p.playerId === 'string' && p.alive !== false)
           .map((p) => [p.playerId, playerBonds({ pub, priv, myId, ownerId: p.playerId, live: liveLayers })]))}
         onBond=${(id, ownerId) => openBond(id, ownerId, 'fly')} layersDisabled=${layersDisabled}
-        onFlyToggle=${spectator ? null : actions.peek} online=${conn.status === 'online'}
+        onFlyToggle=${actions.peek} online=${conn.status === 'online'}
         onOp=${(u, p) => {
           const id = flyOpChessId(u);
           if (id) setDetail({ kind: 'chess', id, foreign: p?.playerId !== myId, owner: p?.playerId ?? null, tap: ++cardTap.current });

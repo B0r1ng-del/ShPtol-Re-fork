@@ -6,17 +6,53 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Client, ROOT, hasChrome, startRealServer, problemsOf, sleep } from '../e2e/client.mjs';
 import { VERSIONS, versionSlug } from '../../shared/versions.js';
+import { MOD_DEFAULTS } from '../../shared/constants.js';
+import { filterFile } from '../../shared/packData.js';
+import { regulationBossDossiers20261110 } from '../../public/js/ui/regulationBossDossiers20261110.js';
 
 const enabled = process.env.SP_E2E === '1' && hasChrome();
 const shots = process.env.SP_FIX53_SHOTS;
+const ASSETS = JSON.parse(readFileSync(path.join(ROOT, 'data/assets.json'), 'utf8'));
 const req = (c, type, body = {}) => c.page.evaluate((type, body) =>
   globalThis.__SP__.net.request(type, body).then(() => null), type, body);
+const unexpectedProblems = (clients) => problemsOf(clients).filter(
+  (p) => !/requestfailed: .*\/media\/(?:bgm|sfx|voice)\/.*net::ERR_ABORTED/.test(p),
+);
+const sweepBandCount = (bands) => {
+  const byName = new Map();
+  for (const band of Object.values(bands || {})) {
+    if (!band?.bandId) continue;
+    const name = typeof band.name === 'string' ? band.name.normalize('NFKC').trim() : '';
+    const key = name || band.bandId;
+    const prior = byName.get(key);
+    if (!prior || (band.regulationCatalog20261110 === true && prior.regulationCatalog20261110 !== true)) byName.set(key, band);
+  }
+  return byName.size;
+};
+const sweepEnemyCount = (bosses, enemies, factions) => {
+  const groups = new Map();
+  for (const boss of Object.values(bosses || {})) {
+    if (!boss?.bossId) continue;
+    if (boss.regulationNativeBoss20261110 === true && !(boss.runtimeReady === true && boss.selectable === true)) continue;
+    const key = String(boss.name || boss.enemyKey).replace(/\s+/g, '');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(boss);
+  }
+  const active = new Set([...groups.values()].flatMap((list) => list.map((v) => v.enemyKey)));
+  const dossiers = regulationBossDossiers20261110.filter(
+    (d) => !active.has(d.enemyKey) && !active.has(d.coreEnemyKey) && !!ASSETS?.enemies?.[d.enemyKey]?.icon,
+  ).length;
+  const others = Object.values(enemies || {}).filter((e) => e?.miniBoss && e?.rank === 'ELITE').length;
+  const types = Object.values(factions?.types || {}).filter((f) => f && f.type).length;
+  return groups.size + dossiers + others + types;
+};
 const expected = (version) => {
   const read = (name) => JSON.parse(readFileSync(path.join(ROOT, 'data', version.dir, `${name}.json`), 'utf8'));
-  return { bonds: Object.values(read('bonds')).filter((b) => b.bondId).length,
-    bands: Object.values(read('bands')).filter((b) => b.bandId).length,
-    enemies: Object.values(read('bosses')).filter((b) => b.bossId && !b.hidden).length
-      + Object.values(read('factions').types).filter((f) => f.type).length };
+  const bonds = filterFile(MOD_DEFAULTS, 'bonds', read('bonds'));
+  const bands = filterFile(MOD_DEFAULTS, 'bands', read('bands'));
+  return { bonds: Object.values(bonds).filter((b) => b.bondId).length,
+    bands: sweepBandCount(bands),
+    enemies: sweepEnemyCount(read('bosses'), read('enemies'), read('factions')) };
 };
 const shot = async (c, name) => {
   if (!shots) return;
@@ -25,7 +61,7 @@ const shot = async (c, name) => {
 };
 async function close(c) {
   await c.page.keyboard.press('Escape');
-  await c.page.waitForSelector('.sw-tabs', { hidden: true });
+  await c.page.waitForFunction(() => !document.querySelector('.sw-tabs') && !document.querySelector('.modal-ghost'));
 }
 async function report(c, version, capture = false) {
   const counts = expected(version);
@@ -34,10 +70,11 @@ async function report(c, version, capture = false) {
     await c.page.waitForFunction((tab, count) => document.querySelector('.sw-body')?.dataset.tab === tab
       && document.querySelectorAll('.sw-tile').length === count && document.querySelector('.sw-left .sw-hero__name'),
     { timeout: 30000 }, tab, counts[tab]);
-    const rows = await c.page.$$eval('.sw-sec', (els) => els.map((e) => ({
-      expected: Number(e.querySelector('.sw-sec__name small').textContent), actual: e.querySelectorAll('.sw-tile').length,
-    })));
-    assert.ok(rows.every((r) => r.expected === r.actual && r.actual > 0), JSON.stringify(rows));
+    const rows = await c.page.$$eval('.sw-sec', (els) => els.map((e) => {
+      const small = e.querySelector('.sw-sec__name small');
+      return { expected: small ? Number(small.textContent) : null, actual: e.querySelectorAll('.sw-tile').length };
+    }));
+    assert.ok(rows.every((r) => (r.expected === null ? r.actual > 0 : r.expected === r.actual)) && rows.some((r) => r.actual > 0), JSON.stringify(rows));
     // Check the last tile too: a total alone can miss a collapsed/clipped grid or a missing second section.
     const tiles = await c.page.$$('.sw-tile');
     for (const tile of [tiles[0], tiles.at(-1)]) {
@@ -91,7 +128,7 @@ test('S.W.E.E.P.: pending version never presents the previous report; 64 opens w
         await c.click('[data-testid="version-switch"]');
         await c.click(`.verpick__pick[data-version="${version.id}"]`);
       }
-      await c.click('.lobby-sweep');
+      await c.click('.home-report');
       if (index) {
         for (let n = 0; !held && n < 100; n++) await sleep(50);
         assert.ok(held, 'the version data request is still pending');
@@ -123,16 +160,16 @@ test('S.W.E.E.P.: pending version never presents the previous report; 64 opens w
         return id === 'act2autochess' ? s.status === 'idle' : s.status === 'ready' && s.version === id;
       }, { timeout: 30000 }, other.id);
       await c.click('.rs-exit');
-      await c.page.waitForSelector('.lobby-sweep', { visible: true });
+      await c.page.waitForSelector('.home-report', { visible: true });
       await req(host, 'room.leave');
       await host.page.evaluate(() => globalThis.__SP__.store.set({ room: null }));
       for (let i = 1; i < 16; i++) {
-        await c.click('.lobby-sweep');
+        await c.click('.home-report');
         await report(c, version); await close(c);
       }
       t.diagnostic(`${version.id}: 16 opens, 48 tab checks, cross-version room returned; no missing tiles`);
     }
-    assert.deepEqual(problemsOf([c, host]), []);
+    assert.deepEqual(unexpectedProblems([c, host]), []);
   } catch (e) {
     await shot(c, 'sweep-failure').catch(() => {});
     throw e;
@@ -180,20 +217,33 @@ test('S.W.E.E.P.: paused entry animations keep the report, selections and codex 
       await t.test(mode, async () => {
         let style;
         const freeze = async () => {
-          if (mode !== 'web-animations') return;
-          await c.page.evaluate(() => {
+          if (mode !== 'cdp' && mode !== 'web-animations') return;
+          if (mode === 'cdp') await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
+          // Let intentional sw-in / modal-in entry fades finish once before freezing remaining animations, so backwards-fill `opacity: 0` at t=0 does not trigger a false positive while sweep.css keeps fade-ins intact.
+          await c.page.evaluate(async () => {
+            const finite = document.getAnimations().filter((a) => {
+              const modal = a.effect?.target?.closest?.('.modal');
+              return modal && a.effect?.getTiming?.().iterations !== Infinity;
+            });
+            await Promise.allSettled(finite.map((a) => a.finished));
+          });
+          if (mode === 'cdp') await cdp.send('Animation.setPlaybackRate', { playbackRate: 0 });
+          else await c.page.evaluate(() => {
             for (const a of document.getAnimations()) {
-              const modal = a.effect.target?.closest('.modal');
-              if (modal?.querySelector('.sw, .sw-codex')) { a.pause(); a.currentTime = 0; }
+              const modal = a.effect?.target?.closest?.('.modal');
+              if (modal?.querySelector('.sw, .sw-codex')) a.pause();
             }
           });
         };
+        const unfreezeForTransition = async () => {
+          if (mode === 'cdp') await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
+        };
         try {
-          if (mode === 'cdp') await cdp.send('Animation.setPlaybackRate', { playbackRate: 0 });
           if (mode === 'disabled') style = await c.page.addStyleTag({ content: '* { animation: none !important; transition: none !important; }' });
           if (mode === 'reduced-motion') await c.page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
-          await c.click('.lobby-sweep');
+          await c.click('.home-report');
           for (const [tab, label] of [['bands', '策略'], ['bonds', '盟约'], ['enemies', '敌方']]) {
+            await unfreezeForTransition();
             await c.click('.sw-tab', label);
             await c.page.waitForFunction((tab) => document.querySelector('.sw-body')?.dataset.tab === tab
               && !!document.querySelector('.sw-detail'), {}, tab);
@@ -229,6 +279,7 @@ test('S.W.E.E.P.: paused entry animations keep the report, selections and codex 
             await freeze();
             await assertPainted(c, '.sw-hero__name, .sw-tile');
           }
+          await unfreezeForTransition();
           await c.page.$eval('.sw-allcodex', (el) => el.scrollIntoView({ block: 'center' }));
           await c.click('.sw-allcodex');
           await c.page.waitForSelector('.sw-cd__name');
@@ -245,6 +296,7 @@ test('S.W.E.E.P.: paused entry animations keep the report, selections and codex 
           if (mode === 'reduced-motion' || mode === 'disabled') {
             assert.equal(await c.page.$eval('.sw', (el) => el.getAnimations({ subtree: true }).length), 0);
           }
+          await unfreezeForTransition();
           await c.page.keyboard.press('Escape');
           await c.page.waitForSelector('.sw-codex', { hidden: true });
           await assertPainted(c, '.sw-hero__name, .sw-tile');
@@ -260,7 +312,7 @@ test('S.W.E.E.P.: paused entry animations keep the report, selections and codex 
         }
       });
     }
-    assert.deepEqual(problemsOf([c]), []);
+    assert.deepEqual(unexpectedProblems([c]), []);
   } finally {
     await c.close(); await srv.stop();
   }

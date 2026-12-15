@@ -374,10 +374,12 @@ export class FxWiring {
   /** Preload the effects of the battle's units (views) — the prep → battle switch. */
   async begin(views) {
     if (!this.ofx.active) return 0;
+    const generation = this.ofx.generation;
     await this.ready();
-    if (!this.idx) return 0;
+    if (!this.idx || generation !== this.ofx.generation) return 0;
     const keys = this.keysFor(views);
     const n = await this.ofx.lib.preload(keys, { half: this.ofx.lite });
+    if (generation !== this.ofx.generation) return 0;
     this.ofx.warm?.(keys);
     return n;
   }
@@ -387,7 +389,10 @@ export class FxWiring {
     if (!this.ofx.active || !this.idx) return;
     const keys = this.keysFor(views, false).filter((k) => !this.ofx.lib.defs?.has(k));
     if (!keys.length) return;
-    this.ofx.lib.preload(keys, { half: this.ofx.lite }).then(() => this.ofx.warm?.(keys), () => {});
+    const generation = this.ofx.generation;
+    this.ofx.lib.preload(keys, { half: this.ofx.lite }).then(() => {
+      if (generation === this.ofx.generation) this.ofx.warm?.(keys);
+    }, () => {});
   }
 
   /**

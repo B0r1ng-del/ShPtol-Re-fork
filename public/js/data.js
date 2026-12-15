@@ -47,6 +47,7 @@ import { useEffect, useReducer } from '../vendor/hooks.module.js';
 import { applyFileOverlay } from '../../shared/i18nData.js';
 import { canonicalLang } from '../../shared/i18nPacks.js';
 import { filterFile } from '../../shared/packData.js';
+import { PACK_DATA_FILES, extractPackCatalog, hasDataPacksOn, overlayPackData } from '../../shared/packData.js';
 import { PACK_KEYS, normalizeMods } from '../../shared/constants.js';
 
 /** Known data files (name → URL basename). Unknown names are allowed too (`/data/<name>.json`). */
@@ -200,6 +201,84 @@ export function createDataStore(opts = {}) {
   let packsSig = '';
   /** @type {Map<string, { base: any, value: any, index?: Map<string, any> }>} pack-filtered copies of a ready file */
   const packed = new Map();
+  const PACK_FILE_SET = new Set(PACK_DATA_FILES);
+  /** @type {Map<string, any>} 从默认 /data/*.json 捕获的原版表，用于给非默认官方版本叠加工坊内置内容包 */
+  const defaultValues = new Map();
+  let defaultPackCatalog = null;
+  let catalogPromise = null;
+  let catalogFailed = false;
+  /** @type {{ key: string, cfgRef: any, chessRef: any, bondsRef: any, tables: Record<string, any> } | null} */
+  let versionOverlayCache = null;
+
+  function captureDefaultFile(name, value) {
+    if (!PACK_FILE_SET.has(name) || !value || typeof value !== 'object') return;
+    if (entries.get('config')?.value?.version) return;
+    defaultValues.set(name, value);
+    if (!defaultPackCatalog && PACK_DATA_FILES.every((f) => defaultValues.has(f))) {
+      defaultPackCatalog = extractPackCatalog(Object.fromEntries(defaultValues));
+      catalogFailed = false;
+    }
+  }
+
+  function ensurePackCatalog() {
+    if (defaultPackCatalog) return Promise.resolve(defaultPackCatalog);
+    if (catalogPromise) return catalogPromise;
+    catalogPromise = (async () => {
+      try {
+        const missing = PACK_DATA_FILES.filter((f) => !defaultValues.has(f));
+        await Promise.all(missing.map(async (f) => {
+          const res = await doFetch(urlFor(f), { cache: 'no-cache' });
+          if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : '???'}`);
+          const json = await res.json();
+          if (json && typeof json === 'object') defaultValues.set(f, json);
+        }));
+        if (!defaultValues.has('chess') || !defaultValues.has('bonds')) throw new Error('missing catalog base');
+        defaultPackCatalog = extractPackCatalog(Object.fromEntries(defaultValues));
+        catalogFailed = false;
+        packed.clear();
+        versionOverlayCache = null;
+        for (const f of PACK_DATA_FILES) if (entries.has(f)) notify(f);
+        for (const fn of [...listeners]) { try { fn(null); } catch (err) { console.error('[data] listener failed', err); } }
+        return defaultPackCatalog;
+      } catch {
+        catalogFailed = true;
+        for (const f of PACK_DATA_FILES) if (entries.has(f)) notify(f);
+        for (const fn of [...listeners]) { try { fn(null); } catch (err) { console.error('[data] listener failed', err); } }
+        return null;
+      } finally {
+        catalogPromise = null;
+      }
+    })();
+    return catalogPromise;
+  }
+
+  function overlaidVersionFile(name, value) {
+    if (!PACK_FILE_SET.has(name) || !versionFiles() || !hasDataPacksOn(packs)) return value;
+    if (!defaultPackCatalog) {
+      if (!catalogFailed) ensurePackCatalog();
+      return value;
+    }
+    const cfg = entries.get('config')?.value;
+    const baseChess = entries.get('chess')?.value;
+    const baseBonds = entries.get('bonds')?.value;
+    const key = `${content?.id ?? ''}\u0000${packsSig}`;
+    if (!versionOverlayCache || versionOverlayCache.key !== key || versionOverlayCache.cfgRef !== cfg || versionOverlayCache.chessRef !== baseChess || versionOverlayCache.bondsRef !== baseBonds) {
+      const bundle = { config: cfg };
+      for (const f of PACK_DATA_FILES) {
+        const v = entries.get(f)?.value;
+        if (v !== undefined) bundle[f] = v;
+      }
+      versionOverlayCache = {
+        key, cfgRef: cfg, chessRef: baseChess, bondsRef: baseBonds,
+        tables: overlayPackData(packs, bundle, defaultPackCatalog),
+      };
+    }
+    if (value !== entries.get(name)?.value) {
+      const bundle = { ...versionOverlayCache.tables, [name]: value, config: cfg };
+      return overlayPackData(packs, bundle, defaultPackCatalog)[name] ?? value;
+    }
+    return versionOverlayCache.tables[name] ?? value;
+  }
 
   const notify = (name) => {
     for (const fn of [...listeners]) {
@@ -257,6 +336,7 @@ export function createDataStore(opts = {}) {
         try {
           entry.value = await readJson(name);
           entry.status = 'ready';
+          if (!content) captureDefaultFile(name, entry.value);
           break;
         } catch (err) {
           const current = entries.get(name) === entry;
@@ -344,10 +424,15 @@ export function createDataStore(opts = {}) {
    * removed. `filterFile` returns the very same object when nothing is dropped, so an all-off file is still shared.
    */
   function packFiltered(name, value) {
-    const key = `${name}\u0000${packsSig}`;
+    const overlayReady = !!(versionFiles() && hasDataPacksOn(packs) && defaultPackCatalog && PACK_FILE_SET.has(name));
+    if (versionFiles() && hasDataPacksOn(packs) && !defaultPackCatalog && !catalogFailed && PACK_FILE_SET.has(name)) {
+      ensurePackCatalog();
+    }
+    const key = `${name}\u0000${packsSig}\u0000${overlayReady ? 1 : 0}`;
     let l = packed.get(key);
     if (!l || l.base !== value) {
-      l = { base: value, value: filterFile(packs, name, value) };
+      const src = overlayReady ? overlaidVersionFile(name, value) : value;
+      l = { base: value, value: filterFile(packs, name, src) };
       packed.set(key, l);
     }
     return l.value;
@@ -439,7 +524,10 @@ export function createDataStore(opts = {}) {
       if (content && content.values.has(name)) {
         // keep the server's entry while the set shows its own (given back by setContent(null), never downloaded again)
         const cur = entries.get(name);
-        if (!(prev && prev.values.has(name)) && cur) stash.set(name, cur);
+        if (!(prev && prev.values.has(name)) && cur) {
+          stash.set(name, cur);
+          if (cur.status === 'ready' && !cur.value?.version) captureDefaultFile(name, cur.value);
+        }
         const value = content.values.get(name);
         entries.set(name, { status: 'ready', promise: Promise.resolve(value), value, index: null });
       } else {
@@ -450,6 +538,9 @@ export function createDataStore(opts = {}) {
       }
       localized.delete(name);
     }
+    packed.clear();
+    versionOverlayCache = null;
+    if (versionFiles() && hasDataPacksOn(packs) && !defaultPackCatalog && !catalogFailed) ensurePackCatalog();
     for (const name of names) notify(name);
     // the game texts: the new source's overlays for the language in effect
     const langs = new Set([...(prev ? prev.langs : []), ...(content ? content.langs : [])]);
@@ -482,7 +573,14 @@ export function createDataStore(opts = {}) {
     /** The file exactly as downloaded (Chinese texts), whatever the locale. */
     getRaw: (name) => entries.get(name)?.value ?? null,
     /** 'idle' | 'loading' | 'ready' | 'missing' */
-    status: (name) => entries.get(name)?.status ?? 'idle',
+    status: (name) => {
+      const s = entries.get(name)?.status ?? 'idle';
+      if (s === 'ready' && PACK_FILE_SET.has(name) && versionFiles() && hasDataPacksOn(packs) && !defaultPackCatalog && !catalogFailed) {
+        ensurePackCatalog();
+        return 'loading';
+      }
+      return s;
+    },
     /** Record by id from a loaded file (null when unknown / not loaded). */
     lookup(name, id) {
       if (id == null) return null;
@@ -591,6 +689,8 @@ export function createDataStore(opts = {}) {
       // every key PACK_KEYS names, so the filter always has a real answer; all-off is a normal set, not "no filter"
       packs = normalizeMods(mods);
       packed.clear();
+      versionOverlayCache = null;
+      if (versionFiles() && hasDataPacksOn(packs) && !defaultPackCatalog && !catalogFailed) ensurePackCatalog();
       for (const name of [...entries.keys()]) notify(name);
       // 干员调配 (需求方 2026-10-17: 「开启卡兹戴尔／雷姆必拓后，干员调配界面没有出现相应的干员」): a screen that lists a file
       // through a `useMemo` keyed on the file's OWN signature (`ready`, `data.locale()`) never re-runs when the pack set
@@ -598,6 +698,10 @@ export function createDataStore(opts = {}) {
       // notification of its own, and `useData` listens for it: every roster that reads `data.list` re-renders.
       for (const fn of listeners) fn(null);
     },
+    /** 确保非默认版本叠加内容包时所需的默认数据目录已就绪（供战斗模拟等异步路径使用）。 */
+    ensurePackCatalog,
+    /** 返回已提取的跨版本内容包增量目录（未就绪时为 null）。 */
+    packCatalog: () => defaultPackCatalog,
     /**
      * A Chinese game-data name (operator, item, bond, token …) in the current locale: the first overlay of the chain
      * that knows it, else the name itself (also in Chinese).

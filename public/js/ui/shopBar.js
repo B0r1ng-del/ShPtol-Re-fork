@@ -28,7 +28,6 @@
 // portrait, class, the bonds of its factions, the pick's skill and module — with a mint 「自选」 badge.
 
 import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
-import { paintFrost } from './frostOverlay.js';
 import { html, Icon, TierChip, Tooltip, MicroLabel } from './components.js';
 import { OperatorImage, Img, BondGlyph, GIcon, RichText } from './gameComponents.js';
 import { priceTone, mergeProgress, mergeTarget, shopBlockReason, chessLoadout, offerHeader, briefingBondTip, ownStandIn, standInLoadout, standInLabel, standInTip, standInForText, ownDiyRecord, diyGetter } from './gameLogic.js';
@@ -180,39 +179,6 @@ function ChessCardImpl({ slot, idx, priv, frozen = false, reason = null, free = 
  * 做法：挂载后读同级 .scard__art 的 currentSrc / src 作背景，图片换了（换皮肤、切时装）就跟着换。
  * 读不到就不渲染柔光层，宁可少一层，也不叠一张错的。
  */
-/**
- * Canvas 2D frost overlay for a frozen card (第 73 轮：用户指现版「简陋」，要求一比一还原原版).
- *
- * Rendered at the card's real CSS size with devicePixelRatio, then stretched by CSS to exactly
- * cover the card. `seed` keeps the pattern stable per card across re-renders — a shop refresh
- * that re-renders the same frozen card must not make its ice crystals jump around.
- */
-function FrostOverlay({ seed, active }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!active) return;
-    const cv = ref.current;
-    if (!cv) return;
-    const host = cv.parentElement;
-    if (!host) return;
-    const rect = toLogicalRect(host);
-    if (!rect) return;
-    const w = Math.max(1, Math.round(rect.width));
-    const h = Math.max(1, Math.round(rect.height));
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    cv.width = Math.round(w * dpr);
-    cv.height = Math.round(h * dpr);
-    cv.style.width = '100%';
-    cv.style.height = '100%';
-    const c = cv.getContext('2d');
-    if (!c) return;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    paintFrost(c, w, h, seed);
-  }, [seed, active]);
-  if (!active) return null;
-  return html`<canvas ref=${ref} class="scard__frost" aria-hidden="true"></canvas>`;
-}
-
 function PortraitGlow({ art }) {
   const ref = useRef(null);
   const [src, setSrc] = useState(null);

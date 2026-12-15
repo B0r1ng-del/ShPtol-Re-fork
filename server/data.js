@@ -177,6 +177,8 @@ export function resetVersionData() {
   versionCache.clear();
 }
 
+let packCatalogSingleton = null;
+
 /**
  * Make `data` the process-wide singleton (deep-frozen) — a match host worker (server/match/host/entry.js, DESIGN §32
  * P1c) calls it with its content set's merged data before it imports the match: every module of that worker that reads
@@ -191,6 +193,17 @@ export function setData(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new TypeError('setData: a data object { <file>: record map } is required');
   singleton = deepFreeze(data);
   return singleton;
+}
+
+/** 写入跨版本包目录目录表（供非默认版本宿主与主进程叠加工坊内置包使用）。 */
+export function setPackCatalog(catalog) {
+  packCatalogSingleton = catalog && typeof catalog === 'object' && !Array.isArray(catalog) ? catalog : null;
+  return packCatalogSingleton;
+}
+
+/** 读取跨版本包目录表（未安装或未传入时返回 null）。 */
+export function getPackCatalog() {
+  return packCatalogSingleton;
 }
 
 // ---------------------------------------------------------------------------------------------------

@@ -3,7 +3,25 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { installFakePixi, fakeViewCtx } from './fakepixi.js';
 import { ItemView } from '../../public/js/render/units.js';
-import { itemTexture } from '../../public/js/render/textures.js';
+import { itemTexture, retainItemTextures } from '../../public/js/render/textures.js';
+
+test('only the last renderer frees shared item canvases and Pixi base textures', () => {
+  const fake = installFakePixi();
+  const leave = retainItemTextures(), finish = retainItemTextures();
+  try {
+    const get = () => itemTexture('/shared.png', null, 0xffffff);
+    const first = get();
+    const calls = [];
+    first.destroy = base => calls.push(base);
+    leave();
+    leave();
+    assert.equal(get(), first);
+    assert.deepEqual(calls, []);
+    finish();
+    assert.deepEqual(calls, [true]);
+    assert.notEqual(get(), first);
+  } finally { leave(); finish(); fake.restore(); }
+});
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../../data/${name}.json`, import.meta.url)));
 const manifest = load('assets');

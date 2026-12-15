@@ -12,6 +12,7 @@
 // px at 1920×1080, see css/theme.css).
 
 import { h, Fragment, options as preactOptions } from '../../vendor/preact.module.js';
+import { tierChipUrl } from '../tierChipUrl.js';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from '../../vendor/hooks.module.js';
 import htm from '../../vendor/htm.module.js';
 import { DIFFICULTY_NAMES, DIFFICULTY_COLORS } from '../../../shared/constants.js';
@@ -219,15 +220,7 @@ const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 /** @param {number} n 1..10 @returns {string} roman numeral ('' when out of range) */
 export const roman = (n) => ROMAN[n | 0] || '';
 
-/**
- * Official tier chip sprite URL (web manifest `shopCard/img_chess_level_N`, else the local-client
- * `ui/battle/img_chess_level_N`), or null (CSS fallback).
- * @param {number} t 1..6
- */
-export function tierChipUrl(t) {
-  const n = Math.max(0, Math.min(6, Number(t) | 0));
-  return `/assets/ui/shopCard/cardLevel/cardLevel_${n}.png`;
-}
+export { tierChipUrl };
 
 /**
  * Roman tier chip (I–VI): the official octagon sprite, or a CSS octagon in the official tier colours.

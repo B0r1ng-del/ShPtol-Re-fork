@@ -76,6 +76,29 @@ export function installFakePixi() {
   Texture.EMPTY = new Texture(new BaseTexture({ width: 1, height: 1 }));
   Texture.WHITE = new Texture(new BaseTexture({ width: 16, height: 16 }));
   class Sprite extends Container { constructor(tex) { super(); this.texture = tex || Texture.EMPTY; } }
+  class NineSlicePlane extends Sprite {
+    constructor(tex, leftWidth = 0, topHeight = 0, rightWidth = 0, bottomHeight = 0) {
+      super(tex);
+      Object.assign(this, { leftWidth, topHeight, rightWidth, bottomHeight, anchor: undefined });
+    }
+  }
+  class SimpleMesh extends Container {
+    constructor(tex = Texture.EMPTY, vertices = new Float32Array(0), uvs = new Float32Array(0), indices = new Uint16Array(0)) {
+      super();
+      this.texture = tex;
+      const buf = (data) => ({ data, update() {}, destroy() {} });
+      const vBuf = buf(vertices);
+      const uBuf = buf(uvs);
+      const iBuf = buf(indices);
+      this.geometry = {
+        destroyed: false,
+        getBuffer(name) { return name === 'aTextureCoord' ? uBuf : vBuf; },
+        getIndex() { return iBuf; },
+        destroy() { this.destroyed = true; },
+      };
+    }
+    destroy() { this.geometry?.destroy?.(); super.destroy(); }
+  }
   class TilingSprite extends Sprite {}
   class Graphics extends Container {
     constructor() { super(); this.geometry = { graphicsData: [] }; }
@@ -110,7 +133,7 @@ export function installFakePixi() {
   }
   const modes = new Proxy({}, { get: () => 0 });
   const P = {
-    Container, Sprite, TilingSprite, Graphics, Text, BitmapText, Texture, BaseTexture, Rectangle, Matrix, RenderTexture, DisplayObject,
+    Container, Sprite, NineSlicePlane, SimpleMesh, TilingSprite, Graphics, Text, BitmapText, Texture, BaseTexture, Rectangle, Matrix, RenderTexture, DisplayObject,
     ParticleContainer: Container,
     BLEND_MODES: { NORMAL: 0, ADD: 1, MULTIPLY: 2, SCREEN: 3 }, MIPMAP_MODES: modes, SCALE_MODES: modes, WRAP_MODES: modes, ALPHA_MODES: modes,
     BitmapFont: { from() {} },

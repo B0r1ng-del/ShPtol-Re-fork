@@ -3,6 +3,8 @@
 import { VOICE_LANGS, sanitizeVoiceOverrides } from '../../voicePrefs.js';
 export { VOICE_LANGS } from '../../voicePrefs.js';
 
+import { MEMORY_TIERS } from '../../memoryBudget.js';
+export { MEMORY_TIERS } from '../../memoryBudget.js';
 import { clamp, isObj } from './shared.js';
 import { DEFAULT_HOTKEYS, sanitizeHotkeys } from './shortcuts.js';
 
@@ -47,7 +49,7 @@ export const TEXT_SIZES = Object.freeze(['sm', 'md', 'lg', 'xl']);
  *  Default 'off': the browser already syncs to the display, and a ceiling below the panel's refresh rate can only
  *  lose frames. [ASSUMED] the label; FRAME_RATES owns the values.
  */
-export const DEFAULT_SETTINGS = Object.freeze({ bgm: 0.6, sfx: 0.8, voice: 0.8, voiceLang: 'cn', voiceNative: false, voiceOverrides: Object.freeze({}), muted: false, damageNumbers: true, officialDamageNumbers: false, ammoEnergyCount: false, fullscreenWakeLock: false, bondTimers: false, combatMetrics: false, prepDeployFold: true, lobbyIntro: true, quality: 'high', officialFx: 'auto', otherSkins: true, workshopSkins: true, textSize: 'sm', frameRate: 'off', homeUiScale: 100, keys: DEFAULT_HOTKEYS });
+export const DEFAULT_SETTINGS = Object.freeze({ bgm: 0.6, sfx: 0.8, voice: 0.8, voiceLang: 'cn', voiceNative: false, voiceOverrides: Object.freeze({}), muted: false, damageNumbers: true, officialDamageNumbers: false, battleHudStyle: 'official', ammoEnergyCount: false, fullscreenWakeLock: false, bondTimers: false, combatMetrics: false, prepDeployFold: true, lobbyIntro: true, quality: 'high', memoryTier: 'balanced', officialFx: 'auto', otherSkins: true, workshopSkins: true, textSize: 'sm', frameRate: 'off', homeUiScale: 100, keys: DEFAULT_HOTKEYS });
 /**
  * 主界面 UI 缩放 (settings 主界面 UI 缩放): the home screen's own scale, written to `--home-ui-scale` on the document
  * element by ui/settings.js `applyHomeUiScale`. css/settings-notices.css consumes it on .home-top / .home-menu /
@@ -64,6 +66,8 @@ const QUALITIES = ['high', 'medium', 'low'];
 export const FRAME_RATES = Object.freeze(['60', '120', '240', 'off']);
 /** The values of 设置「官方特效」 (render/vfx/tier.js OFFICIAL_FX). Display order in the dialog is low / medium / high. */
 export const OFFICIAL_FX_MODES = Object.freeze(['auto', 'off', 'lite', 'full']);
+/** The values of 设置「战斗 HUD 样式」: 'official' uses extracted Arknights HUD bars/EP rings/popups; 'web' uses the web style. */
+export const BATTLE_HUD_STYLES = Object.freeze(['web', 'official']);
 
 /**
  * The merged 显示弹药与能量数量 switch. A stored boolean wins. Otherwise on when either retired key was the boolean
@@ -79,8 +83,8 @@ function ammoEnergyCountOf(r) {
 /**
  * Sanitize persisted settings. Retired keys `ammoCount` and `mysticEnergy` are read here and never returned.
  * @param {any} raw
- * @returns {{ bgm: number, sfx: number, voice: number, voiceLang: 'cn'|'jp'|'en'|'kr', voiceNative: boolean, voiceOverrides: Record<string, string>, muted: boolean, damageNumbers: boolean, officialDamageNumbers: boolean, ammoEnergyCount: boolean, fullscreenWakeLock: boolean, bondTimers: boolean, combatMetrics: boolean, prepDeployFold: boolean, quality: 'high'|'medium'|'low', officialFx: 'auto'|'off'|'lite'|'full', otherSkins: boolean,
- *   textSize: 'sm'|'md'|'lg'|'xl', frameRate: '60'|'120'|'240'|'off', keys: Record<'buy'|'refresh'|'freeze'|'levelUp'|'retreat'|'sell'|'ready', string> }}
+ * @returns {{ bgm: number, sfx: number, voice: number, voiceLang: 'cn'|'jp'|'en'|'kr', voiceNative: boolean, voiceOverrides: Record<string, string>, muted: boolean, damageNumbers: boolean, officialDamageNumbers: boolean, battleHudStyle: 'web'|'official', ammoEnergyCount: boolean, fullscreenWakeLock: boolean, bondTimers: boolean, combatMetrics: boolean, prepDeployFold: boolean, lobbyIntro: boolean, quality: 'high'|'medium'|'low', memoryTier: 'low'|'balanced'|'high', officialFx: 'auto'|'off'|'lite'|'full', otherSkins: boolean, workshopSkins: boolean,
+ *   textSize: 'sm'|'md'|'lg'|'xl', frameRate: '60'|'120'|'240'|'off', homeUiScale: number, keys: Record<'buy'|'refresh'|'freeze'|'levelUp'|'retreat'|'sell'|'ready', string> }}
  */
 export function sanitizeSettings(raw) {
   const r = isObj(raw) ? raw : {};
@@ -95,6 +99,7 @@ export function sanitizeSettings(raw) {
     muted: typeof r.muted === 'boolean' ? r.muted : DEFAULT_SETTINGS.muted,
     damageNumbers: typeof r.damageNumbers === 'boolean' ? r.damageNumbers : DEFAULT_SETTINGS.damageNumbers,
     officialDamageNumbers: typeof r.officialDamageNumbers === 'boolean' ? r.officialDamageNumbers : false,
+    battleHudStyle: BATTLE_HUD_STYLES.includes(r.battleHudStyle) ? r.battleHudStyle : DEFAULT_SETTINGS.battleHudStyle,
     ammoEnergyCount: ammoEnergyCountOf(r),
     bondTimers: r.bondTimers === true,
     combatMetrics: typeof r.combatMetrics === 'boolean' ? r.combatMetrics : DEFAULT_SETTINGS.combatMetrics,
@@ -102,6 +107,7 @@ export function sanitizeSettings(raw) {
     lobbyIntro: typeof r.lobbyIntro === 'boolean' ? r.lobbyIntro : DEFAULT_SETTINGS.lobbyIntro,
     fullscreenWakeLock: typeof r.fullscreenWakeLock === 'boolean' ? r.fullscreenWakeLock : DEFAULT_SETTINGS.fullscreenWakeLock,
     quality: QUALITIES.includes(r.quality) ? r.quality : DEFAULT_SETTINGS.quality,
+    memoryTier: MEMORY_TIERS.includes(r.memoryTier) ? r.memoryTier : DEFAULT_SETTINGS.memoryTier,
     officialFx: OFFICIAL_FX_MODES.includes(r.officialFx) ? r.officialFx : DEFAULT_SETTINGS.officialFx,
     otherSkins: r.otherSkins !== false,
     workshopSkins: r.workshopSkins !== false,

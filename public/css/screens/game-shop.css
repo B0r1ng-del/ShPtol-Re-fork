@@ -21,6 +21,11 @@
    2026-10-15, green box). The buttons below keep their own content widths, so 莱茵科技 / 冻结 / 刷新 read as one row and
    the pre-莱茵科技 two-button row is byte-identical to what it was. */
 .shopbar__tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .06rem .12rem; }
+/* 2026-12-15 需求：剩余可放置角色与冻结/刷新整组上移 10px。只位移工具栏本身，不带动下方 .shopbar__row 卡片/资金行；
+   用 transform 而不是 translate：battle-shop.css 里 .gm .shopbar .shopbar__tools{translate:0 0}（展开过渡）与
+   其 reduced-motion 分支的 translate:none!important 会压掉 translate 写法；.shopbar__tools 上没有别的 transform 规则。
+   特异性 .gm .shopbar .shopbar__tools 高于 battle-shop.css 的 .gm .shopbar__tools，不依赖加载顺序。 */
+.gm .shopbar .shopbar__tools { transform: translateY(-10px); }
 .shopbar__remain b { color: var(--mint-400); font-size: .2rem; margin-left: .04rem; }
 .toolbtn {
   --tb: var(--ice);

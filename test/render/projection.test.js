@@ -5,10 +5,13 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   Camera, fitCamera, presetCamera, lerpCamera, pickTile, tileQuad, normRect, CAMERA_PRESETS, easeInOutCubic,
   OFFICIAL, OFFICIAL_PARAMS, officialCamera, parseCameraParam, threeCameraParams, syncThreeCamera, clearHud,
+  deploymentCamera, inspectionCamera,
 } from '../../public/js/render/projection.js';
+import { selectionPlane, selectionLayout, selectionPoint, selectionLocal } from '../../public/js/ui/selectionGeometry.js';
 import * as THREE from 'three';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
@@ -427,5 +430,82 @@ describe('three.js PerspectiveCamera equivalence (the 3D board layer)', () => {
     const pos = cam.position();
     assert.deepEqual(p.position.map((x) => Math.round(x * 1e9) / 1e9), [pos.x, pos.y, pos.z].map((x) => Math.round(x * 1e9) / 1e9));
     assert.ok(p.near > 0 && p.far > p.near);
+  });
+});
+
+describe('selection inspection keeps zero tilt while deploymentCamera tilts', () => {
+  const vp = { width: 1280, height: 720 };
+
+  test('deploymentCamera tilts horizontally while inspectionCamera keeps board and bench selections level', () => {
+    const prepCam = presetCamera('prep', vp, { shop: false });
+    const depCam = deploymentCamera(prepCam);
+    assert.equal(depCam.sideAngle, 10);
+    const depDy = Math.abs(depCam.project(0, 10, 0).y - depCam.project(10, 10, 0).y);
+    assert.ok(depDy > 20, `expected visible row tilt under deploymentCamera, got ${depDy} px`);
+
+    for (const [label, point] of [
+      ['board', { x: 5, y: 10, z: 0 }],
+      ['bench', { x: 4, y: 7, z: 0.16 }],
+    ]) {
+      const inspCam = inspectionCamera(prepCam, point, vp);
+      assert.equal(inspCam.sideAngle, 0, `${label} selection must keep sideAngle === 0`);
+      assert.equal(inspCam.tilt, prepCam.tilt, `${label} selection must keep base tilt`);
+      const inspDy = Math.abs(inspCam.project(0, 10, 0).y - inspCam.project(10, 10, 0).y);
+      assert.ok(inspDy < 1e-6, `${label} row must remain horizontal, got ${inspDy} px`);
+    }
+  });
+
+  test('app.js targetCamera only applies deploymentCamera when placementFocus is null', () => {
+    const appSrc = readFileSync(new URL('../../public/js/render/app.js', import.meta.url), 'utf8');
+    const calls = appSrc.match(/[^\n]*deploymentCamera\(cam0\)[^\n]*/g) || [];
+    assert.equal(calls.length, 1, 'targetCamera should have a single deploymentCamera(cam0) call');
+    assert.match(calls[0], /if\s*\(\s*placementPreview\s*&&\s*!placementFocus\s*&&\s*\(vk === 'prep' \|\| vk === 'bossPrep'\)\s*\)\s*cam0 = deploymentCamera\(cam0\);/);
+  });
+});
+
+describe('selectionPlane projective tilt & selectionLayout clamping', () => {
+  const cam = presetCamera('prep', { width: 1280, height: 720 });
+  const tileGeom = (row, col) => {
+    const q = tileQuad(cam, row, col);
+    const c = cam.project(col, row, 0);
+    return {
+      x: c.x,
+      y: c.y,
+      s: c.s,
+      poly: [[q[3].x, q[3].y], [q[2].x, q[2].y], [q[1].x, q[1].y], [q[0].x, q[0].y]],
+    };
+  };
+
+  test('selectionPlane maps g.poly to a valid perspective matrix3d with inverse round-trip', () => {
+    const g = tileGeom(10, 5);
+    const plane = selectionPlane(g);
+    assert.ok(plane && typeof plane.css === 'string');
+    assert.match(plane.css, /^matrix3d\(/);
+    assert.ok(!/NaN|Infinity/.test(plane.css), 'matrix3d must contain only finite numbers');
+
+    const [tlx, tly] = selectionPoint(plane, -200, -200);
+    const [trx, try_] = selectionPoint(plane, 200, -200);
+    const [brx, bry] = selectionPoint(plane, 200, 200);
+    const [blx, bly] = selectionPoint(plane, -200, 200);
+    const topW = trx - tlx, botW = brx - blx;
+    assert.ok(topW > 0 && botW > topW, `expected perspective tilt (topW=${topW} < botW=${botW})`);
+    assert.ok(tly < bly && try_ < bry, 'top vertices remain above bottom vertices');
+
+    const [lx, ly] = selectionLocal(plane, ...selectionPoint(plane, 145, -110));
+    assert.ok(near(lx, 145, 1e-4) && near(ly, -110, 1e-4), `inverse round-trip (${lx}, ${ly})`);
+  });
+
+  test('selectionLayout clamps edge tiles inside the viewport and falls back cleanly without g.poly', () => {
+    const edge = tileGeom(12, 0);
+    const lay = selectionLayout(edge, { board: true, vw: 1280, vh: 720 });
+    assert.ok(lay.plane, 'projected layout retains perspective plane');
+    assert.ok(Number.isFinite(lay.bounds.left) && lay.bounds.left >= 0, `clamped retreat keeps left in viewport (${lay.bounds.left})`);
+
+    const [rx, ry] = selectionPoint(lay.plane, lay.retreat.x, lay.retreat.y);
+    assert.ok(rx > 80 && ry > 40, `clamped retreat stays reachable (${rx}, ${ry})`);
+
+    const plain = selectionLayout({ x: 640, y: 360, s: 70 }, { board: true, vw: 1280, vh: 720 });
+    assert.equal(plain.plane, null);
+    assert.ok(plain.bounds.right > plain.bounds.left && plain.bounds.bottom > plain.bounds.top);
   });
 });

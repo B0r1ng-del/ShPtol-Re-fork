@@ -841,9 +841,10 @@ async function facingTour(c, did) {
     await sleep(250);
     assert.ok(await c.exists('.fwheel__chev.is-on'), 'the UP chevron lights');
     assert.ok(await c.exists('.fwheel__tip'), 'tooltip 拖回中心区域取消 outside the centre');
-    if (p.n > 1) assert.ok(await c.exists('.fwheel__stripes polygon'), 'striped range tiles');
-    // with the 3D board the stripes lie between the board and the Pixi canvas: under the units, like the original
-    if (p.n > 1 && (await c.viewStats())?.board3d?.on) assert.ok(await c.exists('.fwheel__stripes--under polygon'), 'stripes under the units (3D board)');
+    if (p.n > 1) assert.ok(await c.page.evaluate(() =>
+      globalThis.__SP_VIEW__?.raw?.debug?.tiles?.highlights.get('facing')?.tiles.length ||
+      document.querySelector('.ff-tile.is-range') !== null), 'range tiles on the board');
+    assert.equal(await c.exists('.fwheel__stripes'), false, 'no duplicate screen overlay');
     await c.shot('wheel-up');
     await m.up();
     const sent = (await c.requests('g.move')).pop();

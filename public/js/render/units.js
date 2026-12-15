@@ -95,6 +95,8 @@ import { drawCrate, rowDepthKey, ROW_KEY, deviceBoxOf, DEVICE_BOX } from './tile
 // ★ fork 的包声明形态表（六 内容包）：`-X theirs` 删了这一行 import，`formTableOf` 里还在用。
 import { formsFor } from '../../../shared/packForms.js';
 import { startAtkInterval, nextAtkInterval, clampAtkInterval } from './attackRate.js';
+import { OFFICIAL_HUD, getBattleHudTextures, createNineSlice, createRadial360Ring, updateRadial360Ring } from './battleHudAssets.js';
+import { createEpMotionState, resetEpMotion, stepEpMotion, sampleEpMotion } from './epMotion.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 /** ★ fork 的卡兹戴尔亡魂外观（半透明暗红）：上游 v0.3.2 没有这个概念，定义随合并丢失。 */
@@ -759,6 +761,8 @@ export class UnitView {
     this._wolfPips = null;        // { root, back[], lit[] } diamonds of the 狼影 row, built on first use
     this.ammoCuts = [];           // the thin separators between the ammo bar's cells (_updateAmmoCuts)
     this._downRing = null;        // { disc, track, arc, text } sprites (text: the shared label, textures.js downLabel), built on first use
+    this._offHud = null;          // official Arknights HUD subtree built on first use (battleHudStyle === 'official')
+    this._epM = null;              // pure EP motion state (epMotion.js), created with the first official update
     this.alpha = 1; this.fadeIn = this.prep ? 1 : 0;
     this.lunge = 0; this.lungeDir = { x: 1, y: 0 };
     this.flash = 0;
@@ -790,16 +794,36 @@ export class UnitView {
     this.root.sortableChildren = false;
     ctx.layers.units.addChild(this.root);
 
-    const fx = fxAtlas();
-    this.aura = null;
-    if (this.golden) {
-      this.aura = new P.Sprite(fx.tex.glow);
-      this.aura.anchor.set(0.5, 0.62);
-      this.aura.tint = 0xffc94a;
-      this.aura.blendMode = P.BLEND_MODES.ADD;
-      this.root.addChild(this.aura);
-    }
     this.body = new P.Container();
+    this.eliteOutline = this.golden ? new P.Filter(undefined, `
+      varying vec2 vTextureCoord;
+      uniform sampler2D uSampler;
+      uniform highp vec4 inputSize;
+      uniform vec4 inputClamp;
+      float coverage(vec2 offset) {
+        vec2 uv = clamp(vTextureCoord + offset * inputSize.zw, inputClamp.xy, inputClamp.zw);
+        return texture2D(uSampler, uv).a;
+      }
+      void main() {
+        vec4 body = texture2D(uSampler, vTextureCoord);
+        float edge = 0.0;
+        float glow = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float angle = float(i) * 0.785398;
+          vec2 direction = vec2(cos(angle), sin(angle));
+          edge = max(edge, coverage(direction * 1.8));
+          glow += coverage(direction * 3.4) * 0.085;
+          glow += coverage(direction * 5.6) * 0.045;
+        }
+        float alpha = edge * (1.0 - body.a);
+        float halo = glow * (1.0 - body.a) * (1.0 - edge);
+        gl_FragColor = body + vec4(vec3(1.0, 0.83, 0.39) * alpha + vec3(1.0, 0.52, 0.09) * halo, alpha + halo);
+      }
+    `) : null;
+    if (this.eliteOutline) {
+      this.eliteOutline.padding = 7;
+      this.body.filters = [this.eliteOutline];
+    }
     this.root.addChild(this.body);
     this.fallback = new P.Sprite(P.Texture.EMPTY);
     this.fallback.anchor.set(0.5, 1);
@@ -822,6 +846,7 @@ export class UnitView {
     this._buildHud();
 
     this.facingArrow = null;
+    this._facing3d = null;
     this._loadPicture();
     this._loadSpine();
   }
@@ -1142,10 +1167,11 @@ export class UnitView {
     const P = this.P, h = this.hud;
     this.hpBg = bar(P, h, COLORS.hpBack, 0.85);
     this.hpGhost = bar(P, h, COLORS.hpGhost, 0.9);
+    // Shield is mounted before the HP fill so the HP bar covers it; only the right remainder shows.
+    this.shieldBar = bar(P, h, COLORS.shield, 0.95);
     this.hpFill = bar(P, h, this.isEnemy ? (this.isBoss ? COLORS.hpBoss : COLORS.hpEnemy) : COLORS.hpAlly);
     // a negative-HP pool (斩业星熊's 我执), drawn over the drained HP bar as the red bar
     this.negFill = bar(P, h, COLORS.hpNeg);
-    this.shieldBar = bar(P, h, COLORS.shield, 0.95);
     this.spBg = bar(P, h, COLORS.hpBack, 0.85);
     this.spFill = bar(P, h, COLORS.sp);
     this.spGlow = new P.Sprite(fxAtlas().tex.glow);
@@ -1792,6 +1818,7 @@ export class UnitView {
     this.dying = 0; this.remove = false; this.alpha = 1;
     this.down = null;
     this.hp = this.maxHp; this.ghostHp = this.hp;
+    resetEpMotion(this._epM);
     if (this.actor) this.actor.revive();
   }
 
@@ -1993,21 +2020,23 @@ export class UnitView {
     const facingPreview = this.ctx.isFacing?.(this);
     const wedge = !this.researchDevice && !this.isEnemy && !this.isToken && this.info.kind !== 'device'
       && (facingPreview || (this._showFacing !== undefined ? this._showFacing && this.prep : this.hasDir));
-    if (wedge && this.alive) {
-      if (!this.facingArrow) {
-        this.facingArrow = createFacingIndicator(this.ctx);
-        this.ctx.layers.groundFx.addChild(this.facingArrow);
-      }
-      placeOnGround(this.ctx, this.facingArrow, this.ctx.layers.groundFx, this.y, this.z);
-      updateFacingIndicator(this.facingArrow, cam, this.x, this.y, this.z,
-        DIR_STEP[this.dir] || DIR_STEP.RIGHT, alpha, this.lift <= 0 || facingPreview);
-    } else if (this.facingArrow) this.facingArrow.visible = false;
-
-    // elite aura
-    if (this.aura) {
-      const k = 0.35 + 0.12 * Math.sin(t * 2.2 + this.bob);
-      this.aura.alpha = k;
-      this.aura.scale.set((s * 1.3) / 128, (s * 1.9) / 128);
+    const showFacing = wedge && this.alive && (this.lift <= 0 || facingPreview);
+    if (this.ctx.use3dFacing?.()) {
+      if (this.facingArrow) this.facingArrow.visible = false;
+      this._facing3d = showFacing
+        ? { x: this.x, y: this.y, z: this.z, step: DIR_STEP[this.dir] || DIR_STEP.RIGHT, alpha }
+        : null;
+    } else {
+      this._facing3d = null;
+      if (wedge && this.alive) {
+        if (!this.facingArrow) {
+          this.facingArrow = createFacingIndicator(this.ctx);
+          this.ctx.layers.groundFx.addChild(this.facingArrow);
+        }
+        placeOnGround(this.ctx, this.facingArrow, this.ctx.layers.groundFx, this.y, this.z);
+        updateFacingIndicator(this.facingArrow, cam, this.x, this.y, this.z,
+          DIR_STEP[this.dir] || DIR_STEP.RIGHT, alpha, this.lift <= 0 || facingPreview);
+      } else if (this.facingArrow) this.facingArrow.visible = false;
     }
 
     // keep the original short-circuit: many views never build an actor (prep chips, diamonds, tests), so the model
@@ -2021,7 +2050,7 @@ export class UnitView {
     this.screen.top = by - headTiles * s;
     // the boss HUD `hudDx` tiles beside the model, where the official prefab puts it (BOSS_HUD_DX)
     const hx = this.hudDx ? cam.project(this.x + this.hudDx, this.y, this.z + this.hover + this.lift, HUD_P).x : bx;
-    this._updateHud(dt, s, hx, by - headTiles * s, alpha, t);
+    this._updateHud(dt, s, hx, by - headTiles * s, alpha, t, by);
   }
 
   /**
@@ -2040,83 +2069,530 @@ export class UnitView {
       this.root.visible = !off;
       this.hud.visible = !off;
       this.shadow.visible = !off;
-      if (off) { if (this.facingArrow) this.facingArrow.visible = false; this.blockIcon.visible = false; }
+      if (off) { if (this.facingArrow) this.facingArrow.visible = false; this._facing3d = null; this.blockIcon.visible = false; }
     }
     if (off) this._offDt += dt * (this.ctx.animRate?.() || 1);
     return off;
   }
 
-  _updateHud(dt, s, x, y, alpha, t) {
+  _ensureOfficialHud(assets) {
+    let h = this._offHud;
+    if (h) {
+      if (h.texVer !== assets.ver) this._syncOfficialHudTextures(h, assets);
+      return h;
+    }
+    const P = this.P;
+    const t = assets.tex;
+    const root = new P.Container();
+    const mkBar = (tex, tint, alpha = 1, anchorY = 0.5) => {
+      const sp = new P.Sprite(tex || white());
+      sp.anchor.set(0, anchorY);
+      sp.tint = tint;
+      sp.alpha = alpha;
+      root.addChild(sp);
+      return sp;
+    };
+    const mkCenter = (parent, tex, w, hPx, tint = 0xffffff, alpha = 1) => {
+      const sp = new P.Sprite(tex || white());
+      sp.anchor.set(0.5);
+      sp.width = w; sp.height = hPx;
+      sp.tint = tint; sp.alpha = alpha;
+      parent.addChild(sp);
+      return sp;
+    };
+    const bossIcon = new P.Sprite(t.sprite_enemy_boss_hud_small || white());
+    bossIcon.anchor.set(0.5);
+    bossIcon.visible = false;
+    root.addChild(bossIcon);
+
+    const bgShadow = createNineSlice(P, t.sprite_bg, 4, 5, 4, 5);
+    bgShadow.tint = 0x000000;
+    bgShadow.alpha = OFFICIAL_HUD.char.bgAlpha;
+    root.addChild(bgShadow);
+
+    const hpTrack = mkBar(t.sprite_white_slider_fill, 0x14181b, 0.55);
+    const hpGhost = mkBar(t.sprite_white_slider_fill, 0xffffff, OFFICIAL_HUD.char.ghostAlpha);
+    // Shield first, HP after: the blue-white shield lives UNDER the HP fill and only its right-hand remainder shows.
+    const shieldFill = mkBar(white(), OFFICIAL_HUD.char.shieldColor, OFFICIAL_HUD.char.shieldAlpha);
+    const shieldLine = mkBar(white(), 0xe8f7fa, 0.95, 0);
+    const hpFill = mkBar(white(), OFFICIAL_HUD.char.hpColor, OFFICIAL_HUD.char.hpAlpha);
+    const negFill = mkBar(white(), OFFICIAL_HUD.char.negColor, OFFICIAL_HUD.char.negAlpha);
+    const spTrack = mkBar(t.sprite_white_slider_fill, 0x14181b, 0.55);
+    const spFill = mkBar(t.sprite_white_slider_fill, OFFICIAL_HUD.char.spChargeColor, OFFICIAL_HUD.char.spAlpha);
+    const bulletCuts = [];
+    const spGlow = new P.Sprite(this.spGlow.texture || white());
+    spGlow.anchor.set(0.5);
+    spGlow.visible = false;
+    root.addChild(spGlow);
+
+    // Element buildup/burst rings (char 6 layers + break burst, enemy 5 layers)
+    const epRoot = new P.Container();
+    epRoot.visible = false;
+    root.addChild(epRoot);
+
+    // Motion layers (see epMotion.js): aura + gold flare are additive soft-light discs of sprite_ep_hit_spread;
+    // the 12 light threads are preallocated 1x1 white sprites (no per-frame allocation).
+    const ADD = typeof P.BLEND_MODES?.ADD === 'number' ? P.BLEND_MODES.ADD : null;
+    const mkAdd = (parent, tex) => {
+      const sp = new P.Sprite(tex || white());
+      sp.anchor.set(0.5);
+      if (ADD !== null) sp.blendMode = ADD;
+      sp.visible = false;
+      parent.addChild(sp);
+      return sp;
+    };
+    const mkRays = (parent, count) => {
+      const arr = [];
+      for (let i = 0; i < count; i++) {
+        const r = new P.Sprite(white());
+        r.anchor.set(0.5, 0);
+        if (ADD !== null) r.blendMode = ADD;
+        r.visible = false;
+        parent.addChild(r);
+        arr.push(r);
+      }
+      return arr;
+    };
+    const RAY_N = OFFICIAL_HUD.ep.motion.rayCount;
+
+    const allyEp = new P.Container();
+    epRoot.addChild(allyEp);
+    const C = OFFICIAL_HUD.ep.char;
+    const allyAura = mkAdd(allyEp, t.sprite_ep_hit_spread);
+    const allyCenterColor = mkCenter(allyEp, t.sprite_ep_color, C.ringSize, C.ringSize, 0x00ffd8, 0.85);
+    const allyEpBack = mkCenter(allyEp, t.slider_ep_back, C.backSize, C.backSize, 0xffffff, C.backAlpha);
+    const allyBackRing = createRadial360Ring(P, t.slider_ep_fill, C.ringSize);
+    allyBackRing.alpha = C.backFillAlpha;
+    allyEp.addChild(allyBackRing);
+    const allyFlare = mkAdd(allyEp, t.sprite_ep_hit_spread);
+    const allyMainRing = createRadial360Ring(P, t.slider_ep_fill, C.ringSize);
+    allyMainRing.alpha = C.fillAlpha;
+    allyEp.addChild(allyMainRing);
+    const allyIcon = mkCenter(allyEp, t.sprite_ep_icon, C.iconSize, C.iconSize, 0xffffff, 1);
+    const allyBreakSpread = mkCenter(allyEp, t.sprite_ep_break_spread, C.breakSpreadW, C.breakSpreadH, 0xffffff, 0);
+    allyBreakSpread.visible = false;
+    const allyBreakHint = mkCenter(allyEp, t.sprite_ep_break_hint, C.breakHintSize, C.breakHintSize, 0xffffff, 0);
+    allyBreakHint.visible = false;
+    const allyRays = mkRays(allyEp, RAY_N);
+    // hitSpread (short hit flash) stays above the icon as before
+    const allyHitSpread = mkCenter(allyEp, t.sprite_ep_hit_spread, C.hitSpreadW, C.hitSpreadH, 0x00ffd8, 0);
+    allyHitSpread.visible = false;
+
+    const enemyEp = new P.Container();
+    epRoot.addChild(enemyEp);
+    const E = OFFICIAL_HUD.ep.enemy;
+    const enemyAura = mkAdd(enemyEp, t.sprite_ep_hit_spread);
+    const enemyEpBack = mkCenter(enemyEp, t.slider_ep_back_enemy, E.backSize, E.backSize, 0xffffff, 1);
+    const enemyCenterColor = mkCenter(enemyEp, t.slider_ep_color_enemy, E.colorSize, E.colorSize, 0x149882, 1);
+    const enemyBackRing = createRadial360Ring(P, t.slider_ep_fill_back_enemy, E.fillBackSize, 0);
+    enemyEp.addChild(enemyBackRing);
+    const enemyFlare = mkAdd(enemyEp, t.sprite_ep_hit_spread);
+    const enemyMainRing = createRadial360Ring(P, t.slider_ep_fill_enemy, E.fillSize);
+    enemyMainRing.tint = E.fillTint;
+    enemyEp.addChild(enemyMainRing);
+    const enemyBreakSpread = mkCenter(enemyEp, t.sprite_ep_break_spread, E.breakSpreadW, E.breakSpreadH, 0xffffff, 0);
+    enemyBreakSpread.visible = false;
+    const enemyBreakHint = mkCenter(enemyEp, t.sprite_ep_break_hint, E.breakHintSize, E.breakHintSize, 0xffffff, 0);
+    enemyBreakHint.visible = false;
+    const enemyRays = mkRays(enemyEp, RAY_N);
+
+    this.hud.addChildAt(root, 0);
+    h = this._offHud = {
+      root, texVer: assets.ver,
+      bossIcon, bgShadow, hpTrack, hpGhost, hpFill, negFill, shieldFill, shieldLine, spTrack, spFill, bulletCuts, spGlow,
+      ep: {
+        root: epRoot,
+        ally: { root: allyEp, aura: allyAura, hitSpread: allyHitSpread, centerColor: allyCenterColor, epBack: allyEpBack, backRing: allyBackRing, flare: allyFlare, mainRing: allyMainRing, epIcon: allyIcon, breakSpread: allyBreakSpread, breakHint: allyBreakHint, rays: allyRays },
+        enemy: { root: enemyEp, aura: enemyAura, epBack: enemyEpBack, centerColor: enemyCenterColor, backRing: enemyBackRing, flare: enemyFlare, mainRing: enemyMainRing, breakSpread: enemyBreakSpread, breakHint: enemyBreakHint, rays: enemyRays },
+      },
+    };
+    return h;
+  }
+
+  _syncOfficialHudTextures(h, assets) {
+    const t = assets.tex;
+    const assign = (obj, tex) => { if (obj && tex) { try { obj.texture = tex; } catch { /* ignore immutable */ } } };
+    assign(h.bossIcon, t.sprite_enemy_boss_hud_small);
+    assign(h.bgShadow, t.sprite_bg);
+    assign(h.hpTrack, t.sprite_white_slider_fill);
+    assign(h.hpGhost, t.sprite_white_slider_fill);
+    assign(h.spTrack, t.sprite_white_slider_fill);
+    assign(h.spFill, t.sprite_white_slider_fill);
+    for (const c of h.bulletCuts) assign(c, t.sprite_white_slider_fill);
+    assign(h.ep.ally.aura, t.sprite_ep_hit_spread);
+    assign(h.ep.ally.flare, t.sprite_ep_hit_spread);
+    assign(h.ep.ally.hitSpread, t.sprite_ep_hit_spread);
+    assign(h.ep.ally.centerColor, t.sprite_ep_color);
+    assign(h.ep.ally.epBack, t.slider_ep_back);
+    assign(h.ep.ally.breakSpread, t.sprite_ep_break_spread);
+    assign(h.ep.ally.breakHint, t.sprite_ep_break_hint);
+    assign(h.ep.enemy.aura, t.sprite_ep_hit_spread);
+    assign(h.ep.enemy.flare, t.sprite_ep_hit_spread);
+    assign(h.ep.enemy.epBack, t.slider_ep_back_enemy);
+    assign(h.ep.enemy.centerColor, t.slider_ep_color_enemy);
+    assign(h.ep.enemy.breakSpread, t.sprite_ep_break_spread);
+    assign(h.ep.enemy.breakHint, t.sprite_ep_break_hint);
+    h.texVer = assets.ver;
+  }
+
+  _hideOfficialEp(ep) {
+    resetEpMotion(this._epM);
+    if (!ep) return;
+    ep.root.visible = false;
+    for (const g of [ep.ally, ep.enemy]) {
+      g.root.visible = false;
+      for (const sp of [g.aura, g.hitSpread, g.centerColor, g.epBack, g.flare, g.epIcon, g.breakSpread, g.breakHint]) {
+        if (sp) sp.visible = false;
+      }
+      for (const r of g.rays || []) r.visible = false;
+      // zero index buffers so a hidden gauge never keeps a stale arc in the mesh
+      if (g.backRing) { updateRadial360Ring(g.backRing, 0); g.backRing.visible = false; }
+      if (g.mainRing) { updateRadial360Ring(g.mainRing, 0); g.mainRing.visible = false; }
+    }
+  }
+
+  _updateOfficialEp(h, assets, show, dt, xCenter, feetY, u, t) {
+    const ep = h.ep;
+    if (!show || !this.el) { this._hideOfficialEp(ep); return; }
+    if (!this._epM) this._epM = createEpMotionState();
+    const st = this._epM;
+    const M = OFFICIAL_HUD.ep.motion;
+    const tex = assets.tex || {};
+    const isEnemy = !!this.isEnemy;
+    const spec = isEnemy ? OFFICIAL_HUD.ep.enemy : OFFICIAL_HUD.ep.char;
+    const cooling = this.elementCooling();
+    // remaining cooldown time share: 1 right after the burst, falling to 0 as recovery completes (old official ring pacing)
+    const remain = cooling ? clamp((this.elUntil - this.gameT) / Math.max(0.01, this.elDur), 0, 1) : clamp(this.elFill || 0, 0, 1);
+    stepEpMotion(st, { el: this.el, isEnemy, fill: this.elFill || 0, cooling, remaining: remain, coolFrac: cooling ? 1 - remain : 0, dt, t });
+    const o = sampleEpMotion(st, { t });
+    ep.root.visible = true;
+    ep.root.position.set(xCenter, feetY + spec.yOffset * u);
+    ep.root.scale.set(spec.scale * u);
+    const g = isEnemy ? ep.enemy : ep.ally;
+    const other = isEnemy ? ep.ally : ep.enemy;
+    other.root.visible = false;
+    g.root.visible = true;
+    const coolK = o.coolK;
+    // dark back plate: slightly darker through recovery
+    g.epBack.alpha = (isEnemy ? 1 : OFFICIAL_HUD.ep.char.backAlpha) * (1 - 0.35 * coolK);
+    // centre tinted disc: element ink during buildup, dims and desaturates during recovery
+    g.centerColor.tint = o.centerTint;
+    g.centerColor.alpha = o.centerAlpha;
+    // coloured outer halo (sprite_ep_hit_spread, additive) with hit boost and burst gold flare
+    g.aura.visible = o.auraVisible;
+    if (g.aura.visible) {
+      g.aura.tint = o.auraTint;
+      g.aura.alpha = o.auraAlpha;
+      g.aura.width = spec.auraW * o.auraScale;
+      g.aura.height = spec.auraH * o.auraScale;
+    }
+    g.flare.visible = o.flareVisible;
+    if (g.flare.visible) {
+      g.flare.tint = o.flareTint;
+      g.flare.alpha = o.flareAlpha;
+      g.flare.width = spec.auraW * o.flareScale;
+      g.flare.height = spec.auraH * o.flareScale;
+    }
+    // trailing element-coloured fill (under) + warm-white clockwise main arc (above)
+    const backSize = isEnemy ? spec.fillBackSize : spec.ringSize;
+    const mainSize = isEnemy ? spec.fillSize : spec.ringSize;
+    if (!isEnemy) { g.backRing.tint = o.tint; g.backRing.alpha = OFFICIAL_HUD.ep.char.backFillAlpha * (1 - 0.45 * coolK); }
+    else { g.backRing.tint = 0xffffff; g.backRing.alpha = 1 - 0.35 * coolK; }
+    updateRadial360Ring(g.backRing, o.backFrac, backSize, isEnemy ? tex.slider_ep_fill_back_enemy : tex.slider_ep_fill);
+    g.mainRing.tint = o.arcTint;
+    g.mainRing.alpha = o.arcAlpha;
+    updateRadial360Ring(g.mainRing, o.arcFrac, mainSize, isEnemy ? tex.slider_ep_fill_enemy : tex.slider_ep_fill);
+    if (!isEnemy) {
+      const iconKey = OFFICIAL_HUD.ep.iconMap[this.el] || 'sprite_ep_icon';
+      if (tex[iconKey] && g.epIcon.texture !== tex[iconKey]) g.epIcon.texture = tex[iconKey];
+      g.hitSpread.visible = o.hitVisible;
+      if (o.hitVisible) {
+        g.hitSpread.tint = o.hitTint;
+        g.hitSpread.scale.set(o.hitScale);
+        g.hitSpread.alpha = o.hitAlpha;
+      }
+    }
+    // short spreading break rings when the burst is triggered
+    for (const grp of [ep.ally, ep.enemy]) {
+      const on = grp === g && o.breakVisible;
+      grp.breakSpread.visible = on;
+      grp.breakHint.visible = on;
+      if (on) {
+        grp.breakSpread.tint = o.breakTint;
+        grp.breakHint.tint = o.breakHintTint;
+        grp.breakSpread.scale.set(o.breakScale);
+        grp.breakHint.scale.set(o.breakScale);
+        grp.breakSpread.alpha = grp.breakHint.alpha = o.breakAlpha;
+      }
+    }
+    // radial light threads: 12 preallocated additive white sprites flying outward
+    const R = spec.rayRadius;
+    for (let i = 0; i < g.rays.length; i++) {
+      const sp = g.rays[i];
+      const r = o.rays[i];
+      sp.visible = !!(r && r.active);
+      if (!sp.visible) continue;
+      const dist = R * (M.rayR0 + (M.rayR1 - M.rayR0) * (1 - Math.pow(1 - r.p, 2)));
+      sp.position.set(Math.cos(r.angle) * dist, Math.sin(r.angle) * dist);
+      sp.rotation = r.angle - Math.PI / 2;
+      sp.width = M.rayWidth;
+      sp.height = Math.max(1, R * r.len);
+      sp.tint = o.rayTint;
+      sp.alpha = clamp((1 - r.p) * Math.min(1, r.p / 0.12), 0, 1);
+    }
+    for (const r of other.rays) r.visible = false;
+  }
+
+  _updateHud(dt, s, x, y, alpha, t, feetY = this.screen.y) {
+    const officialHud = this.ctx.settings?.battleHudStyle === 'official';
     const prep = this.prep;
     const showBars = !prep && this.alive && this.info.kind !== 'item';
     const damaged = this.hp < this.maxHp - 0.5;
     const showHp = showBars && (!this.isEnemy || damaged || this.isBoss) && !NO_HP_BAR.has(this.info.defId);
-    const bw = clamp(s * (this.isBoss ? UNIT.bossBarWidth : UNIT.barWidth), 24, this.isBoss ? 260 : 96);
-    const bh = clamp(s * (this.isBoss ? 0.12 : 0.075), 3, this.isBoss ? 12 : 7);
-    // a knocked-down operator's HUD is its redeploy ring alone, drawn at full strength over the greyed model
-    this.hud.alpha = this.down ? this.fadeIn : this.dying > 0 ? 0 : alpha;
-    let sx = this.shake > 0 ? Math.sin(t * 90) * this.shake * 10 : 0;
-    this.shake = Math.max(0, this.shake - dt);
-    const x0 = x - bw / 2 + sx;
-    let cy = y - 4;
-    // HP
-    this.hpBg.visible = this.hpFill.visible = this.hpGhost.visible = showHp;
-    if (showHp) {
-      const k = this.maxHp > 0 ? clamp(this.hp / this.maxHp, 0, 1) : 0;
-      if (this.ghostHp < this.hp) this.ghostHp = this.hp;
-      else this.ghostHp = Math.max(this.hp, this.ghostHp - this.maxHp * dt * 0.9);
-      const g = this.maxHp > 0 ? clamp(this.ghostHp / this.maxHp, 0, 1) : 0;
-      this.hpBg.position.set(x0 - 1, cy); this.hpBg.width = bw + 2; this.hpBg.height = bh + 2;
-      this.hpGhost.position.set(x0, cy); this.hpGhost.width = bw * g; this.hpGhost.height = bh;
-      this.hpFill.position.set(x0, cy); this.hpFill.width = bw * k; this.hpFill.height = bh;
-      if (!this.isEnemy) this.hpFill.tint = k < 0.3 ? COLORS.hpAllyLow : COLORS.hpAlly;
-    }
-    // 业火 我执: her HP sits on the 1-HP floor and the damage past it fills a pool — the red bar over the drained green one
-    const neg = showHp ? this.neg : 0;
-    this.negFill.visible = neg > 0;
-    if (neg > 0) { this.negFill.position.set(x0, cy); this.negFill.width = bw * neg; this.negFill.height = bh; }
-    const shielded = showHp && (this.flags & UF.SHIELD);
-    this.shieldBar.visible = !!shielded;
-    if (shielded) { this.shieldBar.position.set(x0, cy - bh / 2 - 1); this.shieldBar.width = bw; this.shieldBar.height = Math.max(1.5, bh * 0.35); }
-    // SP — or, while an ammo skill runs, its magazine: yellow cells, one per round, emptying from the right (b.snap `ammo`;
-    // the SP bar's own fraction, ammoLeft / ammoMax, is the same width). Without an `ammo` row the bar is the plain SP bar.
     const researchCharge = this.researchDevice?.key === 'energy';
     const ammo = !this.isEnemy ? this.ammo : null;
     const showSp = showBars && !this.isEnemy && (this.spMax > 0 || !!ammo || researchCharge);
-    this.spBg.visible = this.spFill.visible = showSp;
-    const spH = Math.max(2, bh * (ammo ? AMMO_BAR.height : 0.6));
-    let ready = false;
-    let sy = 0;
-    if (showSp) {
-      const active = !!(this.flags & UF.SKILL);
-      const k = ammo ? ammo[0] / ammo[1] : clamp(this.sp / this.spMax, 0, 1);
-      ready = !active && k >= 0.999;
-      sy = researchCharge ? this.screen.y + s * .1 : cy + bh / 2 + spH / 2 + 1.5;
-      this.spBg.position.set(x0 - 1, sy); this.spBg.width = bw + 2; this.spBg.height = spH + 2;
-      this.spFill.position.set(x0, sy); this.spFill.width = bw * k; this.spFill.height = spH;
-      this.spFill.tint = researchCharge ? ready ? COLORS.spReady : 0xffbc70 : ammo ? COLORS.ammo : active ? COLORS.spActive : ready ? COLORS.spReady : COLORS.sp;
-      this._spY = sy;
+    // a knocked-down operator's HUD is its redeploy ring alone, drawn at full strength over the greyed model
+    this.hud.alpha = this.down ? this.fadeIn : this.dying > 0 ? 0 : alpha;
+    const sx = this.shake > 0 ? Math.sin(t * 90) * this.shake * 10 : 0;
+    this.shake = Math.max(0, this.shake - dt);
+
+    let bw, bh, spH, x0, cy, stackTopY, stackH, stackCenterY;
+    if (officialHud) {
+      this.hpBg.visible = this.hpFill.visible = this.hpGhost.visible = false;
+      this.negFill.visible = this.shieldBar.visible = false;
+      this.spBg.visible = this.spFill.visible = this.spGlow.visible = false;
+      this._updateAmmoCuts(false, null, 0, 0, 0, 0);
+      if (this._elBar) this._elBar.root.visible = false;
+
+      const assets = getBattleHudTextures(this.P);
+      const h = this._ensureOfficialHud(assets);
+      h.root.visible = true;
+      const u = clamp(s / OFFICIAL_HUD.refTilePx, 0.35, 1.35);
+      const spec = this.isBoss ? OFFICIAL_HUD.boss : this.isEnemy ? OFFICIAL_HUD.enemy : OFFICIAL_HUD.char;
+      bw = spec.width * u;
+      bh = Math.max(2.5, spec.height * u);
+      spH = showSp ? Math.max(2.0, (this.isBoss ? OFFICIAL_HUD.boss.spHeight : spec.height) * u) : 0;
+      const hpCy = feetY + spec.yOffset * u;
+      cy = hpCy;
+      x0 = x - bw / 2 + sx;
+      const spAttached = showSp && !researchCharge;
+      const spCy = researchCharge ? feetY + s * 0.1 : (showHp ? hpCy + bh / 2 + spH / 2 : hpCy);
+      stackTopY = showHp ? hpCy - bh / 2 : spCy - spH / 2;
+      stackH = (showHp ? bh : 0) + (spAttached ? spH : 0);
+      stackCenterY = stackTopY + stackH / 2;
+
+      h.bossIcon.visible = !!(this.isBoss && showHp);
+      if (h.bossIcon.visible) {
+        h.bossIcon.position.set(x + sx, hpCy + OFFICIAL_HUD.boss.iconDy * u);
+        h.bossIcon.width = OFFICIAL_HUD.boss.iconW * u;
+        h.bossIcon.height = OFFICIAL_HUD.boss.iconH * u;
+      }
+
+      h.bgShadow.visible = !!(showHp || spAttached);
+      if (h.bgShadow.visible) {
+        h.bgShadow.position.set(x0 - spec.bgPadX * u, stackTopY - spec.bgPadY * u * 0.5);
+        h.bgShadow.width = bw + spec.bgPadX * 2 * u;
+        h.bgShadow.height = stackH + spec.bgPadY * u;
+        h.bgShadow.alpha = spec.bgAlpha;
+      }
+
+      h.hpTrack.visible = false;
+      h.hpFill.visible = showHp;
+      let k = 0;
+      let g = 0;
+      if (showHp) {
+        k = this.maxHp > 0 ? clamp(this.hp / this.maxHp, 0, 1) : 0;
+        if (this.ghostHp < this.hp) this.ghostHp = this.hp;
+        else if (this.maxHp > 0) {
+          const gPrev = clamp(this.ghostHp / this.maxHp, 0, 1);
+          if (gPrev - k <= OFFICIAL_HUD.char.followThreshold) {
+            this.ghostHp = this.hp;
+          } else {
+            const gNext = gPrev + (k - gPrev) * Math.min(1, dt * OFFICIAL_HUD.char.followSpeed);
+            this.ghostHp = (gNext - k < 0.002 ? k : gNext) * this.maxHp;
+          }
+        }
+        g = this.maxHp > 0 ? clamp(this.ghostHp / this.maxHp, 0, 1) : 0;
+        if (!spec.appendBackToEnd) {
+          const ghostW = bw * g;
+          h.hpGhost.visible = ghostW > 0.3;
+          if (h.hpGhost.visible) {
+            h.hpGhost.position.set(x0, hpCy);
+            h.hpGhost.width = ghostW;
+            h.hpGhost.height = bh;
+            h.hpGhost.alpha = spec.ghostAlpha;
+          }
+        } else {
+          const deltaW = bw * Math.max(0, g - k);
+          h.hpGhost.visible = deltaW > 0.3;
+          if (h.hpGhost.visible) {
+            h.hpGhost.position.set(x0 + bw * k, hpCy);
+            h.hpGhost.width = deltaW;
+            h.hpGhost.height = bh;
+            h.hpGhost.alpha = spec.ghostAlpha;
+          }
+        }
+        h.hpFill.position.set(x0, hpCy); h.hpFill.width = bw * k; h.hpFill.height = bh;
+        h.hpFill.tint = this.isBoss ? OFFICIAL_HUD.boss.hpColor : this.isEnemy ? OFFICIAL_HUD.enemy.hpColor : (k < 0.3 ? COLORS.hpAllyLow : OFFICIAL_HUD.char.hpColor);
+        h.hpFill.alpha = spec.hpAlpha;
+      } else {
+        h.hpGhost.visible = false;
+      }
+
+      const neg = showHp ? this.neg : 0;
+      h.negFill.visible = neg > 0;
+      if (neg > 0) {
+        h.negFill.position.set(x0, hpCy);
+        h.negFill.width = bw * clamp(neg, 0, 1);
+        h.negFill.height = bh;
+        h.negFill.tint = OFFICIAL_HUD.char.negColor;
+        h.negFill.alpha = OFFICIAL_HUD.char.negAlpha;
+      }
+
+      const shielded = showHp && (this.flags & UF.SHIELD);
+      h.shieldFill.visible = h.shieldLine.visible = !!shielded;
+      if (shielded) {
+        const sw = Math.max(bw * 0.18, bw * (1 - k));
+        h.shieldFill.position.set(x0 + bw - sw, hpCy);
+        h.shieldFill.width = sw;
+        h.shieldFill.height = bh;
+        h.shieldFill.tint = OFFICIAL_HUD.char.shieldColor;
+        h.shieldFill.alpha = OFFICIAL_HUD.char.shieldAlpha;
+        h.shieldLine.position.set(x0 + bw - sw, hpCy - bh / 2);
+        h.shieldLine.width = sw;
+        h.shieldLine.height = Math.max(1, bh * 0.22);
+      }
+
+      h.spTrack.visible = !!(showSp && ammo);
+      h.spFill.visible = showSp;
+      let ready = false;
+      if (showSp) {
+        const active = !!(this.flags & UF.SKILL);
+        const spK = ammo ? ammo[0] / Math.max(1, ammo[1]) : (this.spMax > 0 ? clamp(this.sp / this.spMax, 0, 1) : 0);
+        ready = !active && spK >= 0.999;
+        if (ammo) {
+          h.spTrack.position.set(x0, spCy); h.spTrack.width = bw; h.spTrack.height = spH;
+          h.spTrack.tint = OFFICIAL_HUD.bullet.bgColor;
+          h.spTrack.alpha = OFFICIAL_HUD.bullet.bgAlpha;
+          h.spFill.tint = this.info.overload ? OFFICIAL_HUD.bullet.overloadColor : OFFICIAL_HUD.bullet.fillColor;
+          h.spFill.alpha = 1.0;
+        } else {
+          h.spFill.tint = researchCharge ? (ready ? COLORS.spReady : 0xffbc70) : active ? OFFICIAL_HUD.char.spCastColor : OFFICIAL_HUD.char.spChargeColor;
+          h.spFill.alpha = OFFICIAL_HUD.char.spAlpha;
+        }
+        h.spFill.position.set(x0, spCy);
+        h.spFill.width = bw * spK;
+        h.spFill.height = spH;
+        this._spY = spCy;
+      }
+
+      const bulletN = showSp && ammo && ammo[1] > 1 ? ammo[1] : 0;
+      const cellW = bulletN > 1 ? bw / bulletN : 0;
+      const wantCuts = cellW >= 4 ? bulletN - 1 : 0;
+      while (h.bulletCuts.length < wantCuts) {
+        const cut = new this.P.Sprite(assets.tex.sprite_white_slider_fill || white());
+        cut.anchor.set(0.5);
+        cut.tint = 0x000000;
+        cut.alpha = 0.72;
+        h.root.addChild(cut);
+        h.bulletCuts.push(cut);
+      }
+      for (let i = 0; i < h.bulletCuts.length; i++) {
+        const cut = h.bulletCuts[i];
+        cut.visible = i < wantCuts;
+        if (cut.visible) {
+          cut.position.set(x0 + (i + 1) * cellW, spCy);
+          cut.width = Math.max(1, cellW * OFFICIAL_HUD.bullet.gapFactor);
+          cut.height = spH;
+        }
+      }
+
+      h.spGlow.visible = ready;
+      if (ready) {
+        h.spGlow.position.set(x0 + bw, spCy);
+        h.spGlow.scale.set((spH * 5) / 128);
+        h.spGlow.alpha = 0.55 + 0.35 * Math.sin(t * 6);
+      }
+
+      this._updateOfficialEp(h, assets, showBars && !!this.el, dt, x + sx, feetY, u, t);
+    } else {
+      if (this._offHud) {
+        if (this._epM?.el) this._hideOfficialEp(this._offHud.ep);
+        this._offHud.root.visible = false;
+      }
+      bw = clamp(s * (this.isBoss ? UNIT.bossBarWidth : UNIT.barWidth), 24, this.isBoss ? 260 : 96);
+      bh = clamp(s * (this.isBoss ? 0.12 : 0.075), 3, this.isBoss ? 12 : 7);
+      x0 = x - bw / 2 + sx;
+      cy = y - 4;
+      stackTopY = cy - bh / 2;
+      spH = Math.max(2, bh * (ammo ? AMMO_BAR.height : 0.6));
+      stackH = bh;
+      stackCenterY = cy;
+      // HP
+      this.hpBg.visible = this.hpFill.visible = this.hpGhost.visible = showHp;
+      if (showHp) {
+        const k = this.maxHp > 0 ? clamp(this.hp / this.maxHp, 0, 1) : 0;
+        if (this.ghostHp < this.hp) this.ghostHp = this.hp;
+        else this.ghostHp = Math.max(this.hp, this.ghostHp - this.maxHp * dt * 0.9);
+        const g = this.maxHp > 0 ? clamp(this.ghostHp / this.maxHp, 0, 1) : 0;
+        this.hpBg.position.set(x0 - 1, cy); this.hpBg.width = bw + 2; this.hpBg.height = bh + 2;
+        this.hpGhost.position.set(x0, cy); this.hpGhost.width = bw * g; this.hpGhost.height = bh;
+        this.hpFill.position.set(x0, cy); this.hpFill.width = bw * k; this.hpFill.height = bh;
+        if (!this.isEnemy) this.hpFill.tint = k < 0.3 ? COLORS.hpAllyLow : COLORS.hpAlly;
+      }
+      // 业火 我执: her HP sits on the 1-HP floor and the damage past it fills a pool — the red bar over the drained green one
+      const neg = showHp ? this.neg : 0;
+      this.negFill.visible = neg > 0;
+      if (neg > 0) { this.negFill.position.set(x0, cy); this.negFill.width = bw * neg; this.negFill.height = bh; }
+      const shielded = showHp && (this.flags & UF.SHIELD);
+      this.shieldBar.visible = !!shielded;
+      if (shielded) {
+        const hpk = this.maxHp > 0 ? clamp(this.hp / this.maxHp, 0, 1) : 0;
+        const sw = Math.max(bw * 0.18, bw * (1 - hpk));
+        this.shieldBar.position.set(x0 + bw - sw, cy); this.shieldBar.width = sw; this.shieldBar.height = bh;
+      }
+      // SP — or, while an ammo skill runs, its magazine: yellow cells, one per round, emptying from the right (b.snap `ammo`;
+      // the SP bar's own fraction, ammoLeft / ammoMax, is the same width). Without an `ammo` row the bar is the plain SP bar.
+      this.spBg.visible = this.spFill.visible = showSp;
+      let ready = false;
+      let sy = 0;
+      if (showSp) {
+        const active = !!(this.flags & UF.SKILL);
+        const k = ammo ? ammo[0] / ammo[1] : clamp(this.sp / this.spMax, 0, 1);
+        ready = !active && k >= 0.999;
+        sy = researchCharge ? this.screen.y + s * .1 : cy + bh / 2 + spH / 2 + 1.5;
+        this.spBg.position.set(x0 - 1, sy); this.spBg.width = bw + 2; this.spBg.height = spH + 2;
+        this.spFill.position.set(x0, sy); this.spFill.width = bw * k; this.spFill.height = spH;
+        this.spFill.tint = researchCharge ? ready ? COLORS.spReady : 0xffbc70 : ammo ? COLORS.ammo : active ? COLORS.spActive : ready ? COLORS.spReady : COLORS.sp;
+        this._spY = sy;
+      }
+      this._updateAmmoCuts(showSp && !!ammo, ammo, x0, sy, bw, spH);
+      this.spGlow.visible = ready;
+      if (ready) {
+        const pulse = 0.55 + 0.35 * Math.sin(t * 6);
+        this.spGlow.position.set(x0 + bw, this._spY);
+        this.spGlow.scale.set((spH * 5) / 128);
+        this.spGlow.alpha = pulse;
+      }
     }
-    this._updateAmmoCuts(showSp && !!ammo, ammo, x0, sy, bw, spH);
-    this.spGlow.visible = ready;
-    if (ready) {
-      const pulse = 0.55 + 0.35 * Math.sin(t * 6);
-      this.spGlow.position.set(x0 + bw, this._spY);
-      this.spGlow.scale.set((spH * 5) / 128);
-      this.spGlow.alpha = pulse;
-    }
+
     // tier chip (left of the bars in battle; above the head in prep)
     if (this.chip) {
-      const cs = clamp(s * (prep ? 0.24 : 0.19), 11, 28) / 44;
+      const cs = clamp(s * (prep ? 0.34 : 0.19), 11, prep ? 44 : 28) / 44;
       this.chip.scale.set(cs);
       this.chip.visible = this.alive;
-      if (prep) this.chip.position.set(x, y - this.chip.height / 2 + 2);
-      else this.chip.position.set(x0 - this.chip.width / 2 - 1, cy + (showSp ? spH / 2 : 0));
+      if (prep) this.chip.position.set(x - s * .34, y - this.chip.height / 2 + 2);
+      else if (officialHud) {
+        const u = clamp(s / OFFICIAL_HUD.refTilePx, 0.35, 1.35);
+        this.chip.position.set(x0 - this.chip.width / 2 - 4 * u, stackCenterY);
+      } else this.chip.position.set(x0 - this.chip.width / 2 - 1, cy + (showSp ? spH / 2 : 0));
     }
-    // status icons row above the bars
+    // status icons row above the bars/head
     const icons = this._iconKeys();
     const isz = clamp(s * 0.26, 12, 26);
-    const iy = cy - bh / 2 - isz / 2 - 3;
+    const iconAnchorH = officialHud ? clamp(s * (this.isBoss ? 0.12 : 0.075), 3, this.isBoss ? 12 : 7) : bh;
+    const iy = y - 4 - iconAnchorH / 2 - isz / 2 - 3;
     for (let i = 0; i < this.icons.length; i++) {
       const ic = this.icons[i];
       const key = icons[i];
@@ -2132,12 +2608,12 @@ export class UnitView {
     // the stored energies (b.snap `coins` / `energy`), then the element gauge row under them (b.snap `elem`); redeploy
     // ring above a knocked-down operator (b.snap `down`). The same switch first puts the magazine's count right under
     // the ammo bar, and the rows below move down by its height.
-    let rowsTop = cy + bh / 2 + (showSp ? spH + 1.5 : 0);
+    let rowsTop = officialHud ? (stackTopY + stackH + 2 * clamp(s / OFFICIAL_HUD.refTilePx, 0.35, 1.35)) : (cy + bh / 2 + (showSp ? spH + 1.5 : 0));
     rowsTop += this._updateAmmoCount(showSp && !!ammo && this.ctx.settings?.ammoEnergyCount === true, x0 + bw / 2, rowsTop, s);
     const wolfH = this._updateWolfPips(showBars && !this.isEnemy && !!this.wolves, x0, rowsTop, s);
     const coinH = this._updateCoins(showBars && !this.isEnemy && !!this.coins, x0, rowsTop + wolfH, s);
     const energyH = this._updateEnergy(showBars && !this.isEnemy && !!this.energy && this.ctx.settings?.ammoEnergyCount === true, x0, rowsTop + wolfH + coinH, s);
-    this._updateElementBar(showBars && !!this.el, x0, bw, rowsTop + wolfH + coinH + energyH + 1, spH, s, t);
+    if (!officialHud) this._updateElementBar(showBars && !!this.el, x0, bw, rowsTop + wolfH + coinH + energyH + 1, spH, s, t);
     this._updateDownRing(!prep && !!this.down && !this.alive, x, this.screen.y - DOWN_LOOK.height * s, s, t);
     // blocked marker at the feet (enemies held by a blocker)
     const blocked = !prep && this.alive && this.isEnemy && (this.flags & UF.BLOCKED);
@@ -2665,7 +3141,21 @@ export class UnitView {
     this.shadow.destroy();
     this.blockIcon.destroy();
     if (this.facingArrow) this.facingArrow.destroy({ children: true });
+    this._facing3d = null;
+    if (this._offHud) {
+      const ep = this._offHud.ep;
+      ep?.ally?.backRing?.geometry?.destroy?.();
+      ep?.ally?.mainRing?.geometry?.destroy?.();
+      ep?.enemy?.backRing?.geometry?.destroy?.();
+      ep?.enemy?.mainRing?.geometry?.destroy?.();
+      this._offHud = null;
+    }
+    if (this._epM) {
+      resetEpMotion(this._epM);
+      this._epM = null;
+    }
     this.hud.destroy({ children: true });
+    this.eliteOutline?.destroy();
     this.root.destroy({ children: true });
   }
 }
@@ -2807,6 +3297,7 @@ export class DeviceView {
     ctx.layers.bars.addChild(this.hud);
     this.hpBg = bar(P, this.hud, COLORS.hpBack, 0.85);
     this.hpFill = bar(P, this.hud, this.turret ? COLORS.hpAlly : 0xe0b877);
+    this._offHud = null;
     this.camVersion = -1;
     this._headDrawn = false;
     this._crateDrawn = false;
@@ -2887,9 +3378,44 @@ export class DeviceView {
     const show = this.alive && this.hp < this.maxHp - 0.5;
     this.hud.visible = show;
     if (show) {
+      const officialHud = this.ctx.settings?.battleHudStyle === 'official';
       const bw = clamp(p.s * 0.7, 24, 90), bh = clamp(p.s * 0.06, 3, 6);
-      this.hpBg.position.set(p.x - bw / 2 - 1, p.y); this.hpBg.width = bw + 2; this.hpBg.height = bh + 2;
-      this.hpFill.position.set(p.x - bw / 2, p.y); this.hpFill.width = bw * clamp(this.hp / this.maxHp, 0, 1); this.hpFill.height = bh;
+      const frac = clamp(this.hp / this.maxHp, 0, 1);
+      if (officialHud) {
+        this.hpBg.visible = this.hpFill.visible = false;
+        const assets = getBattleHudTextures(this.P);
+        let h = this._offHud;
+        if (!h) {
+          const root = new this.P.Container();
+          const bgShadow = createNineSlice(this.P, assets.tex.sprite_bg, 4, 5, 4, 5);
+          bgShadow.tint = 0x000000; bgShadow.alpha = OFFICIAL_HUD.char.bgAlpha;
+          const hpBack = new this.P.Sprite(assets.tex.sprite_white_slider_fill || white());
+          hpBack.anchor.set(0, 0.5); hpBack.tint = 0xffffff; hpBack.alpha = OFFICIAL_HUD.char.ghostAlpha;
+          const hpFill = new this.P.Sprite(white());
+          hpFill.anchor.set(0, 0.5);
+          hpFill.tint = this.turret ? OFFICIAL_HUD.char.hpColor : 0xe0b877;
+          hpFill.alpha = OFFICIAL_HUD.char.hpAlpha;
+          root.addChild(bgShadow); root.addChild(hpBack); root.addChild(hpFill);
+          this.hud.addChild(root);
+          h = this._offHud = { root, bgShadow, hpBack, hpFill, texVer: assets.ver };
+        } else if (h.texVer !== assets.ver) {
+          try { if (assets.tex.sprite_bg) h.bgShadow.texture = assets.tex.sprite_bg; } catch { /* ignore */ }
+          try { if (assets.tex.sprite_white_slider_fill) h.hpBack.texture = assets.tex.sprite_white_slider_fill; } catch { /* ignore */ }
+          h.texVer = assets.ver;
+        }
+        h.root.visible = true;
+        const u = clamp(p.s / OFFICIAL_HUD.refTilePx, 0.35, 1.35);
+        h.bgShadow.position.set(p.x - bw / 2 - OFFICIAL_HUD.char.bgPadX * u, p.y - bh / 2 - OFFICIAL_HUD.char.bgPadY * u * 0.5);
+        h.bgShadow.width = bw + OFFICIAL_HUD.char.bgPadX * 2 * u;
+        h.bgShadow.height = bh + OFFICIAL_HUD.char.bgPadY * u;
+        h.hpBack.position.set(p.x - bw / 2, p.y); h.hpBack.width = bw * frac; h.hpBack.height = bh;
+        h.hpFill.position.set(p.x - bw / 2, p.y); h.hpFill.width = bw * frac; h.hpFill.height = bh;
+      } else {
+        if (this._offHud) this._offHud.root.visible = false;
+        this.hpBg.visible = this.hpFill.visible = true;
+        this.hpBg.position.set(p.x - bw / 2 - 1, p.y); this.hpBg.width = bw + 2; this.hpBg.height = bh + 2;
+        this.hpFill.position.set(p.x - bw / 2, p.y); this.hpFill.width = bw * frac; this.hpFill.height = bh;
+      }
     }
     this.screen.top = p.y;
   }

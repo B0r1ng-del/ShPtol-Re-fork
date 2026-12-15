@@ -60,7 +60,8 @@ SCENE_VERSION = 1
 # scene extracted before this still loads. setup / doctor compare this with expected.mjs and ask once when an
 # existing record is older (DESIGN §34.12). 3: emission maps are lossless too, so a version-2 extract (normal and
 # gloss only) is stale and that same prompt asks again. 4: remove exact redundant renderers (#684, §34.24).
-SCENE_EXTRACT_VERSION = 4
+# 5: normalize UNorm8 vertex colors (0..255 ints from UnityPy) for _HG_VERTEX_COLOR_BLEND_ON and decode DXT5 cubemaps.
+SCENE_EXTRACT_VERSION = 5
 # display-space light value that a lightmap page's 1.0 stands for (decode_rgbm; scene.json lightRange, with
 # lightEncoding 'gamma'). The pages of the eleven scenes stay below 2.8.
 LIGHT_RANGE = 3.0
@@ -77,7 +78,7 @@ LOSSLESS_MAPS = frozenset({'normalMap', 'glossMap', 'emissionMap'})
 # RGBM range of a reflection cubemap in gamma colour space (the same 5 as the lightmap pages)
 ENV_RGBM = 5.0
 # bytes of one 4 × 4 block of the cubemap formats the scenes use
-ENV_BLOCK_BYTES = {'ETC2_RGBA8': 16}
+ENV_BLOCK_BYTES = {'ETC2_RGBA8': 16, 'DXT5': 16, 'BC7': 16}
 HIDDEN_NAME = re.compile(r'^[A-Z_]+@\d+$')
 WATER_SHADERS = ('StylizedWater', 'StandardWater', 'DynamicWaterTile')
 # [ASSUMED] Maintainer decision, 2026-10-17 (#684, DESIGN §34.24): correct exact source-scene duplicates,
@@ -241,6 +242,22 @@ IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
 def to_board(p, anchor):
     """Unity world position → board space (x = column, y = row, z = height above the low ground)."""
     return (p[0] - anchor[0], p[1] - anchor[1], -(p[2] - anchor[2]))
+
+
+def normalize_vertex_colors(colors):
+    """Normalize UnityPy MeshHandler.m_Colors to [0, 1] floats.
+    UnityPy unpacks VertexFormat.UNorm8 (channel Color) with struct 'B' into 0..255 ints while Float32/Float16
+    and compressed meshes yield 0..1 floats."""
+    if not colors:
+        return colors
+    first = colors[0]
+    if not first:
+        return colors
+    if all(isinstance(v, int) and not isinstance(v, bool) for v in first):
+        return [tuple(c / 255.0 for c in row) for row in colors]
+    if any(v > 1.0 for row in colors for v in row):
+        return [tuple(c / 255.0 for c in row) for row in colors]
+    return colors
 
 
 def pack_chunk(ch):
@@ -521,7 +538,7 @@ def export_scene(stage_id, deps, scene_path, ab_root, out_root, manifest, log, m
             try:
                 h = MeshHandler(pptr.read())
                 h.process()
-                mesh_cache[key] = (h.m_Vertices, h.m_Normals, h.m_UV0, h.m_UV1, h.m_Colors, h.get_triangles(),
+                mesh_cache[key] = (h.m_Vertices, h.m_Normals, h.m_UV0, h.m_UV1, normalize_vertex_colors(h.m_Colors), h.get_triangles(),
                                    getattr(h, 'm_Tangents', None),
                                    {i: getattr(h, f'm_UV{i}') for i in range(2, 8) if getattr(h, f'm_UV{i}', None)})
             except Exception as e:
@@ -632,7 +649,8 @@ def export_scene(stage_id, deps, scene_path, ab_root, out_root, manifest, log, m
                         ch['uv'].append((t0[0], t0[1]))
                         t1 = luv[vi] if luv else (0.0, 0.0)
                         ch['uv1'].append((t1[0] * st[0] + st[2], t1[1] * st[1] + st[3]))
-                        col = colors[vi] if colors else (1.0, 1.0, 1.0, 1.0)
+                        # Unity D3D11/GLES reads unbound COLOR0 as (0, 0, 0, 1); sceneMaterial reads aColor only for _HG_VERTEX_COLOR_BLEND_ON.
+                        col = colors[vi] if colors else (0.0, 0.0, 0.0, 1.0)
                         ch['col'].append(tuple(col[:4]) if len(col) >= 4 else (*col[:3], 1.0))
                     ch['idx'].append(j)
     kept = drop_duplicate_renderers(renderers, lambda message: log(f'{stage_id}: {message}'))
@@ -772,3 +790,152 @@ def export_scene(stage_id, deps, scene_path, ab_root, out_root, manifest, log, m
     log(f'{scene_path.name}: {len(records)} chunks, {verts} vertices, {lightmaps} lightmaps -> {sub}'
         + (f' ({skipped} sub-meshes without a material)' if skipped else ''))
     return n
+
+
+def patch_piece_scene(stage_id, ab_root, out_root, manifest, log):
+    """Patch a pieces-layout scene (act3autochess_*): restore UNorm8 vertex colors from its sub_01..03 prefab
+    meshes for _HG_VERTEX_COLOR_BLEND_ON chunks, and extract its DXT5 ReflectionProbe cubemap as env.png."""
+    import aklz4  # noqa: F401
+    import UnityPy
+    from UnityPy.helpers.MeshHelper import MeshHandler
+
+    out_dir = Path(out_root) / SCENE_SUB / stage_id
+    doc_path = out_dir / 'scene.json'
+    bin_path = out_dir / 'scene.bin'
+    if not doc_path.is_file() or not bin_path.is_file():
+        log(f'skip {stage_id}: missing scene.json or scene.bin')
+        return 0
+    doc = json.loads(doc_path.read_text(encoding='utf-8'))
+    blob = bytearray(bin_path.read_bytes())
+    mats = doc.get('materials') or {}
+    vcb_mats = {mn for mn, info in mats.items() if '_HG_VERTEX_COLOR_BLEND_ON' in (info.get('keywords') or ())}
+    season = stage_id.rsplit('_', 1)[0]
+    groups = doc.get('groups') or []
+    sub_envs = {}
+    total_v, matched_v, grad_v = 0, 0, 0
+
+    for grp in groups:
+        rel = f'battle/prefabs/levelprefabs/activities/{season}/level_{stage_id}/level_{stage_id}_{grp}/level_{stage_id}_{grp}.ab'
+        ab_path = resolve_bundle_path(ab_root, rel)
+        if ab_path is None:
+            log(f'  warn {stage_id}: prefab bundle {rel} missing')
+            continue
+        prefab_env = UnityPy.load(str(ab_path))
+        sub_envs[grp] = prefab_env
+        if not vcb_mats:
+            continue
+        tf = {}
+        for o in prefab_env.objects:
+            if o.type.name != 'Transform':
+                continue
+            t = o.read()
+            p, r, s = t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale
+            tf[o.path_id] = (trs((p.x, p.y, p.z), (r.x, r.y, r.z, r.w), (s.x, s.y, s.z)), t.m_Father.m_PathID, t.m_GameObject.m_PathID)
+        wc = {}
+
+        def world(tid):
+            if tid not in tf:
+                return IDENTITY
+            if tid not in wc:
+                loc, fa, _ = tf[tid]
+                wc[tid] = mul(world(fa), loc) if fa else loc
+            return wc[tid]
+
+        tf_of_go = {rec[2]: tid for tid, rec in tf.items()}
+        lut3, lut2 = {}, {}
+        for o in prefab_env.objects:
+            if o.type.name != 'MeshRenderer':
+                continue
+            r = o.read()
+            gid = r.m_GameObject.m_PathID
+            mf = next((c.component.read() for c in r.m_GameObject.read().m_Component if c.component.type.name == 'MeshFilter'), None)
+            if mf is None or not mf.m_Mesh.m_PathID:
+                continue
+            try:
+                mesh = mf.m_Mesh.read()
+                h = MeshHandler(mesh)
+                h.process()
+            except Exception:
+                continue
+            if not h.m_Vertices:
+                continue
+            static = r.m_StaticBatchInfo.subMeshCount > 0
+            wm = IDENTITY if static else world(tf_of_go.get(gid))
+            cols = normalize_vertex_colors(h.m_Colors)
+            for vi, v in enumerate(h.m_Vertices):
+                px = wm[0][0] * v[0] + wm[0][1] * v[1] + wm[0][2] * v[2] + wm[0][3]
+                py = wm[1][0] * v[0] + wm[1][1] * v[1] + wm[1][2] * v[2] + wm[1][3]
+                pz = wm[2][0] * v[0] + wm[2][1] * v[1] + wm[2][2] * v[2] + wm[2][3]
+                u, vv = h.m_UV0[vi] if h.m_UV0 else (0.0, 0.0)
+                k3 = (round(px, 3), round(py, 3), round(-pz, 3), round(u, 3), round(vv, 3))
+                k2 = (round(px, 2), round(py, 2), round(-pz, 2), round(u, 2), round(vv, 2))
+                if cols:
+                    c = cols[vi]
+                    rgba = tuple(max(0, min(255, int(round(x * 255)))) for x in (c[:4] if len(c) >= 4 else (*c[:3], 1.0)))
+                    lut3[k3] = rgba
+                    lut2[k2] = rgba
+                else:
+                    lut3.setdefault(k3, (0, 0, 0, 255))
+                    lut2.setdefault(k2, (0, 0, 0, 255))
+
+        for ch in doc.get('chunks') or []:
+            if ch.get('group') != grp or ch.get('material') not in vcb_mats:
+                continue
+            verts = ch['verts']
+            off = ch['offset']
+            pos = struct.unpack_from(f'<{verts * 3}f', blob, off)
+            uv = struct.unpack_from(f'<{verts * 2}f', blob, off + verts * 12)
+            col_off = off + verts * 32
+            for i in range(verts):
+                total_v += 1
+                k3 = (round(pos[i * 3], 3), round(pos[i * 3 + 1], 3), round(pos[i * 3 + 2], 3), round(uv[i * 2], 3), round(uv[i * 2 + 1], 3))
+                rgba = lut3.get(k3)
+                if rgba is None:
+                    k2 = (round(pos[i * 3], 2), round(pos[i * 3 + 1], 2), round(pos[i * 3 + 2], 2), round(uv[i * 2], 2), round(uv[i * 2 + 1], 2))
+                    rgba = lut2.get(k2)
+                if rgba is not None:
+                    matched_v += 1
+                    if 0 < rgba[0] < 255:
+                        grad_v += 1
+                    struct.pack_into('<4B', blob, col_off + i * 4, *rgba)
+
+    wrote = 0
+    if total_v > 0:
+        bin_path.write_bytes(bytes(blob))
+        wrote += 1
+
+    # Extract reflection cubemap from sub_01 (prefer ReflectionProbe-0; intensity from ReflectionProbe else RenderSettings)
+    sub = f'{SCENE_SUB}/{stage_id}'
+    entry = manifest.setdefault(sub, {})
+    s1_env = sub_envs.get('sub_01') or next(iter(sub_envs.values()), None)
+    if s1_env is not None:
+        cubes = [o for o in s1_env.objects if o.type.name == 'Cubemap']
+        cube = next((o for o in cubes if o.read().m_Name == 'ReflectionProbe-0'), cubes[0] if cubes else None)
+        if cube is not None:
+            probes = [o.read_typetree() for o in s1_env.objects if o.type.name == 'ReflectionProbe']
+            enabled_probes = [p for p in probes if p.get('m_Enabled', 1)]
+            if enabled_probes:
+                intensity = float(enabled_probes[0].get('m_IntensityMultiplier', 1.0))
+                source = 'probe'
+            else:
+                intensity = 1.0
+                sc_path = find_scene(stage_id, [ab_root])
+                if sc_path is not None:
+                    sc_env = UnityPy.load(str(sc_path))
+                    rs = next((o.read_typetree() for o in sc_env.objects if o.type.name == 'RenderSettings'), None)
+                    if rs is not None:
+                        intensity = float(rs.get('m_ReflectionIntensity', 1.0))
+                source = 'default'
+            t = cube.read()
+            atlas, rng = env_atlas(bytes(t.get_image_data()), t.m_Width, t.m_MipCount, t.m_TextureFormat,
+                                   cube.assets_file.version, cube.assets_file.target_platform, intensity)
+            atlas.save(out_dir / 'env.png')
+            entry['env'] = {'path': f'/assets/local/{sub}/env.png', 'w': atlas.width, 'h': atlas.height, 'kind': 'Reflection'}
+            doc['env'] = {'size': t.m_Width, 'mips': t.m_MipCount, 'range': rng, 'source': source}
+            wrote += 1
+
+    doc_path.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    if 'scene' in entry:
+        entry['scene']['version'] = SCENE_EXTRACT_VERSION
+    log(f'{stage_id} (pieces): vcb={matched_v}/{total_v} grad={grad_v}, env={doc.get("env")}')
+    return wrote

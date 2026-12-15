@@ -121,7 +121,6 @@ export function DiyCheckScreen() {
   const diyIcoSp = prepareSprite(nativeUi, 'diy_icon');
   const numBgSp = prepareSprite(nativeUi, 'num_bg');
   const eliteSp = prepareSprite(nativeUi, 'char_elite_gold_2');
-  const tipsSp = prepareSprite(nativeUi, 'tips');
   const footBgSp = prepareSprite(nativeUi, 'img_confirm_btn_bkg');
   const selectArrowSp = prepareSprite(nativeUi, 'select_doc_arrow');
   const selectChessSp = prepareSprite(nativeUi, 'select_doc_chess');
@@ -266,12 +265,6 @@ export function DiyCheckScreen() {
         </div>
 
         <footer class="prep-diy-foot">
-          <div class="prep-diy-foot__tips">
-            ${tipsSp ? html`<img src=${tipsSp.url} alt="" draggable=${false} />` : null}
-            <p>${t('*每阶至多带入 {n} 名；阵容不完整的盟约难以在模拟中激活', { n })}</p>
-            <button type="button" class="prep-diy-none-btn" data-testid="diy-check-none"
-              disabled=${!canEdit} onClick=${() => confirm([])}>${t('不带入自选')}</button>
-          </div>
           <div class="prep-diy-foot__actions">
             <${NineSliceBg} sp=${footBgSp} scale=${0.72} className="prep-diy-foot__bg" />
             <${NativeReadyCounter} readyN=${readyN} totalN=${players.length} players=${players} myId=${myId}

@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GEO, PHASE } from '../../shared/constants.js';
+import { UNITE_BANNER_LEAD_MS } from '../../server/match/match/common.js';
 import { Battle } from '../../server/sim/Battle.js';
 import { createBattleFromSpec } from '../../server/sim/spec.js';
 import { DataSource } from '../../server/sim/simdata.js';
@@ -51,6 +52,10 @@ function scenario({ humans, clientCombat, stageId = 'act1autochess_m01', data = 
 /** The 联防 field's spec / options as the match built them, and a real battle over them. */
 function uniteField(m, clientCombat) {
   if (clientCombat) {
+    // The 联防 field is held back until the client's UNITE banner has played (UNITE_BANNER_LEAD_MS —
+    // _startUniteClient), so m.fields is still the previous battle's array right after the phase flips. Let the lead
+    // elapse (the banner is a client concern and never runs here), then take the field.
+    if (!m.fields.some((x) => x && x.kind === 'unite')) m.sched.advance(UNITE_BANNER_LEAD_MS);
     const f = m.fields[0];
     return { opts: f.spec, battle: createBattleFromSpec(f.spec, new DataSource(DATA, null), { BattleClass: NoFinish, recordEvents: false }) };
   }

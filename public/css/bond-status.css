@@ -6,14 +6,53 @@
    取 top=58 / tier-h=14：数字墨迹距顶栏 4.8px、距圆盘边缘 3.0px，比例与原版一致。
    只动盟约条这一侧，顶栏一律不碰。 */
 .gm .gm__bonds { top: calc(58 * min(.078125vw, .138888889dvh)) !important; }
-/* 80% of the native disc pitch; .8 / NativeBondDisc's internal .85 scale. Keep small-screen hit areas usable. */
+/* ★ 2026-12-13：比例链 80%(.941176471) → 64%(.752941176) → 56%(.658823529) → 40%(.470588235)
+   → 46%(.541176471) → 55.2%(.649411765)。最后一档是用户说的「整体放大 20%」：
+   .40 × 1.15 × 1.2 = .552；.552 / NativeBondDisc 内部 .85 = .649411765。
+   ★ 「整体」只改这一个 zoom 就够了 —— 盘面、字体、【】全在按钮的 zoom 之内，
+   同比 ×1.2 自动成立；字体与【】相对圆盘的那个 1.043478 是固定比例，不随 zoom 变，所以 JS 一行没动。
+   ★ 缩/放的是显示因子，不是设计像素 —— 下面 height 里的 73.1 与 --bstrip-tier-h 的 18 保持原值，
+   否则等于二次缩放、盘会被压扁。
+   ★ 触控下限：67.8 × .649411765 = 44.03。不能写 67.75（= 43.998）——
+   46.75 / 66.785714 / 93.5 / 81.3 之后第五次同型，凡 / .85 的比例链换档必复现。 */
+/* ★ 2026-12-13：用户要求「增加每个盟约图标的间距到 15px」。
+   gap 写在 .bstrip（盘的父亲）上，而不是 .native-bond-disc 上 —— 后者带 zoom，gap 会被一起乘成 9.74px。
+   !important 是必需的：topbar-reference.css:38 写着 gap:0!important，同权重同 !important 下
+   本文件加载更晚（index.html:92 晚于 :85）才能胜出。实测不加 !important 时 strip.style.gap=15px
+   宽度纹丝不动（583.69 → 583.69）。 */
+.gm .bstrip { gap: 15px !important; }
+/* ★ 两个【】的间距：用户要求 50px —— 指左右括号内缘之间的净空。
+   换算：内缘净空 50 CSS px ⇒ 括号中心离盘心 25/u + 括号半宽（21 x 1.356521 / 2 = 14.243），
+   减去 prefab 基准 34.5 ⇒ 外推 15.75 设计单位（实测斜率 1.380 / 1.397 px/单位，两端落进 50±0.5）。
+   ★ 为什么是固定设计单位、不跟着 --bond-native-scale 走：那个变量报的是设计基准缩放（1.275），
+   而实际渲染还叠了一层舞台适配缩放 —— 实测 1600x1000 下真实系数只有 0.690，若用变量推导会把位移
+   算成 15.97。改成固定设计单位后，两视口真实系数 0.690 / 0.699 几乎相同，
+   实测内缘随常量线性变化 —— 这就是「设计像素随界面整体缩放」的一致行为。
+   ★ 符号由 JS 的 --bond-bracket-push 给：frame_left 在 +34.5（视觉右侧）推 +1，frame_right 推 -1。 */
+.gm .bstrip .native-bond-disc [data-native-path$="/frame_left"],
+.gm .bstrip .native-bond-disc [data-native-path$="/frame_right"] {
+  translate: calc(15.75px * var(--bond-bracket-push, 1)) 0;
+}
 .gm .bstrip .native-bond-disc {
   /* 徽标位：--bstrip-tier-h 是阶段数字占的净高，所有圆盘一律预留，阶段升降不会重排整条。 */
   --bstrip-tier-h: calc(18 * min(.078125vw, .138888889dvh));
-  position: relative; cursor: pointer; zoom: .941176471;
-  min-width: 46.75px; min-height: 46.75px;
+  position: relative; cursor: pointer; zoom: .649411765;
+  min-width: 67.8px; min-height: 67.8px;
   padding-top: var(--bstrip-tier-h);
-  height: calc(73.1 * min(.078125vw, .138888889dvh) + var(--bstrip-tier-h)) !important;
+  /* ★ 名字下移 8px + 字号 +15% 后，文字底边超出盘面约 20px（实测 19.95）。
+     这 20px 必须由条带自己承担，否则文字被 overflow 裁掉。
+     口径取「加在 height 上」而不是改 --bstrip-tier-h —— 后者同时是 .native-bond-disc 的
+     padding-top 与原生图面 > div 的 top 基准，动它会把圆盘整体推下去（第 263 行那条实测记录）。 */
+  height: calc(73.1 * min(.078125vw, .138888889dvh) + var(--bstrip-tier-h) + 30px) !important;
+}
+
+/* ★ 触控区不随视觉一起缩：55.2% 档渲染盒约 58.0px，本身已远高过 44px；
+   min-width/::after 只在视口变小时（vw/dvh 单位随缩）兜住 44.03px（67.8 × .649411765）。
+   pointer-events:auto 是必需的 —— .gm__bonds > * 全被设成 none，只有 .bslot 这一层放开。 */
+.gm .bstrip .native-bond-disc::after {
+  content: ''; position: absolute; left: 50%; top: 50%;
+  width: max(100%, 67.8px); height: max(100%, 67.8px);
+  transform: translate(-50%, -50%); pointer-events: auto;
 }
 /* 原生图面跟着让出徽标高度；横向居中口径与原值一致。 */
 .gm .bstrip .native-bond-disc > div { top: var(--bstrip-tier-h) !important; left: calc((100% - 70.55 * min(.078125vw, .138888889dvh)) / 2) !important; }
@@ -43,7 +82,11 @@
    故横向改成 clip（保留「不滚动、不换行」的视觉，去掉 auto 才能让纵向 visible 生效）。
    实测三方案：overflow:visible 两者 / overflow-x:clip+overflow-y:visible 两者均「shown」；
    overflow-x:hidden+overflow-y:visible 仍是 "auto" 被裁。取 clip，尽量少动横向行为。 */
-.gm .bstrip, .gm .bstrip-scroll { overflow-x: clip !important; overflow-y: visible !important; }
+/* ★ 第74轮（括号外推到 60px 间距）改为全 visible：括号外缘现在离盘心 49.89px，半盘距只有 36.48px，
+   最外侧括号会超出条带边界 —— 实测 overflow-x:clip 时 bracketLeft 41.08 落在 .bstrip 左缘 60 之外被整块切掉。
+   上面第73轮注释已记录当时也测过 overflow:visible 两者均 shown，徽标纵向显示不受影响；
+   条带宽度由内容决定（实测 280.88px），放开 overflow 不改宽度、不产生滚动。 */
+.gm .bstrip, .gm .bstrip-scroll { overflow: visible !important; }
 /* ★ 不加 drop-shadow：实测（_backup/ab-probe3.png）它让 81px 下的细描边更糊，是负优化。
    描边不分明的主因是 .gm__vignette 顶部 0→18% 的暗场：圆盘正好落在 11.3%~20.2%，
    上沿被压暗 0.29 → 下沿 0，导致「上灰下亮」。解法见文件末尾的暗角避让。 */
@@ -53,12 +96,40 @@
 .gm .bstrip .bslot.is-off .bslot__off { display: block !important; font-size: max(.11rem, 10px); }
 .gm .bstrip.is-other .native-bond-disc { filter: drop-shadow(0 0 2px #bd8b3d88); }
 
-.native-bond-disc__theme-art,.native-bond-disc__theme-art img {display:block;width:100%;height:100%}
-.gm .native-bond-disc__theme-art,.gm .bpop__disc {--terminal-bond-active:var(--bond-skin-active);--terminal-bond-inactive:var(--bond-skin-inactive)}
+.native-bond-disc__face {
+  --bond-ring-ink: var(--bond-progress-ink, #00ebba);
+  --cuts: repeating-conic-gradient(from calc(-1 * var(--bond-gap)), transparent 0 calc(2 * var(--bond-gap)), #000 0 var(--bond-step));
+  position: absolute; inset: 2px; display: block; border-radius: 50%;
+  background: radial-gradient(closest-side, #2c3432 49%, #292e2c 66%, #201f1d 80%, transparent 86%);
+}
+.native-bond-disc__face[data-state='active'] {
+  --bond-ring-ink: #00ffc4;
+  background: radial-gradient(closest-side, #00ffbb 57%, #09e8ac 66%, #247c62 75%, #185544 81%, transparent 91%);
+  filter: drop-shadow(0 0 3px #00ffc180);
+}
+.native-bond-disc__face[data-state='disabled'] { opacity: .55; }
+.native-bond-disc__face::before {
+  content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: conic-gradient(from calc(360deg - var(--bond-angle)), var(--bond-ring-ink) var(--bond-fill), #898786 0);
+  mask: var(--cuts), radial-gradient(closest-side, transparent 79%, #000 81% 92%, transparent 94%);
+  mask-composite: intersect;
+}
+.native-bond-disc__base-art {
+  position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden;
+}
+.native-bond-disc__ring-preload { display: none; }
+.native-bond-disc__face[data-bitmap='1'][data-state='inactive'] .native-bond-disc__base-art {
+  visibility: visible; clip-path: circle(31% at 50% 50%); opacity: .18;
+}
+.native-bond-disc__face[data-bitmap='1']::before {
+  mask: var(--cuts), var(--bond-ring-art) center / 100% 100% no-repeat;
+  mask-composite: intersect;
+}
+.gm .bpop__disc {--terminal-bond-active:var(--bond-skin-active);--terminal-bond-inactive:var(--bond-skin-inactive)}
 html[data-regulation-battle-theme="ac_n_initial"] .gm {
   --bond-skin-active:url('/assets/regulation-ui-20261110/bond-status/ac_n_initial-active.png');
   --bond-skin-inactive:url('/assets/regulation-ui-20261110/bond-status/ac_n_initial-inactive.png');
-  --bond-progress-ink:#56eacb;
+  --bond-progress-ink:#00ebba;
 }
 html[data-regulation-battle-theme="ac_n_iron"] .gm {
   --bond-skin-active:url('/assets/regulation-ui-20261110/bond-status/ac_n_iron-active.png');
@@ -69,16 +140,6 @@ html[data-regulation-battle-theme="ac_s_closur"] .gm {
   --bond-skin-active:url('/assets/regulation-ui-20261110/bond-status/ac_s_closur-active.png');
   --bond-skin-inactive:url('/assets/regulation-ui-20261110/bond-status/ac_s_closur-inactive.png');
   --bond-progress-ink:#6a84ff;
-}
-html[data-regulation-battle-theme] .gm .native-bond-disc__theme-art {
-  position:relative;background:var(--terminal-bond-inactive) center / 100% 100% no-repeat;
-}
-html[data-regulation-battle-theme] .gm .native-bond-disc__theme-art[data-state="active"] {background-image:var(--terminal-bond-active)}
-html[data-regulation-battle-theme] .gm .native-bond-disc__theme-art img {visibility:hidden}
-html[data-regulation-battle-theme] .gm .native-bond-disc__theme-art::after {
-  content:'';position:absolute;inset:20%;border-radius:50%;
-  background:conic-gradient(var(--bond-progress-ink) var(--bond-fill),transparent 0);
-  mask:radial-gradient(closest-side,transparent 89%,#000 91%);
 }
 
 .gm .bpop.bond-status-popup {
@@ -166,17 +227,12 @@ html[data-regulation-battle-theme] .gm .bond-status-popup .bpop__disc.is-active 
    直接顶进顶栏（用户图1 箭头所指处）。删除覆盖后，徽标上沿回到 disc 内容区起点 61.78、
    下沿落在图像上沿 78.5 —— 即「圆盘正中间上方」。字体/字重/颜色/居中口径一律沿用基线，未改值。 */
 
-/* r69：圆盘内阵营符号缩小。icon 节点内联 mask-size:contain 会把符号撑满 36.55px 节点，
-   而预制体 icon=36 / mask=45 / root_icon=58 是有层级的，原版符号在圆形遮罩里留白明显。
-   mask-position:center 与 no-repeat 已是内联值，此处只压尺寸即可保持居中。 */
-.gm .bstrip .native-bond-disc__native-layer [data-native-path$='/root_icon/icon'] i {
-  mask-size: 76% !important;
+.native-bond-disc__glyph {
+  position: absolute; inset: 25%; z-index: 1;
+  mask-size: contain; mask-position: center; mask-repeat: no-repeat;
+  background: #565c59;
 }
-/* 未激活位图单独提高微对比度；激活盘保持原始位图，避免两种状态一起过处理。 */
-.gm .bstrip .native-bond-disc[data-bond-active='0'] .native-bond-disc__native-layer img {
-  image-rendering: auto;
-  filter: contrast(1.12) saturate(.94);
-}
+.native-bond-disc__face[data-state='active'] .native-bond-disc__glyph { background: #031712; }
 /* 盟约条回到原版式的中间留白：不钻进中心状态条，也不把圆盘推到过远。 */
 /* r69：54 → 60 设计单位，给徽标越过 disc 顶边的那 7px 腾出垂直空间；
    圆盘整体下移后徽标既不压顶栏文字，也不压盘面。 */

@@ -13,6 +13,22 @@
 // globalThis.PIXI and a DOM canvas at call time (never at import time).
 
 import { statusIconKey, ORIGINIUM, linearToSrgb255 } from './style.js';
+import { tierChipUrl } from '../tierChipUrl.js';
+import { memoryBudget } from '../memoryBudget.js';
+
+const destroyTex = (tex) => {
+  try { tex?.destroy?.(true); } catch { /* context already gone */ }
+};
+
+function trimMapLru(map, maxSize, onDrop = destroyTex) {
+  const cap = Math.max(0, maxSize | 0);
+  while (map.size > cap) {
+    const oldestKey = map.keys().next().value;
+    const oldVal = map.get(oldestKey);
+    map.delete(oldestKey);
+    try { onDrop(oldVal); } catch { /* context already gone */ }
+  }
+}
 
 const PIXI = () => globalThis.PIXI;
 
@@ -661,7 +677,7 @@ const _groundTex = new Map();
 export function groundTexture(img = null, crop = null) {
   const key = img ? `art:${crop ? crop.join(',') : ''}` : 'proc';
   let t = _groundTex.get(key);
-  if (t) return t;
+  if (t) { _groundTex.delete(key); _groundTex.set(key, t); return t; }
   const P = PIXI();
   let src = img;
   if (src && Array.isArray(crop) && crop.length === 4) {
@@ -680,6 +696,7 @@ export function groundTexture(img = null, crop = null) {
   const base = P.BaseTexture.from(src, { mipmap: P.MIPMAP_MODES.ON, scaleMode: P.SCALE_MODES.LINEAR, wrapMode: P.WRAP_MODES.REPEAT, anisotropicLevel: 2 });
   t = new P.Texture(base);
   _groundTex.set(key, t);
+  trimMapLru(_groundTex, memoryBudget.getProfile().groundTexMax);
   return t;
 }
 
@@ -1068,7 +1085,9 @@ export function statusTexture(key) {
  * Called from ensureChipImages()'s onload, next to refreshTierChips().
  */
 export function refreshItemBadges() {
-  for (const [, a] of _itemArgs) {
+  for (const [key, a] of _itemArgs) {
+    if (!_chipImgs.has(a.tier)) continue;
+    _itemArgs.delete(key);
     if (!a.canvas) continue;
     const c = a.canvas.getContext('2d');
     c.clearRect(0, 0, a.canvas.width, a.canvas.height);
@@ -1102,23 +1121,29 @@ let _chips = null;
 /* r70④：局内干员头顶等阶改由官方 cardLevel 位图渲染（与商店卡片同一套资源口径）。
    45x45 正方、四角透明、主体约占 96%，所以按 contain 等比绘进 64x44 的 chip 单元，
    四周留白与原手绘版一致，不拉伸变形。图片未就绪时保留手绘罗马数字，首帧不会空白。 */
-const CHIP_LEVEL_URL = (n) => `/assets/ui/shopCard/cardLevel/cardLevel_${n}.png`;
 const _chipImgs = new Map();   // n -> HTMLImageElement（仅存已成功 decode 的）
+const pendingChips = new Set();
 let _chipImgsAsked = false;
 
 function ensureChipImages() {
   if (_chipImgsAsked || typeof Image !== 'function') return;
   _chipImgsAsked = true;
-  for (let n = 0; n <= 6; n++) {
+  // 1..6 — the official set starts at 1 (there is no level-0 sprite), so asking for 0 only 404s.
+  for (let n = 1; n <= 6; n++) {
     const img = new Image();
+    pendingChips.add(n);
     img.decoding = 'async';
     img.onload = () => {
+      pendingChips.delete(n);
       _chipImgs.set(n, img);
       refreshTierChips();   // 原地重绘 ⇒ 已发出去的 chip 一起换成位图
       refreshItemBadges();  // 道具顶上的等阶徽标同样要补画（首帧时图还没 decode 好）
     };
-    img.onerror = () => { /* 保持手绘回退 */ };
-    img.src = CHIP_LEVEL_URL(n);
+    img.onerror = () => {
+      pendingChips.delete(n);
+      for (const [key, a] of _itemArgs) if (a.tier === n) _itemArgs.delete(key);
+    };
+    img.src = tierChipUrl(n);
   }
 }
 
@@ -1141,11 +1166,10 @@ function drawChips(c, w, h) {
     // 回退：手绘罗马数字牌（图片未就绪 / 加载失败）
     roundRect(c, x + 3, y + 3, w - 6, h - 6, 7);
     const grad = c.createLinearGradient(0, y, 0, y + h);
-    if (g) { grad.addColorStop(0, '#ffe27a'); grad.addColorStop(1, '#d99a00'); }
-    else { grad.addColorStop(0, '#2c3335'); grad.addColorStop(1, '#111516'); }
+    grad.addColorStop(0, '#2c3335'); grad.addColorStop(1, '#111516');
     c.fillStyle = grad; c.fill();
-    c.lineWidth = 2.5; c.strokeStyle = g ? '#fff3b8' : 'rgba(210,225,220,0.55)'; c.stroke();
-    c.fillStyle = g ? '#2a1a00' : '#f2f2f2';
+    c.lineWidth = 2.5; c.strokeStyle = 'rgba(210,225,220,0.55)'; c.stroke();
+    c.fillStyle = '#f2f2f2';
     c.font = `700 ${t >= 4 ? 24 : 27}px Bender, Oxanium, "Segoe UI", sans-serif`;
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(ROMAN[t], x + w / 2, y + h / 2 + 1.5);
@@ -1290,7 +1314,8 @@ export function diamondTexture(key, img, color, o = {}) {
   // still show it) and is garbage once no sprite uses it (the renderer's texture GC frees its GPU copy)
   tex = new P.Texture(new P.BaseTexture(canvas));
   _diamonds.set(k, tex);
-  while (_diamonds.size > DIAMOND_MAX) _diamonds.delete(_diamonds.keys().next().value);
+  // Keep evicted entries undestroyed while active views may still hold references to them (comment above).
+  trimMapLru(_diamonds, memoryBudget.getProfile().diamondMax, () => {});
   return tex;
 }
 
@@ -1400,7 +1425,7 @@ export function shadowTexture() {
  */
 function drawTierPip(c, S, color, tier) {
   ensureChipImages();
-  const n = Math.max(0, Math.min(6, Math.round(Number(tier) || 1)));
+  const n = Math.max(1, Math.min(6, Math.round(Number(tier) || 1)));
   const img = _chipImgs.get(n);
   if (!img || !img.width) return;   // 还没 decode 好：先不画，等 onload 后重绘
   // 顶边居中（用户原话「道具顶上的等阶图标」；官方道具的徽标就压在物件上沿正中）
@@ -1419,8 +1444,29 @@ function drawTierPip(c, S, color, tier) {
 }
 
 const _items = new Map();
-/** item 参数表：k -> { url, img, color, tier }，cardLevel 图片就绪后据此原地重绘 */
+/** Only while the matching tier badge is still decoding. */
 const _itemArgs = new Map();
+let itemViews = 0;
+
+/** Overlapping renderers share the same Pixi textures until the last one leaves. */
+export function retainItemTextures() {
+  itemViews++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--itemViews) return;
+    _itemArgs.clear();
+    for (const tex of _items.values()) {
+      destroyTex(tex);
+    }
+    _items.clear();
+    trimMapLru(_groundTex, 0);
+    trimMapLru(_downLabels, 0);
+    trimMapLru(_diamonds, 0);
+  };
+}
+
 export function itemTexture(url, img, color, tier) {
   const k = `${url}|${img ? 1 : 0}|${color}|${tier || 1}`;
   let tex = _items.get(k);
@@ -1429,7 +1475,6 @@ export function itemTexture(url, img, color, tier) {
   const S = 128;
   const canvas = makeCanvas(S, S);
   const c = canvas.getContext('2d');
-  _itemArgs.set(k, { url, img, color, tier, canvas, get tex() { return _items.get(k); } });
   const col = '#' + (color >>> 0).toString(16).padStart(6, '0');
   if (img && img.width) {
     // contain-fit with a small inset so the rim glow has room to bloom
@@ -1455,6 +1500,8 @@ export function itemTexture(url, img, color, tier) {
   }
   tex = P.Texture.from(canvas);
   _items.set(k, tex);
+  const n = Math.max(1, Math.min(6, Math.round(Number(tier) || 1)));
+  if (pendingChips.has(n)) _itemArgs.set(k, { img, color, tier: n, canvas, tex });
   return tex;
 }
 
@@ -1617,12 +1664,16 @@ const _downLabels = new Map();
 export function downLabel(label, fill, resolution = 1) {
   const key = `${label}|${fill}|${resolution}`;
   let t = _downLabels.get(key);
-  if (!t) {
-    t = new (PIXI().Text)(label, { ...DOWN_LABEL_STYLE, fill });
-    t.resolution = resolution;
-    t.updateText(false);
+  if (t) {
+    _downLabels.delete(key);
     _downLabels.set(key, t);
+    return t.texture;
   }
+  t = new (PIXI().Text)(label, { ...DOWN_LABEL_STYLE, fill });
+  t.resolution = resolution;
+  t.updateText(false);
+  _downLabels.set(key, t);
+  trimMapLru(_downLabels, memoryBudget.getProfile().downLabelMax);
   return t.texture;
 }
 
@@ -1632,3 +1683,35 @@ export function refreshDownLabels() {
     try { t.updateText(false); } catch { /* keep the old glyphs */ }
   }
 }
+
+/** Trim texture caches to configured profile limits (or drop unheld caches aggressively when no field is active). */
+export function trimTextureCaches({ aggressive = false } = {}) {
+  const p = memoryBudget.getProfile();
+  if (aggressive && itemViews === 0) {
+    trimMapLru(_groundTex, 0);
+    trimMapLru(_downLabels, 0);
+    trimMapLru(_diamonds, 0);
+    return;
+  }
+  trimMapLru(_groundTex, p.groundTexMax);
+  trimMapLru(_downLabels, p.downLabelMax);
+  trimMapLru(_diamonds, p.diamondMax, () => {});
+}
+
+/** Snapshot of texture cache sizes for diagnostics/tests. */
+export function textureCacheStats() {
+  return {
+    items: _items.size,
+    ground: _groundTex.size,
+    downLabels: _downLabels.size,
+    diamonds: _diamonds.size,
+    itemViews,
+  };
+}
+
+memoryBudget.register('textures', {
+  onProfile: () => trimTextureCaches(),
+  trim: (_reason, opts) => trimTextureCaches({ aggressive: !!opts?.aggressive }),
+  purge: () => trimTextureCaches({ aggressive: true }),
+  stats: textureCacheStats,
+});

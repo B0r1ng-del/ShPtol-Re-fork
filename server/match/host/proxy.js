@@ -50,7 +50,7 @@ const noopLog = { info() {}, warn() {}, error() {}, debug() {} };
 /** The lobby options a worker can take (JSON-safe: no callbacks, no data, no class). */
 export function wireOptions(opts) {
   const out = {};
-  for (const k of ['roomCode', 'mode', 'difficulty', 'modeId', 'aiPicksLast', 'soloUnlimited', 'sharedPool', 'sharedBounty', 'multiAlliance', 'itemSell', 'onlineChat', 'enemyBuff', 'mods', 'seats', 'spectators', 'seed', 'matchNo', 'cs', 'vs', 'requireCs', 'kitted', 'version']) {
+  for (const k of ['roomCode', 'mode', 'difficulty', 'modeId', 'aiPicksLast', 'soloUnlimited', 'sharedPool', 'sharedBounty', 'multiAlliance', 'itemSell', 'onlineChat', 'enemyBuff', 'mods', 'seats', 'spectators', 'seed', 'arcSeed', 'matchNo', 'cs', 'vs', 'requireCs', 'kitted', 'version', 'workshopBattleModules']) {
     if (opts[k] !== undefined) out[k] = opts[k];
   }
   // A test room must arrive as a test match. Forwarding these only when the flag is set keeps every other
@@ -61,6 +61,7 @@ export function wireOptions(opts) {
   }
   // Rule switches ride with the content set. A room that declares none keeps today's worker payload.
   if (opts.rules && typeof opts.rules === 'object' && !Array.isArray(opts.rules)) out.rules = opts.rules;
+  if (opts.crisis && typeof opts.crisis === 'object' && !Array.isArray(opts.crisis)) out.crisis = opts.crisis;
   return out;
 }
 

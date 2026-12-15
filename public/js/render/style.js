@@ -115,15 +115,30 @@ export function linearToHex(rgb) {
   return `#${rgb.map((v) => linearToSrgb255(v).toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** 2026-12-15 需求：干员造成的普通伤害统一橙黄、暴击伤害统一红色。两张数字样式表与 DOM 回退(.ff-float--*)共用这一对值。
+ *  heal 保持绿色、miss 保持橙色；受击闪粒/斩击的 HIT_TINT 不属于伤害数字，不改。 */
+export const DMG_PALETTE = Object.freeze({ normal: '#ffb020', crit: '#ff2020' });
+
 export const DMG_STYLE = Object.freeze({
-  phys: { font: 'sp-dmg-phys', fill: ['#fffbe8', '#ffb35c'], stroke: '#3b1400' },
-  arts: { font: 'sp-dmg-arts', fill: ['#fbe8ff', '#c77dff'], stroke: '#2a0b45' },
-  true: { font: 'sp-dmg-true', fill: ['#ffffff', '#e8e8e8'], stroke: '#2a2a2a' },
+  phys: { font: 'sp-dmg-phys', fill: ['#ffe3a6', DMG_PALETTE.normal], stroke: '#3b1400' },
+  arts: { font: 'sp-dmg-arts', fill: ['#ffe3a6', DMG_PALETTE.normal], stroke: '#3b1400' },
+  true: { font: 'sp-dmg-true', fill: ['#ffe3a6', DMG_PALETTE.normal], stroke: '#3b1400' },
   heal: { font: 'sp-dmg-heal', fill: ['#eafff0', '#62f08a'], stroke: '#07361a' },
-  elem: { font: 'sp-dmg-elem', fill: ['#fff4e0', '#ff7b3a'], stroke: '#3a1000' },
+  elem: { font: 'sp-dmg-elem', fill: ['#ffe3a6', DMG_PALETTE.normal], stroke: '#3b1400' },
   // Official red integer and yellow MISS (PRTS 作战机制 「伤害红字（暴击）」, MISS #ff9000). Default numbers never use these.
-  crit: { font: 'sp-dmg-crit', fill: ['#ffd0d0', '#ff2a2a'], stroke: '#4a0000' },
+  crit: { font: 'sp-dmg-crit', fill: ['#ffd0d0', DMG_PALETTE.crit], stroke: '#4a0000' },
   miss: { font: 'sp-dmg-miss', fill: ['#ffe0a8', '#ff9000'], stroke: '#4a2400' },
+});
+
+/** Official Arknights solid-fill Novecento Wide styles used when 设置「战斗 HUD 样式」=== 'official'. */
+export const OFFICIAL_DMG_STYLE = Object.freeze({
+  crit: { font: 'sp-off-dmg-crit', fill: DMG_PALETTE.crit },
+  miss: { font: 'sp-off-dmg-miss', fill: '#ffa500' },
+  heal: { font: 'sp-off-dmg-heal', fill: '#00ff95' },
+  phys: { font: 'sp-off-dmg-phys', fill: DMG_PALETTE.normal },
+  arts: { font: 'sp-off-dmg-arts', fill: DMG_PALETTE.normal },
+  true: { font: 'sp-off-dmg-true', fill: DMG_PALETTE.normal },
+  elem: { font: 'sp-off-dmg-elem', fill: DMG_PALETTE.normal },
 });
 
 /** Map b.ev dmg types to a style key. */

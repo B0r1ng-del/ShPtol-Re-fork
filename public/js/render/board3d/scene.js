@@ -30,9 +30,10 @@ import { surfaceUV } from './atlas.js';
 import {
   focusUniforms, makeTexture, boardMaterial, glassMaterial, decalMaterial, pipeMaterial, unlitMaterial, gateMaterial, glowMaterial,
   waterMaterial, mireMaterial, infectionMaterial, smogMaterial, dashTexture, environmentMap, sceneMaterial, sceneWaterDecalMaterial,
-  sceneEnvTexture, applyWaterMaterial, trapMaterial,
+  sceneEnvTexture, applyWaterMaterial, trapMaterial, rangeMaterial, facingMaterial, makeFacingFallbackTextures,
 } from './materials.js';
 import { syncThreeCamera } from '../projection.js';
+import { memoryBudget } from '../../memoryBudget.js';
 import { mergeSceneChunks, sceneMaterialKey, sceneWaterInfo, isSceneWater } from './load.js';
 import { sceneryPlan, sceneryChunks } from './scenery.js';
 
@@ -140,6 +141,21 @@ export function extendPlane(src, cx, cy, k = 1) {
 /** Quarter turns (counter-clockwise about +z) that point the wind device's outlet (−x in the mesh) along `dir`. */
 export const DIR_TURNS = Object.freeze({ LEFT: 0, DOWN: 1, RIGHT: 2, UP: 3 });
 
+/**
+ * 3D ground-plane facing indicator geometry & styling from H:\Arknights char_002_amiya DirectionIndicator:
+ * Ring (0.704 tiles diameter, white @ 0.502 alpha), Arrow ([0.1516, 0.5089] along facing, ±0.3076 across, #ff9900 @ 1.0),
+ * lifted by zLift above the sampled 3D ground surface so raised rims and forward high-ground blocks occlude it.
+ */
+export const FACING_3D = Object.freeze({
+  ringHalf: 0.352,
+  ringAlpha: 0.502,
+  arrowX0: 0.1516,
+  arrowX1: 0.5089,
+  arrowHalfY: 0.3076,
+  arrowColor: 0xff9900,
+  zLift: 0.010,
+});
+
 export class BoardScene {
   /**
    * @param {any} THREE three.js module
@@ -217,7 +233,14 @@ export class BoardScene {
       platform: this.tex.platform ? trapMaterial(T, this.tex.platform, this.focus, pack?.materials?.trap?.MT_trap_1106_achplat || null, LIGHTING.key.dir) : null,
       crate: this.tex.crate ? trapMaterial(T, this.tex.crate, this.focus, pack?.materials?.trap?.MT_trap_1105_accrate
         || { floats: { _Ambient: 0.809, _Diffuse: 0.271 } }, LIGHTING.key.dir) : null,
+      range: rangeMaterial(T, this.focus),
+      facingRing: null,
+      facingArrow: null,
     };
+    const fb = makeFacingFallbackTextures(T);
+    this._facingTexOwn = { ring: fb.ring, arrow: fb.arrow };
+    this.mat.facingRing = facingMaterial(T, fb.ring, this.focus, 0xffffff);
+    this.mat.facingArrow = facingMaterial(T, fb.arrow, this.focus, FACING_3D.arrowColor);
     // lights
     const hemi = new T.HemisphereLight(LIGHTING.hemi.sky, LIGHTING.hemi.ground, LIGHTING.hemi.intensity);
     hemi.position.set(0, 0, 1);
@@ -256,9 +279,24 @@ export class BoardScene {
     this.camRef = null;
     this.frames = 0;
     this.lastMs = 0;
+    this._offMem = memoryBudget.register('board3d-scene', {
+      onProfile: () => this.trimInactive(),
+      trim: (_reason, opts) => this.trimInactive(opts?.aggressive ? 1 : undefined, opts?.aggressive ? 1 : undefined),
+      purge: (scope) => {
+        if (scope === 'match') this.trimInactive(0, 0);
+        else this.trimInactive(1, 1);
+      },
+      stats: () => ({ scenes: this.scenePacks.size, themes: this.themes.size }),
+    });
     this._crateGeom = undefined;
     this._boxGeom = null;
     this._platformGeom = undefined;
+    this.rangeMesh = null;
+    this.facingRingMesh = null;
+    this.facingArrowMesh = null;
+    this._surfaceZ = new Map();
+    this._surfaceZVer = 0;
+    this._facingSig = '';
   }
 
   // ---- geometry ----------------------------------------------------------------------------------------------
@@ -292,6 +330,8 @@ export class BoardScene {
     }
     this.meshes = {};
     this._compiledKey = null;
+    this._surfaceZ?.clear?.();
+    this._surfaceZVer = (this._surfaceZVer || 0) + 1;
   }
 
   /** The old atlas box: kept for mounds and missing-art installs (including the procedural-box fallback). */
@@ -442,6 +482,7 @@ export class BoardScene {
       bg: own.BG ? unlitMaterial(T, own.BG, new T.Color().setScalar(LIGHTING.bg.color * LIGHTING.bg.dim)) : null,
     };
     this.themes.set(theme, { pack, own, mat });
+    this.trimInactive();
     if (this.stage && this.stage.board3d?.theme === theme) { this.stageKey = null; this.setStage(this.stage); }
     return true;
   }
@@ -452,9 +493,37 @@ export class BoardScene {
     const prev = this.scenePacks.get(id) || null;
     if (prev === (pack || null)) return false;
     if (prev) this._disposeScene(prev);
-    if (pack) this.scenePacks.set(id, pack); else this.scenePacks.delete(id);
+    if (pack) {
+      this.scenePacks.delete(id);
+      this.scenePacks.set(id, pack);
+      this.trimInactive();
+    } else {
+      this.scenePacks.delete(id);
+    }
     if (this.stage && this.stage.id === id) { this.stageKey = null; this.setStage(this.stage); }
     return true;
+  }
+
+  /** Dispose oldest non-active GPU scene packs and board themes beyond profile caps. */
+  trimInactive(maxScenes = memoryBudget.getProfile().boardSceneMax, maxThemes = memoryBudget.getProfile().boardThemeMax) {
+    if (this.destroyed) return;
+    const activeStage = this.stage?.id || null;
+    const activeTheme = typeof this.stage?.board3d?.theme === 'string' ? this.stage.board3d.theme : null;
+    const sCap = Math.max(0, maxScenes | 0);
+    const tCap = Math.max(0, maxThemes | 0);
+    for (const [id, p] of [...this.scenePacks]) {
+      if (this.scenePacks.size <= sCap) break;
+      if (id === activeStage) continue;
+      this.scenePacks.delete(id);
+      this._disposeScene(p);
+    }
+    for (const [thKey, th] of [...this.themes]) {
+      if (this.themes.size <= tCap) break;
+      if (thKey === activeTheme) continue;
+      this.themes.delete(thKey);
+      for (const m of Object.values(th.mat)) m?.dispose?.();
+      for (const t of Object.values(th.own)) t?.dispose?.();
+    }
   }
 
   /** Textures and materials of a scene pack (created once per pack, kept across rebuilds). */
@@ -576,6 +645,8 @@ export class BoardScene {
     const inside = (d) => !!R && d.r >= R.r0 && d.r <= R.r1 && d.c >= R.c0 && d.c <= R.c1;
     const list = (this.staticCrates || []).filter((d) => !inside(d)).map((d) => placeMesh(this.crateGeometry(), { x: d.c, y: d.r, z: d.z0 }));
     if (list.length) this.meshes.crates = this._mesh(mergeInto(list), this.clientCrateGeometry() ? this.mat.crate : this.mat.board);
+    this._surfaceZ?.clear?.();
+    this._surfaceZVer = (this._surfaceZVer || 0) + 1;
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -775,6 +846,246 @@ export class BoardScene {
 
   // ---- view ------------------------------------------------------------------------------------------------------
 
+  /** Remove any active 3D range overlay mesh and release its geometry. */
+  _clearRange() {
+    if (!this.rangeMesh) return;
+    this.dynamic.remove(this.rangeMesh);
+    this.rangeMesh.geometry?.dispose?.();
+    this.rangeMesh = null;
+  }
+
+  /**
+   * Project all striped range highlights onto the 3D board in a single deduplicated draw call
+   * (so overlapping groups such as drag/facing/selection never double-render).
+   * @param {Iterable<{ tiles: Array<[number, number]>, style: any, circle?: any }>} entries
+   * @param {(r: number, c: number) => number} [heightAt]
+   */
+  setRangeHighlights(entries, heightAt) {
+    this._clearRange();
+    if (this.destroyed || !this.mat.range || !entries) return;
+    const seen = new Set();
+    const pos = [];
+    const uv = [];
+    const col = [];
+    const idx = [];
+    for (const entry of entries) {
+      const st = entry?.style;
+      if (!st?.stripes || entry.circle || !Array.isArray(entry.tiles)) continue;
+      const hex = Number.isFinite(st.color) ? st.color : 0xff951b;
+      const cr = ((hex >> 16) & 0xff) / 255;
+      const cg = ((hex >> 8) & 0xff) / 255;
+      const cb = (hex & 0xff) / 255;
+      for (const tile of entry.tiles) {
+        const r = Array.isArray(tile) ? tile[0] : tile?.row;
+        const c = Array.isArray(tile) ? tile[1] : tile?.col;
+        if (!Number.isInteger(r) || !Number.isInteger(c)) continue;
+        const key = r * 32 + c;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const z = (typeof heightAt === 'function' ? heightAt(r, c) : 0) + 0.025;
+        const b = pos.length / 3;
+        pos.push(
+          c - 0.5, r - 0.5, z,
+          c + 0.5, r - 0.5, z,
+          c + 0.5, r + 0.5, z,
+          c - 0.5, r + 0.5, z,
+        );
+        uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+        for (let k = 0; k < 4; k++) col.push(cr, cg, cb);
+        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      }
+    }
+    if (!pos.length) return;
+    const T = this.THREE;
+    const geom = new T.BufferGeometry();
+    geom.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3));
+    geom.setAttribute('uv', new T.BufferAttribute(new Float32Array(uv), 2));
+    geom.setAttribute('color', new T.BufferAttribute(new Float32Array(col), 3));
+    geom.setIndex(new T.BufferAttribute(new Uint16Array(idx), 1));
+    geom.computeBoundingSphere();
+    const mesh = new T.Mesh(geom, this.mat.range);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.renderOrder = 15;
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    this.dynamic.add(mesh);
+    this.rangeMesh = mesh;
+  }
+
+  /** Replace procedural facing textures with official battle sprites when available. */
+  setFacingTextures(ringImg, arrowImg) {
+    if (this.destroyed) return;
+    const T = this.THREE;
+    const aniso = Math.min(8, this.renderer?.capabilities?.getMaxAnisotropy?.() || 1);
+    const swap = (slot, mat, img) => {
+      if (!img || !mat) return;
+      const next = makeTexture(T, img, { srgb: true, aniso });
+      if (!next) return;
+      this._facingTexOwn[slot]?.dispose?.();
+      this._facingTexOwn[slot] = next;
+      mat.uniforms.uMap.value = next;
+      mat.uniforms.uHasMap.value = 1;
+      mat.needsUpdate = true;
+    };
+    swap('ring', this.mat.facingRing, ringImg);
+    swap('arrow', this.mat.facingArrow, arrowImg);
+  }
+
+  /** Sample the actual 3D terrain / platform surface Z at (x, y) within [fallbackZ - 0.12, fallbackZ + 0.10]. */
+  _surfaceZAt(x, y, fallbackZ = 0) {
+    const base = Number.isFinite(fallbackZ) ? fallbackZ : 0;
+    const key = `${Math.round(x * 8)},${Math.round(y * 8)},${Math.round(base * 1000)}`;
+    if (this._surfaceZ.has(key)) return this._surfaceZ.get(key);
+
+    let best = -999;
+    const zMin = base - 0.12;
+    const zMax = base + 0.10;
+    const M = this.meshes || {};
+    for (const m of this.root.children) {
+      if (!m || !m.visible || m === M.bg || m === M.bgShadow || m === M.crates) continue;
+      if (m.renderOrder > 0 || m.material?.depthWrite === false) continue;
+      const g = m.geometry;
+      const posAttr = g?.getAttribute?.('position');
+      if (!posAttr) continue;
+      if (!g.boundingBox) g.computeBoundingBox?.();
+      const ox = m.position?.x || 0, oy = m.position?.y || 0, oz = m.position?.z || 0;
+      const qx = x - ox, qy = y - oy;
+      const bb = g.boundingBox;
+      if (bb && (qx < bb.min.x - 0.05 || qx > bb.max.x + 0.05 || qy < bb.min.y - 0.05 || qy > bb.max.y + 0.05)) continue;
+
+      const pos = posAttr.array;
+      const idx = g.getIndex?.()?.array || null;
+      const triCount = idx ? (idx.length / 3) | 0 : (posAttr.count / 3) | 0;
+      for (let t = 0; t < triCount; t++) {
+        const i0 = (idx ? idx[t * 3] : t * 3) * 3;
+        const i1 = (idx ? idx[t * 3 + 1] : t * 3 + 1) * 3;
+        const i2 = (idx ? idx[t * 3 + 2] : t * 3 + 2) * 3;
+        const x0 = pos[i0], y0 = pos[i0 + 1], z0 = pos[i0 + 2];
+        const x1 = pos[i1], y1 = pos[i1 + 1], z1 = pos[i1 + 2];
+        const x2 = pos[i2], y2 = pos[i2 + 1], z2 = pos[i2 + 2];
+        if (qx < Math.min(x0, x1, x2) - 1e-4 || qx > Math.max(x0, x1, x2) + 1e-4) continue;
+        if (qy < Math.min(y0, y1, y2) - 1e-4 || qy > Math.max(y0, y1, y2) + 1e-4) continue;
+
+        const ax = x1 - x0, ay = y1 - y0, az = z1 - z0;
+        const bx = x2 - x0, by = y2 - y0, bz = z2 - z0;
+        const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const nLen = Math.hypot(nx, ny, nz);
+        if (nLen < 1e-7 || Math.abs(nz) / nLen <= 0.5) continue;
+        const u = ((qx - x0) * by - (qy - y0) * bx) / nz;
+        const v = (ax * (qy - y0) - ay * (qx - x0)) / nz;
+        if (u >= -1e-4 && v >= -1e-4 && u + v <= 1 + 1e-4) {
+          const zHit = z0 + u * az + v * bz + oz;
+          if (zHit >= zMin && zHit <= zMax && zHit > best) best = zHit;
+        }
+      }
+    }
+    const out = best > -900 ? best : base;
+    this._surfaceZ.set(key, out);
+    return out;
+  }
+
+  /** Remove active 3D facing indicator meshes and dispose their geometry. */
+  _clearFacing() {
+    for (const key of ['facingRingMesh', 'facingArrowMesh']) {
+      const m = this[key];
+      if (!m) continue;
+      this.dynamic.remove(m);
+      m.geometry?.dispose?.();
+      this[key] = null;
+    }
+    this._facingSig = '';
+  }
+
+  /**
+   * Render unit ground-plane facing indicators in 3D space (ring + orange chevron) at sampled terrain heights
+   * so raised rims and forward high-ground blocks naturally depth-occlude them.
+   * @param {Array<{ x: number, y: number, z?: number, step?: [number, number], alpha?: number }>} entries
+   */
+  setFacingIndicators(entries) {
+    if (this.destroyed || !this.mat.facingRing || !this.mat.facingArrow || !entries || !entries.length) {
+      this._clearFacing();
+      return;
+    }
+    let sig = `${this._surfaceZVer}`;
+    const valid = [];
+    for (const e of entries) {
+      if (!e || !Number.isFinite(e.x) || !Number.isFinite(e.y)) continue;
+      const s = Array.isArray(e.step) ? e.step : [1, 0];
+      const len = Math.hypot(s[0] || 0, s[1] || 0);
+      const ux = len > 1e-5 ? s[0] / len : 1;
+      const uy = len > 1e-5 ? s[1] / len : 0;
+      const a = Math.max(0, Math.min(1, Number.isFinite(e.alpha) ? e.alpha : 1));
+      if (a <= 0.002) continue;
+      const fz = Number.isFinite(e.z) ? e.z : 0;
+      valid.push({ x: e.x, y: e.y, fz, ux, uy, a });
+      sig += `;${Math.round(e.x * 1000)},${Math.round(e.y * 1000)},${Math.round(fz * 1000)},${Math.round(ux * 1000)},${Math.round(uy * 1000)},${Math.round(a * 1000)}`;
+    }
+    if (!valid.length) { this._clearFacing(); return; }
+    if (sig === this._facingSig && this.facingRingMesh && this.facingArrowMesh) return;
+
+    this._clearFacing();
+    this._facingSig = sig;
+    const T = this.THREE;
+    const n = valid.length;
+    const rPos = new Float32Array(n * 12);
+    const rUv = new Float32Array(n * 8);
+    const rAlpha = new Float32Array(n * 4);
+    const rIdx = new Uint16Array(n * 6);
+    const aPos = new Float32Array(n * 12);
+    const aUv = new Float32Array(n * 8);
+    const aAlpha = new Float32Array(n * 4);
+    const aIdx = new Uint16Array(n * 6);
+
+    const rh = FACING_3D.ringHalf;
+    const x0 = FACING_3D.arrowX0, x1 = FACING_3D.arrowX1, hy = FACING_3D.arrowHalfY;
+    for (let i = 0; i < n; i++) {
+      const { x, y, fz, ux, uy, a } = valid[i];
+      const vx = -uy, vy = ux;
+      const z = this._surfaceZAt(x, y, fz) + FACING_3D.zLift;
+      const vp = i * 12, vu = i * 8, va = i * 4, vi = i * 6, vb = i * 4;
+
+      rPos[vp] = x - ux * rh - vx * rh; rPos[vp + 1] = y - uy * rh - vy * rh; rPos[vp + 2] = z;
+      rPos[vp + 3] = x + ux * rh - vx * rh; rPos[vp + 4] = y + uy * rh - vy * rh; rPos[vp + 5] = z;
+      rPos[vp + 6] = x + ux * rh + vx * rh; rPos[vp + 7] = y + uy * rh + vy * rh; rPos[vp + 8] = z;
+      rPos[vp + 9] = x - ux * rh + vx * rh; rPos[vp + 10] = y - uy * rh + vy * rh; rPos[vp + 11] = z;
+      rUv[vu] = 0; rUv[vu + 1] = 0; rUv[vu + 2] = 1; rUv[vu + 3] = 0; rUv[vu + 4] = 1; rUv[vu + 5] = 1; rUv[vu + 6] = 0; rUv[vu + 7] = 1;
+      const ra = FACING_3D.ringAlpha * a;
+      rAlpha[va] = ra; rAlpha[va + 1] = ra; rAlpha[va + 2] = ra; rAlpha[va + 3] = ra;
+      rIdx[vi] = vb; rIdx[vi + 1] = vb + 1; rIdx[vi + 2] = vb + 2; rIdx[vi + 3] = vb; rIdx[vi + 4] = vb + 2; rIdx[vi + 5] = vb + 3;
+
+      aPos[vp] = x + ux * x0 - vx * hy; aPos[vp + 1] = y + uy * x0 - vy * hy; aPos[vp + 2] = z;
+      aPos[vp + 3] = x + ux * x1 - vx * hy; aPos[vp + 4] = y + uy * x1 - vy * hy; aPos[vp + 5] = z;
+      aPos[vp + 6] = x + ux * x1 + vx * hy; aPos[vp + 7] = y + uy * x1 + vy * hy; aPos[vp + 8] = z;
+      aPos[vp + 9] = x + ux * x0 + vx * hy; aPos[vp + 10] = y + uy * x0 + vy * hy; aPos[vp + 11] = z;
+      aUv[vu] = 0; aUv[vu + 1] = 0; aUv[vu + 2] = 1; aUv[vu + 3] = 0; aUv[vu + 4] = 1; aUv[vu + 5] = 1; aUv[vu + 6] = 0; aUv[vu + 7] = 1;
+      aAlpha[va] = a; aAlpha[va + 1] = a; aAlpha[va + 2] = a; aAlpha[va + 3] = a;
+      aIdx[vi] = vb; aIdx[vi + 1] = vb + 1; aIdx[vi + 2] = vb + 2; aIdx[vi + 3] = vb; aIdx[vi + 4] = vb + 2; aIdx[vi + 5] = vb + 3;
+    }
+
+    const buildMesh = (pos, uv, alpha, idx, mat, order) => {
+      const geom = new T.BufferGeometry();
+      geom.setAttribute('position', new T.BufferAttribute(pos, 3));
+      geom.setAttribute('uv', new T.BufferAttribute(uv, 2));
+      geom.setAttribute('aAlpha', new T.BufferAttribute(alpha, 1));
+      geom.setIndex(new T.BufferAttribute(idx, 1));
+      geom.computeBoundingSphere();
+      const mesh = new T.Mesh(geom, mat);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.renderOrder = order;
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      this.dynamic.add(mesh);
+      return mesh;
+    };
+
+    this.facingRingMesh = buildMesh(rPos, rUv, rAlpha, rIdx, this.mat.facingRing, 10);
+    this.facingArrowMesh = buildMesh(aPos, aUv, aAlpha, aIdx, this.mat.facingArrow, 11);
+  }
+
   /** The lit field rect ({ r0, r1, c0, c1 } tiles; null = everything lit). Animated in render(). */
   setFocus(rect) {
     this.focusTarget = rect ? [rect.c0 - 0.5, rect.r0 - 0.5, rect.c1 + 0.5, rect.r1 + 0.5] : [-50, -50, 70, 70];
@@ -829,6 +1140,7 @@ export class BoardScene {
     if (this.mat.gateEndAdd) this.mat.gateEndAdd.uniforms.uFlash.value.setRGB(flash, flash * 0.12, flash * 0.1);
     if (this.mat.gateEndAb) this.mat.gateEndAb.uniforms.uFlash.value.setRGB(flash, flash * 0.12, flash * 0.1);
     for (let i = 0; i < ANIM_MATS.length; i++) this.mat[ANIM_MATS[i]].uniforms.uTime.value = t;
+    if (this.mat.range) this.mat.range.uniforms.uTime.value = t;
     if (this.official) for (const m of this.sceneWater || []) m.uniforms.uTime.value = t;
     this.renderer.render(this.scene, this.camera);
     this.frames++;
@@ -844,7 +1156,11 @@ export class BoardScene {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    try { this._offMem?.(); } catch { /* ignore */ }
+    this._offMem = null;
     for (const d of [...this.devices]) d.destroy();
+    this._clearRange();
+    this._clearFacing();
     this._clear();
     for (const p of [...this.scenePacks.values()]) this._disposeScene(p);
     this.scenePacks.clear();
@@ -854,6 +1170,9 @@ export class BoardScene {
     }
     this.themes.clear();
     this.mat.edge?.map?.dispose?.(); // canvas dash texture (not in this.tex)
+    this._facingTexOwn?.ring?.dispose?.();
+    this._facingTexOwn?.arrow?.dispose?.();
+    this._facingTexOwn = null;
     for (const m of Object.values(this.mat)) m?.dispose?.();
     for (const t of Object.values(this.tex)) t?.dispose?.();
     // PMREM's render target owns the environment texture. Disposing the texture alone leaks the framebuffer.

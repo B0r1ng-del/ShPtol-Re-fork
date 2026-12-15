@@ -190,7 +190,7 @@ const savePrefs = (patch) => {
 /** The own track to the audio manager (or none); `decoded`: the file's check already decoded it (no second decode). */
 const syncMusic = (decoded = null) => {
   const { prefs, music } = mediaStore.get();
-  audio.setLobbyTrack(prefs.music && music && musicBlob ? { id: music.id, read: () => musicBlob.arrayBuffer(), decoded } : null);
+  audio.setLobbyTrack(prefs.music && music && musicBlob ? { id: music.id, blob: musicBlob, read: () => musicBlob.arrayBuffer(), decoded } : null);
 };
 function showBackdrop(rec) {
   const old = mediaStore.get().backdrop;

@@ -157,7 +157,13 @@ export function compileClipFrames(node, clip, root) {
           * (m.revert2 && m.dissolve2 ? Math.max(0, Math.min(1, c.g ?? 1)) : 1);
       }
       const frame = { offset, opacity: round(Math.max(0, Math.min(1, opacity))) };
-      if (hasColor && (c.r !== node.image.color?.r || c.g !== node.image.color?.g || c.b !== node.image.color?.b)) {
+      if (m?.name === 'blood_line_add' && node.path.startsWith('/multi_boss_prepare_dialog/')) {
+        // The two source dissolve channels bound a moving highlight on the grey track.
+        const head = Math.max(0, Math.min(1, (1 - c.r) / .45));
+        const tail = Math.max(0, Math.min(1, (c.g - .49) / .45));
+        frame.clipPath = `inset(0 ${(1 - head) * 100}% 0 ${tail * 100}%)`;
+      }
+      if (hasColor && !m?.imageControl && (c.r !== node.image.color?.r || c.g !== node.image.color?.g || c.b !== node.image.color?.b)) {
         const orig = node.image.color;
         if (orig && (orig.r !== 1 || orig.g !== 1 || orig.b !== 1)) {
           const hexR = Math.round(Math.max(0, Math.min(1, c.r)) * 255);
@@ -265,14 +271,17 @@ export function playNativeClipSequence(stage, source, steps, root, { reduced = f
       const el = elements.get(path);
       if (!el) continue;
       const image = [...(el.children || [])].find((child) => child.classList?.contains('native-ui-image'));
+      const imageFrames = image?.getAttribute('data-material-ink') === '1'
+        ? compiled.imageFrames.map(({backgroundColor: _ink, ...frame}) => frame)
+        : compiled.imageFrames;
       if (reduced || !el.animate) {
         if (Number.isFinite(iterations)) {
           applyTerminalStyle(el, compiled.nodeFrames, direction);
-          applyTerminalStyle(image, compiled.imageFrames, direction);
+          applyTerminalStyle(image, imageFrames, direction);
         }
         continue;
       }
-      for (const [target, frames] of [[el, compiled.nodeFrames], [image, compiled.imageFrames]]) {
+      for (const [target, frames] of [[el, compiled.nodeFrames], [image, imageFrames]]) {
         if (!target || !frames.length || !target.animate) continue;
         const safeFrames = frames.length === 1 ? [{ ...frames[0], offset: 0 }, { ...frames[0], offset: 1 }] : frames;
         const animDur = Math.max(16, compiled.duration * 1000);

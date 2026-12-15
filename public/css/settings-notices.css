@@ -135,3 +135,7 @@
 .settings-modal .set-stepper__unit{color:#626b70;font-size:16px;margin-left:-2px}
 /* 行内竖直居中：图标、文字、滑块、数值框同一条基线 */
 .settings-modal .set-row{align-items:center}
+/* Battle HUD style labels such as 「网页版样式」 must stay on ONE line: the base rule's min-width:92px + flex:1
+   squeezed four CJK glyphs into a 77px content box and broke them as 网页版样/式. Size buttons by their content. */
+.settings-modal .set-seg button{white-space:nowrap;flex:1 1 auto;min-width:max-content}
+

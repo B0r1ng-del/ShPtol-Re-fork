@@ -143,4 +143,22 @@ describe('it stays out of the way of everything else', () => {
     });
     assert.equal(v.actor._alternateFor('Attack'), null);
   });
+
+  test('fortress Attack01 + Attack02 (灰毫): remote swings stay on Attack01, melee swings use Attack02', async () => {
+    const v = await actor({
+      anims: { idle: 'Idle', attack: { loop: 'Attack01', via: 'attackAny' }, deploy: 'Start', die: 'Die' },
+      names: ['Attack01', 'Attack02', 'Default', 'Die', 'Idle', 'Start'],
+      durations: { Attack01: 1.167, Attack02: 1.467, Default: 0, Die: 0.933, Idle: 1.333, Start: 1 },
+      hits: { Attack01: [0.533], Attack02: [0.7] },
+    });
+    assert.deepEqual(v.actor.meleeClip, { begin: null, loop: 'Attack02', end: null });
+    assert.equal(v.actor._alternateFor('Attack01'), null);
+    v.actor.setAttackMode(false);
+    for (let i = 0; i < 4; i++) {
+      assert.equal(v.actor._attackClip().loop, 'Attack01');
+      v.actor.attack(1.2);
+    }
+    v.actor.setAttackMode(true);
+    assert.equal(v.actor._attackClip().loop, 'Attack02');
+  });
 });
