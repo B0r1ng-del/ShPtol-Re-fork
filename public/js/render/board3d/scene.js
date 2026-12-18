@@ -211,6 +211,10 @@ export class BoardScene {
       waterN: makeTexture(T, img.waterN, { srgb: false, repeat: true }), caustics: makeTexture(T, img.caustics, { srgb: false, repeat: true }),
       noise: makeTexture(T, img.noise, { srgb: false, repeat: true }),
       platform: makeTexture(T, img.platform, { aniso }),
+      turret: makeTexture(T, img.turret, { aniso }),
+      mound: makeTexture(T, img.mound, { aniso }),
+      canoe: makeTexture(T, img.canoe, { aniso }),
+      bush: makeTexture(T, img.bush, { aniso }),
       crate: makeTexture(T, img.crate, { aniso }),
     };
     if (this.tex.BG) { this.tex.BG.wrapS = T.MirroredRepeatWrapping; this.tex.BG.wrapT = T.MirroredRepeatWrapping; }
@@ -238,6 +242,18 @@ export class BoardScene {
       facingArrow: null,
     };
     const fb = makeFacingFallbackTextures(T);
+    this.deviceModels = {};
+    for (const [kind, info] of Object.entries({
+      turret: pack?.materials?.trap?.MT_trap_1104_aclasert,
+      mound: pack?.materials?.common?.MT_desert_wall,
+      canoe: pack?.materials?.common?.MT_boat_trap,
+      bush: pack?.materials?.trap21?.MT_trap_218_fttree,
+    })) {
+      const obj = pack?.meshes?.[kind];
+      if (!this.tex[kind] || (kind !== 'bush' && !(obj?.uv && obj.normal))) continue;
+      this.mat[kind] = trapMaterial(T, this.tex[kind], this.focus, info, LIGHTING.key.dir);
+      this.deviceModels[kind] = kind === 'bush' ? boxData(0.7, 0.32) : objToBoard(obj, 0.01);
+    }
     this._facingTexOwn = { ring: fb.ring, arrow: fb.arrow };
     this.mat.facingRing = facingMaterial(T, fb.ring, this.focus, 0xffffff);
     this.mat.facingArrow = facingMaterial(T, fb.arrow, this.focus, FACING_3D.arrowColor);
@@ -363,6 +379,13 @@ export class BoardScene {
 
   /** DeviceView's dimensions follow the active model; 2D and missing-art boxes keep their old spec. */
   deviceSpec(spec) {
+    if (spec?.top === 'turretTop') {
+      const kind = spec.kind || 'turret';
+      const bounds = kind === 'cannon' ? this.deviceModels.cannon?.bounds : this.pack?.meshes?.turret?.bounds;
+      if (!bounds || !this.deviceModels[kind]) return spec;
+      return kind === 'cannon' ? { ...spec, size: bounds[3] - bounds[0], height: bounds[5] }
+        : { ...spec, size: (bounds.max[0] - bounds.min[0]) * 0.01, height: bounds.max[1] * 0.01 };
+    }
     if (spec?.top !== 'crateTop' || !this.clientCrateGeometry()) return spec;
     if (!this._crateSpec) {
       const { min, max } = this.pack.meshes.crate.bounds;
@@ -409,7 +432,7 @@ export class BoardScene {
     if (!stage) { applyWaterMaterial(this.mat.water, null); return; }
     this.themeNow = theme;
     const board = buildBoard(stage, { uv: this.pack?.uv || null, area: stage.scenePiece ? null : this.area, platformMesh: !!this.platformGeometry(), theme: !!theme,
-      kits: !!(theme && official && stage.board3d?.scenery && stage.board3d?.models) });
+      canoeMesh: !!this.deviceModels.canoe, kits: !!(theme && official && stage.board3d?.scenery && stage.board3d?.models) });
     this.board = board;
     const M = this.meshes = {};
     // a hand-made stage may take an official scene as its surroundings only (stage.board3d.scenery, scenery.js)
@@ -563,6 +586,7 @@ export class BoardScene {
     const piece = !around ? (this.stage?.scenePiece || null) : null;
     if (!around && pieces !== !!piece) return false;
     for (const c of pack.chunks || []) {
+      if (c.group?.startsWith('device:')) continue;
       if (pieces ? c.group !== piece.group : c.group && !sceneGroupVisible(pack.groups?.[c.group], this.area)) continue;
       const info = infos[c.material] || null;
       const mk = sceneMaterialKey(c, info);
@@ -616,11 +640,31 @@ export class BoardScene {
   }
 
   _buildDevices(board) {
+    const pack = this.official;
+    const group = pack?.doc?.deviceModels?.trap_196_cnnon;
+    const cannon = group && pack.chunks.find(c => c.group === group);
+    if (this.deviceModels.cannon?.source !== cannon) {
+      this.deviceModelVer = (this.deviceModelVer || 0) + 1;
+      this.mat.cannon?.dispose();
+      delete this.mat.cannon;
+      delete this.deviceModels.cannon;
+      const info = cannon && pack.doc.materials[cannon.material];
+      const tex = info && this._sceneResources(pack).tex[info.map];
+      if (tex) {
+        // Scene chunks encode signed normalized XYZW. Device meshes use float XYZ.
+        const normal = new Float32Array(cannon.position.length);
+        for (let i = 0; i < normal.length; i++) normal[i] = Math.max(-1, cannon.normal[Math.floor(i / 3) * 4 + i % 3] / 127);
+        this.deviceModels.cannon = { ...cannon, normal, color: null, source: cannon };
+        this.mat.cannon = trapMaterial(this.THREE, tex, this.focus, info, LIGHTING.key.dir);
+      }
+    }
+    this.staticGuns = [];
+    const props = { mound: [], canoe: [], bush: [] };
     const crates = [], blowers = [], platforms = [];
     this.staticCrates = [];
     const wind = this.pack?.meshes?.blower ? objToBoard(this.pack.meshes.blower, 1) : null;
     const plat = this.platformGeometry();
-    for (const mat of [this.mat.platform, this.mat.crate]) if (mat) {
+    for (const mat of [this.mat.platform, this.mat.crate, ...Object.keys(this.deviceModels).map(k => this.mat[k])]) if (mat) {
       // lit by the official scene's own key light when one is drawn, else by the procedural board's
       const dir = this.official?.doc?.light?.dir;
       mat.uniforms.uLightDir.value.set(...(Array.isArray(dir) && dir.length === 3 ? dir : LIGHTING.key.dir)).normalize();
@@ -629,10 +673,16 @@ export class BoardScene {
       if (d.kind === 'crate') this.staticCrates.push(d);
       else if (d.kind === 'platform' && plat) platforms.push(placeMesh(plat, { x: d.c, y: d.r, z: d.z0 }));
       else if (d.kind === 'blower' && wind && this.mat.wind) blowers.push(placeMesh(wind, { x: d.c, y: d.r, z: d.z0 + 0.078, rot: DIR_TURNS[d.dir] ?? 0 }));
-      else if (d.kind === 'blower' || d.kind === 'turret') crates.push(placeMesh(boxWithTop(this.pack?.uv, d.kind), { x: d.c, y: d.r, z: d.z0 }));
+      else if (d.kind === 'turret' || d.kind === 'cannon') this.staticGuns.push(d);
+      else if (d.kind === 'blower') crates.push(placeMesh(boxWithTop(this.pack?.uv, d.kind), { x: d.c, y: d.r, z: d.z0 }));
+      else if (d.kind === 'waterPlatform' && d.key === 'trap_040_canoe' && this.deviceModels.canoe)
+        props.canoe.push(placeMesh(this.deviceModels.canoe, { x: d.c, y: d.r, z: d.z0 }));
+      else if (props[d.kind] && this.deviceModels[d.kind])
+        props[d.kind].push(placeMesh(this.deviceModels[d.kind], { x: d.c, y: d.r, z: d.z0 }));
       else if (d.kind === 'mound') crates.push(placeMesh(this.boxGeometry(), { x: d.c, y: d.r, z: d.z0, s: 0.95, sz: 0.55 }));
       else if (d.kind === 'bush') crates.push(placeMesh(bushData(), { x: d.c, y: d.r, z: d.z0 }));
     }
+    for (const [kind, parts] of Object.entries(props)) if (parts.length) this.meshes[kind] = this._mesh(mergeInto(parts), this.mat[kind]);
     if (blowers.length) this.meshes.blowers = this._mesh(mergeInto(blowers), this.mat.wind, { receive: false });
     if (crates.length) this.meshes.props = this._mesh(mergeInto(crates), this.mat.board);
     if (platforms.length) this.meshes.platforms = this._mesh(mergeInto(platforms), this.mat.platform);
@@ -643,6 +693,14 @@ export class BoardScene {
     if (this.meshes.crates) { this.root.remove(this.meshes.crates); this.meshes.crates.geometry.dispose(); this.meshes.crates = null; }
     const R = this.battleRect;
     const inside = (d) => !!R && d.r >= R.r0 && d.r <= R.r1 && d.c >= R.c0 && d.c <= R.c1;
+    for (const kind of ['turret', 'cannon']) {
+      const old = this.meshes[kind];
+      if (old) { this.root.remove(old); old.geometry.dispose(); delete this.meshes[kind]; }
+      const model = this.deviceModels?.[kind];
+      const parts = (this.staticGuns || []).filter(d => d.kind === kind && !inside(d)).map(d =>
+        placeMesh(model || boxWithTop(this.pack?.uv, 'turret'), { x: d.c, y: d.r, z: d.z0, rot: ({ DOWN: 0, RIGHT: 1, UP: 2, LEFT: 3 })[d.dir] ?? 0 }));
+      if (parts.length) this.meshes[kind] = this._mesh(mergeInto(parts), model ? this.mat[kind] : this.mat.board);
+    }
     const list = (this.staticCrates || []).filter((d) => !inside(d)).map((d) => placeMesh(this.crateGeometry(), { x: d.c, y: d.r, z: d.z0 }));
     if (list.length) this.meshes.crates = this._mesh(mergeInto(list), this.clientCrateGeometry() ? this.mat.crate : this.mat.board);
     this._surfaceZ?.clear?.();
@@ -796,9 +854,10 @@ export class BoardScene {
   createDevice(spec = { top: 'crateTop' }) {
     const T = this.THREE;
     const self = this;
-    const clientCrate = spec.top === 'crateTop' && this.clientCrateGeometry();
+    const kind = spec.top === 'turretTop' ? spec.kind || 'turret' : 'crate';
+    const clientCrate = kind === 'crate' ? spec.top === 'crateTop' && this.clientCrateGeometry() : this.deviceModels[kind];
     const geom = this._geometry({ ...(clientCrate || this.boxGeometry()), color: null });
-    const source = clientCrate ? this.mat.crate : this.mat.board;
+    const source = clientCrate ? this.mat[kind] : this.mat.board;
     const mat = source.clone();
     mat.transparent = true;
     mat.vertexColors = false;
@@ -815,11 +874,13 @@ export class BoardScene {
     const h = {
       mesh: null,
       board: this,
+      hasClientModel: !!clientCrate,
       get destroyed() { return dead; },
       update(cam, b) {
         if (!b || dead) return;
         mesh.visible = (b.alpha ?? 1) > 0.01;
         mesh.position.set(b.x, b.y, b.z);
+        if (Number.isFinite(b.rot)) mesh.rotation.z = b.rot;
         const s = (b.size || baseSize) / baseSize;
         mesh.scale.set(s, s, Math.max(0.001, (b.height ?? baseH) / baseH));
         mat.opacity = Math.max(0, Math.min(1, b.alpha ?? 1));

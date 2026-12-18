@@ -2187,9 +2187,10 @@ export class UnitView {
     const enemyBackRing = createRadial360Ring(P, t.slider_ep_fill_back_enemy, E.fillBackSize, 0);
     enemyEp.addChild(enemyBackRing);
     const enemyFlare = mkAdd(enemyEp, t.sprite_ep_hit_spread);
-    const enemyMainRing = createRadial360Ring(P, t.slider_ep_fill_enemy, E.fillSize);
+    const enemyMainRing = createRadial360Ring(P, t.slider_ep_fill_enemy, E.fillSize, 0);
     enemyMainRing.tint = E.fillTint;
     enemyEp.addChild(enemyMainRing);
+    const enemyIcon = mkCenter(enemyEp, t.sprite_ep_icon, E.iconSize, E.iconSize, 0xffffff, 1);
     const enemyBreakSpread = mkCenter(enemyEp, t.sprite_ep_break_spread, E.breakSpreadW, E.breakSpreadH, 0xffffff, 0);
     enemyBreakSpread.visible = false;
     const enemyBreakHint = mkCenter(enemyEp, t.sprite_ep_break_hint, E.breakHintSize, E.breakHintSize, 0xffffff, 0);
@@ -2203,7 +2204,7 @@ export class UnitView {
       ep: {
         root: epRoot,
         ally: { root: allyEp, aura: allyAura, hitSpread: allyHitSpread, centerColor: allyCenterColor, epBack: allyEpBack, backRing: allyBackRing, flare: allyFlare, mainRing: allyMainRing, epIcon: allyIcon, breakSpread: allyBreakSpread, breakHint: allyBreakHint, rays: allyRays },
-        enemy: { root: enemyEp, aura: enemyAura, epBack: enemyEpBack, centerColor: enemyCenterColor, backRing: enemyBackRing, flare: enemyFlare, mainRing: enemyMainRing, breakSpread: enemyBreakSpread, breakHint: enemyBreakHint, rays: enemyRays },
+        enemy: { root: enemyEp, aura: enemyAura, epBack: enemyEpBack, centerColor: enemyCenterColor, backRing: enemyBackRing, flare: enemyFlare, mainRing: enemyMainRing, epIcon: enemyIcon, breakSpread: enemyBreakSpread, breakHint: enemyBreakHint, rays: enemyRays },
       },
     };
     return h;
@@ -2273,9 +2274,11 @@ export class UnitView {
     other.root.visible = false;
     g.root.visible = true;
     const coolK = o.coolK;
-    // dark back plate: slightly darker through recovery
+    // dark back plate: slightly darker through recovery (restore visible after _hideOfficialEp)
+    g.epBack.visible = true;
     g.epBack.alpha = (isEnemy ? 1 : OFFICIAL_HUD.ep.char.backAlpha) * (1 - 0.35 * coolK);
     // centre tinted disc: element ink during buildup, dims and desaturates during recovery
+    g.centerColor.visible = true;
     g.centerColor.tint = o.centerTint;
     g.centerColor.alpha = o.centerAlpha;
     // coloured outer halo (sprite_ep_hit_spread, additive) with hit boost and burst gold flare
@@ -2298,13 +2301,17 @@ export class UnitView {
     const mainSize = isEnemy ? spec.fillSize : spec.ringSize;
     if (!isEnemy) { g.backRing.tint = o.tint; g.backRing.alpha = OFFICIAL_HUD.ep.char.backFillAlpha * (1 - 0.45 * coolK); }
     else { g.backRing.tint = 0xffffff; g.backRing.alpha = 1 - 0.35 * coolK; }
-    updateRadial360Ring(g.backRing, o.backFrac, backSize, isEnemy ? tex.slider_ep_fill_back_enemy : tex.slider_ep_fill);
+    updateRadial360Ring(g.backRing, isEnemy ? 1 : o.backFrac, backSize, isEnemy ? tex.slider_ep_fill_back_enemy : tex.slider_ep_fill, isEnemy ? 0 : undefined);
     g.mainRing.tint = o.arcTint;
     g.mainRing.alpha = o.arcAlpha;
-    updateRadial360Ring(g.mainRing, o.arcFrac, mainSize, isEnemy ? tex.slider_ep_fill_enemy : tex.slider_ep_fill);
-    if (!isEnemy) {
-      const iconKey = OFFICIAL_HUD.ep.iconMap[this.el] || 'sprite_ep_icon';
+    updateRadial360Ring(g.mainRing, o.arcFrac, mainSize, isEnemy ? tex.slider_ep_fill_enemy : tex.slider_ep_fill, isEnemy ? 0 : undefined);
+    const iconKey = OFFICIAL_HUD.ep.iconMap[this.el] || 'sprite_ep_icon';
+    if (g.epIcon) {
+      g.epIcon.visible = true;
+      g.epIcon.alpha = 1 - 0.35 * coolK;
       if (tex[iconKey] && g.epIcon.texture !== tex[iconKey]) g.epIcon.texture = tex[iconKey];
+    }
+    if (!isEnemy) {
       g.hitSpread.visible = o.hitVisible;
       if (o.hitVisible) {
         g.hitSpread.tint = o.hitTint;
@@ -3281,7 +3288,9 @@ export class DeviceView {
     this.id = info.id; this.uid = null;
     this.isEnemy = false;
     this.spec = deviceBoxOf(info.defId) || GENERIC_DEVICE;
-    this.turret = this.spec === DEVICE_BOX.turret;
+    this.cannon = this.spec === DEVICE_BOX.cannon || String(info.defId || '').includes('cnnon');
+    this.turret = !this.cannon && this.spec === DEVICE_BOX.turret;
+    this.dir = info.dir || 'DOWN';
     this.x = Number(info.x) || 0; this.y = Number(info.y) || 0; this.z = 0;
     this.hp = Number(info.maxHp) || 100; this.maxHp = this.hp;
     this.alive = true; this.remove = false; this.dying = 0; this.flags = 0;
@@ -3290,13 +3299,13 @@ export class DeviceView {
     this.screen = { x: 0, y: 0, s: 1, top: 0 };
     this.placed = false;
     this._headTiles = this.spec.height + 0.2;
-    this.box = ctx.createBox ? ctx.createBox(this.spec) : null;
+    this.box = ctx.createBox ? ctx.createBox({ ...this.spec, defId: info.defId }) : null;
     this.gfx = new P.Graphics();       // fallback body (no tile field) and the turret head
     ctx.layers.units.addChild(this.gfx);
     this.hud = new P.Container();
     ctx.layers.bars.addChild(this.hud);
     this.hpBg = bar(P, this.hud, COLORS.hpBack, 0.85);
-    this.hpFill = bar(P, this.hud, this.turret ? COLORS.hpAlly : 0xe0b877);
+    this.hpFill = bar(P, this.hud, this.turret ? COLORS.hpAlly : this.cannon ? COLORS.hpEnemy : 0xe0b877);
     this._offHud = null;
     this.camVersion = -1;
     this._headDrawn = false;
@@ -3325,7 +3334,13 @@ export class DeviceView {
   onStatus() {}
   setSkill() {}
   setFacing() {}
-  die() { if (!this.alive) return; this.alive = false; this.dying = 0.45; this.ctx.fx?.crateBreak?.(this.x, this.y, this.z, this.turret ? 0x6c777d : null); }
+  die() {
+    if (!this.alive) return;
+    this.alive = false;
+    this.dying = 0.45;
+    if (this.cannon && this.ctx.wiring?.simFx?.('saltCannonDestroyed', this.x, this.y, { z: this.z })) return;
+    this.ctx.fx?.crateBreak?.(this.x, this.y, this.z, this.turret ? 0x6c777d : null);
+  }
   revive() { this.alive = true; this.dying = 0; this.remove = false; this._headDrawn = false; this._crateDrawn = false; this._lastTurretK = null; this._lastFire = 0; }
   update(dt, cam, t) {
     const shake = this.shake > 0 ? Math.sin(t * 80) * this.shake * 0.05 : 0;
@@ -3337,13 +3352,17 @@ export class DeviceView {
     this._headTiles = spec.height + 0.2;
     const size = spec.size * (0.6 + 0.4 * k), height = spec.height * k;
     const g = this.gfx;
+    const rot = this.cannon
+      ? ({ DOWN: 0, RIGHT: 1, UP: 2, LEFT: 3 }[this.dir] ?? 0) * (Math.PI / 2)
+      : (this.turret && this.box?.hasClientModel ? this.aim : undefined);
     if (this.box) {
-      this.box.update(cam, { x: this.x + shake, y: this.y, z: this.z, size, height, top: spec.top, side: spec.side, alpha: k });
+      this.box.update(cam, { x: this.x + shake, y: this.y, z: this.z, size, height, top: spec.top, side: spec.side, alpha: k, rot });
       if (this.box.mesh) {
         if (!this.box.mesh.parent) this.ctx.layers.units.addChild(this.box.mesh);
         this.box.mesh.zIndex = zKey;
       }
     }
+    const drawHead = this.turret && height > 0.05 && !this.box?.hasClientModel;
     let turretDirty = false;
     if (this.turret && height > 0.05) {
       let d = this.aimTo - this.aim;
@@ -3353,7 +3372,7 @@ export class DeviceView {
       if (Math.abs(d) > 1e-4) this.aim += d * Math.min(1, dt * 10);
       else this.aim = this.aimTo;
       if (this.fire > 0) this.fire = Math.max(0, this.fire - dt * 5);
-      turretDirty = !this._headDrawn || this.aim !== prevAim || this.fire !== prevFire || this.fire !== this._lastFire || this._lastTurretK !== k;
+      turretDirty = !this.box?.hasClientModel && (!this._headDrawn || this.aim !== prevAim || this.fire !== prevFire || this.fire !== this._lastFire || this._lastTurretK !== k);
     } else if (this.turret && this._headDrawn) {
       turretDirty = true;
     }
@@ -3363,13 +3382,13 @@ export class DeviceView {
       this.camVersion = cam.version;
       this._lastShake = !!shake;
       this._crateDrawn = !this.box;
-      this._headDrawn = !!(this.turret && height > 0.05);
+      this._headDrawn = drawHead;
       this._lastTurretK = k;
       this._lastFire = this.fire;
       this._lastX = this.x; this._lastY = this.y; this._lastZ = this.z;
       g.clear();
       if (!this.box) drawCrate(g, cam, this.x + shake, this.y, this.z, size, height, 1);
-      if (this.turret && height > 0.05) this._drawHead(g, cam, height, k);
+      if (drawHead) this._drawHead(g, cam, height, k);
     }
     g.zIndex = zKey + 0.001;
     g.alpha = k;

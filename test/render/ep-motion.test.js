@@ -58,7 +58,9 @@ test('element ink differs between elements and between ally and enemy palettes',
       assert.equal(o.auraTint, isEnemy ? E.enemyColors[el] : E.allyColors[el]);
     }
   }
-  assert.equal(colours.size, 8, 'each element/side pair has its own halo colour');
+  assert.equal(E.allyColors.anger, 0xef2bcc);
+  assert.equal(E.enemyColors.anger, 0xef2bcc);
+  assert.equal(colours.size, 7, 'only anger shares its halo colour across sides');
 });
 
 test('a hit pulses the halo (boost + scale) and the warm arc, and both decay back within their durations', () => {

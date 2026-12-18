@@ -528,6 +528,7 @@ export function buildBoard(stage, opts = {}) {
   const devices = opts.devices === false ? [] : stageDevices(stage, grid);
   for (const d of devices) {
     if (d.kind === 'platform' && opts.platformMesh) continue;
+    if (d.kind === 'waterPlatform' && opts.canoeMesh && d.key === 'trap_040_canoe') continue;
     if (d.kind === 'platform' || d.kind === 'sealedFloor' || d.kind === 'waterPlatform') {
       slabDevice(board, decal, UVT, d, grid);
       slabDevice(raised, raisedDecal, UVT, d, grid, RAISED_FOOT);
@@ -574,7 +575,7 @@ export function tube(g, a, b, rad, seg = 8, col = [1, 1, 1]) {
 
 // ---- devices ----------------------------------------------------------------------------------------------------
 
-const DEVICE_KINDS = new Set(['crate', 'platform', 'mound', 'blower', 'turret', 'waterPlatform', 'bush', 'sealedFloor']);
+const DEVICE_KINDS = new Set(['crate', 'platform', 'mound', 'blower', 'turret', 'cannon', 'waterPlatform', 'bush', 'sealedFloor']);
 
 /**
  * Active stage devices standing on drawn tiles: `{ kind, r, c, dir, z0, key, alias, rangeTiles }`. Every visible

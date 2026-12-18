@@ -71,9 +71,9 @@ describe('expected.mjs matches the extractor (no game client)', { skip: !PY && '
   });
 });
 
-test('this version expects 93 local groups, 11 battlefields and scene/tex', () => {
-  assert.equal(EXPECTED_LOCAL_GROUPS.length, 93);
-  assert.equal(new Set(EXPECTED_LOCAL_GROUPS).size, 93);
+test('this version expects 96 local groups, 11 battlefields and scene/tex', () => {
+  assert.equal(EXPECTED_LOCAL_GROUPS.length, 96);
+  assert.equal(new Set(EXPECTED_LOCAL_GROUPS).size, 96);
   const scenes = EXPECTED_LOCAL_GROUPS.filter((g) => g.startsWith('scene/'));
   assert.ok(scenes.includes('scene/tex'));
   assert.equal(scenes.length, 12);
@@ -84,16 +84,18 @@ test('this version expects 93 local groups, 11 battlefields and scene/tex', () =
 
 test('an 90-group / 1658-entry manifest that only lacks scene/tex is stale', () => {
   const assessed = assessLocal(manifestMissingTex(), null);
-  assert.equal(assessed.groupCount, 92);
+  const expectedN = EXPECTED_LOCAL_GROUPS.length;
+  const haveN = expectedN - 1;
+  assert.equal(assessed.groupCount, haveN);
   assert.equal(assessed.count, 1658);
-  assert.equal(assessed.expectedGroupCount, 93);
+  assert.equal(assessed.expectedGroupCount, expectedN);
   assert.deepEqual(assessed.missingGroups, ['scene/tex']);
   assert.equal(assessed.stale, true);
   assert.equal(assessed.scenes, false);
   assert.equal(assessed.sceneStagesHave, 11);
   assert.equal(assessed.sceneGroupHave, 11);
   assert.equal(localArtState(assessed), 'warn');
-  const sceneGap = '，已有 92 个分组、1658 项，这一版期望 93 个分组（缺少 scene/tex）';
+  const sceneGap = `，已有 ${haveN} 个分组、1658 项，这一版期望 ${expectedN} 个分组（缺少 scene/tex）`;
   assert.equal(localGaps(assessed, { client: true }), `${sceneGap}，请重新运行 node tools/setup.mjs --scenes`);
   assert.equal(localArtDetail(assessed, '', '已提取', { client: true }), `已提取 1658 项${sceneGap}，请重新运行 node tools/setup.mjs --scenes`);
   assert.equal(assessed.fx.state, 'skip');
@@ -119,10 +121,11 @@ test('an 90-group / 1658-entry manifest that only lacks scene/tex is stale', () 
 });
 
 test('the full group set is not stale, and a superset of local-assets groups is not either', () => {
+  const expectedN = EXPECTED_LOCAL_GROUPS.length;
   const full = assessLocal(manifestOf(EXPECTED_LOCAL_GROUPS), null);
   assert.equal(full.stale, false);
   assert.equal(full.scenes, true);
-  assert.equal(full.groupCount, 93);
+  assert.equal(full.groupCount, expectedN);
   assert.equal(localGaps(full), '');
   assert.equal(localArtState(full), 'ok');
   const scene = sceneInstallPlan(sceneOpts(full, { client: false }));
@@ -130,7 +133,7 @@ test('the full group set is not stale, and a superset of local-assets groups is 
   assert.match(scene.detail, /11 个战场/);
   assert.match(scene.detail, /金属地块/);
   assert.doesNotMatch(scene.detail, /0\.2\.5/);
-  assert.equal(localArtDetail(full, '，3D 棋盘可用'), '已提取 93 项，3D 棋盘可用（重新提取：--local）');
+  assert.equal(localArtDetail(full, '，3D 棋盘可用'), `已提取 ${expectedN} 项，3D 棋盘可用（重新提取：--local）`);
 
   const extra = manifestOf(EXPECTED_LOCAL_GROUPS);
   extra.groups['old/leftover'] = { a: { path: '/x' } };
@@ -143,12 +146,13 @@ test('the full group set is not stale, and a superset of local-assets groups is 
 });
 
 test('a count field that disagrees with the listed entries is stale; a missing count is not', () => {
+  const expectedN = EXPECTED_LOCAL_GROUPS.length;
   const doc = manifestOf(EXPECTED_LOCAL_GROUPS);
   doc.count = 9999;
   const bad = assessLocal(doc, null);
   assert.equal(bad.stale, true);
   assert.equal(bad.missingGroups.length, 0);
-  assert.match(localGaps(bad), /已有 93 个分组、93 项，这一版期望 93 个分组，清单写 9999 项，分组里是 93 项/);
+  assert.match(localGaps(bad), new RegExp(`已有 ${expectedN} 个分组、${expectedN} 项，这一版期望 ${expectedN} 个分组，清单写 9999 项，分组里是 ${expectedN} 项`));
   assert.match(localGaps(bad), /node tools\/setup\.mjs --local/);
   delete doc.count;
   const bare = assessLocal(doc, null);
@@ -167,7 +171,7 @@ test('no manifest is skip, not a stale art row', () => {
   assert.equal(none.manifest, false);
   assert.equal(none.stale, true);
   assert.equal(none.count, 0);
-  assert.equal(none.missingGroups.length, 93);
+  assert.equal(none.missingGroups.length, EXPECTED_LOCAL_GROUPS.length);
   assert.equal(localArtState(none), 'skip');
   assert.equal(localArtState({ manifest: false, stale: true }), 'skip');
 });
@@ -219,9 +223,11 @@ test('fx catalog: absent is skip; a wrong catalog warns; a matching one is ok', 
 });
 
 test('a scene-only gap names --scenes with a client and the full-package copy without one', () => {
+  const expectedN = EXPECTED_LOCAL_GROUPS.length;
+  const haveN = expectedN - 1;
   const assessed = assessLocal(manifestMissingTex(), null);
   const copy = '没有客户端的服务器可以从同一版本的整合包（完整包）复制 public/assets/local 和 data/local-assets.json';
-  assert.equal(localGaps(assessed), `，已有 92 个分组、1658 项，这一版期望 93 个分组（缺少 scene/tex）。${copy}`);
+  assert.equal(localGaps(assessed), `，已有 ${haveN} 个分组、1658 项，这一版期望 ${expectedN} 个分组（缺少 scene/tex）。${copy}`);
   assert.doesNotMatch(localGaps(assessed, { client: false }), /--local|--scenes/);
   assert.match(localGaps(assessed, { client: true }), /node tools\/setup\.mjs --scenes/);
   assert.doesNotMatch(localGaps(assessed, { client: true }), /--local/);
@@ -244,7 +250,7 @@ test('a scene-only gap names --scenes with a client and the full-package copy wi
     client: true, tail: '，3D 棋盘可用', verb: '已提取',
   });
   assert.equal(after.state, 'ok');
-  assert.equal(after.detail, '已提取 93 项，3D 棋盘可用（重新提取：--local）');
+  assert.equal(after.detail, `已提取 ${expectedN} 项，3D 棋盘可用（重新提取：--local）`);
   const src = fs.readFileSync(path.join(ROOT, 'tools/setup.mjs'), 'utf8');
   const step7 = src.indexOf('// 7. official battlefield scenes');
   assert.ok(step7 > 0 && src.indexOf('artRowAfterScenes(', step7) > step7);

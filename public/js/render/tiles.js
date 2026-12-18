@@ -240,7 +240,7 @@ function variantMat(t) {
 }
 
 /** Device roles we draw, and whether they stand on the tile as a 3D prop. */
-const DEVICE_ROLES = new Set(['crate', 'platform', 'mound', 'blower', 'turret', 'waterPlatform', 'bush', 'sealedFloor']);
+const DEVICE_ROLES = new Set(['crate', 'platform', 'mound', 'blower', 'turret', 'cannon', 'waterPlatform', 'bush', 'sealedFloor']);
 /** Textured box props: role → { size (tiles), height, top / side materials }. */
 export const DEVICE_BOX = Object.freeze({
   crate: { size: 0.84, height: 0.74, top: 'crateTop', side: 'crateSide' },
@@ -249,11 +249,13 @@ export const DEVICE_BOX = Object.freeze({
   sealedFloor: { size: 0.92, height: 0.05, top: 'sealed', side: 'forbidSide' },
   blower: { size: 0.86, height: 0.28, top: 'blowerTop', side: 'forbidSide' },
   turret: { size: 0.72, height: 0.34, top: 'turretTop', side: 'forbidSide' },
+  cannon: { kind: 'cannon', size: 0.92, height: 0.74, top: 'turretTop', side: 'forbidSide' },
 });
 /** Box prop of a battle device unit by its defId (sim `spawnDevice`: stage device keys). */
 export function deviceBoxOf(defId) {
   const k = String(defId || '');
   if (k.includes('accrate') || k.includes('crate')) return DEVICE_BOX.crate;
+  if (k.includes('cnnon') || k.includes('cannon')) return DEVICE_BOX.cannon;
   if (k.includes('aclasert') || k.includes('turret')) return DEVICE_BOX.turret;
   if (k.includes('achplat') || k.includes('plat')) return DEVICE_BOX.platform;
   if (k.includes('blower')) return DEVICE_BOX.blower;
@@ -309,6 +311,7 @@ export class TileField {
     this.focus = null;
     this.boxMeshes = new Set();    // live BoxMesh instances (re-textured on art swaps)
     this.external = false;         // true: the 3D board layer draws the board (see header)
+    this.officialWindActive = false;
   }
 
   /** Let an external (3D) board layer draw the board: only highlights / airflow / grid queries stay here. */
@@ -318,6 +321,14 @@ export class TileField {
     this.external = next;
     if (this.stage) this._rebuild();
     else if (next) this._freeBoard();
+  }
+
+  /** Suppress 2D blower airflow lines while the official `tile_wind_01` particle layer is active. */
+  setOfficialWind(on) {
+    const next = !!on;
+    if (next === this.officialWindActive) return;
+    this.officialWindActive = next;
+    if (next && this._flowDrawn) { this.flowGfx.clear(); this._flowDrawn = false; }
   }
 
   /** Drop every board mesh, prop Graphics, anim sprite and gate box (external mode). */
@@ -688,7 +699,7 @@ export class TileField {
   _applyBattleRect() {
     const R = this.battleRect;
     const inside = (d) => !!R && d.row >= R.r0 && d.row <= R.r1 && d.col >= R.c0 && d.col <= R.c1;
-    for (const d of this.devBoxes) d.visible = !(inside(d) && (d.role === 'crate' || d.role === 'turret'));
+    for (const d of this.devBoxes) d.visible = !(inside(d) && (d.role === 'crate' || d.role === 'turret' || d.role === 'cannon'));
     for (const d of this.devices) { d.visible = true; d.gfx.visible = true; }
   }
 
@@ -847,11 +858,11 @@ export class TileField {
     }
   }
 
-  /** Airflow streaks along the blowers' rangeTiles (the machines themselves are textured boxes). */
+  /** Airflow streaks along the blowers' rangeTiles (yields to official `tile_wind_01` when active). */
   _drawFlow() {
     const g = this.flowGfx;
     const cam = this.cam;
-    if (!cam || !this.blowers.length) {
+    if (!cam || !this.blowers.length || this.officialWindActive) {
       if (this._flowDrawn) { g.clear(); this._flowDrawn = false; }
       return;
     }
@@ -861,17 +872,21 @@ export class TileField {
     for (const d of this.blowers) {
       const tiles = Array.isArray(d.dev.rangeTiles) ? d.dev.rangeTiles : [];
       const dx = d.dir === 'LEFT' ? -1 : d.dir === 'RIGHT' ? 1 : 0, dy = d.dir === 'UP' ? 1 : d.dir === 'DOWN' ? -1 : 0;
+      const px = dy !== 0 ? 1 : 0, py = dx !== 0 ? 1 : 0;
       for (const [r, c] of tiles) {
         if (r === d.row && c === d.col) continue;
         if (!this.tile(r, c).drawn) continue;
-        const z = this.heightAt(r, c) + 0.05;
-        for (let k = 0; k < 3; k++) {
-          const ph = (this.time * 0.9 + k / 3 + ((r * 7 + c * 3) % 10) / 10) % 1;
-          const ox = (k - 1) * 0.28 * (dy !== 0 ? 1 : 0), oy = (k - 1) * 0.28 * (dx !== 0 ? 1 : 0);
-          const x0 = c + ox + dx * (ph - 0.5), y0 = r + oy + dy * (ph - 0.5);
+        const z = this.heightAt(r, c) + 0.06;
+        for (let k = 0; k < 4; k++) {
+          const ph = (this.time * 1.05 + k / 4 + ((r * 7 + c * 3) % 10) / 10) % 1;
+          const off = (k - 1.5) * 0.21;
+          const x0 = c + off * px + dx * (ph - 0.56), y0 = r + off * py + dy * (ph - 0.56);
+          const a = Math.sin(ph * Math.PI);
           cam.project(x0, y0, z, p);
-          cam.project(x0 + dx * 0.28, y0 + dy * 0.28, z, q);
-          g.lineStyle(Math.max(1, p.s * 0.022), 0xd8f6ff, 0.32 * Math.sin(ph * Math.PI));
+          cam.project(x0 + dx * 0.42, y0 + dy * 0.42, z, q);
+          g.lineStyle(Math.max(2.2, p.s * 0.055), 0x8be9ff, 0.22 * a);
+          g.moveTo(p.x, p.y); g.lineTo(q.x, q.y);
+          g.lineStyle(Math.max(1.1, p.s * 0.022), 0xe6fbff, 0.52 * a);
           g.moveTo(p.x, p.y); g.lineTo(q.x, q.y);
         }
       }

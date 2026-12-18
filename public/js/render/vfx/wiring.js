@@ -843,6 +843,12 @@ export class FxWiring {
    */
   attack(src, tgt, kind, time, wound = false) {
     if (!this.ofx.active || !src || !this.idx) return false;
+    const dev = this.idx.generic?.device;
+    if (src.turret && tgt && dev?.turretTrail && this.ofx.lib.has(dev.turretTrail)) {
+      this._fly({ main: dev.turretTrail, onStart: dev.turretStart ? [dev.turretStart] : [],
+        onHit: dev.turretHit ? [dev.turretHit] : [] }, src, tgt, kind, time);
+      return true;
+    }
     kind = this._combatKind(src, tgt, kind);
     const u = this.unitOf(src);
     const sk = this.skills.attackFx(src, tgt, kind);
@@ -1502,6 +1508,60 @@ export class FxWiring {
    */
   simFx(kind, x, y, extra) {
     if (!this.idx) return false;
+    const ex = extra && typeof extra === 'object' ? extra : {};
+    const nx = Number(x) || 0, ny = Number(y) || 0, nz = Number(ex.z) || 0;
+    const view = (id) => (id != null && this.opts.view ? this.opts.view(id) : null);
+    if (this.ofx.active) {
+      if (kind === 'element') {
+        const g = this.idx.generic?.element || {};
+        const el = ex.element;
+        const key = el === 'erosion' ? (g.erosionBurst || g.erosion) : g[el] || (el === 'apoptosis' ? g.necrosis : null);
+        if (key) {
+          const v = view(ex.id ?? ex.target);
+          if (v ? this.playOn(key, v, {}) : this.ofx.spawn(key, { pos: [nx - 10, ny - 9, -nz], groundZ: -nz }, { important: true })) {
+            return true;
+          }
+        }
+      } else if (kind === 'saltCannonShot') {
+        const dev = this.idx.generic?.device || {};
+        const fx0 = Number.isFinite(Number(ex.fromX)) ? Number(ex.fromX) : nx;
+        const fy0 = Number.isFinite(Number(ex.fromY)) ? Number(ex.fromY) : ny;
+        const dx = nx - fx0, dy = ny - fy0;
+        const yaw = Math.abs(dx) + Math.abs(dy) > 1e-4 ? Math.atan2(dy, dx) : 0;
+        const startKey = dev.cannonShot || dev.cannonStart;
+        let played = !!(startKey && this.ofx.spawn(startKey, { pos: [fx0 - 10, fy0 - 9, -0.5], groundZ: -nz, yaw }, { important: true }));
+        if (dev.cannonTrail) {
+          const dur = Math.max(0.1, Number(ex.t) || 0.6);
+          const h = this.ofx.spawn(dev.cannonTrail, { pos: [fx0 - 10, fy0 - 9, -0.5], groundZ: -nz, yaw }, {
+            loop: true,
+            important: true,
+            track: (fx) => {
+              const u = Math.min(1, Math.max(0, fx.time / dur));
+              const arc = 0.5 + 1.35 * 4 * u * (1 - u);
+              fx.place({ pos: [fx0 + dx * u - 10, fy0 + dy * u - 9, -arc], groundZ: 0, yaw });
+              if (u >= 1 && fx.state === 'play') fx.stop({ hit: true });
+            },
+          });
+          if (h) played = true;
+        }
+        if (played) return true;
+      } else if (kind === 'saltCannonHit') {
+        const dev = this.idx.generic?.device || {};
+        let played = !!(dev.cannonExplode && this.ofx.spawn(dev.cannonExplode, { pos: [nx - 10, ny - 9, -nz], groundZ: -nz }, { important: true }));
+        if (dev.cannonHit && Array.isArray(ex.targets)) {
+          for (const tid of ex.targets) {
+            const tv = view(tid);
+            if (tv && this.playOn(dev.cannonHit, tv, {})) played = true;
+          }
+        }
+        if (played) return true;
+      } else if (kind === 'saltCannonDestroyed') {
+        const dev = this.idx.generic?.device || {};
+        if (dev.cannonDestroyed && this.ofx.spawn(dev.cannonDestroyed, { pos: [nx - 10, ny - 9, -nz], groundZ: -nz }, { important: true })) {
+          return true;
+        }
+      }
+    }
     const t = this.talents.fx(kind, extra);
     // the floating units stand for the kit's 'drone' / 'drones' / 'droneLock' / 'overload' (render/vfx/funnelfx.js)
     const f = this.funnels.simFx(kind, x, y, extra);

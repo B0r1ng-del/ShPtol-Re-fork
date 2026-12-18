@@ -151,6 +151,7 @@ import { UnitView, ItemView, DeviceView, FORMS, syncView } from './units.js';
 import { FxSystem, ensureDamageFonts, projSpeed } from './fx.js';
 import { OfficialFx } from './vfx/system.js';
 import { FxWiring } from './vfx/wiring.js';
+import { MapFx } from './vfx/mapfx.js';
 import { PluginFxPlayer } from './vfx/pluginPlayer.js';
 import { resolveOfficialFx } from './vfx/tier.js';
 import { createDragController, pieceTile, dragStandTile } from './drag.js';
@@ -430,6 +431,7 @@ export async function createFieldView(host, options = {}) {
   // procedural fx), on the battle clock; their files load on demand (data/local-fx.json)
   const ofx = new OfficialFx({ P, renderer: app.renderer, assets, cam: () => cam, heightAt, fieldRect: fx.ctx.fieldRect });
   setupCleanup.push(() => ofx.destroy());
+  const mapFx = new MapFx();
   layers.vfxGround.addChild(ofx.ground);
   layers.vfxOver.addChild(ofx.over);
   const wiring = new FxWiring(ofx, {
@@ -446,6 +448,7 @@ export async function createFieldView(host, options = {}) {
     view: (id) => views.get(id) || null,
   });
   ctx.ofx = ofx;
+  ctx.wiring = wiring;
   // Read the index only after the existing effects path loads it; role selection never calls ready()/index().
   ctx.skillAttackIndex = () => wiring.index;
   const pluginFx = new PluginFxPlayer({ P, layer: layers.vfxOver, assets, cam: () => cam, enabled: () => settings.officialFx !== 'off',
@@ -2116,6 +2119,15 @@ export async function createFieldView(host, options = {}) {
       if (flying && mode === 'prep' && drag.dragging) drag.refresh();
       if (board3d?.lost) onBoard3dLost();
       tiles.project(cam);
+      const showMap = mode === 'prep' || (mode === 'battle' && !presentation.ended);
+      if (showMap && ofx.active && stageRec) ofx.setGround(heightAt, stageRec.id);
+      tiles.setOfficialWind(mapFx.sync(showMap ? stageRec : null, tiles, ofx, wiring.idx, mode === 'battle'));
+      if (board3d) {
+        for (const k of ['mire', 'infection', 'smog']) {
+          const mesh = board3d.meshes?.[k];
+          if (mesh) mesh.visible = !mapFx.running(wiring.idx?.generic?.map?.[k]);
+        }
+      }
       updateBackdrop(clock);
       if (mode === 'battle') {
         const renderT = interp.update(now / 1000);
@@ -2123,6 +2135,7 @@ export async function createFieldView(host, options = {}) {
           processEvents(renderT);
           const justEnded = presentation.update(renderT, interp.newestT, dt);
           syncBattle(renderT);
+          if (!presentation.ended) mapFx.syncUnits(views, tiles, ofx, wiring.idx);
           if (!presentation.ended) windUpAttacks(renderT);
           // the official effects run on the battle clock (render time of the snapshots: 1× / 2×, still while paused); the
           // skill effects' per-frame part reads the views' fresh sample (render/vfx/skillfx.js sync)
@@ -2139,6 +2152,7 @@ export async function createFieldView(host, options = {}) {
           }
         }
       } else if (mode === 'prep') {
+        if (ofx.active) ofx.update(dt);
         for (const [key, pd] of pending) {
           if (now - pd.t > DROP_PENDING_MS) {
             pending.delete(key);
@@ -2446,6 +2460,7 @@ export async function createFieldView(host, options = {}) {
       clearSpinePool();
       holdScene(false); // no scene any more: the quiet budget may free the skeletons (lobby / room / result)
       try { fx.destroy(); } catch { /* ignore */ }
+      mapFx.clear();
       try { ofx.destroy(); } catch { /* ignore */ }
       pluginFx.destroy();
       try { tiles.destroy(); } catch { /* ignore */ }

@@ -589,15 +589,18 @@ export function sceneMaterial(THREE, o, focus) {
  * parameters (the shader program was not read); the client's realtime shadow on the model is not reproduced.
  */
 export function trapMaterial(THREE, map, focus, info = null, lightDir = [0.36, 0.45, 0.82]) {
+  const alphaTest = typeof info?.shader === 'string' && info.shader.includes('AlphaTest');
   const uniforms = {
     uMap: { value: map || null },
     uOpacity: { value: 1 },
+    uCutoff: { value: alphaTest ? floatOf(info, '_Cutoff', 0.5) : -1 },
     uAmbient: { value: floatOf(info, '_Ambient', 0.9) }, uDiffuse: { value: floatOf(info, '_Diffuse', 0.2) },
     uLightDir: { value: new THREE.Vector3(...lightDir).normalize() },
     ...focus,
   };
   return new THREE.ShaderMaterial({
     uniforms,
+    side: alphaTest ? THREE.DoubleSide : THREE.FrontSide,
     vertexShader: [
       'varying vec2 vUv; varying vec3 vN; varying vec3 vWorld;',
       'void main() {',
@@ -609,13 +612,15 @@ export function trapMaterial(THREE, map, focus, info = null, lightDir = [0.36, 0
       '}',
     ].join('\n'),
     fragmentShader: [
-      'uniform sampler2D uMap; uniform float uOpacity; uniform float uAmbient; uniform float uDiffuse; uniform vec3 uLightDir;',
+      'uniform sampler2D uMap; uniform float uOpacity; uniform float uCutoff; uniform float uAmbient; uniform float uDiffuse; uniform vec3 uLightDir;',
       FOCUS_GLSL,
       'varying vec2 vUv; varying vec3 vN; varying vec3 vWorld;',
       'vec3 toDisplay(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }',
       'vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }',
       'void main() {',
-      '  vec3 a = toDisplay(texture2D(uMap, vUv).rgb);',
+      '  vec4 texel = texture2D(uMap, vUv);',
+      '  if (uCutoff >= 0.0 && texel.a < uCutoff) discard;',
+      '  vec3 a = toDisplay(texel.rgb);',
       '  vec3 n = normalize(gl_FrontFacing ? vN : -vN);',
       '  vec3 lit = a * (uAmbient + uDiffuse * max(dot(n, uLightDir), 0.0));',
       '  gl_FragColor = vec4(toLinear(clamp(lit, 0.0, 1.0)) * focusMask(vWorld.xy), uOpacity);',

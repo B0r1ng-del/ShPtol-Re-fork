@@ -128,19 +128,22 @@ export function boardPreference(opt) {
  * update instead of leaving the crate on a dead scene. `mesh` is the Pixi mesh (null in 3D: nothing to add to Pixi).
  */
 export function switchableBox({ board, pixi, spec }) {
-  let inner = null, owner;
-  const drop = () => { try { inner?.destroy(); } catch { /* ignore */ } inner = null; owner = undefined; };
+  let inner = null, owner, modelVer = -1;
+  const drop = () => { try { inner?.destroy(); } catch { /* ignore */ } inner = null; owner = undefined; modelVer = -1; };
   return {
     get mesh() { return inner ? inner.mesh || null : null; },
     get inner() { return inner; },
+    get hasClientModel() { return !!inner?.hasClientModel; },
     // Resolve before DeviceView computes size / HP height, including the first frame after a board switch.
     get spec() { return board()?.deviceSpec(spec) || spec; },
     update(cam, b) {
       const scene = board() || null;
-      if (!inner || owner !== scene || inner.destroyed) {
+      const ver = scene ? (scene.deviceModelVer ?? 0) : -1;
+      if (!inner || owner !== scene || inner.destroyed || modelVer !== ver) {
         drop();
         inner = scene ? scene.createDevice(spec) : pixi();
         owner = scene;
+        modelVer = ver;
       }
       inner?.update(cam, b);
     },

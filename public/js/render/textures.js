@@ -74,6 +74,8 @@ export const MATERIALS = [
   'crateSide', 'crateTop', 'blowerTop', 'sealed', 'turretTop', 'platformTop',
   // the enemy preview pen: glossy glass panes in a hazard frame (render/pen.js, research 09 §2.1 screenshot)
   'penGlass',
+  // act3_m09 隐秘草丛与 act3_m12 加速地块（49 / 64 cells）
+  'duelGrass', 'speedup',
 ];
 
 /** Art layers of materials the crop table (tiles.json) may not describe yet: the board atlas' glass hatch + a glaze. */
@@ -461,6 +463,39 @@ const MAT_DRAW = {
     ctx.strokeStyle = 'rgba(32,38,42,0.5)'; ctx.lineWidth = 1.5;
     for (const f of [0.25, 0.5, 0.75]) { ctx.beginPath(); ctx.moveTo(x + 6, y + s * f); ctx.lineTo(x + s - 6, y + s * f); ctx.stroke(); }
     speckle(ctx, x, y, s, s, r, 120, ['rgba(255,255,255,0.06)', 'rgba(0,0,0,0.08)']);
+  },
+  duelGrass(ctx, x, y, s, r) {
+    bevelTile(ctx, x, y, s, { light: '#355c3c', dark: '#24422b', seamColor: '#16281a', hi: 'rgba(145,235,160,0.16)' });
+    const g = ctx.createRadialGradient(x + s * 0.5, y + s * 0.5, s * 0.08, x + s * 0.5, y + s * 0.5, s * 0.52);
+    g.addColorStop(0, 'rgba(98,196,120,0.34)');
+    g.addColorStop(1, 'rgba(20,42,26,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x + 4, y + 4, s - 8, s - 8);
+    ctx.strokeStyle = 'rgba(130,224,148,0.42)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 16; i++) {
+      const bx = x + 12 + r() * (s - 24);
+      const by = y + 16 + r() * (s - 28);
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + (r() - 0.5) * 8, by - 7 - r() * 7);
+      ctx.stroke();
+    }
+    speckle(ctx, x + 4, y + 4, s - 8, s - 8, r, 140, ['rgba(125,220,140,0.14)', 'rgba(12,26,16,0.18)']);
+  },
+  speedup(ctx, x, y, s, r) {
+    bevelTile(ctx, x, y, s, { light: '#475563', dark: '#35414d', seamColor: '#1e252c', hi: 'rgba(140,225,255,0.22)' });
+    ctx.strokeStyle = 'rgba(105,225,255,0.55)';
+    ctx.lineWidth = 3;
+    const cx = x + s * 0.5, cy = y + s * 0.5;
+    for (const dy of [-18, 0, 18]) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 22, cy + dy + 8);
+      ctx.lineTo(cx, cy + dy - 8);
+      ctx.lineTo(cx + 22, cy + dy + 8);
+      ctx.stroke();
+    }
+    speckle(ctx, x + 4, y + 4, s - 8, s - 8, r, 110, ['rgba(120,230,255,0.1)', 'rgba(0,0,0,0.12)']);
   },
   margin(ctx, x, y, s, r) {
     ctx.fillStyle = '#1b2023'; ctx.fillRect(x, y, s, s);
@@ -937,7 +972,7 @@ export function fxAtlas() {
   return _fx;
 }
 
-export const STATUS_KEYS = ['stun', 'freeze', 'cold', 'stealth', 'shield', 'fragile', 'sleep', 'invuln', 'silence', 'slow', 'bind', 'fear', 'weaken', 'levitate', 'taunt', 'burn', 'neural', 'necrosis', 'blocked', 'skill', 'doll', 'healFree', 'refraction'];
+export const STATUS_KEYS = ['stun', 'freeze', 'cold', 'stealth', 'shield', 'fragile', 'sleep', 'invuln', 'silence', 'slow', 'bind', 'fear', 'weaken', 'levitate', 'taunt', 'burn', 'neural', 'erosion', 'necrosis', 'apoptosis', 'blocked', 'skill', 'doll', 'healFree', 'refraction'];
 
 function drawStatusIcon(c, key, x, y, s) {
   const cx = x + s / 2, cy = y + s / 2;
@@ -1022,11 +1057,38 @@ function drawStatusIcon(c, key, x, y, s) {
       c.fillStyle = '#ffd08a'; c.beginPath(); c.moveTo(cx, cy - 10); c.lineTo(cx + 9, cy + 8); c.lineTo(cx - 9, cy + 8); c.closePath(); c.fill();
       break;
     }
-    case 'burn': case 'neural': case 'necrosis': {
-      const col = key === 'burn' ? '#ff7b3a' : key === 'neural' ? '#ff5ad0' : '#9dff6a';
-      disc('rgba(30,20,20,0.92)', col);
-      c.fillStyle = col;
+    case 'burn': {
+      disc('rgba(46,16,8,0.94)', '#ff4901');
+      c.fillStyle = '#ff6a22';
       c.beginPath(); c.moveTo(cx, cy - 11); c.quadraticCurveTo(cx + 10, cy, cx + 5, cy + 8); c.quadraticCurveTo(cx, cy + 12, cx - 5, cy + 8); c.quadraticCurveTo(cx - 10, cy, cx, cy - 11); c.fill();
+      break;
+    }
+    case 'neural': {
+      disc('rgba(8,40,38,0.94)', '#00ffd8');
+      c.strokeStyle = '#7affeb'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(cx, cy - 10); c.lineTo(cx + 9, cy); c.lineTo(cx, cy + 10); c.lineTo(cx - 9, cy); c.closePath(); c.stroke();
+      c.fillStyle = '#00ffd8'; c.beginPath(); c.arc(cx, cy, 3.2, 0, Math.PI * 2); c.fill();
+      break;
+    }
+    case 'erosion': {
+      disc('rgba(10,28,54,0.94)', '#3da1ff');
+      c.fillStyle = '#70c0ff';
+      c.beginPath(); c.moveTo(cx, cy - 10); c.quadraticCurveTo(cx + 9, cy + 2, cx, cy + 10); c.quadraticCurveTo(cx - 9, cy + 2, cx, cy - 10); c.fill();
+      c.strokeStyle = '#d4eeff'; c.lineWidth = 1.4; c.beginPath(); c.arc(cx, cy + 2.5, 4, 0.2, Math.PI - 0.2); c.stroke();
+      break;
+    }
+    case 'necrosis': {
+      disc('rgba(28,16,52,0.94)', '#7c5cff');
+      c.strokeStyle = '#a892ff'; c.lineWidth = 2;
+      c.beginPath(); c.arc(cx, cy, 7.5, 0, Math.PI * 1.45); c.stroke();
+      c.fillStyle = '#7c5cff'; c.beginPath(); c.arc(cx, cy, 3.5, 0, Math.PI * 2); c.fill();
+      break;
+    }
+    case 'apoptosis': {
+      disc('rgba(36,14,56,0.94)', '#a678ff');
+      c.strokeStyle = '#dfc8ff'; c.lineWidth = 1.9;
+      c.beginPath(); c.moveTo(cx - 7, cy - 7); c.lineTo(cx + 7, cy + 7); c.moveTo(cx + 7, cy - 7); c.lineTo(cx - 7, cy + 7); c.stroke();
+      c.beginPath(); c.arc(cx, cy, 5, 0, Math.PI * 2); c.stroke();
       break;
     }
     case 'blocked': {

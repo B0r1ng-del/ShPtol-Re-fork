@@ -36,7 +36,7 @@ test('烛煌 S3 splash fx: a burn blast of radius 1.7 on the main target (anchor
   fx.simFx('splash', 9, 11, { x: 9, y: 11, src: blaze.id, r: 1.7, element: 'burn' }); // the target died meanwhile
   assert.equal(calls.length, 2);
   assert.deepEqual(calls.map((c) => [c.x, c.y, c.r]), [[7, 10, 1.7], [9, 11, 1.7]], 'on the target, then on its spot');
-  for (const c of calls) assert.equal(c.col, 0xff7a33, 'burn colour');
+  for (const c of calls) assert.equal(c.col, 0xff4901, 'burn colour');
   const n = fx.counts.particles;
   assert.ok(n > 0, 'fire and sparks');
   for (let t = 0; t < 2; t += 1 / 120) fx.update(1 / 120);

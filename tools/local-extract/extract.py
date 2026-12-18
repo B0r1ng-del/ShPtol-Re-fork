@@ -267,9 +267,13 @@ JOBS = [
     # the official 射击台 model (GitHub round 40: 战场#03's raised tiles by the blue gate were our flat grey slab): the
     # bundle holds every 卫戍协议 device model; keep 射击台 and 阻隔工事 (trap_1105_accrate, #663)
     ('arts/maps/common/trap/trap_110.ab', 'mesh/trap_110', {'Mesh', 'GameObject', 'Material', 'Texture2D'},
-     r'^((MT|TX)_)?(trap_1106_achplat|trap_1105_accrate)$'),
+     r'^((MT|TX)_)?(trap_1106_achplat|trap_1105_accrate|trap_1104_aclasert1?)$'),
+    ('arts/maps/common/meshes/s_desert_wall.ab', 'mesh/s_desert_wall', {'Mesh', 'GameObject'}, r'^S_desert_wall_02$'),
+    ('arts/maps/common/meshes/s_boat_trap.ab', 'mesh/s_boat_trap', {'Mesh', 'GameObject'}, r'^S_boat_trap$'),
+    ('arts/maps/common/trap/trap_21.ab', 'mesh/trap_21', {'Material', 'Texture2D'}, r'^(MT|TX)_trap_218_fttree$'),
     ('arts/effects/[pack]map.ab', 'map/fx', {'Mesh', 'GameObject', 'Material', 'Texture2D'}),
-    ('arts/maps/common/res.ab', 'map/common', {'Material', 'Texture2D'}, r'^(TX|MT)_wind_device$'),
+    ('arts/maps/common/res.ab', 'map/common', {'Material', 'Texture2D'},
+     r'^(TX|MT)_(wind_device|desert_wall|boat_trap)$'),
     ('arts/maps/effect.ab', 'map/water', {'Texture2D'}, r'water_normal|Caustics|WaterNoise|noise_clouds|Water_Foam|SmoothWaves'),
 ]
 
@@ -347,12 +351,16 @@ WEBP = [
     ('map/autochess', 'TX_autochessi_E', 'lossless'),
     ('map/autochess', 'TX_autochessi_common_E', 'lossless'),
     ('map/common', 'TX_wind_device', 'lossy'),
+    ('map/common', 'TX_desert_wall', 'lossy'),
+    ('map/common', 'TX_boat_trap', 'lossy'),
     ('map/fx', '[opt]merged_textures', 'lossless'),
     ('map/water', '[ucp]TX_water_normal', 'lossless'),
     ('map/water', 'TX_Caustics256', 'lossy'),
     ('map/water', 'T_noise_clouds_01', 'lossless'),
     ('mesh/trap_110', 'TX_trap_1106_achplat', 'lossy'),
     ('mesh/trap_110', 'TX_trap_1105_accrate', 'lossy'),
+    ('mesh/trap_110', 'TX_trap_1104_aclasert', 'lossy'),
+    ('mesh/trap_21', 'TX_trap_218_fttree', 'lossy'),
 ]
 WEBP_OPTIONS = {
     'lossy': {'quality': 95, 'method': 6, 'alpha_quality': 100, 'exact': True},
@@ -715,7 +723,7 @@ def export_bundle(ab_root, job, out_root, manifest, log):
     import aklz4  # noqa: F401  (registers the LZ4AK decoder)
     import UnityPy
     rel, sub, kinds, keep = job_parts(job)
-    src = ab_root / rel
+    src = scenes.resolve_bundle_path(ab_root, rel) or (ab_root / rel)
     if not src.exists():
         log(f'skip (missing) {rel}')
         return 0

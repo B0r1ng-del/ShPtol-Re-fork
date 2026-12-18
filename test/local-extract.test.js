@@ -36,10 +36,17 @@ describe('extract.py helpers (no UnityPy needed)', { skip: !PY && 'no python3' }
     assert.deepEqual(mesh.map((j) => j.bundle), [
       'arts/maps/map_autochess/bkg_mesh.ab', 'arts/maps/common/meshes/s_background_common.ab',
       'arts/maps/common/meshes/s_common_box_01.ab', 'arts/maps/common/meshes/s_wind_device.ab',
-      // the official 射击台 model (round 40, DESIGN §32.14.10): trap_1106_achplat and 阻隔工事 trap_1105_accrate (#663)
+      // 射击台 / 阻隔工事 / 炮台 / 沙丘 / 独木舟 / 灌木贴图
       'arts/maps/common/trap/trap_110.ab',
+      'arts/maps/common/meshes/s_desert_wall.ab',
+      'arts/maps/common/meshes/s_boat_trap.ab',
+      'arts/maps/common/trap/trap_21.ab',
     ]);
-    for (const j of mesh) assert.deepEqual(j.kinds, ['GameObject', 'Material', 'Mesh', 'Texture2D']);
+    for (const j of mesh) {
+      if (j.sub === 'mesh/trap_21') assert.deepEqual(j.kinds, ['Material', 'Texture2D']);
+      else if (j.sub === 'mesh/s_desert_wall' || j.sub === 'mesh/s_boat_trap') assert.deepEqual(j.kinds, ['GameObject', 'Mesh']);
+      else assert.deepEqual(j.kinds, ['GameObject', 'Material', 'Mesh', 'Texture2D']);
+    }
     assert.equal(new Set(jobs.map((j) => j.sub)).size, jobs.length, 'one output dir per job');
   });
 
@@ -295,9 +302,16 @@ describe('extracted board-scene files (when a local client was extracted)', { sk
 
   test('mesh/*: OBJ files with their vertex counts and a prefab.json each', { skip: !Object.keys(manifest?.groups || {}).some((k) => k.startsWith('mesh/')) && 'not extracted' }, () => {
     const groups = Object.entries(manifest.groups).filter(([k]) => k.startsWith('mesh/'));
-    // mesh/trap_110 (射击台 and, since #663, 阻隔工事) is there once the local art was extracted with 0.3.0's extract.py
-    assert.deepEqual(groups.map(([k]) => k).filter((k) => k !== 'mesh/trap_110').sort(), ['mesh/map_autochess_bkg', 'mesh/s_background_common', 'mesh/s_common_box_01', 'mesh/s_wind_device']);
+    // mesh/trap_110 (射击台, #663 阻隔工事, 炮台) 及沙丘/独木舟/灌木组在提取后并入 mesh/*
+    assert.deepEqual(
+      groups.map(([k]) => k).filter((k) => !['mesh/trap_110', 'mesh/s_boat_trap', 'mesh/s_desert_wall', 'mesh/trap_21'].includes(k)).sort(),
+      ['mesh/map_autochess_bkg', 'mesh/s_background_common', 'mesh/s_common_box_01', 'mesh/s_wind_device'],
+    );
     for (const [name, g] of groups) {
+      if (name === 'mesh/trap_21') {
+        assert.ok(g.materials && g.TX_trap_218_fttree, name);
+        continue;
+      }
       assert.equal(g.prefab?.kind, 'Prefab', name);
       const meshes = Object.values(g).filter((x) => x.kind === 'Mesh');
       assert.ok(meshes.length >= 1, name);

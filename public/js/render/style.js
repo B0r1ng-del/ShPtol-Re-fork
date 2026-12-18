@@ -33,6 +33,8 @@ export const GLYPH = Object.freeze({
   // 危机合约 #4「滞空焦点」的重力按钮：踩下改半场重力方向（官方 tile_grvtybtn，左右两种朝向）
   '<': { mat: 'grvtyLeft', h: null },
   '>': { mat: 'grvtyRight', h: null },
+  w: { mat: 'duelGrass', h: null },
+  z: { mat: 'speedup', h: null },
 });
 
 /** tileKey (when a stage uses glyphs outside the legend) → glyph. */
@@ -40,6 +42,7 @@ export const TILEKEY_GLYPH = Object.freeze({
   tile_forbidden: '#', tile_road: 'r', tile_floor: 'f', tile_wall: 'h', tile_fence_bound: 'b', tile_fence: 'b',
   tile_achand: 'a', tile_start: 'S', tile_end: 'E', tile_telin: 'I', tile_telout: 'O', tile_mire: 'm',
   tile_smog: 'g', tile_deepsea: 'd', tile_infection: 'i', tile_grass: 'r', tile_hole: '#',
+  tile_duel_grassland: 'w', tile_speedup: 'z',
   // 危机合约 #4「滞空焦点」的重力按钮（官方 tile_grvtybtn，左右两种朝向）
   tile_grvtybtn: '<',
 });
@@ -187,7 +190,10 @@ export const STATUS_ICON = Object.freeze({
   artsFragile: 'fragile', physFragile: 'fragile', elemFragile: 'fragile', sleep: 'sleep', invulnerable: 'invuln',
   silence: 'silence', slow: 'slow', sluggish: 'slow', bind: 'bind', groundbind: 'bind', fear: 'fear', tremble: 'fear', weaken: 'weaken',
   levitate: 'levitate', taunt: 'taunt', defDown: 'weaken', resDown: 'weaken', aspdDown: 'slow', disarm: 'silence',
-  burn: 'burn', burnBurst: 'burn', neural: 'neural', neuralBurst: 'neural', necrosis: 'necrosis', apoptosis: 'necrosis',
+  burn: 'burn', burnBurst: 'burn', neural: 'neural', neuralBurst: 'neural',
+  erosion: 'erosion', erosionBurst: 'erosion',
+  necrosis: 'necrosis', necrosisBurst: 'necrosis',
+  apoptosis: 'apoptosis', apoptosisBurst: 'apoptosis',
   // a 傀儡师 fighting as its <替身> (sim professions.js buff 'trait:substitute', the 20 s form)
   substitute: 'doll',
   // 禁疗 (sim status 'healFree': 史尔特尔's 余烬 — no heal reaches her until she leaves)
@@ -202,7 +208,7 @@ const STATUS_GUESS = [
   [/sleep|slumber/i, 'sleep'], [/silenc/i, 'silence'], [/slow|slugg|bind|root|snare/i, 'slow'], [/fear|trembl/i, 'fear'],
   [/fragil|shred|expos|wanted|vulner|mark/i, 'fragile'], [/weak|down$/i, 'weaken'], [/shield|resist|guard|ward|barrier/i, 'shield'],
   [/invul|immun/i, 'invuln'], [/stealth|camou|invis/i, 'stealth'], [/levit|float/i, 'levitate'], [/taunt/i, 'taunt'],
-  [/neural/i, 'neural'], [/necro|apopt|erosion/i, 'necrosis'],
+  [/neural/i, 'neural'], [/erosion/i, 'erosion'], [/apopt/i, 'apoptosis'], [/necro/i, 'necrosis'],
 ];
 
 /**

@@ -72,10 +72,17 @@ export const PACK_IMAGES = Object.freeze({
   noise: ['map/water', 'T_noise_clouds_01'],
   platform: ['mesh/trap_110', 'TX_trap_1106_achplat'],
   crate: ['mesh/trap_110', 'TX_trap_1105_accrate'],
+  turret: ['mesh/trap_110', 'TX_trap_1104_aclasert'],
+  mound: ['map/common', 'TX_desert_wall'],
+  canoe: ['map/common', 'TX_boat_trap'],
+  bush: ['mesh/trap_21', 'TX_trap_218_fttree'],
 });
 
 export const PACK_MESHES = Object.freeze({
   crate: ['mesh/trap_110', 'trap_1105_accrate'],
+  turret: ['mesh/trap_110', 'trap_1104_aclasert1'],
+  mound: ['mesh/s_desert_wall', 'S_desert_wall_02'],
+  canoe: ['mesh/s_boat_trap', 'S_boat_trap'],
   box: ['mesh/s_common_box_01', 'pCube2'],
   blower: ['mesh/s_wind_device', 'S_wild_wind_device'],
   bgPlane: ['mesh/s_background_common', 'pPlane1'],
@@ -129,12 +136,14 @@ export function loadBoardPack(assets) {
     }));
     if (!images.D) return null;
     const dir = dUrl.replace(/\/[^/]*$/, '');
-    const [tiles, theme, fxMats, fxPrefab, trapMats] = await Promise.all([
+    const [tiles, theme, fxMats, fxPrefab, trapMats, commonMats, trap21Mats] = await Promise.all([
       fetchJson(`${dir}/tiles.json`),
       (async () => { const u = url('map/autochess', 'materials'); return u ? fetchJson(u) : null; })(),
       (async () => { const u = url('map/fx', 'materials'); return u ? fetchJson(u) : null; })(),
       (async () => { const u = url('map/fx', 'prefab'); return u ? fetchJson(u) : null; })(),
       (async () => { const u = url('mesh/trap_110', 'materials'); return u ? fetchJson(u) : null; })(),
+      (async () => { const u = url('map/common', 'materials'); return u ? fetchJson(u) : null; })(),
+      (async () => { const u = url('mesh/trap_21', 'materials'); return u ? fetchJson(u) : null; })(),
     ]);
     const meshes = { gate: {} };
     await Promise.all(Object.entries(PACK_MESHES).map(async ([k, [g, n]]) => {
@@ -155,7 +164,13 @@ export function loadBoardPack(assets) {
     return {
       key: `${dUrl}#${tiles?.version || 0}`,
       images, meshes, tiles: isObj(tiles) ? tiles : null, uv: resolveUvTable(isObj(tiles) ? tiles : null),
-      materials: { theme: isObj(theme) ? theme : null, fx: isObj(fxMats) ? fxMats : null, trap: isObj(trapMats) ? trapMats : null },
+      materials: {
+        theme: isObj(theme) ? theme : null,
+        fx: isObj(fxMats) ? fxMats : null,
+        trap: isObj(trapMats) ? trapMats : null,
+        common: isObj(commonMats) ? commonMats : null,
+        trap21: isObj(trap21Mats) ? trap21Mats : null,
+      },
     };
   })().catch((err) => { console.warn('[board3d] art load failed', err); return null; }).then((pack) => {
     // A timeout / failed atlas is not proof the host lacks 3D art. A later mount or visibility change may retry.

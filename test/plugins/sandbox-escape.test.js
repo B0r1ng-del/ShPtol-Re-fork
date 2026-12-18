@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { forkSandbox } from '../../server/match/host/childHost.js';
+import { forkSandbox, sandboxProcessOptions } from '../../server/match/host/childHost.js';
 import { escapeCases } from '../helpers/sandboxCases.js';
 import { sha256Hex, utf8 } from '../../shared/sha256.js';
 import {spawnSync} from 'node:child_process';
@@ -30,6 +30,21 @@ test('eval control requires successful evaluation, not just Compartment construc
     const r=spawnSync(process.execPath,[...flags,'--input-type=module','-e',source],{encoding:'utf8',timeout:5000});
     assert.equal(r.status,0,r.stderr);
     assert.deepEqual(JSON.parse(r.stdout),flags.length?{error:'EvalError'}:{value:2});
+  }
+});
+
+test('sandboxProcessOptions preserves ELECTRON_RUN_AS_NODE=1 only when active in host', () => {
+  const prev = process.env.ELECTRON_RUN_AS_NODE;
+  try {
+    delete process.env.ELECTRON_RUN_AS_NODE;
+    assert.equal(sandboxProcessOptions(256).env.ELECTRON_RUN_AS_NODE, undefined);
+    process.env.ELECTRON_RUN_AS_NODE = '1';
+    assert.equal(sandboxProcessOptions(256).env.ELECTRON_RUN_AS_NODE, '1');
+    process.env.ELECTRON_RUN_AS_NODE = '0';
+    assert.equal(sandboxProcessOptions(256).env.ELECTRON_RUN_AS_NODE, undefined);
+  } finally {
+    if (prev === undefined) delete process.env.ELECTRON_RUN_AS_NODE;
+    else process.env.ELECTRON_RUN_AS_NODE = prev;
   }
 });
 

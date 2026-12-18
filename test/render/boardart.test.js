@@ -7,6 +7,7 @@
 //   * the optional local-art manifest helpers.
 
 import { test, describe } from 'node:test';
+import { MapFx, WIND_YAW } from '../../public/js/render/vfx/mapfx.js';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -173,7 +174,37 @@ describe('sim fx coverage', () => {
     assert.equal(fxSpec('zzzz').a, 'generic');
     for (const junk of [null, undefined, 42, {}, [], '']) assert.ok(fxSpec(junk, junk).a);
     assert.notEqual(fxSpec('explode', { element: 'burn' }).c, fxSpec('explode', {}).c + 1);
-    assert.equal(fxSpec('explode', { element: 'burn' }).c, 0xff7a33);
+    assert.equal(fxSpec('explode', { element: 'burn' }).c, 0xff4901);
+  });
+
+  test('map loops survive stable frames and reset with the battle or FX tier', () => {
+    const map = new MapFx();
+    const stage = { id: 'test', devices: [] };
+    const tile = { glyph: 'w', drawn: true, playable: true, h: 0 };
+    const tiles = { grid: [[tile]], tile: () => tile, blowers: [{ row: 1, col: 0, dir: 'DOWN', dev: { rangeTiles: [[1,0],[0,0]] } }] };
+    const idx = { generic: { map: { wind: 'air', duelGrass: 'grass', stealthGrass: 'stealth' } } };
+    const calls = [];
+    const fx = { active: true, generation: 1, lib: { has: () => true }, spawn(key, place) {
+      const h = { key, place, alive: true, effect: {}, kill() { this.cancelled = true; } };
+      calls.push(h);
+      return h;
+    } };
+    assert.equal(map.sync(stage, tiles, fx, idx, true), true);
+    map.sync(stage, tiles, fx, idx, true);
+    assert.deepEqual(calls.map(x => x.key), ['grass','air']);
+    assert.equal(calls[1].place.yaw, WIND_YAW.DOWN);
+    const views = new Map([[1,{ x: 0, y: 0 }]]);
+    map.syncUnits(views, tiles, fx, idx);
+    map.syncUnits(views, tiles, fx, idx);
+    assert.equal(calls.length, 3);
+    assert.equal(calls[2].key, 'stealth');
+    fx.generation++;
+    map.sync(stage, tiles, fx, idx, true);
+    assert.equal(calls.length, 5);
+    assert.ok(calls.slice(0,3).every(h => h.cancelled));
+    fx.active = false;
+    assert.equal(map.sync(stage, tiles, fx, idx), false);
+    assert.ok(calls.every(h => h.cancelled));
   });
 
   test('tilesAround: box / disc / explicit lists, bounded', () => {

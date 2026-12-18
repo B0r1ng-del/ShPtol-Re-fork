@@ -179,7 +179,7 @@ export function fxSpec(kind, extra = {}) {
   }
   const el = extra && extra.element;
   if (el && (spec.a === 'blast' || spec.a === 'zone' || spec.a === 'element')) {
-    const c = el === 'burn' ? 0xff7a33 : el === 'neural' ? 0xff5ad0 : el === 'necrosis' || el === 'apoptosis' ? 0x9dff6a : el === 'erosion' ? 0x6fe0ff : null;
+    const c = el === 'burn' ? 0xff4901 : el === 'neural' ? 0x00ffd8 : el === 'erosion' ? 0x3da1ff : el === 'necrosis' || el === 'apoptosis' ? 0x7c5cff : el === 'anger' ? 0xef2bcc : null;
     if (c) spec = { ...spec, c };
   }
   if (extra && (extra.dmgType === 'arts' || /arts|magic/i.test(String(extra.kind || ''))) && spec.a === 'blast') spec = { ...spec, c: 0xc77dff };

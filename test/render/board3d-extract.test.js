@@ -41,16 +41,15 @@ describe('extract.py board jobs', { skip: !PY && 'no python3' }, () => {
     assert.equal(by['map/common'].bundle, 'arts/maps/common/res.ab');
     assert.ok(new RegExp(by['map/common'].keep).test('TX_wind_device') && !new RegExp(by['map/common'].keep).test('TX_R6_bomb'));
     assert.ok(new RegExp(by['map/water'].keep).test('[ucp]TX_water_normal'));
-    // the board meshes of DESIGN §15 (the four of the mesh job table) and the official 射击台 model (round 40): of the
-    // 卫戍协议 device bundle only 射击台 and 阻隔工事 meshes / textures / materials / GameObjects are kept
-    assert.equal(jobs.filter((j) => j.sub.startsWith('mesh/')).length, 5);
+    // the board meshes of DESIGN §15 + 卫戍协议 device models (射击台/阻隔工事/炮台/沙丘/独木舟/灌木贴图)
+    assert.equal(jobs.filter((j) => j.sub.startsWith('mesh/')).length, 8);
     assert.equal(by['mesh/trap_110'].bundle, 'arts/maps/common/trap/trap_110.ab');
     assert.deepEqual(PACK_MESHES.crate, ['mesh/trap_110', 'trap_1105_accrate']);
     assert.deepEqual(PACK_IMAGES.crate, ['mesh/trap_110', 'TX_trap_1105_accrate']);
     assert.deepEqual(PACK_MESHES.box, ['mesh/s_common_box_01', 'pCube2']);
     const keep = new RegExp(by['mesh/trap_110'].keep);
-    for (const n of ['trap_1106_achplat', 'TX_trap_1106_achplat', 'MT_trap_1106_achplat', 'trap_1105_accrate', 'TX_trap_1105_accrate', 'MT_trap_1105_accrate']) assert.ok(keep.test(n), n);
-    for (const n of ['trap_1104_aclasert', 'TX_trap_1101_acplane_D', 'trap_1106_achplat_old', 'trap_1105_accrate_old']) assert.ok(!keep.test(n), n);
+    for (const n of ['trap_1106_achplat', 'TX_trap_1106_achplat', 'MT_trap_1106_achplat', 'trap_1105_accrate', 'TX_trap_1105_accrate', 'MT_trap_1105_accrate', 'trap_1104_aclasert', 'trap_1104_aclasert1', 'TX_trap_1104_aclasert', 'MT_trap_1104_aclasert']) assert.ok(keep.test(n), n);
+    for (const n of ['TX_trap_1101_acplane_D', 'trap_1106_achplat_old', 'trap_1105_accrate_old']) assert.ok(!keep.test(n), n);
     assert.deepEqual(derived.map((d) => [d.sub, d.from, d.derive, d.name]), [
       ['map/autochess', 'TX_autochessi_N', 'normal_rg', 'TX_autochessi_N_rgb'],
       ['map/autochess', 'TX_autochessi_M', 'rough_from_gloss', 'TX_autochessi_M_rough'],
