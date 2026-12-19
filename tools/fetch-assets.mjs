@@ -359,7 +359,12 @@ export function tidyVoiceTrees(m) {
 function countStats(m, bytes, files) {
   const vals = (o) => Object.values(o || {});
   const spines = new Set();
-  for (const c of vals(m.chars)) for (const s of vals(c.spine)) spines.add(s.skel);
+  // Count skins too: install-skins.mjs and local-extract/sync-chibi-manifest.mjs already do, and the committed
+  // manifest's stats.spineModels includes them (a rebuild without this line silently dropped the skin models).
+  for (const c of vals(m.chars)) {
+    for (const s of vals(c.spine)) if (s?.skel) spines.add(s.skel);
+    for (const sk of vals(c.skins)) for (const s of vals(sk.spine)) if (s?.skel) spines.add(s.skel);
+  }
   for (const e of vals(m.enemies)) if (e.spine) spines.add(e.spine.skel);
   for (const t of vals(m.tokens)) if (t.spine) spines.add(t.spine.skel);
   return {
@@ -624,7 +629,8 @@ async function main() {
   // patch is done, so the summary is always a snapshot of the manifest that gets written.
   manifest.stats = countStats(manifest, bytes, resolved.files.size);
   const guard = shrinkGuard(current, manifest, opts);
-  if (guard.write) await writeJsonAtomic(MANIFEST, manifest);
+  // The committed manifest is 2-space JSON: keep rebuilds diffable instead of writing one compact line.
+  if (guard.write) await writeJsonAtomic(MANIFEST, manifest, 2);
 
   // Orphans: files on disk that the manifest does not reference (e.g. after a mapping change).
   const orphans = orphanFiles(await listFiles(ASSETS), new Set([...resolved.files, ...dl.preserved]));
