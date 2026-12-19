@@ -12,10 +12,9 @@ import { DEFAULT_HOTKEYS, sanitizeHotkeys } from './shortcuts.js';
 // ---- settings ------------------------------------------------------------------------------------------------------
 
 /**
- * The operator voice dubs (settings 语音语言): 'cn' 中文 (`audio.voice`, the default), 'jp' 日本語 (`audio.voiceJp`),
- * 'en' English (`audio.voiceEn`) and 'kr' 한국어 (`audio.voiceKr`), each falling back to the Chinese line it lacks
- * (public/js/audio.js voiceLine). Not tied to the interface language. `voiceNative` is the 本土语言 switch: an
- * operator who has `audio.voiceNative` speaks that dub unless their own override says otherwise.
+ * The operator voice dubs (settings 语音语言): 'cn' 中文 (`audio.voice`, the default) and 'jp' 日本語 (`audio.voiceJp`),
+ * each falling back to the Chinese line it lacks (public/js/audio.js voiceLine). Not tied to the interface language.
+ * Only these two dubs exist: English, Korean and the former 本土语言 switch were removed.
  */
 
 
@@ -27,7 +26,7 @@ import { DEFAULT_HOTKEYS, sanitizeHotkeys } from './shortcuts.js';
 export const TEXT_SIZES = Object.freeze(['sm', 'md', 'lg', 'xl']);
 
 /** keys: the in-match shortcuts' key map (ui/gameLogic/shortcuts.js; settings → 快捷键). voiceLang: VOICE_LANGS.
- *  voiceNative: the 本土语言 switch (default off). textSize: TEXT_SIZES (css/theme.css `--t`, applied by ui/settings.js
+ *  textSize: TEXT_SIZES (css/theme.css `--t`, applied by ui/settings.js
  *  applyTextSize). ammoEnergyCount: 设置「显示弹药与能量数量」 — the rounds left / the magazine under an ammo skill's
  *  bar and a 秘术师's stored attack energies as stored/cap (render/units.js). One switch for the old 「弹药数量」
  *  (`ammoCount`, PR #552) and 「秘术师能量」 (`mysticEnergy`, PR #636); off by default: the official HUD has neither
@@ -49,7 +48,7 @@ export const TEXT_SIZES = Object.freeze(['sm', 'md', 'lg', 'xl']);
  *  Default 'off': the browser already syncs to the display, and a ceiling below the panel's refresh rate can only
  *  lose frames. [ASSUMED] the label; FRAME_RATES owns the values.
  */
-export const DEFAULT_SETTINGS = Object.freeze({ bgm: 0.6, sfx: 0.8, voice: 0.8, voiceLang: 'cn', voiceNative: false, voiceOverrides: Object.freeze({}), muted: false, damageNumbers: true, officialDamageNumbers: false, battleHudStyle: 'official', ammoEnergyCount: false, fullscreenWakeLock: false, bondTimers: false, combatMetrics: false, prepDeployFold: true, lobbyIntro: true, quality: 'high', memoryTier: 'balanced', officialFx: 'auto', otherSkins: true, workshopSkins: true, textSize: 'sm', frameRate: 'off', homeUiScale: 100, keys: DEFAULT_HOTKEYS });
+export const DEFAULT_SETTINGS = Object.freeze({ bgm: 0.6, sfx: 0.8, voice: 0.8, voiceLang: 'cn', voiceOverrides: Object.freeze({}), muted: false, damageNumbers: true, officialDamageNumbers: false, battleHudStyle: 'official', ammoEnergyCount: false, fullscreenWakeLock: false, bondTimers: false, combatMetrics: false, prepDeployFold: true, lobbyIntro: true, quality: 'high', memoryTier: 'balanced', officialFx: 'auto', otherSkins: true, workshopSkins: true, textSize: 'sm', frameRate: 'off', homeUiScale: 100, keys: DEFAULT_HOTKEYS });
 /**
  * 主界面 UI 缩放 (settings 主界面 UI 缩放): the home screen's own scale, written to `--home-ui-scale` on the document
  * element by ui/settings.js `applyHomeUiScale`. css/settings-notices.css consumes it on .home-top / .home-menu /
@@ -83,7 +82,8 @@ function ammoEnergyCountOf(r) {
 /**
  * Sanitize persisted settings. Retired keys `ammoCount` and `mysticEnergy` are read here and never returned.
  * @param {any} raw
- * @returns {{ bgm: number, sfx: number, voice: number, voiceLang: 'cn'|'jp'|'en'|'kr', voiceNative: boolean, voiceOverrides: Record<string, string>, muted: boolean, damageNumbers: boolean, officialDamageNumbers: boolean, battleHudStyle: 'web'|'official', ammoEnergyCount: boolean, fullscreenWakeLock: boolean, bondTimers: boolean, combatMetrics: boolean, prepDeployFold: boolean, lobbyIntro: boolean, quality: 'high'|'medium'|'low', memoryTier: 'low'|'balanced'|'high', officialFx: 'auto'|'off'|'lite'|'full', otherSkins: boolean, workshopSkins: boolean,
+ * @returns {{ bgm: number, sfx: number, voice: number, voiceLang: 'cn'|'jp', voiceOverrides: Record<string, string>, muted: boolean, damageNumbers: boolean, officialDamageNumbers: boolean, battleHudStyle: 'web'|'official', ammoEnergyCount: boolean, fullscreenWakeLock: boolean, bondTimers: boolean, combatMetrics: boolean, prepDeployFold: boolean, lobbyIntro: boolean, quality: 'high'|'medium'|'low', memoryTier: 'low'|'balanced'|'high', officialFx: 'auto'|'off'|'lite'|'full', otherSkins: boolean, workshopSkins: boolean,
+ * @returns {{ bgm: number, sfx: number, voice: number, voiceLang: 'cn'|'jp', voiceOverrides: Record<string, string>, muted: boolean, damageNumbers: boolean, officialDamageNumbers: boolean, battleHudStyle: 'web'|'official', ammoEnergyCount: boolean, fullscreenWakeLock: boolean, bondTimers: boolean, combatMetrics: boolean, prepDeployFold: boolean, lobbyIntro: boolean, quality: 'high'|'medium'|'low', memoryTier: 'low'|'balanced'|'high', officialFx: 'auto'|'off'|'lite'|'full', otherSkins: boolean, workshopSkins: boolean,
  *   textSize: 'sm'|'md'|'lg'|'xl', frameRate: '60'|'120'|'240'|'off', homeUiScale: number, keys: Record<'buy'|'refresh'|'freeze'|'levelUp'|'retreat'|'sell'|'ready', string> }}
  */
 export function sanitizeSettings(raw) {
@@ -94,7 +94,6 @@ export function sanitizeSettings(raw) {
     sfx: vol(r.sfx, DEFAULT_SETTINGS.sfx),
     voice: vol(r.voice, DEFAULT_SETTINGS.voice),
     voiceLang: VOICE_LANGS.includes(r.voiceLang) ? r.voiceLang : DEFAULT_SETTINGS.voiceLang,
-    voiceNative: r.voiceNative === true,
     voiceOverrides: sanitizeVoiceOverrides(r.voiceOverrides),
     muted: typeof r.muted === 'boolean' ? r.muted : DEFAULT_SETTINGS.muted,
     damageNumbers: typeof r.damageNumbers === 'boolean' ? r.damageNumbers : DEFAULT_SETTINGS.damageNumbers,

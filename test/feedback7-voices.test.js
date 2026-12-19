@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { buildPlan, VOICE_JP_LANG } from '../tools/assets/plan.mjs';
 import { indexAudio, VOICE_DIRS } from '../tools/assets/audio.mjs';
 import { RAW } from '../tools/assets/sources.mjs';
-import { artPlan, FULL_ZIP_JP_VOICE, JP_VOICE_DIR, FULL_ZIP_OPTIONAL_VOICE, OPTIONAL_VOICE_DIRS } from '../tools/package.mjs';
+import { artPlan, FULL_ZIP_JP_VOICE, JP_VOICE_DIR } from '../tools/package.mjs';
 import { DEFAULT_SETTINGS, VOICE_LANGS, sanitizeSettings } from '../public/js/ui/gameLogic.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -52,19 +52,17 @@ test('plan: audio.voiceJp is the JP dub (ArknightsAssets2 voice/) of the very sl
   assert.equal(jp.start.alts[0].rel, 'audio/voice/jp/char_263_skadi/cn_019.mp3');
   assert.equal(t.audio.voiceJp.char_602_cdfend, undefined, 'an operator the game does not field (a stand-in) gets neither tree');
   assert.equal(t.audio.voice.char_602_cdfend, undefined);
-  // The upstream keys keep their order and voiceJp stays right after voice. This fork ADDS keys to the same object
-  // (`voiceLang` / `voiceLangs` — the multi-dub tables (工坊 mod 层移植); `voiceEn` / `voiceKr` / `voiceNative` /
-  // `voiceNativeLangType` — the optional trees), so the assertion is "the upstream five in this order, new keys only
-  // appended", not "exactly five": an equality here would fail the moment a tree is added on purpose.
+  // The upstream keys keep their order and voiceJp stays right after voice. This fork adds `voiceLang` /
+  // `voiceLangs` (the multi-dub tables); only Chinese and Japanese dubs exist now.
   const audioKeys = Object.keys(t.audio);
   assert.deepEqual(audioKeys.filter((k) => ['bgm', 'bossBgm', 'voice', 'voiceJp', 'sfx'].includes(k)),
     ['bgm', 'bossBgm', 'voice', 'voiceJp', 'sfx'], 'the upstream keys, voiceJp right after voice');
   assert.equal(audioKeys.indexOf('voiceJp'), audioKeys.indexOf('voice') + 1, 'voiceJp is immediately after voice');
   assert.ok(audioKeys.indexOf('sfx') > audioKeys.indexOf('voiceJp'), 'sfx still closes the object');
-  // --voice-lang puts another dub in audio.voice; voiceJp stays the JP one; voiceJp: false plans no JP tree
-  const en = plan({ voiceLang: 'en' });
-  assert.equal(en.audio.voice.char_263_skadi.start.alts[0].rel, 'audio/voice/en/char_263_skadi/cn_019.mp3');
-  assert.equal(en.audio.voiceJp.char_263_skadi.start.alts[0].rel, 'audio/voice/jp/char_263_skadi/cn_019.mp3');
+  // --voice-lang accepts only cn | jp now; voiceJp stays the JP one; voiceJp: false plans no JP tree
+  const jpPlan = plan({ voiceLang: 'jp' });
+  assert.equal(jpPlan.audio.voice.char_263_skadi.start.alts[0].rel, 'audio/voice/jp/char_263_skadi/cn_019.mp3');
+  assert.equal(jpPlan.audio.voiceJp.char_263_skadi.start.alts[0].rel, 'audio/voice/jp/char_263_skadi/cn_019.mp3');
   assert.equal(plan({ voiceJp: false }).audio.voiceJp, undefined);
   // --voice-all widens both trees alike
   assert.ok(plan({ voiceSlots: null }).audio.voiceJp.char_263_skadi.gacha);
@@ -126,26 +124,25 @@ test('data/assets.json: every voiced operator has its JP tree (the ported operat
   if (fs.existsSync(dir)) for (const u of lines) assert.ok(fs.statSync(path.join(ROOT, 'public', u)).size > 0, u);
 });
 
-test('settings 语音语言: 中文 by default, 日本語 / English / 한국어 kept, nothing else; the row is translated in every language pack', () => {
-  assert.deepEqual([...VOICE_LANGS], ['cn', 'jp', 'en', 'kr']);
+test('settings 语音语言: 中文 by default, only 中文 / 日本語 remain; the row is translated in every language pack', () => {
+  assert.deepEqual([...VOICE_LANGS], ['cn', 'jp']);
   assert.equal(DEFAULT_SETTINGS.voiceLang, 'cn', 'not tied to the interface language: 中文 until the player picks another dub');
-  assert.equal(DEFAULT_SETTINGS.voiceNative, false);
+  assert.equal(Object.hasOwn(DEFAULT_SETTINGS, 'voiceNative'), false, 'the own-language switch is retired');
   assert.equal(sanitizeSettings({}).voiceLang, 'cn');
   assert.equal(sanitizeSettings({ voiceLang: 'jp' }).voiceLang, 'jp');
-  assert.equal(sanitizeSettings({ voiceLang: 'en' }).voiceLang, 'en');
-  assert.equal(sanitizeSettings({ voiceLang: 'kr' }).voiceLang, 'kr');
-  assert.equal(sanitizeSettings({ voiceLang: 'native' }).voiceLang, 'cn', 'the own-language dub is a per-operator pick, not a global');
-  assert.equal(sanitizeSettings({ voiceNative: true }).voiceNative, true);
-  assert.equal(sanitizeSettings({ voiceNative: 'yes' }).voiceNative, false);
+  for (const retired of ['en', 'kr', 'native', 'xx', 'JP']) assert.equal(sanitizeSettings({ voiceLang: retired }).voiceLang, 'cn', `${retired} falls back to 中文`);
+  const cleaned = sanitizeSettings({ voiceNative: true, voiceLang: 'jp' });
+  assert.equal(Object.hasOwn(cleaned, 'voiceNative'), false, 'saved voiceNative is dropped by sanitizeSettings');
+  assert.equal(cleaned.voiceLang, 'jp');
   const ui = fs.readFileSync(path.join(ROOT, 'public/js/ui/settings.js'), 'utf8');
   assert.match(ui, /updateSettings\(\{ voiceLang: id \}\)/);
-  assert.match(ui, /const VOICE_LANG_NAMES = \{ cn: '中文', jp: '日本語', en: 'English', kr: '한국어' \};/, 'each dub named in its own language');
-  assert.match(ui, /updateSettings\(\{ voiceNative: !s\.voiceNative \}\)/);
+  assert.match(ui, /const VOICE_LANG_NAMES = \{ cn: '中文', jp: '日本語' \};/, 'only Chinese and Japanese are offered');
+  assert.doesNotMatch(ui, /voiceNative|voice-native/, 'the own-language switch is gone from the settings UI');
   assert.match(ui, /audio\.setVoiceLang\(s\.voiceLang, s\.voiceOverrides\)/);
   for (const code of ['en', 'ja', 'ko', 'zh-TW']) {
     const pack = readJson(`public/i18n/${code}.json`);
     assert.ok(typeof pack['语音语言'] === 'string' && pack['语音语言'] && pack['语音语言'] !== '语音语言', `${code}: 语音语言`);
-    for (const id of ['voice-lang::本土语言', '有本土语言配音时使用', '试听']) assert.ok(typeof pack[id] === 'string' && pack[id], `${code}: ${id}`);
+    assert.ok(typeof pack['试听'] === 'string' && pack['试听'], `${code}: 试听`);
   }
 });
 
@@ -181,30 +178,26 @@ test('package: the full zip ships the JP dub by default; FULL_ZIP_JP_VOICE off h
   assert.match(src, /removable: \(rel\) => !removalProblem\(rel\) && !heldBack\.has\(rel\)/);
 });
 
-test('package: FULL_ZIP_OPTIONAL_VOICE ships the EN / KR / own-language dubs by default; off holds them back (not missing, not orphans)', () => {
-  assert.equal(FULL_ZIP_OPTIONAL_VOICE, true, '0.3.0 ships these dubs in the full zip');
-  assert.deepEqual([...OPTIONAL_VOICE_DIRS], ['public/assets/audio/voice/en/', 'public/assets/audio/voice/kr/', 'public/assets/audio/voice/native/']);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-voiceopt-'));
+test('package: no optional voice switch remains; the CN and JP dubs are the only voice files shipped', () => {
+  const pkg = fs.readFileSync(path.join(ROOT, 'tools/package.mjs'), 'utf8');
+  for (const gone of ['FULL_ZIP_OPTIONAL_VOICE', 'OPTIONAL_VOICE_DIRS', 'optionalVoice']) assert.doesNotMatch(pkg, new RegExp(gone), `${gone} is gone from package.mjs`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-voicecnjp-'));
   try {
     const rel = {
-      cn: 'public/assets/audio/voice/cn/char_102_texas/cn_021.mp3', jp: 'public/assets/audio/voice/jp/char_102_texas/cn_021.mp3',
-      en: 'public/assets/audio/voice/en/char_102_texas/cn_021.mp3', kr: 'public/assets/audio/voice/kr/char_102_texas/cn_021.mp3',
-      native: 'public/assets/audio/voice/native/char_102_texas_ita/cn_021.mp3',
+      cn: 'public/assets/audio/voice/cn/char_102_texas/cn_021.mp3',
+      jp: 'public/assets/audio/voice/jp/char_102_texas/cn_021.mp3',
     };
     for (const r of Object.values(rel)) { fs.mkdirSync(path.dirname(path.join(dir, r)), { recursive: true }); fs.writeFileSync(path.join(dir, r), 'ID3'); }
     fs.mkdirSync(path.join(dir, 'data'));
     const url = (r) => `/${r.slice('public/'.length)}`;
     const tree = (r) => ({ char_102_texas: { select: url(r) } });
-    fs.writeFileSync(path.join(dir, 'data', 'assets.json'), JSON.stringify({ audio: { voice: tree(rel.cn), voiceJp: tree(rel.jp),
-      voiceEn: tree(rel.en), voiceKr: tree(rel.kr), voiceNative: tree(rel.native), voiceNativeLangType: { char_102_texas: 'ITA' } } }));
+    fs.writeFileSync(path.join(dir, 'data', 'assets.json'), JSON.stringify({ audio: { voice: tree(rel.cn), voiceJp: tree(rel.jp), voiceLang: 'cn', voiceLangs: { jp: tree(rel.jp) } } }));
     const on = artPlan(dir);
-    assert.deepEqual(on.files, Object.values(rel).sort(), 'every dub ships by default');
+    assert.deepEqual(on.files, Object.values(rel).sort(), 'CN and JP ship');
     assert.deepEqual([on.held, on.missing, on.orphans], [[], [], []]);
-    const off = artPlan(dir, { optionalVoice: false });
-    assert.deepEqual(off.files, [rel.cn, rel.jp].sort(), 'JP stays; the extra dubs stay out');
-    assert.deepEqual(off.held, [rel.en, rel.kr, rel.native].sort(), 'held back on purpose');
-    assert.deepEqual([off.missing, off.orphans], [[], []], 'neither missing nor orphans');
-    assert.deepEqual(artPlan(dir, { jpVoice: false, optionalVoice: false }).files, [rel.cn], 'both switches off: the Chinese dub only');
+    const off = artPlan(dir, { jpVoice: false });
+    assert.deepEqual(off.files, [rel.cn], 'jpVoice off keeps only the Chinese dub');
+    assert.deepEqual(off.held, [rel.jp], 'JP held back on purpose');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

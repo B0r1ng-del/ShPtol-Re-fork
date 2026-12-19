@@ -40,7 +40,7 @@ const M = (over) => ({ id: 'corpus-pack', name: '语料包', version: '1.0.0', l
 const FROZEN = new Map([
   ['min-content', 'a43da14e14f0b67d96965c3897074abfa4aaf82a7a091bdebed8b7f27c5916c4'],
   ['voices', 'db1845aae718df69b4fba4f16da4c18b92c91c82004f05e37156c894035bba13'],
-  ['voiceLangs', '73c3bd0740fd94f05988186ad1eb0734d53478c5dee5297d7704b94f3028f60b'],
+  ['voiceLangs', '5d4b2f1042abcad9427ed584e8bdab1ce6e6616d0efb6f180b111dc65240865f'],
   ['icons', 'b110ef69468aeafed967b34844e67308090988e9278804b47e6bf39656be5366'],
   ['art', '9ed968df9d0163881c3df370fcf38050a6f29fef62a0bd621a427a6a8abf4997'],
   ['skins', 'bef9ba8b52e1ddf07f042273c410d99c6190bba773783c32b611bc129cad1445'],
@@ -61,7 +61,7 @@ const FROZEN = new Map([
 const CORPUS = {
   'min-content': M({ content: ['items'] }),
   voices: M({ content: [], voices: { char_1: { start: ['a.ogg'] } } }),
-  voiceLangs: M({ content: [], voiceLangs: { en: { char_1: { start: ['a.ogg'] } } } }),
+  voiceLangs: M({ content: [], voiceLangs: { cn: { char_1: { start: ['a.ogg'] } } } }),
   icons: M({ content: [], bondIcons: { bond_a: 'b.png' }, itemIcons: { item_a: 'i.png' } }),
   art: M({ content: [], art: { chars: { char_1: { avatar: 'a.png' } } } }),
   skins: M({ content: [], skins: [{ id: 's1', charId: 'char_1', name: '时装', art: { avatar: 'a.png' } }] }),

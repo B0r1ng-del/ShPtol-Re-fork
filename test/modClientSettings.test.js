@@ -119,27 +119,27 @@ async function ctxOf({ net = fakeNet(), settings, extra = {} } = {}) {
 // ---------------------------------------------------------------------------------------------------------------
 describe('§34.31 ctx.me.voice：面板读不到的「这台机器用哪套配音」', () => {
   test('形状 `{ global, byChar }`：每次读一份新的冻结副本，读的就是设置库当前的值', async () => {
-    const settings = settingsStub({ voiceLang: 'jp', voiceLangByChar: { char_a: 'kr', char_b: 'en' } });
+    const settings = settingsStub({ voiceLang: 'jp', voiceLangByChar: { char_a: 'cn', char_b: 'jp' } });
     const { ctx } = await ctxOf({ settings });
 
     const v = ctx.me.voice;
-    assert.deepEqual({ ...v }, { global: 'jp', byChar: { char_a: 'kr', char_b: 'en' } });
+    assert.deepEqual({ ...v }, { global: 'jp', byChar: { char_a: 'cn', char_b: 'jp' } });
     assert.ok(Object.isFrozen(v), '冻结');
     assert.ok(Object.isFrozen(v.byChar), 'byChar 也冻结（深一层）');
     assert.equal(v.global, DEFAULT_VOICE_LANG === 'jp' ? 'jp' : 'jp', 'global 是设置库里的 voiceLang');
 
     // 引擎之后换了一次选择：已经发出去的那一份一个字都不许变，下一次读是新的一份
     const first = v;
-    settings.state().voiceLang = 'kr';
-    settings.state().voiceLangByChar = { char_a: 'cn' };
-    assert.deepEqual({ ...first }, { global: 'jp', byChar: { char_a: 'kr', char_b: 'en' } }, '内部变了，已发出的快照不变');
+    settings.state().voiceLang = 'cn';
+    settings.state().voiceLangByChar = { char_a: 'jp' };
+    assert.deepEqual({ ...first }, { global: 'jp', byChar: { char_a: 'cn', char_b: 'jp' } }, '内部变了，已发出的快照不变');
     const second = ctx.me.voice;
     assert.notEqual(second, first, '每次调用一份新的副本');
-    assert.deepEqual({ ...second }, { global: 'kr', byChar: { char_a: 'cn' } });
+    assert.deepEqual({ ...second }, { global: 'cn', byChar: { char_a: 'jp' } });
     // 面板改它 / 改引擎那份：两个方向都当场失败
-    assert.throws(() => { second.global = 'cn'; }, TypeError);
-    assert.throws(() => { second.byChar.char_a = 'jp'; }, TypeError);
-    assert.equal(settings.state().voiceLang, 'kr', '面板改不动引擎的设置');
+    assert.throws(() => { second.global = 'jp'; }, TypeError);
+    assert.throws(() => { second.byChar.char_a = 'cn'; }, TypeError);
+    assert.equal(settings.state().voiceLang, 'cn', '面板改不动引擎的设置');
   });
 
   test('第二个读者：形状不对的键 / 不在 VOICE_LANGS 里的值不进快照（面板画的不许与播放的不一致）', async () => {
@@ -153,7 +153,7 @@ describe('§34.31 ctx.me.voice：面板读不到的「这台机器用哪套配�
     // 全局值本身坏了 ⇒ global 是 null（不是编一个默认配音出来）
     settings.state().voiceLang = 'zz';
     assert.deepEqual({ ...ctx.me.voice }, { global: null, byChar: { char_b: 'jp' } });
-    assert.deepEqual([...VOICE_LANGS], ['cn', 'jp', 'en', 'kr'], '这一格没有改动词表本身');
+    assert.deepEqual([...VOICE_LANGS], ['cn', 'jp'], 'only Chinese and Japanese dubs exist');
   });
 
   test('拿不到就是 null：没注入设置库 / 设置库不成形 / 它自己炸（不抛、不编造）', async () => {
@@ -183,7 +183,7 @@ describe('§34.31 ctx.me.voice：面板读不到的「这台机器用哪套配�
 });
 
 describe('§34.31 ctx.session.setVoiceLang：唯一一格面板能写的设置', () => {
-  test('闭枚举：四个配音都能写；`\'\'` / `null` 清掉覆盖；写入只碰这一格', async () => {
+  test('闭枚举：两个配音都能写；`\'\'` / `null` 清掉覆盖；写入只碰这一格', async () => {
     const settings = settingsStub({ voiceLang: 'jp', voiceLangByChar: {} });
     const { ctx, registry } = await ctxOf({ settings });
     const keysBefore = Object.keys(settings.state()).sort();
@@ -197,7 +197,8 @@ describe('§34.31 ctx.session.setVoiceLang：唯一一格面板能写的设置',
 
     assert.equal(ctx.session.setVoiceLang('char_a', ''), true, '清空');
     assert.equal(Object.hasOwn(settings.state().voiceLangByChar, 'char_a'), false, '覆盖被删掉 = 回到跟随全局');
-    assert.equal(ctx.session.setVoiceLang('char_b', 'kr'), true);
+    assert.equal(ctx.session.setVoiceLang('char_b', 'jp'), true);
+    assert.equal(settings.state().voiceLangByChar.char_b, 'jp');
     assert.equal(ctx.session.setVoiceLang('char_b', null), true, 'null 也是清空');
     assert.equal(Object.hasOwn(settings.state().voiceLangByChar, 'char_b'), false);
 

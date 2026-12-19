@@ -23,15 +23,15 @@
 
 import { RAW, joinUrl, safeName, urlBase, urlDir } from './sources.mjs';
 import { kindOf } from './formats.mjs';
-import { pickUnitSfx, assignSkillModeSfx, UI_SFX, BATTLE_SFX, resolveSpec, indexVoice, nativeVoiceDirs, VOICE_DIRS, VOICE_CUSTOM_DIR, VOICE_BATTLE_SLOTS } from './audio.mjs';
+import { pickUnitSfx, assignSkillModeSfx, UI_SFX, BATTLE_SFX, resolveSpec, indexVoice, VOICE_DIRS, VOICE_BATTLE_SLOTS } from './audio.mjs';
 import { literal } from './manifest.mjs';
 import { relicIconTemplate } from './relics.mjs';
 import { EMOTE_CATALOG } from '../../shared/constants.js';
 
 /**
- * The voice slots are read from the zh_CN charword table, whose voiceIds are always `CN_*`: the other dubs
- * (`--voice-lang=jp|en|kr`, the JP tree `audio.voiceJp`) share the very same slot numbering and file names, only the
- * dump folder differs.
+ * The voice slots are read from the zh_CN charword table, whose voiceIds are always `CN_*`: the Japanese dub
+ * (`--voice-lang=jp`, the JP tree `audio.voiceJp`) shares the very same slot numbering and file names, only the
+ * dump folder differs. Chinese and Japanese are the only dubs the game ships.
  */
 const VOICE_ID_LANG = 'CN';
 
@@ -42,15 +42,6 @@ const VOICE_ID_LANG = 'CN';
  * request of 2026-10-08 「全套的日配语音」: the JP dub of every line the game plays, beside the Chinese one.
  */
 export const VOICE_JP_LANG = 'jp';
-
-/**
- * The extra dub trees beside `audio.voiceJp` (`optionalVoice`, on by default in fetch-assets.mjs): the EN and KR
- * dubs (`voice_en/`, `voice_kr/`) and each operator's own-language dub (`voice_custom/<wordkey>/`, audio.mjs
- * nativeVoiceDirs) — the same slots and file names, under `audio/voice/<en|kr|native/<dir>>/`. public/js/audio.js
- * VOICE_TREES plays them; tools/package.mjs FULL_ZIP_OPTIONAL_VOICE decides whether the full zip ships them
- * (default: yes, so the 0.3.0 full zip includes them).
- */
-export const VOICE_OPTIONAL_TREES = Object.freeze({ voiceEn: 'en', voiceKr: 'kr', voiceNative: 'native' });
 
 /**
  * Enemies whose Spine no community dump carries: the web model is another enemy's (research 07 §5.6). Their official
@@ -161,14 +152,6 @@ function voiceAlt(asset, lang) {
   if (!charId || !voiceId || !/^[a-z0-9_]+$/i.test(charId) || !/^[a-z]{2}_\d+$/i.test(voiceId)) return null;
   const file = `${charId}/${voiceId.toLowerCase()}.mp3`;
   return alt(`audio/voice/${lang}/${file}`, joinUrl(RAW.aa2voice, `${VOICE_DIRS[lang]}/${file}`));
-}
-
-/** The same line from an operator's own-language dub (audio.mjs nativeVoiceDirs) → `audio/voice/native/<dir>/cn_023.mp3`. */
-function nativeVoiceAlt(asset, dir) {
-  const voiceId = String(asset).split('/')[1];
-  if (!dir || !/^[a-z0-9_]+$/.test(dir) || !voiceId || !/^[a-z]{2}_\d+$/i.test(voiceId)) return null;
-  const file = `${dir}/${voiceId.toLowerCase()}.mp3`;
-  return alt(`audio/voice/native/${file}`, joinUrl(RAW.aa2voice, `${VOICE_CUSTOM_DIR}/${file}`));
 }
 
 /** Sound path under sound_beta_2 → alternative under public/assets/audio/<sub>. */
@@ -397,12 +380,9 @@ export function collectEnemyIds({ assets07, enemies05, maps05, ops03 }) {
  * @param {ReturnType<import('./audio.mjs').indexAudio>} p.audio indexed audio_data.json
  * @param {any} p.modelsData Ark-Models models_data.json
  * @param {any} [p.charword] parsed excel/charword_table.json — the operators' official voice slots (voice, voiceJp)
- * @param {string} [p.voiceLang] voice dump of `audio.voice` (the 中文 setting): cn (default) | jp | en | kr — `audio.voiceJp`
- *   is the JP dub (`voice/`) whatever it is
+ * @param {string} [p.voiceLang] voice dump of `audio.voice` (the 中文 setting): cn (default) | jp — `audio.voiceJp`
+ *   is the JP dub (`voice/`) whatever it is. Chinese and Japanese are the only dubs the game ships.
  * @param {boolean} [p.voiceJp] plan the JP tree `audio.voiceJp` (default true)
- * @param {boolean} [p.optionalVoice] also plan the EN / KR / own-language trees (VOICE_OPTIONAL_TREES: `audio.voiceEn` /
- *   `audio.voiceKr` / `audio.voiceNative`, plus `audio.voiceNativeLangType`); default false so a plan that only asks
- *   for the two 0.2.2 trees stays those two. fetch-assets passes true unless `--no-optional-voice`.
  * @param {Iterable<string>|null} [p.voiceSlots] which voice slots to plan: VOICE_BATTLE_SLOTS (default) plans only the
  *   lines a battle can play, null plans every slot of audio.mjs VOICE_SLOTS (`--voice-all`). The prep-only slots
  *   (干员报到 / 编入队伍 / 任命队长) are never requested by the client and cost 360 files / 19.3 MB of downloads.
@@ -427,7 +407,7 @@ export function collectEnemyIds({ assets07, enemies05, maps05, ops03 }) {
  */
 export function buildPlan({ assets07, ops03, enemies05, maps05, audio, modelsData, charword = null, voiceLang = 'cn',
   voiceLangs = null,
-  voiceJp = true, voiceSlots = VOICE_BATTLE_SLOTS, optionalVoice = false,
+  voiceJp = true, voiceSlots = VOICE_BATTLE_SLOTS,
   extraEnemyIds = [], extraTokenIds = [], extraHandbook = {}, localEnemySpines = {}, localTokenSpines = {}, extraOperators = {},
   moduleTypes = [], statsTemplate = [], charModes = null, extraBands = {}, extraItems = {}, extraBonds = {},
   // 干员皮肤 (docs/SKINS.md, 移植自 refs/pr/652)：皮肤总表与「本机装了哪些」。只规划装了的，清单才不会指向没下过文件的皮肤。
@@ -867,18 +847,15 @@ export function buildPlan({ assets07, ops03, enemies05, maps05, audio, modelsDat
   // `audio.voiceJp` (VOICE_JP_LANG): the same slots and lines in the Japanese dub, a second tree beside the Chinese one
   // (the owner's request of 2026-10-08) — same file names, `audio/voice/jp/`.
   const voiceSlotsByChar = indexVoice(charword, VOICE_ID_LANG, voiceSlots);
-  // `dirOf` (VOICE_OPTIONAL_TREES native): the operator's own-language folder, or nothing when it has no such dub
-  const voiceTree = (lang, dirOf = null) => {
+  const voiceTree = (lang) => {
     const tree = {};
     for (const [charId, slots] of voiceSlotsByChar) {
       if (!chars[charId]) continue;          // only the operators this game can field (`chars`: the 138 pool charIds and the 自选 picks)
-      const dir = dirOf ? dirOf(charId) : null;
-      if (dirOf && !dir) continue;
       const v = {};
       for (const [slot, assets] of Object.entries(slots)) {
         // one leaf per line (部署1 / 部署2 …): an array stays an array so the client can draw one — chaining them as
         // alternatives of a single leaf would keep only the first line that landed on disk.
-        const lines = assets.map((a) => leaf(dir ? nativeVoiceAlt(a, dir) : voiceAlt(a, lang))).filter(Boolean);
+        const lines = assets.map((a) => leaf(voiceAlt(a, lang))).filter(Boolean);
         if (!lines.length) continue;
         v[slot] = lines.length === 1 ? lines[0] : lines;
       }
@@ -890,11 +867,12 @@ export function buildPlan({ assets07, ops03, enemies05, maps05, audio, modelsDat
   if (!Object.keys(voice).length) notes.push('battle voice: charword_table.json has no slots (index missing?)');
 
   // 多语种语音表 (工坊 mod 层移植, 2026-10-16): `audio.voiceLangs[lang][charId][slot]` — 除默认档以外的每一档配音，
-  // 平行于 `audio.voice`。每个语种的文件名与默认档相同，只是目录不同（voiceAlt 换 `audio/voice/<lang>/`），
-  // 所以各档共用同一套叶节点构造 —— 这里用同一个 voiceTree，两条路不可能对同一档给出不同结果。
+  // 平行于 `audio.voice`。只保留游戏发行的中文与日语两档：文件名称与默认档相同，只是目录不同
+  // （voiceAlt 换 `audio/voice/<lang>/`），所以各档共用同一套叶节点构造 —— 这里用同一个 voiceTree，
+  // 两条路不可能对同一档给出不同结果。
   //
-  // 缺省 = 除默认档以外的**全部**语种（`VOICE_DIRS` 的键）：这既是 0.3.0 起「多语种语音」的口径，也让
-  // `audio.voiceLangs` 在任何一台机器上都是**非空对象** —— `resolveTemplate` 会把空容器整格丢掉，一个被悄悄丢掉的
+  // 缺省 = 除默认档以外的**全部**语种（`VOICE_DIRS` 的键：中文与日语）：这也让
+  // `audio.voiceLangs` 在任何一台机器上都是**非空对象**（中文默认档时为 `{ jp: … }`）—— `resolveTemplate` 会把空容器整格丢掉，一个被悄悄丢掉的
   // `voiceLangs` 会让读它的客户端（public/js/voiceDubs.js）与工坊的素材面一起失去这一档。某语种在本机一个文件都
   // 没命中时它的**内容**仍是空的，那一档在客户端回落到默认档，但表的形状还在。
   const extraLangs = [...new Set((Array.isArray(voiceLangs) ? voiceLangs : Object.keys(VOICE_DIRS))
@@ -904,22 +882,6 @@ export function buildPlan({ assets07, ops03, enemies05, maps05, audio, modelsDat
     const t = voiceTree(lang);
     voiceLangsTable[lang] = t;
     if (!Object.keys(t).length) notes.push(`battle voice: ${lang} has no slots (index missing?)`);
-  }
-
-  // English, Korean and each operator's own-language dub (VOICE_OPTIONAL_TREES; public/js/audio.js VOICE_TREES):
-  // `audio.voiceEn` / `audio.voiceKr` / `audio.voiceNative`, the same slots and file names. A line missing upstream
-  // stays missing (the client plays the Chinese one), never filled from another dub. `audio.voiceNativeLangType`
-  // names each own-language dub's official voiceLangType (ITA / RUS / …) for operators this game fields who also
-  // have a line in the primary `voice` tree.
-  const nativeDirs = optionalVoice ? nativeVoiceDirs(charword) : new Map();
-  const optionalTrees = {};
-  if (optionalVoice) {
-    for (const [key, lang] of Object.entries(VOICE_OPTIONAL_TREES)) {
-      optionalTrees[key] = lang === 'native' ? voiceTree(lang, (id) => nativeDirs.get(id)?.dir) : voiceTree(lang);
-    }
-    const types = {};
-    for (const [charId, n] of nativeDirs) if (chars[charId] && voice[charId]) types[charId] = n.type;
-    optionalTrees.voiceNativeLangType = literal(types);
   }
 
   const template = {
@@ -936,7 +898,6 @@ export function buildPlan({ assets07, ops03, enemies05, maps05, audio, modelsDat
       //   （test/feedback7-voices.test.js 按它断言），fork 新增的键只许**追加**，不许插到它们中间。
       voiceLang,
       voiceLangs: voiceLangsTable,
-      ...optionalTrees,
       sfx: { ui: sfxUi, battle: sfxBattle, units: unitsSfx, pools: sfxPools },
     },
   };

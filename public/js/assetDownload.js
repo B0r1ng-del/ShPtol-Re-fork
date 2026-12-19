@@ -11,7 +11,7 @@ export const DOWNLOADED_KEY = 'assets.downloaded';
 /**
  * Collect only same-origin art files, including all Spine pages and optional local scenes.
  * The served 0.3.0 views are walked as they are: hashed `/assets/~…` and `/fonts/~…` URLs, the extra dub banks
- * (`voiceEn` / `voiceKr` / `voiceNative`), statistics-page art, and local groups such as the 射击台 mesh. A cosmetic
+ * (the Japanese `voiceJp` dub; only Chinese and Japanese ship), statistics-page art, and local groups such as the 射击台 mesh. A cosmetic
  * plugin's own files are `/p/<id>/<hash8>/…` and are not in these manifests, so they are not queued here. The official
  * battle effects (DESIGN §33) come in their own manifest, /data/local-fx.json, read the same way when the host has them.
  */

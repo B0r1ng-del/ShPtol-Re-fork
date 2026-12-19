@@ -673,7 +673,7 @@ describe('keyboard & settings', () => {
   test('sanitizeSettings', () => {
     assert.deepEqual(sanitizeSettings(null), { ...DEFAULT_SETTINGS });
     assert.deepEqual(sanitizeSettings({ bgm: 3, sfx: -1, voice: 2, muted: 'yes', damageNumbers: false, quality: 'ultra' }),
-      { bgm: 1, sfx: 0, voice: 1, voiceLang: 'cn', voiceNative: false, voiceOverrides: {}, muted: false, damageNumbers: false, officialDamageNumbers: false, battleHudStyle: 'official', ammoEnergyCount: false, fullscreenWakeLock: false, bondTimers: false, combatMetrics: false, prepDeployFold: true, lobbyIntro: true, quality: 'high', memoryTier: 'balanced', officialFx: 'auto', otherSkins: true, workshopSkins: true, textSize: 'sm', frameRate: 'off', homeUiScale: 100, keys: { ...DEFAULT_SETTINGS.keys } },
+      { bgm: 1, sfx: 0, voice: 1, voiceLang: 'cn', voiceOverrides: {}, muted: false, damageNumbers: false, officialDamageNumbers: false, battleHudStyle: 'official', ammoEnergyCount: false, fullscreenWakeLock: false, bondTimers: false, combatMetrics: false, prepDeployFold: true, lobbyIntro: true, quality: 'high', memoryTier: 'balanced', officialFx: 'auto', otherSkins: true, workshopSkins: true, textSize: 'sm', frameRate: 'off', homeUiScale: 100, keys: { ...DEFAULT_SETTINGS.keys } },
       'a saved profile without `keys` (before 0.2.0) gets the default key map (test/ui/feedback5-hotkeys.test.js)');
     // 显示其他玩家的皮肤 (docs/SKINS.md): on by default, and off only when the profile says so
     assert.equal(DEFAULT_SETTINGS.otherSkins, true);
@@ -681,11 +681,11 @@ describe('keyboard & settings', () => {
     assert.equal(sanitizeSettings({ otherSkins: false }).otherSkins, false);
     assert.equal(sanitizeSettings({ otherSkins: 'no' }).otherSkins, true, 'only `false` turns it off (the renderer reads it the same way)');
     assert.equal(sanitizeSettings({ bgm: 0.5 }).voice, DEFAULT_SETTINGS.voice, 'a saved profile without `voice` gets the default');
-    // 语音语言: 中文 by default. en / kr are dubs (0.3.0); anything else, including the per-operator 'native', stays 中文.
+    // 语音语言: 中文 by default; only cn / jp are supported. Retired values (en / kr / native) fall back to 中文.
     assert.equal(DEFAULT_SETTINGS.voiceLang, 'cn');
-    assert.equal(DEFAULT_SETTINGS.voiceNative, false);
+    assert.equal(Object.hasOwn(DEFAULT_SETTINGS, 'voiceNative'), false, 'the removed 本土语言 switch is gone');
     assert.equal(sanitizeSettings({ bgm: 0.5 }).voiceLang, 'cn');
-    assert.equal(sanitizeSettings({ bgm: 0.5 }).voiceNative, false, 'a profile saved before the switch stays off');
+    assert.equal(Object.hasOwn(sanitizeSettings({ bgm: 0.5 }), 'voiceNative'), false);
     assert.equal(DEFAULT_SETTINGS.combatMetrics, false);
     assert.equal(sanitizeSettings({ bgm: 0.5 }).combatMetrics, false, 'a profile saved before 作战统计 stays off');
     assert.equal(sanitizeSettings({ combatMetrics: true }).combatMetrics, true);
@@ -696,10 +696,10 @@ describe('keyboard & settings', () => {
     assert.equal(sanitizeSettings({ officialFx: 'ultra' }).officialFx, 'auto');
     assert.equal(sanitizeSettings({ combatMetrics: 'yes' }).combatMetrics, false, 'a non-boolean stays off');
     assert.equal(sanitizeSettings({ voiceLang: 'jp' }).voiceLang, 'jp');
-    assert.equal(sanitizeSettings({ voiceLang: 'en' }).voiceLang, 'en');
-    assert.equal(sanitizeSettings({ voiceLang: 'kr' }).voiceLang, 'kr');
-    assert.equal(sanitizeSettings({ voiceNative: true }).voiceNative, true);
-    for (const bad of ['native', 'JP', 'ja', 1, null]) assert.equal(sanitizeSettings({ voiceLang: bad }).voiceLang, 'cn', String(bad));
+    for (const bad of ['en', 'kr', 'native', 'JP', 'ja', 1, null]) assert.equal(sanitizeSettings({ voiceLang: bad }).voiceLang, 'cn', String(bad));
+    for (const raw of [true, false, 'yes', 1]) {
+      assert.equal(Object.hasOwn(sanitizeSettings({ voiceNative: raw }), 'voiceNative'), false, `retired voiceNative=${String(raw)} is not returned`);
+    }
     assert.equal(sanitizeSettings({ bgm: 0.333 }).bgm, 0.33);
     assert.equal(sanitizeSettings({ quality: 'low' }).quality, 'low');
     assert.equal(DEFAULT_SETTINGS.memoryTier, 'balanced');

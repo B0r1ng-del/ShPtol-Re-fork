@@ -11,9 +11,9 @@
 // IMPORT-REPORT.md with a reason in Chinese and in English.
 //
 // [ASSUMED] choices the author must confirm, also listed in the report:
-//   * voices (Forge's default dub, which Forge documents as Japanese) → audio.voiceJp; voiceLangs.cn → audio.voice (ja / en / ko →
-//     audio.voiceJp / voiceEn / voiceKr, round 40);
-//     en/kr have no table here.
+//   * voices (Forge's default dub, which Forge documents as Japanese) → audio.voiceJp; voiceLangs.cn → audio.voice, ja →
+//     audio.voiceJp. Only Chinese and Japanese dubs exist now: Forge en/ko voice blocks have no table here and are
+//     skipped (listed in the import report), never mapped onto another dub.
 //   * skins[]: an outfit whose id is a skin key becomes that operator's own `skins` variant (docs/PLUGINS.md §9). Once
 //     the cosmetic plugin is composed onto the manifest, `public/js/ui/skins.js availableSkins` lists that id and the
 //     player wears it with `room.skins` (干员调配 / the 自选 detail, docs/SKINS.md). One with no usable id is collapsed
@@ -1329,9 +1329,8 @@ export function planForgeImport(files, { id: idOverride, contentId, dataDir, van
   if (isObj(pack.voiceLangs)) {
     for (const [lang, block] of Object.entries(pack.voiceLangs)) {
       const code = canonicalLang(lang);
-      // the dubs with a table here (round 40, DESIGN §32.14.11): 中文 audio.voice, 日本語 voiceJp, English voiceEn, 한국어 voiceKr
-      const tree = code === 'zh' || code === 'cn' ? 'voice' : code === 'ja' || code === 'jp' ? 'voiceJp' : code === 'en' ? 'voiceEn'
-        : code === 'ko' || code === 'kr' ? 'voiceKr' : null;
+      // the dubs with a table here: 中文 audio.voice, 日本語 voiceJp. English, Korean and own-language dubs were removed.
+      const tree = code === 'zh' || code === 'cn' ? 'voice' : code === 'ja' || code === 'jp' ? 'voiceJp' : null;
       if (tree === 'voice') {
         assume('voice-cn', 'voiceLangs.cn 写入 audio.voice（中文配音）。', 'voiceLangs.cn was written to audio.voice (the Chinese dub).');
         putVoices(`voiceLangs.${lang}`, ['audio', 'voice'], block);
@@ -1339,7 +1338,7 @@ export function planForgeImport(files, { id: idOverride, contentId, dataDir, van
       } else if (tree) {
         putVoices(`voiceLangs.${lang}`, ['audio', tree], block);
         rewrittenAssets.push(`voiceLangs.${lang} → audio.${tree}`);
-      } else skip(`voiceLangs.${lang}`, '这一档配音没有对应的语音表（只有中文、日文、英文、韩文），没有导入。', 'There is no voice table for this dub (only Chinese, Japanese, English and Korean), so it was not imported.');
+      } else skip(`voiceLangs.${lang}`, '这一档配音没有对应的语音表（只有中文、日文），没有导入。', 'There is no voice table for this dub (only Chinese and Japanese), so it was not imported.');
     }
   }
   if (Array.isArray(pack.skins)) {
@@ -2658,7 +2657,7 @@ export function planForgeImport(files, { id: idOverride, contentId, dataDir, van
   rewriteKey(assets.bonds, gameplay.ids, 'art.bonds');
   rewriteKey(assets.bands, gameplay.ids, 'art.bands');
   if (assets.audio && typeof assets.audio === 'object') {
-    for (const tree of ['voiceJp', 'voiceEn', 'voiceKr']) rewriteKey(assets.audio[tree], charIds, `audio.${tree}`, voiceRenames);
+    for (const tree of ['voiceJp']) rewriteKey(assets.audio[tree], charIds, `audio.${tree}`, voiceRenames);
     rewriteKey(assets.audio.voice, charIds, 'audio.voice', voiceRenames);
     if (assets.audio.sfx && typeof assets.audio.sfx === 'object') rewriteKey(assets.audio.sfx.units, charIds, 'audio.sfx.units');
   }

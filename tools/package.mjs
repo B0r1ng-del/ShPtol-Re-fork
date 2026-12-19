@@ -29,8 +29,8 @@
 // when this machine extracted them. Missing scenes are not an error: the board keeps the metal tiles, and the
 // summary says so. Nothing else on disk ships, so art the data no longer lists (焰狐龙梓兰, left out of
 // 自选 in 0.2.0, or files of an old mapping) never ships even when this machine still has it. FULL_ZIP_JP_VOICE (below)
-// decides whether the full zip carries the Japanese voice dub too (default: yes), FULL_ZIP_OPTIONAL_VOICE the English,
-// Korean and own-language dubs (default: yes, so the 0.3.0 full zip ships them; about +180 MB, measured after download).
+// decides whether the full zip carries the Japanese voice dub too (default: yes). Chinese and Japanese are the only
+// dubs the game ships; English, Korean and own-language dubs are no longer part of the manifest or any zip.
 // Left out: test/ except test/helpers/battleHarness.js, the maintainer tools (build-data, golden, botbench, i18n, check-imports, this file …),
 // scripts/make-windows-bundle.mjs, the other docs (DESIGN, SIM, the research notes, docs/img …), public/dev/, handoff/,
 // .github/, types/, lint / editor / Docker files (Docker builds from a git clone).
@@ -167,17 +167,6 @@ export const FULL_ZIP_JP_VOICE = true;
 /** Where the JP dub lies (plan.mjs voiceAlt: audio/voice/<lang>/<charId>/<file>). */
 export const JP_VOICE_DIR = 'public/assets/audio/voice/jp/';
 
-/**
- * THE SWITCH for the English, Korean and own-language dubs in the full zip (`audio.voiceEn` / `audio.voiceKr` /
- * `audio.voiceNative` of data/assets.json, tools/assets/plan.mjs VOICE_OPTIONAL_TREES: about 180 MB on disk, the
- * coordinator checks the measured size after download). true (0.3.0): the full zip ships them. false holds them
- * back (`held`) — setup downloads them on the first start, a missing line plays the Chinese one until then
- * (public/js/audio.js voiceLine), and an update never deletes a player's copy. Independent of FULL_ZIP_JP_VOICE.
- * The lite zip carries no art either way.
- */
-export const FULL_ZIP_OPTIONAL_VOICE = true;
-/** Where those dubs lie (plan.mjs voiceAlt / nativeVoiceAlt). */
-export const OPTIONAL_VOICE_DIRS = Object.freeze(['public/assets/audio/voice/en/', 'public/assets/audio/voice/kr/', 'public/assets/audio/voice/native/']);
 /** Extracted official battlefield scenes (public/assets/local/scene/). Already ignored with public/assets/. */
 const SCENE_ART_PREFIX = 'public/assets/local/scene/';
 /**
@@ -323,12 +312,11 @@ export const manifestFiles = listedArtFiles;
  * data/local-assets.json (when present); the official effects (public/assets/local/fx/ with data/local-fx.json) only
  * with `fx` (FULL_ZIP_FX), else they are `fxHeld`. `missing`: listed files not on disk; `orphans`: files under public/assets
  * that nothing lists (left out); `held`: listed files the zip holds back on purpose — the JP voice dub when `jpVoice`
- * (FULL_ZIP_JP_VOICE) is off, the English / Korean / own-language dubs when `optionalVoice` (FULL_ZIP_OPTIONAL_VOICE)
- * is off: neither shipped nor missing, and never deleted by an update.
+ * (FULL_ZIP_JP_VOICE) is off: neither shipped nor missing, and never deleted by an update.
  * `scenes`: the files under public/assets/local/scene/ (one folder per battlefield, plus the shared scene/tex). They are also in `files`.
  * A lite plan and a machine that has not extracted them return `scenes: []`; packaging still succeeds.
  */
-export function artPlan(root, { lite = false, jpVoice = FULL_ZIP_JP_VOICE, optionalVoice = FULL_ZIP_OPTIONAL_VOICE, fx = FULL_ZIP_FX } = {}) {
+export function artPlan(root, { lite = false, jpVoice = FULL_ZIP_JP_VOICE, fx = FULL_ZIP_FX } = {}) {
   if (lite) return { files: [], missing: [], orphans: [], held: [], fxHeld: [], local: false, scenes: [] };
   const listed = manifestFiles(readJson(path.join(root, 'data', 'assets.json')) ?? {});
   const local = isFile(path.join(root, 'data', 'local-assets.json'));
@@ -339,7 +327,6 @@ export function artPlan(root, { lite = false, jpVoice = FULL_ZIP_JP_VOICE, optio
   const fxHeld = [];
   for (const f of listed) {
     if (!jpVoice && f.startsWith(JP_VOICE_DIR)) held.push(f);
-    else if (!optionalVoice && OPTIONAL_VOICE_DIRS.some((d) => f.startsWith(d))) held.push(f);
     else if (isFile(path.join(root, f))) files.add(f);
     else missing.push(f);
   }
@@ -580,14 +567,13 @@ function groupOf(rel) {
  * scan and `measure: false` the node_modules / public/vendor sizes (tests that only want the selection).
  * @param {string} root
  * @param {{ lite?: boolean, paths?: string[], allowDirty?: boolean, env?: object, scan?: boolean, measure?: boolean,
- *   jpVoice?: boolean, optionalVoice?: boolean }} [opts] jpVoice: the full zip's JP dub (default FULL_ZIP_JP_VOICE);
- *   optionalVoice: the English / Korean / own-language dubs (default FULL_ZIP_OPTIONAL_VOICE)
+ *   jpVoice?: boolean }} [opts] jpVoice: the full zip's JP dub (default FULL_ZIP_JP_VOICE)
  */
 export function plan(root, opts = {}) {
   const lite = !!opts.lite;
   const all = (opts.paths || trackedFiles(root)).map(posixRel);
   const { keep, drop } = selectTracked(all);
-  const art = artPlan(root, { lite, jpVoice: opts.jpVoice ?? FULL_ZIP_JP_VOICE, optionalVoice: opts.optionalVoice ?? FULL_ZIP_OPTIONAL_VOICE });
+  const art = artPlan(root, { lite, jpVoice: opts.jpVoice ?? FULL_ZIP_JP_VOICE });
   const pkg = readJson(path.join(root, 'package.json')) || {};
   const lock = readJson(path.join(root, 'package-lock.json')) || {};
   const generated = [...(shipsPacks(keep) ? [GENERATED_PACK_INDEX] : []), LLM_RELEASE_MARKER];
@@ -668,7 +654,7 @@ export function formatSummary(p) {
   const groups = Object.entries(p.dropped).sort((a, b) => b[1].bytes - a[1].bytes);
   if (groups.length) lines.push(`left out: ${groups.map(([g, v]) => `${g} ${v.files} (${MB(v.bytes)})`).join(', ')}`);
   if (!p.lite && p.orphans.length) lines.push(`left out art: ${p.orphans.length} files under public/assets that nothing lists (${MB(p.bytes.orphans)})`);
-  if (!p.lite && p.held?.length) lines.push(`held back: ${p.held.length} voice files (FULL_ZIP_JP_VOICE / FULL_ZIP_OPTIONAL_VOICE off: setup downloads them on the first start)`);
+  if (!p.lite && p.held?.length) lines.push(`held back: ${p.held.length} voice files (FULL_ZIP_JP_VOICE off: setup downloads them on the first start)`);
   if (!p.lite && p.fxHeld?.length) lines.push(`held back: ${p.fxHeld.length} official effect files (public/assets/local/fx with data/local-fx.json, FULL_ZIP_FX off: extracted on this machine, not shipped)`);
   lines.push(`personal-info scan: ${p.scanned} files, ${p.names ? `home paths + ${p.names} account name(s)` : 'home paths only (no account name to refuse)'}`);
   lines.push(p.problems.length ? `PROBLEMS (${p.problems.length}):\n${p.problems.map((x) => `  ${x}`).join('\n')}` : 'checks: ok');
@@ -880,16 +866,15 @@ export function importableArt(assets, local, fx) {
 
 /**
  * Everything the asset pack would hold, with every check (no copying). `files`: importableArt of this checkout's
- * manifests, with the full zip's switches — `jpVoice` / `optionalVoice` (FULL_ZIP_JP_VOICE / FULL_ZIP_OPTIONAL_VOICE)
+ * manifests, with the full zip's switch — `jpVoice` (FULL_ZIP_JP_VOICE)
  * hold voice files back (`held`), `fx` (FULL_ZIP_FX) off or no data/local-fx.json leaves the effects out; `missing`:
  * listed, not on disk; `notListed`: what the full zip ships from public/ and the import would skip (no manifest lists
  * it: local-client leftovers, an unlisted font), left out. `scan: false` skips the personal-info scan (tests).
  * @param {string} root
- * @param {{ allowDirty?: boolean, env?: object, scan?: boolean, jpVoice?: boolean, optionalVoice?: boolean, fx?: boolean }} [opts]
+ * @param {{ allowDirty?: boolean, env?: object, scan?: boolean, jpVoice?: boolean, fx?: boolean }} [opts]
  */
 export function assetPackPlan(root, opts = {}) {
   const jpVoice = opts.jpVoice ?? FULL_ZIP_JP_VOICE;
-  const optionalVoice = opts.optionalVoice ?? FULL_ZIP_OPTIONAL_VOICE;
   const fx = opts.fx ?? FULL_ZIP_FX;
   const pkg = readJson(path.join(root, 'package.json')) || {};
   const version = pkg.version || '0.0.0';
@@ -900,7 +885,7 @@ export function assetPackPlan(root, opts = {}) {
   const missing = [];
   const held = [];
   for (const f of importableArt(assets, local, fxDoc)) {
-    if ((!jpVoice && f.startsWith(JP_VOICE_DIR)) || (!optionalVoice && OPTIONAL_VOICE_DIRS.some((d) => f.startsWith(d)))) held.push(f);
+    if (!jpVoice && f.startsWith(JP_VOICE_DIR)) held.push(f);
     else if (isFile(path.join(root, f))) files.push(f);
     else missing.push(f);
   }
@@ -924,7 +909,7 @@ export function assetPackPlan(root, opts = {}) {
     scanned = files.length;
   }
   const inPack = new Set([...files, ...held]);
-  const notListed = artPlan(root, { jpVoice, optionalVoice, fx }).files.filter((f) => f.startsWith('public/') && !inPack.has(f));
+  const notListed = artPlan(root, { jpVoice, fx }).files.filter((f) => f.startsWith('public/') && !inPack.has(f));
   return {
     version, name: assetPackName(version), files, missing, held, notListed, fx: !!fxDoc, local: !!local, problems,
     names: names.length, scanned, bytes: { art: sumBytes(root, files), notListed: sumBytes(root, notListed) },
@@ -939,7 +924,7 @@ export function formatAssetSummary(p) {
   ];
   if (!p.local) lines.push('local-client art: none (no data/local-assets.json here)');
   if (!p.fx) lines.push('official effects: none (no data/local-fx.json here, or FULL_ZIP_FX off)');
-  if (p.held.length) lines.push(`held back: ${p.held.length} voice files (FULL_ZIP_JP_VOICE / FULL_ZIP_OPTIONAL_VOICE off, as in the full zip)`);
+  if (p.held.length) lines.push(`held back: ${p.held.length} voice files (FULL_ZIP_JP_VOICE off, as in the full zip)`);
   if (p.notListed.length) lines.push(`left out: ${p.notListed.length} files the full zip ships from public/ that no manifest lists (${MB(p.bytes.notListed)}): the import would skip them`);
   lines.push(`personal-info scan: ${p.scanned} files, ${p.names ? `home paths + ${p.names} account name(s)` : 'home paths only (no account name to refuse)'}`);
   lines.push(p.problems.length ? `PROBLEMS (${p.problems.length}):\n${p.problems.map((x) => `  ${x}`).join('\n')}` : 'checks: ok');
@@ -1101,7 +1086,7 @@ export function buildUpdate(root, p, bases, { out, install = true, force = false
     }
   }
   // a path no update deletes (a per-machine name such as node_modules/x/.env.example) stays behind, named in the summary
-  // …nor a file this zip holds back on purpose (a voice dub with FULL_ZIP_JP_VOICE / FULL_ZIP_OPTIONAL_VOICE off): the manifest still lists it
+  // …nor a file this zip holds back on purpose (a voice dub with FULL_ZIP_JP_VOICE off): the manifest still lists it
   const heldBack = new Set(p.held || []);
   const diff = diffBases(next, bases, { removable: (rel) => !removalProblem(rel) && !heldBack.has(rel) });
   for (const rel of diff.left) {

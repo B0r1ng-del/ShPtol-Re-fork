@@ -7,8 +7,10 @@ const a = 'char_263_skadi', b = 'char_103_angel';
 test('old settings migrate to inherit, malformed or prototype entries are discarded', () => {
   assert.deepEqual(sanitizeSettings({ voiceLang: 'jp' }).voiceOverrides, {});
   assert.deepEqual(sanitizeVoiceOverrides(Object.assign(Object.create({ [b]: 'jp' }), { [a]: 'jp', bad: 'cn', char_1_no: 'xx' })), { [a]: 'jp' });
-  assert.deepEqual(sanitizeVoiceOverrides({ [a]: 'en', [b]: 'native', char_9_kr: 'kr' }), { [a]: 'en', [b]: 'native', char_9_kr: 'kr' });
-  assert.deepEqual([...VOICE_PICKS], ['cn', 'jp', 'en', 'kr', 'native']);
+  assert.deepEqual(sanitizeVoiceOverrides({ [a]: 'en', [b]: 'native', char_9_kr: 'kr' }), {}, 'removed dubs are dropped from saved overrides');
+  assert.deepEqual(sanitizeVoiceOverrides({ [a]: 'jp', [b]: 'en', char_9_kr: 'kr' }), { [a]: 'jp' }, 'valid cn/jp survive beside removed ones');
+  assert.deepEqual([...VOICE_PICKS], ['cn', 'jp']);
+  assert.deepEqual([...new Set([...VOICE_PICKS, 'en', 'kr', 'native'])].filter((l) => VOICE_PICKS.includes(l)), ['cn', 'jp']);
   for (const raw of [null, [], 1, 'jp']) assert.deepEqual(sanitizeVoiceOverrides(raw), {});
 });
 test('per-character override survives persistence; deletion restores the current global setting', () => {
@@ -23,23 +25,28 @@ test('per-character override survives persistence; deletion restores the current
   assert.equal(voiceLangFor(b, manager.voiceLang, manager.voiceOverrides), 'jp');
   assert.equal(voiceLangFor('unknown', 'cn', manager.voiceOverrides), 'cn');
 });
-test('voiceLangFor with a manifest: own choice, then 本土语言, then the global dub, then 中文', () => {
+test('voiceLangFor with a manifest: own cn/jp choice, then the global dub, then 中文; removed values are ignored', () => {
   const audio = {
     voice: { [a]: { select: '/cn.mp3' }, [b]: { select: '/b-cn.mp3' } },
     voiceJp: { [a]: { select: '/jp.mp3' } },
     voiceEn: { [a]: { select: '/en.mp3' } },
     voiceNative: { [a]: { select: '/native.mp3' } },
   };
-  assert.equal(voiceLangFor(a, 'cn', { [a]: 'en' }, { audio }), 'en', 'the operator\'s own choice wins when that tree is here');
-  assert.equal(voiceLangFor(a, 'jp', { [a]: 'native' }, { audio, native: false }), 'native', 'an own native pick wins even with the switch off');
-  assert.equal(voiceLangFor(a, 'jp', { [a]: 'kr' }, { audio, native: true }), 'native', 'a choice whose tree is missing falls through to 本土语言');
-  assert.equal(voiceLangFor(a, 'en', {}, { audio, native: true }), 'native', '本土语言 beats the global dub');
-  assert.equal(voiceLangFor(a, 'en', {}, { audio }), 'en', 'the global dub when the switch is off and there is no own choice');
-  assert.equal(voiceLangFor(b, 'en', {}, { audio }), 'cn', 'a global dub this operator lacks falls back to 中文');
-  assert.equal(voiceLangFor(b, 'jp', {}, { audio, native: true }), 'cn', 'no native tree and no JP tree: 中文');
-  assert.equal(voiceLangFor(a, 'en', { [a]: 'jp' }), 'jp', 'without audio the old cn/jp rule stands, and en is not a global');
+  assert.equal(voiceLangFor(a, 'cn', { [a]: 'jp' }, { audio }), 'jp', 'the operator\'s own choice wins when that tree is here');
+  assert.equal(voiceLangFor(a, 'jp', { [a]: 'cn' }, { audio }), 'cn', 'a per-operator Chinese pick wins over the global Japanese dub');
+  assert.equal(voiceLangFor(a, 'cn', { [a]: 'en' }, { audio }), 'cn', 'a removed en override is ignored: the global Chinese dub plays');
+  assert.equal(voiceLangFor(a, 'jp', { [a]: 'native' }, { audio }), 'jp', 'a removed native override is ignored: the global Japanese dub plays');
+  assert.equal(voiceLangFor(a, 'jp', { [a]: 'kr' }, { audio }), 'jp', 'a removed kr override is ignored');
+  assert.equal(voiceLangFor(a, 'jp', {}, { audio }), 'jp', 'the global Japanese dub when there is no own choice');
+  assert.equal(voiceLangFor(b, 'jp', {}, { audio }), 'cn', 'a global dub this operator lacks falls back to 中文');
+  assert.equal(voiceLangFor(b, 'jp', { [b]: 'jp' }, { audio }), 'cn', 'an own jp pick whose tree is missing falls back to the global one, then 中文');
+  assert.equal(voiceLangFor(a, 'en', {}, { audio }), 'cn', 'a removed global dub falls back to 中文');
+  assert.equal(voiceLangFor(a, 'kr', {}, { audio }), 'cn');
+  assert.equal(voiceLangFor(a, 'en', { [a]: 'jp' }, { audio }), 'jp', 'a valid own choice still wins when the stored global is removed');
+  assert.equal(voiceLangFor(a, 'en', { [a]: 'jp' }), 'jp', 'without audio the cn/jp rule stands, and en is not a global');
   assert.equal(voiceLangFor(a, 'en', { [a]: 'en' }), 'cn', 'without audio an en override does not win');
   assert.equal(voiceLangFor(a, 'kr', {}), 'cn');
+  assert.equal(voiceLangFor(a, 'native', {}), 'cn');
 });
 test('the per-operator JP preference retains the existing per-slot Chinese fallback', () => {
   const tree = { voice: { [a]: { select: '/cn.mp3' } }, voiceJp: { [a]: { skill1: '/jp.mp3' } } };

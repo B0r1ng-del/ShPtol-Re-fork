@@ -1,12 +1,12 @@
 // Browser-local dub preferences. Every variant of an operator shares its charId; absent entries follow the global dub.
-// Global settings.voiceLang is one of VOICE_LANGS. A per-operator override may also be 'native' (the operator's
-// own-language dub, audio.voiceNative). audio.js re-exports VOICE_TREES and plays the tree voiceLangFor picks.
+// Global settings.voiceLang is one of VOICE_LANGS: the game ships only Chinese and Japanese dubs.
+// audio.js re-exports VOICE_TREES and plays the tree voiceLangFor picks.
 
-export const VOICE_LANGS = Object.freeze(['cn', 'jp', 'en', 'kr']);
-/** Values a per-operator override may store. 'native' is not a global voiceLang. */
-export const VOICE_PICKS = Object.freeze([...VOICE_LANGS, 'native']);
-/** Manifest tree of each non-Chinese dub. Chinese is audio.voice. */
-export const VOICE_TREES = Object.freeze({ jp: 'voiceJp', en: 'voiceEn', kr: 'voiceKr', native: 'voiceNative' });
+export const VOICE_LANGS = Object.freeze(['cn', 'jp']);
+/** Values a per-operator override may store: the same two dubs as the global setting. */
+export const VOICE_PICKS = Object.freeze([...VOICE_LANGS]);
+/** Manifest tree of the only non-Chinese dub. Chinese is audio.voice. */
+export const VOICE_TREES = Object.freeze({ jp: 'voiceJp' });
 
 const TREE = Object.freeze({ cn: 'voice', ...VOICE_TREES });
 
@@ -35,23 +35,21 @@ function hasTree(audio, charId, lang) {
 
 /**
  * The dub `charId` speaks.
- * Without `opts.audio` (tests and callers from before the extra dubs) the 0.2.3 rule stands: an own 'cn' or 'jp'
- * wins, otherwise the global language is 'jp' or 'cn'. 'en' / 'kr' / 'native' are not applied on that path.
- * With `audio` (including an empty object): the operator's own choice when this server has that tree, else the
- * own-language dub when `opts.native` is on and the operator has one, else the global language when that tree is
- * present (中文 always), else 'cn'.
+ * Without `opts.audio` the 0.2.3 rule stands: an own 'cn' or 'jp' wins, otherwise the global language is 'jp' or 'cn'.
+ * With `audio` (including an empty object): the operator's own choice when this server has that tree, else the global
+ * language when that tree is present (中文 always), else 'cn'. Unsupported saved values (the removed English / Korean /
+ * own-language dubs) are ignored, so playback falls back to a usable Chinese or Japanese dub.
  * @param {string} charId
  * @param {string} globalLang
  * @param {Record<string, string>|null|undefined} overrides
- * @param {{ native?: boolean, audio?: any }|null} [opts]
- * @returns {'cn'|'jp'|'en'|'kr'|'native'}
+ * @param {{ audio?: any }|null} [opts]
+ * @returns {'cn'|'jp'}
  */
 export function voiceLangFor(charId, globalLang, overrides, opts) {
   const own = Object.hasOwn(overrides || {}, charId) ? overrides[charId] : null;
   const audio = opts?.audio;
-  if (audio == null) return (own === 'cn' || own === 'jp') ? own : globalLang === 'jp' ? 'jp' : 'cn';
+  if (audio == null) return own === 'jp' ? 'jp' : own === 'cn' ? 'cn' : globalLang === 'jp' ? 'jp' : 'cn';
   if (VOICE_PICKS.includes(own) && hasTree(audio, charId, own)) return own;
-  if (opts.native === true && hasTree(audio, charId, 'native')) return 'native';
   const global = VOICE_LANGS.includes(globalLang) ? globalLang : 'cn';
   if (global === 'cn' || hasTree(audio, charId, global)) return global;
   return 'cn';

@@ -132,21 +132,19 @@ test('optional local manifest absence is disclosed; failed base manifest is neve
   assert.equal(broken.get().total, 0);
 });
 
-test('0.3.0 manifest groups stay in the queue: extra dubs, stats art and a local device file', () => {
+test('0.3.0 manifest groups stay in the queue: CN/JP dubs, stats art and a local device file', () => {
   const urls = collectAssetUrls({
-    voiceEn: { char_a: { battle: '/assets/~abcdef0123456789/audio/voice/en/char_a/battle.mp3' } },
-    voiceKr: { char_a: { battle: '/assets/audio/voice/kr/char_a/battle.mp3' } },
-    voiceNative: { char_a: { battle: '/assets/audio/voice/native/char_a/battle.mp3' } },
+    voice: { char_a: { battle: '/assets/~abcdef0123456789/audio/voice/cn/char_a/battle.mp3' } },
+    voiceJp: { char_a: { battle: '/assets/audio/voice/jp/char_a/battle.mp3' } },
     ui: { stats: { trophy: '/assets/ui/stats/trophy.png' } },
   }, {
     groups: { 'mesh/trap_110': { model: { path: '/assets/local/mesh/trap_110/trap_1106_achplat.bin' } } },
   });
-  assert.ok(urls.includes('/media/~abcdef0123456789/voice/en/char_a/battle'));
-  assert.ok(urls.includes('/media/voice/kr/char_a/battle'));
-  assert.ok(urls.includes('/media/voice/native/char_a/battle'));
+  assert.ok(urls.includes('/media/~abcdef0123456789/voice/cn/char_a/battle'));
+  assert.ok(urls.includes('/media/voice/jp/char_a/battle'));
   assert.ok(urls.includes('/assets/ui/stats/trophy.png'));
   assert.ok(urls.includes('/assets/local/mesh/trap_110/trap_1106_achplat.bin'));
-  assert.equal(urls.filter((url) => url.startsWith('/media/')).length, 3);
+  assert.equal(urls.filter((url) => url.startsWith('/media/')).length, 2);
 });
 
 test('a completed check reads updated manifests and downloads newly supplied files', async () => {

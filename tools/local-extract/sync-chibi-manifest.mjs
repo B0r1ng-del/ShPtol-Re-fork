@@ -184,9 +184,6 @@ function recomputeStats(manifest) {
     sfxUnits: Object.keys(manifest.audio?.sfx?.units || {}).length,
     voiceChars: Object.keys(manifest.audio?.voice || {}).length,
     voiceJpChars: Object.keys(manifest.audio?.voiceJp || {}).length,
-    voiceEnChars: Object.keys(manifest.audio?.voiceEn || {}).length,
-    voiceKrChars: Object.keys(manifest.audio?.voiceKr || {}).length,
-    voiceNativeChars: Object.keys(manifest.audio?.voiceNative || {}).length,
   };
 }
 

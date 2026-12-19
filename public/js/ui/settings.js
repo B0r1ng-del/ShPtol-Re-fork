@@ -98,7 +98,6 @@ settingsStore.subscribe((s) => {
   savePref('settings', sanitizeSettings(s));
   audio.setVolumes(s);
   audio.setVoiceLang(s.voiceLang, s.voiceOverrides);
-  audio.setVoiceNative(s.voiceNative);
   applyTextSize(s.textSize);
   applyHomeUiScale(s.homeUiScale);
   setAppearanceFirst(s.workshopSkins);
@@ -106,7 +105,6 @@ settingsStore.subscribe((s) => {
 });
 audio.setVolumes(settingsStore.get());
 audio.setVoiceLang(settingsStore.get().voiceLang, settingsStore.get().voiceOverrides);
-audio.setVoiceNative(settingsStore.get().voiceNative);
 // before the first render (main.js boot renders after its imports ran): the stored step is on screen without a flash
 applyTextSize(settingsStore.get().textSize);
 applyHomeUiScale(settingsStore.get().homeUiScale);
@@ -200,12 +198,11 @@ const OFFICIAL_FX = [['off', N_('关')], ['lite', N_('精简')], ['full', N_('�
  */
 const TEXT_SCALES = [['sm', N_('小')], ['md', N_('中')], ['lg', N_('大')], ['xl', N_('特大')]];
 /**
- * 语音语言: each dub named in its own language, like the interface language switch (ui/lang.js) — the owner's
- * 「中文 / 日本語 / English / 한국어」; VOICE_LANGS order. Each name is that language's own script.
- * The 本土语言 switch beside them is a separate boolean (voiceNative), not a fifth global dub.
+ * 语音语言: the two dubs the game ships, each named in its own language: 「中文 / 日本語」; VOICE_LANGS order.
+ * English, Korean and own-language dubs were removed; there is no 本土语言 switch any more.
  */
-const VOICE_LANG_NAMES = { cn: '中文', jp: '日本語', en: 'English', kr: '한국어' }; // i18n-ignore
-const VOICE_LANG_TAGS = { cn: 'zh', jp: 'ja', en: 'en', kr: 'ko' };
+const VOICE_LANG_NAMES = { cn: '中文', jp: '日本語' }; // i18n-ignore
+const VOICE_LANG_TAGS = { cn: 'zh', jp: 'ja' };
 /** The rebindable shortcuts' names (msgids), by action. */
 const HOTKEY_NAMES = { buy: N_('购买鼠标指向的商品'), refresh: N_('刷新商店'), freeze: N_('冻结 / 解冻商店'), levelUp: N_('升级调度中心'), retreat: N_('撤退干员（选中优先）'),
   sell: N_('出售干员（选中优先）'), ready: N_('准备就绪 / 暂停（独立模拟）') };
@@ -672,13 +669,9 @@ export function SettingsModal({ open, onClose }) {
             ${VOICE_LANGS.map((id) => html`<button key=${id} type="button" role="radio" aria-checked=${s.voiceLang === id ? 'true' : 'false'}
               lang=${VOICE_LANG_TAGS[id]} class=${s.voiceLang === id ? 'is-on' : ''} onClick=${() => updateSettings({ voiceLang: id })}>${VOICE_LANG_NAMES[id]}</button>`)}
           </div>
-          <button type="button" data-voice-lang="alt" class=${s.voiceNative ? 'set-voice-btn set-voice-btn--alt is-on' : 'set-voice-btn set-voice-btn--alt'} data-testid="voice-native" aria-pressed=${s.voiceNative ? 'true' : 'false'}
-            title=${t('有本土语言配音时使用')} onClick=${() => updateSettings({ voiceNative: !s.voiceNative })}>${tc('voice-lang', '本土语言')}</button>
         </div>
       </div>
       <p class="set-hint">${t('仅更改跟随设置的干员，单独设置的配音保持不变。')}</p>
-      <${Toggle} label=${t('优先本土配音')} micro="NATIVE VOICE" icon="volume" testId="voice-native-switch" value=${s.voiceNative} onChange=${(v) => updateSettings({ voiceNative: v })} />
-      <p class="set-hint">${t('有本土语言配音时使用')}</p>
       <${Slider} label=${t('音效')} micro="SFX" icon="signal" value=${s.sfx}
                  onInput=${(v) => { updateSettings({ sfx: v }); if (!tested) { setTested(true); setTimeout(() => setTested(false), 400); audio.sfx('click'); } }} />
       <${Toggle} label=${t('静音')} micro="MUTE" icon="volumeOff" value=${s.muted} onChange=${(v) => updateSettings({ muted: v })} />

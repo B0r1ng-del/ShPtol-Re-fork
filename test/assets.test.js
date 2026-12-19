@@ -16,7 +16,7 @@ import { resolveRoles, roleAnimationNames } from '../tools/assets/anim-roles.mjs
 import { normalizeAtlas, atlasInfo, parseAtlas } from '../tools/assets/atlas.mjs';
 import { pngSize, isCompletePng, isMp3, validate } from '../tools/assets/formats.mjs';
 import { encodeWoff2, decodeWoff2Tables, readSfnt, uintBase128 } from '../tools/assets/woff2.mjs';
-import { assetToPath, pickUnitSfx, indexAudio, nativeVoiceDirs } from '../tools/assets/audio.mjs';
+import { assetToPath, pickUnitSfx, indexAudio, VOICE_DIRS } from '../tools/assets/audio.mjs';
 import { tidyVoiceTrees } from '../tools/fetch-assets.mjs';
 import { mirrorUrl, safeName, encodePath } from '../tools/assets/sources.mjs';
 import { collectEnemyIds, skillIndicesByChar, buildPlan, GUIDE_PAGES, UI_EXTRAS } from '../tools/assets/plan.mjs';
@@ -473,40 +473,26 @@ describe('audio banks and plan id sets', () => {
     assert.deepEqual(r.droppedLeaves.sort(), r.misses.slice().sort(), 'every dropped line is a dropped leaf too');
   });
 
-  test('own-language dubs are the CUSTOM voiceLangDict entries (collab LINKAGE is not)', () => {
-    const charword = {
-      voiceLangTypeDict: { CN_MANDARIN: { groupType: 'CN_MANDARIN' }, ITA: { groupType: 'CUSTOM' }, RUS: { groupType: 'CUSTOM' }, LINKAGE: { groupType: 'LINKAGE' } },
-      voiceLangDict: {
-        char_102_texas: { dict: { CN_MANDARIN: { wordkey: 'char_102_texas' }, ITA: { wordkey: 'char_102_texas_ITA' }, RUS: { wordkey: 'char_102_texas_rus' } } },
-        char_196_sunbr: { dict: { RUS: { wordkey: 'char_196_sunbr' } } },
-        char_1_collab: { dict: { LINKAGE: { wordkey: 'char_1_collab_link' } } },
-      },
-    };
-    assert.deepEqual([...nativeVoiceDirs(charword)], [
-      ['char_102_texas', { dir: 'char_102_texas_ita', type: 'ITA' }],
-      ['char_196_sunbr', { dir: 'char_196_sunbr', type: 'RUS' }],
-    ], 'the first CUSTOM wins; LINKAGE is not a dub');
-    assert.equal(nativeVoiceDirs(null).size, 0);
-    assert.equal(nativeVoiceDirs({}).size, 0);
+  test('only the Chinese and Japanese dumps are known (no English / Korean / own-language trees)', () => {
+    assert.deepEqual({ ...VOICE_DIRS }, { cn: 'voice_cn', jp: 'voice' });
   });
 
-  test('tidyVoiceTrees drops empty dub trees and the type of a dub that did not land', () => {
+  test('tidyVoiceTrees removes every retired dub tree and its type table', () => {
     const m = { audio: {
       voice: { a: { place: '/x' } },
       voiceEn: { a: { place: '/e' } }, voiceKr: {},
       voiceNative: { a: { place: '/n' } }, voiceNativeLangType: { a: 'ITA', c: 'RUS' },
     } };
     tidyVoiceTrees(m);
-    assert.deepEqual(Object.keys(m.audio), ['voice', 'voiceEn', 'voiceNative', 'voiceNativeLangType'], 'an empty voiceKr goes');
-    assert.deepEqual(m.audio.voiceNativeLangType, { a: 'ITA' }, "c's dub has no line on disk: no type");
+    assert.deepEqual(Object.keys(m.audio), ['voice'], 'EN / KR / own-language trees and their type table are dropped');
     const plain = { audio: { voice: {} } };
     tidyVoiceTrees(plain);
-    assert.deepEqual(plain, { audio: { voice: {} } }, 'a --no-optional-voice build gains no keys');
+    assert.deepEqual(plain, { audio: { voice: {} } }, 'a manifest with only the Chinese tree gains no keys');
     tidyVoiceTrees(null);
     tidyVoiceTrees({});
   });
 
-  test('plan.mjs plans EN / KR / own-language trees like voiceJp when optionalVoice is on', () => {
+  test('plan.mjs plans only the Chinese and Japanese trees; retired optional trees never appear', () => {
     const charword = {
       charWords: {
         a: { charId: 'char_102_texas', wordKey: 'char_102_texas', placeType: 'BATTLE_SELECT', voiceId: 'CN_021', voiceIndex: 21, voiceAsset: 'char_102_texas/CN_021' },
@@ -522,26 +508,19 @@ describe('audio banks and plan id sets', () => {
     const extraOperators = { char_102_texas: { name: '德克萨斯', skills: [] }, char_263_skadi: { name: '斯卡蒂', skills: [] } };
     const plan = (o) => buildPlan({ assets07: {}, ops03: {}, enemies05: {}, maps05: {}, audio: indexAudio({}), modelsData: {},
       charword, extraOperators, ...o }).template.audio;
-    const a = plan({ optionalVoice: true });
-    // The upstream five keep their order; this fork appends `voiceLang` / `voiceLangs` (the multi-dub tables, 工坊 mod
-    // 层移植) right after `voiceJp` and the optional trees after those. Assert the RELATION (upstream order preserved,
-    // new keys appended before `sfx`) rather than one exact list: the list grows whenever a dub tree is added on purpose.
+    const a = plan({});
+    // The upstream five keep their order; this fork appends `voiceLang` / `voiceLangs` right after `voiceJp`.
     const keys = Object.keys(a);
     const upstream = ['bgm', 'bossBgm', 'voice', 'voiceJp'];
     assert.deepEqual(keys.filter((k) => upstream.includes(k)), upstream, 'the upstream keys, in their order');
-    for (const k of ['voiceEn', 'voiceKr', 'voiceNative', 'voiceNativeLangType']) assert.ok(keys.includes(k), `${k} is planned`);
     assert.equal(keys[keys.length - 1], 'sfx', 'sfx still closes the object');
-    assert.equal(a.voiceEn.char_102_texas.select.alts[0].rel, 'audio/voice/en/char_102_texas/cn_021.mp3');
-    assert.equal(a.voiceKr.char_263_skadi.select.alts[0].rel, 'audio/voice/kr/char_263_skadi/cn_021.mp3');
-    assert.equal(a.voiceNative.char_102_texas.select.alts[0].rel, 'audio/voice/native/char_102_texas_ita/cn_021.mp3');
-    assert.match(a.voiceNative.char_102_texas.select.alts[0].urls[0], /voice_custom\/char_102_texas_ita\/cn_021\.mp3$/);
-    assert.equal(a.voiceNative.char_263_skadi, undefined, 'no own-language dub: no entry');
-    assert.equal(a.voiceNative.char_999_out, undefined, 'not fielded: no tree');
-    assert.deepEqual(Object.getOwnPropertySymbols(a.voiceNativeLangType).map((s) => a.voiceNativeLangType[s]), [{ char_102_texas: 'ITA' }], 'a literal, and only a fielded operator who is in the voice tree');
-    // optionalVoice defaults off ⇒ no voiceEn / voiceKr / voiceNative trees (the fork's voiceLang / voiceLangs tables
-    // are not gated on it: they describe the default dub's language and the other dubs the loader knows about).
+    for (const k of ['voiceEn', 'voiceKr', 'voiceNative', 'voiceNativeLangType']) assert.ok(!keys.includes(k), `${k} is never planned`);
+    assert.ok(a.voiceJp.char_263_skadi.select, 'the Japanese tree is planned');
+    assert.ok(a.voiceLangs.jp.char_263_skadi.select, 'voiceLangs carries only the Japanese dub');
+    assert.deepEqual(Object.keys(a.voiceLangs), ['jp']);
+    assert.equal(a.voiceJp.char_102_texas.select.alts[0].rel, 'audio/voice/jp/char_102_texas/cn_021.mp3');
     const plain = Object.keys(plan({}));
-    for (const k of ['voiceEn', 'voiceKr', 'voiceNative', 'voiceNativeLangType']) assert.ok(!plain.includes(k), `${k} is off by default`);
+    for (const k of ['voiceEn', 'voiceKr', 'voiceNative', 'voiceNativeLangType']) assert.ok(!plain.includes(k), `${k} is never planned`);
     assert.equal(plain[plain.length - 1], 'sfx');
   });
 

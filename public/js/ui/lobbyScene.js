@@ -118,7 +118,7 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
  const bgList=useMemo(()=>(catalog?.backgrounds||[]).filter(s=>(s.category||'scene')===category),[catalog,category]);
  useEffect(()=>{setDialogue(null);talkIndex.current=0;interaction.current.cancel();speech.current?.stop();return()=>{interaction.current.cancel();speech.current?.stop();};},[actorId]);
  const voiceOverridesKey=JSON.stringify(settings.voiceOverrides);
- useEffect(()=>{speech.current?.stop();},[settings.voiceLang,voiceOverridesKey,settings.voiceNative]);
+ useEffect(()=>{speech.current?.stop();},[settings.voiceLang,voiceOverridesKey]);
  useEffect(()=>speech.current?.volume(settings),[settings.muted,settings.voice]);
  useEffect(()=>{const stop=()=>{if(document.hidden)speech.current?.stop();};document.addEventListener('visibilitychange',stop);return()=>document.removeEventListener('visibilitychange',stop);},[]);
  const interact=()=>{

@@ -4,8 +4,8 @@
 //   bgm { lobby, prep, combat, combatAlts?: [ {intro?, loop}, … ], boss: { intro?, loop } },
 //   bossBgm { [bossId]: { intro?, loop } },
 //   voice { [charId]: { start, faceEnemy, select, place, skill1…skill4, squad, squadFirst, result*, gacha } },
-//   voiceJp / voiceEn / voiceKr / voiceNative { [charId]: { …the same slots } } (日本語 / English / 한국어 / the
-//   operator's own-language dub; settings 语音语言 and the per-operator override; see voiceLine / VOICE_TREES),
+//   voiceJp { [charId]: { …the same slots } } (日本語; settings 语音语言 and the per-operator override;
+//   see voiceLine / VOICE_TREES — the game ships only Chinese and Japanese dubs),
 //   sfx.ui { click, buy, sell, refresh, freeze, levelup, merge, equip, ready, timer, yourTurn, … },
 //   sfx.battle { deploy, tokenDeploy, charDie, tokenDie?, enemyDie, enemyHit, heal, killCoin, … },
 //   sfx.units { [charId|tokenId|enemyId]: { attack?, hit?, skill?, die?, born?, mix?: { [role]: { p?, vol? } } } }.
@@ -29,10 +29,9 @@
 //   operators, then fires dozens of skills, so they run on their own channel (own gain, settings 干员语音) through
 //   VoiceGate: one line at a time, a global gap, a per-unit per-slot cooldown, and a higher-priority line taking the
 //   channel over — the official scheduling of `audio_data.json battleVoice.voiceTypeOptions` (a tap's 选中 line skips
-//   the gap: VOICE_TAP_SLOTS). Dubs: 中文 `audio.voice` (default), 日本語 `audio.voiceJp`, English `audio.voiceEn`,
-//   한국어 `audio.voiceKr` and the operator's own-language dub `audio.voiceNative` (settings 语音语言, the 本土语言
-//   switch and the per-operator override; not tied to the interface language). A line the chosen tree or the host
-//   lacks falls back to the Chinese file of the same name (voiceLine).
+//   the gap: VOICE_TAP_SLOTS). Dubs: 中文 `audio.voice` (default) and 日本語 `audio.voiceJp` (settings 语音语言 and
+//   the per-operator override; not tied to the interface language). A line the chosen tree or the host lacks falls
+//   back to the Chinese file of the same name (voiceLine).
 // - Battle SFX from `b.ev` tuples (`handleBattleEvents`): attack / hit use their official bank's maxSoundAllowed,
 //   popOldest, and the played file's minPitch / maxPitch / delay (audio_data.json, #680). Aliases share a pool; distinct
 //   banks sharing a file do not. [ASSUMED] The remake's MAX_VOICES ceiling, 160 ms per-unit cooldown and 45 ms per-URL
@@ -394,17 +393,17 @@ export const VOICE_COOLDOWN_MS = Object.freeze({
 export const VOICE_TAP_SLOTS = Object.freeze(['select']);
 
 /**
- * The line an operator says for a slot, in the chosen dub (settings 语音语言, ui/gameLogic/settings.js VOICE_LANGS,
- * or 'native'): { url, fallback }, or null for an operator no dub voices (the 预备干员 / 原型干员 stand-ins,
- * 盟约·辅助干员, summons) or a slot it lacks. 'cn' draws from `audio.voice`. Any other lang draws from
- * VOICE_TREES (`voiceJp` / `voiceEn` / `voiceKr` / `voiceNative`), the same slots and file names, and falls back
- * to the Chinese line twice over: per slot when that tree lacks it (a file the fetch could not get is left out of
- * the manifest), and per line at play time — `fallback` is the Chinese file of the same name, played when the host
- * does not have the chosen one. A slot with several lines draws one (`random` ∈ [0, 1)).
+ * The line an operator says for a slot, in the chosen dub (settings 语音语言, ui/gameLogic/settings.js VOICE_LANGS):
+ * { url, fallback }, or null for an operator no dub voices (the 预备干员 / 原型干员 stand-ins, 盟约·辅助干员,
+ * summons) or a slot it lacks. 'cn' draws from `audio.voice`; 'jp' draws from VOICE_TREES (`voiceJp`), the same
+ * slots and file names, and falls back to the Chinese line twice over: per slot when that tree lacks it (a file the
+ * fetch could not get is left out of the manifest), and per line at play time — `fallback` is the Chinese file of
+ * the same name, played when the host does not have the chosen one. Any other lang uses the Chinese voice only:
+ * English, Korean and own-language dubs are no longer shipped. A slot with several lines draws one (`random` ∈ [0, 1)).
  * @param {any} audio the manifest's `audio`
  * @param {string} charId
  * @param {string} slot
- * @param {'cn'|'jp'|'en'|'kr'|'native'|string} [lang]
+ * @param {'cn'|'jp'|string} [lang]
  * @param {() => number} [random]
  * @returns {{ url: string, fallback: string|null } | null}
  */
@@ -426,21 +425,23 @@ export function voiceLine(audio, charId, slot, lang = 'cn', random = Math.random
  * 工坊 mod 层移植 (2026-10-16): the lines of one slot for one operator, read from the **multi-dub** tables the manifest
  * carries (`audio.voiceLangs[lang]` — this repo's model, filled by tools/assets/plan.mjs — and upstream 0.2.2's
  * `audio.voiceJp` for jp). A dub that was never downloaded is simply absent, so the caller falls back to the default
- * voice instead of going silent (the owner's rule: never silently drop a sound).
+ * voice instead of going silent (the owner's rule: never silently drop a sound). Only `cn` and `jp` exist now;
+ * any other lang is ignored so the default voice plays.
  *
  * This is the reader a WORKSHOP PACK's voice entries go through (`shared/workshop.js` plans them into `voiceLangs`), so
  * it takes `lang` explicitly and never draws: the caller picks one line out of an array. Pure.
  * @param {any} manifest data/assets.json
  * @param {string} charId e.g. 'char_263_skadi'
  * @param {string} slot one of VOICE_SLOTS
- * @param {'cn'|'jp'|'en'|'kr'|null} [lang] the unit's dub (null/absent = the manifest's default `audio.voice`)
+ * @param {'cn'|'jp'|null} [lang] the unit's dub (null/absent = the manifest's default `audio.voice`)
  * @returns {string|string[]|null} a URL, the slot's lines, or null when no table has the slot
  */
 export function voiceLinesFor(manifest, charId, slot, lang = null) {
   const a = manifest?.audio;
   if (!a || typeof charId !== 'string' || typeof slot !== 'string') return null;
-  const own = lang
-    ? (a.voiceLangs?.[lang]?.[charId]?.[slot] ?? (lang === 'jp' ? a.voiceJp?.[charId]?.[slot] : undefined))
+  const wanted = lang === 'cn' || lang === 'jp' ? lang : null;
+  const own = wanted && wanted !== 'cn'
+    ? (a.voiceLangs?.[wanted]?.[charId]?.[slot] ?? (wanted === 'jp' ? a.voiceJp?.[charId]?.[slot] : undefined))
     : undefined;
   const line = own !== undefined ? own : a.voice?.[charId]?.[slot];
   if (typeof line === 'string' && line) return line;
@@ -680,8 +681,7 @@ export class AudioManager {
     this.bondCueToken = 0;
     this.bondCueScope = null;
     this.voiceOverrides = {};
-    this.voiceLang = 'cn';    // settings 语音语言: cn | jp | en | kr (VOICE_TREES; a missing line falls back to audio.voice)
-    this.voiceNative = false; // settings 本土语言: an operator with an own-language dub speaks it unless their own pick wins
+    this.voiceLang = 'cn';    // settings 语音语言: cn | jp (VOICE_TREES; a missing line falls back to audio.voice)
     this.startVoiceDone = false; // 行动出发 of this field (the first operator deployed says it)
     this.uiVoices = 0;
     this.wantBgm = null;      // desired key (kept while locked)
@@ -860,18 +860,9 @@ export class AudioManager {
     this.voiceOverrides = sanitizeVoiceOverrides(overrides);
   }
 
-  /**
-   * The settings' 本土语言 switch: an operator with an own-language dub (`audio.voiceNative`) speaks it instead of
-   * the global dub; the operator's own pick still wins (voiceLangFor).
-   * @param {boolean} on
-   */
-  setVoiceNative(on) {
-    this.voiceNative = on === true;
-  }
-
   /** The dub `charId` speaks now (voiceLangFor), given the manifest this manager reads. */
   _voiceLangOf(charId) {
-    return voiceLangFor(charId, this.voiceLang, this.voiceOverrides, { native: this.voiceNative, audio: this.getManifest()?.audio });
+    return voiceLangFor(charId, this.voiceLang, this.voiceOverrides, { audio: this.getManifest()?.audio });
   }
 
   _applyVolumes() {
@@ -1799,7 +1790,7 @@ export class AudioManager {
    * An omitted `lang` (跟随全局, or a saved choice this server does not have) uses voiceLangFor. An explicit lang
    * plays that tree, with the Chinese file of the same name when the line is missing.
    * @param {string} charId
-   * @param {string} [lang] cn | jp | en | kr | native
+   * @param {string} [lang] cn | jp
    * @returns {boolean} whether a line exists and started
    */
   previewVoice(charId, lang) {
@@ -1810,7 +1801,8 @@ export class AudioManager {
       if (!slots || typeof slots !== 'object') return false;
       const slot = ['select', 'place', 'start'].find((s) => slots[s]) || Object.keys(slots)[0];
       if (!slot) return false;
-      const resolved = VOICE_PICKS.includes(lang) ? lang : this._voiceLangOf(charId);
+      if (lang !== undefined && !VOICE_PICKS.includes(lang)) return false;
+      const resolved = lang !== undefined ? lang : this._voiceLangOf(charId);
       const line = voiceLine(this.getManifest()?.audio, charId, slot, resolved);
       if (!line) return false;
       this._stopVoice();
@@ -2202,7 +2194,7 @@ export function setCrisisScreen(on) {
 /**
  * Wire the singleton to the app (called once by main.js): manifest source, settings and store-driven BGM.
  * @param {{ getManifest: () => any, subscribe: (fn: (s:any, prev:any) => void) => () => void, getState: () => any,
- *   selectRoute: (s:any) => string, settings?: { bgm:number, sfx:number, voice:number, muted:boolean, voiceLang?:string, voiceOverrides?:Record<string,string>, voiceNative?:boolean },
+ *   selectRoute: (s:any) => string, settings?: { bgm:number, sfx:number, voice:number, muted:boolean, voiceLang?:string, voiceOverrides?:Record<string,string> },
  *   onFailed?: (url: string) => boolean }} deps  onFailed: a sound did not load (the cosmetic layers: see the header)
  */
 export function installAudio(deps) {
@@ -2210,7 +2202,7 @@ export function installAudio(deps) {
     manifestGetter = typeof deps?.getManifest === 'function' ? deps.getManifest : manifestGetter;
     if (typeof deps?.onFailed === 'function') audio.onFailed = deps.onFailed;
     audio.install();
-    if (deps?.settings) { audio.setVolumes(deps.settings); audio.setVoiceLang(deps.settings.voiceLang, deps.settings.voiceOverrides); audio.setVoiceNative(deps.settings.voiceNative); }
+    if (deps?.settings) { audio.setVolumes(deps.settings); audio.setVoiceLang(deps.settings.voiceLang, deps.settings.voiceOverrides); }
     if (typeof deps?.subscribe === 'function' && typeof deps?.getState === 'function') {
       const sync = (s) => {
         try {

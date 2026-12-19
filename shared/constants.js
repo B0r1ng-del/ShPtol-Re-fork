@@ -32,10 +32,11 @@ export const MOD_API_VERSION = 1;
  *
  * `VOICE_LANGS` 与 `public/js/voicePrefs.js` 的同名常量是**同一份事实**的两处说法（那个是浏览器本地偏好用的、
  * 只在客户端 tree）；这里的是**数据层**的说法，服务端打包/导入时也要读，所以放在 `shared/`。两边都不得私自增删。
+ * 游戏只提供中文与日本語两种配音，其它语种与本土语言已停止支持。
  */
 export const VOICE_SLOTS = Object.freeze(['start', 'faceEnemy', 'select', 'place',
   'skill1', 'skill2', 'skill3', 'skill4', 'resultFour', 'resultThree', 'resultTwo', 'resultLose']);
-export const VOICE_LANGS = Object.freeze(['cn', 'jp', 'en', 'kr']);
+export const VOICE_LANGS = Object.freeze(['cn', 'jp']);
 /** 没有显式选择时的默认配音语言（官方 dump 的主语言）。 */
 export const DEFAULT_VOICE_LANG = 'jp';
 

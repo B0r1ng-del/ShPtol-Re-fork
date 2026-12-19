@@ -364,7 +364,9 @@ describe('operator battle voice', () => {
       assert.match(a.voiceNode?.url ?? '', /^\/a\/voice\/cn\/char_a\/cn_02[12]\.mp3$/, '中文 again');
       a._stopVoice();
       a.setVoiceLang('kr');
-      assert.equal(a.voiceLang, 'kr', '한국어 is a dub');
+      assert.equal(a.voiceLang, 'cn', 'removed dubs (한국어) fall back to 中文');
+      a.setVoiceLang('jp');
+      assert.equal(a.voiceLang, 'jp', '日本語 is still a dub');
       a.setVoiceLang('xx');
       assert.equal(a.voiceLang, 'cn', 'an unknown value stays 中文');
       // the settings store hands the choice over (installAudio and ui/settings.js)
@@ -374,26 +376,25 @@ describe('operator battle voice', () => {
       // had drifted apart and 配音语言 is the one that won). The string the settings modal actually renders is the
       // contract; 语音语言 survives only as the name of the concept in comments and docs.
       assert.match(settings, /t\('配音语言'\)/);
-      assert.match(settings, /audio\.setVoiceNative\(s\.voiceNative\)/);
+      assert.doesNotMatch(settings, /setVoiceNative|voiceNative/);
     } finally {
       globalThis.fetch = origFetch;
     }
   });
 
-  test('English, Korean and the own-language dub use the same fallback as 日本語; 试听 skips the gate', async () => {
-    assert.deepEqual(VOICE_TREES, { jp: 'voiceJp', en: 'voiceEn', kr: 'voiceKr', native: 'voiceNative' });
+  test('only Chinese and Japanese dubs exist; removed langs never play their old trees; 试听 skips the gate', async () => {
+    assert.deepEqual(VOICE_TREES, { jp: 'voiceJp' });
     const id = 'char_102_texas';
     const audioM = {
       voice: { [id]: { select: '/a/voice/cn/char_a/cn_021.mp3', place: '/a/voice/cn/char_a/cn_023.mp3' } },
-      voiceEn: { [id]: { select: '/a/voice/en/char_a/cn_021.mp3' } },
-      voiceKr: { [id]: { place: '/a/voice/kr/char_a/cn_023.mp3' } },
-      voiceNative: { [id]: { select: '/a/voice/native/char_a_ita/cn_021.mp3' } },
+      voiceJp: { [id]: { select: '/a/voice/jp/char_a/cn_021.mp3' } },
     };
-    assert.deepEqual(voiceLine(audioM, id, 'select', 'en'), { url: '/a/voice/en/char_a/cn_021.mp3', fallback: '/a/voice/cn/char_a/cn_021.mp3' });
-    assert.deepEqual(voiceLine(audioM, id, 'place', 'kr'), { url: '/a/voice/kr/char_a/cn_023.mp3', fallback: '/a/voice/cn/char_a/cn_023.mp3' });
-    assert.deepEqual(voiceLine(audioM, id, 'select', 'native'), { url: '/a/voice/native/char_a_ita/cn_021.mp3', fallback: '/a/voice/cn/char_a/cn_021.mp3' });
-    assert.deepEqual(voiceLine(audioM, id, 'place', 'en'), { url: '/a/voice/cn/char_a/cn_023.mp3', fallback: null }, 'a slot the EN tree lacks: the Chinese line');
-    assert.deepEqual(voiceLine(audioM, id, 'place', 'native'), { url: '/a/voice/cn/char_a/cn_023.mp3', fallback: null });
+    // removed languages are not trees any more: an old value falls back to 中文, never to a stale voiceEn/Kr/Native
+    for (const old of ['en', 'kr', 'native']) {
+      assert.deepEqual(voiceLine(audioM, id, 'select', old), { url: '/a/voice/cn/char_a/cn_021.mp3', fallback: null }, `removed ${old} falls back to 中文`);
+      assert.deepEqual(voiceLine(audioM, id, 'place', old), { url: '/a/voice/cn/char_a/cn_023.mp3', fallback: null }, `removed ${old} falls back to 中文 for a missing slot`);
+    }
+    assert.deepEqual(voiceLine({ ...audioM, voiceEn: { [id]: { select: '/a/voice/en/x.mp3' } } }, id, 'select', 'en'), { url: '/a/voice/cn/char_a/cn_021.mp3', fallback: null }, 'stale optional trees are ignored');
 
     const fw = fakeWindow();
     const origFetch = globalThis.fetch;
@@ -408,21 +409,25 @@ describe('operator battle voice', () => {
       assert.equal(a.voice(id, 'place', { unitKey: 1 }), true);
       await tick();
       assert.equal(a.voice(id, 'place', { unitKey: 1 }), false, 'the battle line is on cooldown');
-      assert.equal(a.previewVoice(id, 'en'), true, '试听 takes the channel and skips the cooldown');
+      assert.equal(a.previewVoice(id, 'jp'), true, '试听 takes the channel and skips the cooldown');
       await tick();
-      assert.equal(a.voiceNode?.url, '/a/voice/en/char_a/cn_021.mp3');
-      a.setVoiceLang('cn', { [id]: 'native' });
-      a.setVoiceNative(false);
-      assert.equal(a.previewVoice(id), true, 'no lang: the operator\'s own choice');
+      assert.equal(a.voiceNode?.url, '/a/voice/jp/char_a/cn_021.mp3');
+      a.setVoiceLang('cn', { [id]: 'jp' });
+      assert.equal(a.previewVoice(id), true, 'no lang: the operator\'s own JP choice');
       await tick();
-      assert.equal(a.voiceNode?.url, '/a/voice/native/char_a_ita/cn_021.mp3');
-      a.setVoiceLang('kr', {});
-      a.setVoiceNative(true);
-      assert.equal(a.voice(id, 'select'), true, '本土语言 wins over the global KR dub');
+      assert.equal(a.voiceNode?.url, '/a/voice/jp/char_a/cn_021.mp3');
+      // removed values and explicit removed preview languages are refused / ignored
+      a.setVoiceLang('kr', { [id]: 'native' });
+      assert.equal(a.voiceLang, 'cn', 'a removed global dub falls back to 中文');
+      assert.deepEqual(a.voiceOverrides, {}, 'removed per-operator values are dropped');
+      assert.equal(a.previewVoice(id, 'en'), false, '试听 refuses a removed language');
+      assert.equal(a.previewVoice(id, 'native'), false);
+      a.setVoiceLang('jp', {});
+      assert.equal(a.voice(id, 'select'), true);
       await tick();
-      assert.equal(a.voiceNode?.url, '/a/voice/native/char_a_ita/cn_021.mp3');
+      assert.equal(a.voiceNode?.url, '/a/voice/jp/char_a/cn_021.mp3');
       a.volumes.muted = true;
-      assert.equal(a.previewVoice(id, 'en'), false, 'muted stays silent');
+      assert.equal(a.previewVoice(id, 'jp'), false, 'muted stays silent');
     } finally {
       globalThis.fetch = origFetch;
     }

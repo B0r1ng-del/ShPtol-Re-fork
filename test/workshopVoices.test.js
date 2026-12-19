@@ -127,10 +127,14 @@ describe('工坊语音: 多语言配音 (pack.json.voiceLangs)', () => {
     assert.match(r.detail, /voices/, 'the refusal says where the default dub belongs');
   });
 
-  test('语种表按 VOICE_LANGS 归位，与作者书写顺序无关', () => {
+  test('语种表按 VOICE_LANGS 归位；已停用的 en / kr 不再被接受', () => {
     const r = norm({ content: [], voiceLangs: { kr: { c: { place: ['k.mp3'] } }, cn: { c: { place: ['c.mp3'] } } } });
-    assert.equal(r.ok, true, r.detail);
-    assert.deepEqual(Object.keys(r.pack.voiceLangs), VOICE_LANGS.filter((l) => l === 'cn' || l === 'kr'));
+    assert.equal(r.ok, false);
+    assert.equal(r.error, 'VOICE_LANG_UNKNOWN');
+    for (const retired of ['en', 'kr', 'native']) {
+      const bad = refused({ voiceLangs: { [retired]: { c: { place: ['v.mp3'] } } } }, { hasAssets: true }, 'VOICE_LANG_UNKNOWN');
+      assert.match(bad.detail, /cn, jp/);
+    }
   });
 
   test('语种表里每一条拒绝都与 voices 同一套错误码，且提示指到具体那张表', () => {
@@ -158,11 +162,12 @@ describe('工坊语音: 多语言配音 (pack.json.voiceLangs)', () => {
     assert.equal(r.error, 'ASSETS_NEED_LICENSE', 'pack media — audio included — is the pack author to license');
   });
 
-  test('只带其它语种的包也是包（content 可以为空）', () => {
-    const r = norm({ content: [], voiceLangs: { en: { char_ws_v: { resultThree: ['voice/v/en.mp3'] } } } });
+  test('只带中文 voiceLangs 的包也是包（content 可以为空）；停用语种不再被接受', () => {
+    const r = norm({ content: [], voiceLangs: { cn: { char_ws_v: { resultThree: ['voice/v/cn.mp3'] } } } });
     assert.equal(r.ok, true, r.detail);
     assert.deepEqual(r.pack.content, []);
     assert.deepEqual(r.pack.voices, {}, 'default-dub table stays empty — this pack has no jp line');
+    assert.deepEqual(Object.keys(r.pack.voiceLangs), ['cn']);
     // ...but an EMPTY language table is not a contribution
     assert.equal(norm({ content: [], voiceLangs: {} }).error, 'EMPTY_PACK');
   });
@@ -216,13 +221,12 @@ describe('工坊语音: 汇总与并表 (the index and the overlay merge)', () =
     assert.match(workshopSummary(report), /3 voice lines/);
   });
 
-  test('语种索引：一个语种一张表，键序跟着 VOICE_LANGS 而不是包加载顺序', () => {
+  test('语种索引：一个语种一张表，已停用语种被忽略', () => {
     const a = { id: 'a-pack', name: 'a', files: {}, voiceLangs: { cn: { c: { select: ['a-cn.mp3'] } } } };
     const b = { id: 'b-pack', name: 'b', files: {}, voiceLangs: { kr: { c: { select: ['b-kr.mp3'] } }, cn: { c: { select: ['b-cn.mp3'] } } } };
     assert.deepEqual(workshopVoiceLangIndex([b, a]), {
       cn: { c: { select: ['/workshop-assets/a-pack/a-cn.mp3', '/workshop-assets/b-pack/b-cn.mp3'] } },
-      kr: { c: { select: ['/workshop-assets/b-pack/b-kr.mp3'] } },
-    });
+    }, 'kr is ignored: only Chinese and Japanese exist');
     assert.deepEqual(workshopVoiceLangIndex([b, a]), workshopVoiceLangIndex([a, b]));
     // 默认配音不在里面（它就是 voices 本身）；没有任何语种声明时也不给空表
     assert.deepEqual(workshopVoiceLangIndex([pack('x', { c: { select: ['x.mp3'] } })]), {});
@@ -236,7 +240,7 @@ describe('工坊语音: 汇总与并表 (the index and the overlay merge)', () =
     assert.deepEqual(workshopVoiceIndex([p]), { c: { select: ['/workshop-assets/p/jp.mp3'] } }, '不传 lang 就是默认配音');
   });
 
-  test('并表：默认配音进 audio.voice，其它语种进 audio.voiceLangs[lang]', () => {
+  test('并表：默认配音进 audio.voice，中文进 audio.voiceLangs[lang]（已停用语种忽略）', () => {
     const { data, report } = applyWorkshop(BASE, [{
       id: 'v-pack', name: 'v', files: {},
       voices: { char_1012_skadi2: { select: ['voice/jp.mp3'] } },
@@ -246,11 +250,10 @@ describe('工坊语音: 汇总与并表 (the index and the overlay merge)', () =
       ['/assets/voice/skadi2/select1.mp3', '/workshop-assets/v-pack/voice/jp.mp3']);
     assert.deepEqual(data.assets.audio.voiceLangs, {
       cn: { char_1012_skadi2: { select: ['/workshop-assets/v-pack/voice/cn.mp3'] } },
-      kr: { char_ws_new: { resultLose: ['/workshop-assets/v-pack/voice/kr.mp3'] } },
-    });
+    }, 'kr is not merged: only Chinese and Japanese exist');
     assert.deepEqual(report.voices, { 'v-pack': 1 });
-    assert.deepEqual(report.voiceLangs, { 'v-pack': { cn: 1, kr: 1 } });
-    assert.match(workshopSummary(report), /1 voice line \(cn 1, kr 1\)/);
+    assert.deepEqual(report.voiceLangs, { 'v-pack': { cn: 1 } });
+    assert.match(workshopSummary(report), /1 voice line \(cn 1\)/);
     assert.equal(BASE.assets.audio.voiceLangs, undefined, 'the input is never mutated');
   });
 
@@ -416,8 +419,8 @@ describe('工坊语音: 到达客户端 (end to end over HTTP)', () => {
     // only in test/ui/audio.test.js: a cn-preferring unit gets the pack line, a jp one gets the pack's default table.
     assert.deepEqual(voiceLinesFor(manifest, 'char_ws_v', 'select', 'cn'), ['/workshop-assets/voice-pack/voice/a%23b%20c.mp3']);
     assert.deepEqual(voiceLinesFor(manifest, 'char_ws_v', 'select', 'jp'), ['/workshop-assets/voice-pack/voice/a%23b%20c.mp3']);
-    // a dub the pack does not declare falls back to the default table rather than going silent
-    assert.deepEqual(voiceLinesFor(manifest, 'char_ws_v', 'select', 'kr'), ['/workshop-assets/voice-pack/voice/a%23b%20c.mp3']);
+    // a retired dub (en removed) falls back to the default table rather than going silent
+    assert.deepEqual(voiceLinesFor(manifest, 'char_ws_v', 'select', 'en'), ['/workshop-assets/voice-pack/voice/a%23b%20c.mp3'], 'a retired dub falls back to the default table');
     // ...and an operator the pack never touched keeps speaking: a dub with no entry for it falls back to the DEFAULT
     // table rather than going silent (public/js/audio.js voiceLinesFor), which here is the official default-dub line.
     assert.deepEqual(voiceLinesFor(manifest, 'char_1012_skadi2', 'select', 'cn'), ['/assets/voice/skadi2/select1.mp3']);
