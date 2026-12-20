@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   RESOURCE_GROUPS,
   MIRROR_CANDIDATES,
+  UPSTREAM_REPOS,
   probeAllMirrors,
   buildDownloadCommands,
 } from './launcher-catalog.mjs';
@@ -175,6 +176,32 @@ function splitLines(buf, state, onLine) {
   }
 }
 
+/** 从子进程输出行提取子步骤进度（如 extract-all.py 的 [1/8] core: ... 或下载计数）。 */
+export function parseProgressLine(line) {
+  const s = String(line || '').trim();
+  if (!s) return null;
+  const stepMatch = /^\[(\d+)\/(\d+)\]\s+([A-Za-z0-9_-]+)(?::|\s|$)/.exec(s);
+  if (stepMatch) {
+    const idx = Number(stepMatch[1]);
+    const total = Number(stepMatch[2]);
+    if (total > 0 && idx >= 0 && idx <= total) {
+      return { subIndex: idx, subTotal: total, subStep: stepMatch[3], subDetail: s.slice(0, 120) };
+    }
+  }
+  const planMatch = /^\[plan\]\s+(\d+\s+files\s+\+\s+\d+\s+Spine\s+models)/i.exec(s);
+  if (planMatch) {
+    return { subStep: '规划完成', subDetail: planMatch[1] };
+  }
+  const dlMatch = /ok\s+(\d+),\s*skip(?:ped)?\s+(\d+),\s*miss(?:ing)?\s+(\d+)/i.exec(s);
+  if (dlMatch) {
+    return { subStep: '汇总', subDetail: `完成 ${dlMatch[1]} / 跳过 ${dlMatch[2]} / 缺失 ${dlMatch[3]}` };
+  }
+  if (/^done\b/i.test(s) || /^AB root:/i.test(s) || /wrote\s+/i.test(s) || /extracted/i.test(s)) {
+    return { subDetail: s.slice(0, 120) };
+  }
+  return null;
+}
+
 /** 创建启动器 HTTP 服务实例（方便测试注入 root / probeImpl / spawnImpl）。 */
 export function createLauncherServer({
   root = DEFAULT_ROOT,
@@ -193,7 +220,25 @@ export function createLauncherServer({
 
   let activeProc = null;
   let stopRequested = false;
-  let taskState = { running: false, step: '', index: 0, total: 0, startedAt: null, exitCode: null, command: '' };
+  let taskState = {
+    running: false,
+    step: '',
+    index: 0,
+    total: 0,
+    subIndex: 0,
+    subTotal: 0,
+    subStep: '',
+    subDetail: '',
+    startedAt: null,
+    lastLogAt: null,
+    elapsedSec: 0,
+    logCount: 0,
+    exitCode: null,
+    command: '',
+  };
+  let taskStartMs = 0;
+  let lastTaskEmitMs = 0;
+  let heartbeatTimer = null;
   let gameProc = null;
   let lastProbe = null;
 
@@ -238,25 +283,77 @@ export function createLauncherServer({
     }
   }
 
-  function updateTask(patch) {
+  function updateTask(patch, { force = true } = {}) {
     taskState = { ...taskState, ...patch };
-    emit('task', taskState);
+    const now = Date.now();
+    if (force || now - lastTaskEmitMs >= 250) {
+      lastTaskEmitMs = now;
+      emit('task', taskState);
+    }
+  }
+
+  function startHeartbeat() {
+    stopHeartbeat();
+    heartbeatTimer = setInterval(() => {
+      if (!taskState.running || !taskStartMs) return;
+      updateTask({ elapsedSec: Math.floor((Date.now() - taskStartMs) / 1000) }, { force: true });
+    }, 1000);
+    heartbeatTimer.unref?.();
+  }
+
+  function stopHeartbeat() {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  }
+
+  function trackChildProgress(line) {
+    const now = Date.now();
+    const patch = {
+      lastLogAt: new Date(now).toISOString(),
+      logCount: (taskState.logCount || 0) + 1,
+      elapsedSec: taskStartMs ? Math.floor((now - taskStartMs) / 1000) : 0,
+    };
+    const prog = parseProgressLine(line);
+    if (prog) {
+      if (prog.subIndex != null) patch.subIndex = prog.subIndex;
+      if (prog.subTotal != null) patch.subTotal = prog.subTotal;
+      if (prog.subStep) patch.subStep = prog.subStep;
+      if (prog.subDetail) patch.subDetail = prog.subDetail;
+      updateTask(patch, { force: true });
+    } else {
+      updateTask(patch, { force: false });
+    }
   }
 
   async function runQueue(plan) {
     stopRequested = false;
+    taskStartMs = Date.now();
+    const startedIso = new Date(taskStartMs).toISOString();
     updateTask({
       running: true,
       index: 0,
       total: plan.commands.length,
-      startedAt: new Date().toISOString(),
+      subIndex: 0,
+      subTotal: 0,
+      subStep: '',
+      subDetail: '',
+      startedAt: startedIso,
+      lastLogAt: startedIso,
+      elapsedSec: 0,
+      logCount: 0,
       exitCode: null,
       step: '准备执行',
       command: '',
     });
+    startHeartbeat();
 
     pushLog('system', `══ 启动下载/提取任务（源：${plan.mirror.label}${plan.mirror.proxyPrefix ? ` · ${plan.mirror.proxyPrefix}` : ''}）══`);
     pushLog('system', `已勾选分组：${plan.selected.join(', ')}`);
+    if (plan.commands.some((c) => c.id === 'fetch-assets')) {
+      pushLog('system', `在线解包源：${UPSTREAM_REPOS.map((r) => r.name).join(' / ')}`);
+    }
 
     let finalCode = 0;
     for (let i = 0; i < plan.commands.length; i++) {
@@ -266,7 +363,15 @@ export function createLauncherServer({
         break;
       }
       const step = plan.commands[i];
-      updateTask({ index: i + 1, step: step.title, command: step.displayCmd });
+      updateTask({
+        index: i + 1,
+        step: step.title,
+        command: step.displayCmd,
+        subIndex: 0,
+        subTotal: 0,
+        subStep: '',
+        subDetail: '',
+      });
       pushLog('cmd', `${root}> ${step.displayCmd}`);
 
       const code = await new Promise((resolve) => {
@@ -286,8 +391,14 @@ export function createLauncherServer({
           return;
         }
         activeProc = child;
-        child.stdout?.on('data', (chunk) => splitLines(chunk, outState, (l) => pushLog('stdout', l)));
-        child.stderr?.on('data', (chunk) => splitLines(chunk, errState, (l) => pushLog('stderr', l)));
+        child.stdout?.on('data', (chunk) => splitLines(chunk, outState, (l) => {
+          pushLog('stdout', l);
+          trackChildProgress(l);
+        }));
+        child.stderr?.on('data', (chunk) => splitLines(chunk, errState, (l) => {
+          pushLog('stderr', l);
+          trackChildProgress(l);
+        }));
         child.on('error', (err) => pushLog('stderr', `进程错误：${err.message}`));
         child.on('close', (exitCode, signal) => {
           if (outState.carry) pushLog('stdout', outState.carry);
@@ -309,8 +420,16 @@ export function createLauncherServer({
       }
     }
 
+    stopHeartbeat();
+    const totalElapsed = taskStartMs ? Math.floor((Date.now() - taskStartMs) / 1000) : 0;
+    taskStartMs = 0;
     updateTask({
       running: false,
+      elapsedSec: totalElapsed,
+      subIndex: 0,
+      subTotal: 0,
+      subStep: '',
+      subDetail: '',
       step: finalCode === 0 ? '全部完成' : stopRequested ? '已中止' : '执行失败',
       exitCode: finalCode,
       command: '',
@@ -393,6 +512,7 @@ export function createLauncherServer({
         return sendJson(res, 200, {
           resources: RESOURCE_GROUPS,
           mirrors: MIRROR_CANDIDATES,
+          upstreamRepos: UPSTREAM_REPOS,
           lastProbe,
         });
       }
@@ -461,12 +581,16 @@ export function createLauncherServer({
         const body = await readBody(req);
         const client = detectArknightsClient(root);
         const gameDir = String(body.gameDir || '').trim();
+        const extractLocal = body.extractLocal !== false;
         const verify = quickVerifyAssets(root);
         const skipNetwork = verify.allPublicPresent;
         if (skipNetwork) {
           pushLog('system', `[快速校验] 公开资源已完整就绪（${verify.present}/${verify.total}，耗时 ${verify.elapsedMs}ms），自动跳过在线下载，避免重复下载。`);
         } else if (verify.hasAssetsManifest) {
           pushLog('system', `[快速校验] 已存在 ${verify.present}/${verify.total}，缺失 ${verify.missing} 项（耗时 ${verify.elapsedMs}ms），将使用 --add-only 仅补齐缺失文件。`);
+        }
+        if (!extractLocal) {
+          pushLog('system', '[模式] 仅在线下载（已跳过本机客户端提取，直接从 GitHub 解包仓库拉取资源）。');
         }
         const plan = buildDownloadCommands({
           selected: Array.isArray(body.selected) ? body.selected : [],
@@ -475,11 +599,12 @@ export function createLauncherServer({
           customPrefix: String(body.customPrefix || ''),
           gameDir,
           hasClient: client.found || isValidClientDir(gameDir),
+          extractLocal,
           skipNetwork,
           concurrency: body.concurrency,
         });
         void runQueue(plan);
-        return sendJson(res, 202, { ok: true, plan: { mirror: plan.mirror, selected: plan.selected, skippedNetwork: skipNetwork, commands: plan.commands.map((c) => c.displayCmd) } });
+        return sendJson(res, 202, { ok: true, plan: { mirror: plan.mirror, selected: plan.selected, extractLocal, skippedNetwork: skipNetwork, commands: plan.commands.map((c) => c.displayCmd) } });
       }
 
       if (req.method === 'POST' && pathname === '/api/download/stop') {
@@ -530,6 +655,7 @@ export function createLauncherServer({
 
   async function close() {
     stopRequested = true;
+    stopHeartbeat();
     flushLogBuffer();
     if (activeProc) {
       try { activeProc.kill('SIGTERM'); } catch { /* ignore */ }

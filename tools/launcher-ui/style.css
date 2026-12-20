@@ -493,6 +493,59 @@ html, body {
 }
 .client-hint.ok { color: var(--mint-400); }
 .client-hint.err { color: #ff8e7a; }
+.extract-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-md);
+  white-space: nowrap;
+  flex: none;
+  cursor: pointer;
+  user-select: none;
+}
+.extract-toggle input {
+  flex: none;
+  accent-color: var(--mint-500);
+  margin: 0;
+  cursor: pointer;
+}
+.client-bar input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.upstream-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-lo);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+}
+.upstream-label {
+  flex: none;
+  color: var(--mint-500);
+  font-weight: 600;
+}
+.upstream-links {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.upstream-links a {
+  color: var(--text-md);
+  text-decoration: none;
+  border-bottom: 1px dotted var(--line-3);
+}
+.upstream-links a:hover {
+  color: var(--mint-400);
+  border-bottom-color: var(--mint-400);
+}
 
 /* 02 镜像源栏（紧凑单行 + 浮层展开） */
 .panel-mirrors {
@@ -754,6 +807,20 @@ html, body {
   width: 0%;
   background: linear-gradient(90deg, var(--mint-700), var(--mint-400));
   transition: width 0.25s var(--ease-out);
+}
+.progress-bar span.active {
+  background-image: linear-gradient(
+    90deg,
+    var(--mint-700) 0%,
+    var(--mint-400) 50%,
+    var(--mint-700) 100%
+  );
+  background-size: 200% 100%;
+  animation: progressShimmer 1.6s linear infinite;
+}
+@keyframes progressShimmer {
+  from { background-position: 200% 0; }
+  to { background-position: 0% 0; }
 }
 .progress-text {
   font-size: 11px;

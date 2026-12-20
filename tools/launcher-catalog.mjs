@@ -108,6 +108,38 @@ export const RESOURCE_GROUPS = Object.freeze([
 
 export const RESOURCE_GROUP_MAP = new Map(RESOURCE_GROUPS.map((g) => [g.id, g]));
 
+/** 公开在线下载实际拉取的解包资源仓库（与 tools/assets/sources.mjs 保持一致）。 */
+export const UPSTREAM_REPOS = Object.freeze([
+  Object.freeze({
+    id: 'yuanyan',
+    name: 'ArknightsGameResource',
+    repo: 'yuanyan3060/ArknightsGameResource',
+    url: 'https://github.com/yuanyan3060/ArknightsGameResource',
+    role: '头像 / 立绘 / UI / 图标',
+  }),
+  Object.freeze({
+    id: 'fexli',
+    name: 'ArknightsResource',
+    repo: 'fexli/ArknightsResource',
+    url: 'https://github.com/fexli/ArknightsResource',
+    role: '干员 / 道具 / 技能图标补充',
+  }),
+  Object.freeze({
+    id: 'arkModels',
+    name: 'Ark-Models',
+    repo: 'isHarryh/Ark-Models',
+    url: 'https://github.com/isHarryh/Ark-Models',
+    role: '干员 / 敌人 / 召唤物 Spine 小人',
+  }),
+  Object.freeze({
+    id: 'aa2',
+    name: 'ArknightsAssets2',
+    repo: 'ArknightsAssets/ArknightsAssets2',
+    url: 'https://github.com/ArknightsAssets/ArknightsAssets2',
+    role: '战斗音效 / BGM / 中日语音',
+  }),
+]);
+
 /** 探测用的相对路径（与 tools/assets/mirror.mjs GITHUB_PROBE 保持同一小图）。 */
 const PROBE_PATH = 'yuanyan3060/ArknightsGameResource/main/avatar/char_002_amiya.png';
 
@@ -303,6 +335,7 @@ export function buildDownloadCommands({
   customPrefix = '',
   gameDir = '',
   hasClient = false,
+  extractLocal = true,
   skipNetwork = false,
   concurrency = 16,
   nodeExec = process.execPath,
@@ -351,7 +384,7 @@ export function buildDownloadCommands({
     });
   }
 
-  if (wantLocalCore || wantLocalExtras) {
+  if (extractLocal && (wantLocalCore || wantLocalExtras)) {
     if (hasClient || String(gameDir || '').trim()) {
       const setupArgs = ['tools/setup.mjs', '--local', '--yes'];
       if (String(gameDir || '').trim()) {

@@ -18,6 +18,7 @@ Output: JSON report at --report (default <repo>/.cache/local-extract-report.json
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import os
 import shlex
@@ -178,7 +179,7 @@ def main(argv=None):
 
     for p in (local_out, ui_out, manifest.parent, fx_manifest.parent, report_path.parent):
         p.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1"}
 
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     report = {"startedAt": started, "game": str(ab_root), "assets": str(assets), "localOut": str(local_out),
@@ -189,20 +190,35 @@ def main(argv=None):
         cmd_show = cmd_text(a)
         print(f"\n[{i}/{len(steps)}] {name}: {cmd_show}", flush=True)
         t0 = time.time()
-        proc = subprocess.run([str(x) for x in a], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        tail_buf = collections.deque(maxlen=12)
+        with subprocess.Popen(
+            [str(x) for x in a],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        ) as proc:
+            if proc.stdout is not None:
+                for raw_line in proc.stdout:
+                    line = raw_line.rstrip("\r\n")
+                    if line:
+                        tail_buf.append(line)
+                        print(f"    {line}", flush=True)
+            rc = proc.wait()
         secs = round(time.time() - t0, 1)
-        tail = (proc.stdout or "").strip().splitlines()[-6:] + (proc.stderr or "").strip().splitlines()[-6:]
-        for line in tail[-4:]:
-            print(f"    {line}", flush=True)
-        print(f"    exit {proc.returncode} ({secs}s)", flush=True)
-        report["steps"].append({"name": name, "cmd": cmd_show, "exit": proc.returncode, "seconds": secs, "tail": tail})
-        if proc.returncode != 0:
-            report["failed"] = {"step": name, "exit": proc.returncode, "cmd": cmd_show}
+        tail = list(tail_buf)
+        print(f"    exit {rc} ({secs}s)", flush=True)
+        report["steps"].append({"name": name, "cmd": cmd_show, "exit": rc, "seconds": secs, "tail": tail})
+        if rc != 0:
+            report["failed"] = {"step": name, "exit": rc, "cmd": cmd_show}
             report["retry"] = cmd_show
             report["seconds"] = round(time.time() - t_all, 1)
             report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            print(f"\nFAILED step {name} (exit {proc.returncode}). Retry just this step:\n  {cmd_show}", file=sys.stderr)
-            return proc.returncode or 1
+            print(f"\nFAILED step {name} (exit {rc}). Retry just this step:\n  {cmd_show}", file=sys.stderr)
+            return rc or 1
         # Persist a partial report so an interrupted run still leaves a trace of finished steps.
         Path(report_path).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

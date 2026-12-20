@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import {
   RESOURCE_GROUPS,
   MIRROR_CANDIDATES,
+  UPSTREAM_REPOS,
   probeAllMirrors,
   resolveMirrorSelection,
   buildDownloadCommands,
 } from '../tools/launcher-catalog.mjs';
-import { createLauncherServer } from '../tools/launcher-server.mjs';
+import { createLauncherServer, parseProgressLine } from '../tools/launcher-server.mjs';
 import { parseArgs as parseFetchArgs } from '../tools/fetch-assets.mjs';
 import { parseArgs as parseLaunchArgs } from '../scripts/launch.mjs';
 import { quickVerifyAssets } from '../tools/quick-verify-assets.mjs';
@@ -75,6 +76,34 @@ test('buildDownloadCommands generates transparent commands from selections', () 
   });
   assert.ok(!skipped.commands.some((c) => c.id === 'fetch-assets'));
   assert.equal(skipped.commands[0].id, 'verify');
+
+  const onlineOnly = buildDownloadCommands({
+    selected: ['maps', 'chibis', 'ui', 'sfx_bgm'],
+    hasClient: true,
+    extractLocal: false,
+  });
+  assert.equal(onlineOnly.commands[0].id, 'fetch-assets');
+  assert.ok(!onlineOnly.commands.some((c) => c.id === 'extract-local'));
+  assert.equal(onlineOnly.commands[1].id, 'verify');
+});
+
+test('UPSTREAM_REPOS lists the four unpacked GitHub repositories and parseProgressLine tracks sub-steps', () => {
+  const names = UPSTREAM_REPOS.map((r) => r.name);
+  assert.deepEqual(names, ['ArknightsGameResource', 'ArknightsResource', 'Ark-Models', 'ArknightsAssets2']);
+
+  assert.deepEqual(parseProgressLine('[1/8] core: python extract.py --game ...'), {
+    subIndex: 1,
+    subTotal: 8,
+    subStep: 'core',
+    subDetail: '[1/8] core: python extract.py --game ...',
+  });
+  assert.deepEqual(parseProgressLine('[8/8] extras: python extract-ui-extras.py'), {
+    subIndex: 8,
+    subTotal: 8,
+    subStep: 'extras',
+    subDetail: '[8/8] extras: python extract-ui-extras.py',
+  });
+  assert.equal(parseProgressLine('plain output line'), null);
 });
 
 test('quickVerifyAssets reports present and missing manifest entries fast', async () => {

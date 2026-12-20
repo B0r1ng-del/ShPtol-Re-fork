@@ -51,10 +51,17 @@
         </div>
 
         <div class="client-bar" id="clientBar">
-          <label class="client-label" for="gameDirInput">客户端目录</label>
+          <label class="extract-toggle" title="仅 3D 战场场景、原生布局动画、动态助理与特效需要从本机客户端提取；不勾选则只从上方 GitHub 解包仓库在线下载">
+            <input type="checkbox" id="extractLocalCheckbox" />
+            <span>本机提取</span>
+          </label>
           <input type="text" id="gameDirInput" placeholder="可选：H:\Arknights\Arknights_Data\StreamingAssets\AB\Windows" autocomplete="off" />
           <button type="button" class="btn-secondary" id="checkClientBtn">校验</button>
           <span class="client-hint" id="clientHint"></span>
+        </div>
+        <div class="upstream-note" id="upstreamNote">
+          <span class="upstream-label">在线解包源</span>
+          <span class="upstream-links" id="upstreamLinks">ArknightsGameResource · ArknightsResource · Ark-Models · ArknightsAssets2</span>
         </div>
       </section>
 

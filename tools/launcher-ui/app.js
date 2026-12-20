@@ -7,6 +7,7 @@ const state = {
   catalog: { resources: [], mirrors: [] },
   status: null,
   selected: new Set(),
+  extractLocal: false,
   useMirror: false,
   mirrorId: 'direct',
   mirrorListExpanded: false,
@@ -26,6 +27,8 @@ const el = {
   firstRunBanner: document.getElementById('firstRunBanner'),
   resourceGrid: document.getElementById('resourceGrid'),
   quickVerifyBtn: document.getElementById('quickVerifyBtn'),
+  extractLocalCheckbox: document.getElementById('extractLocalCheckbox'),
+  upstreamLinks: document.getElementById('upstreamLinks'),
   gameDirInput: document.getElementById('gameDirInput'),
   checkClientBtn: document.getElementById('checkClientBtn'),
   clientHint: document.getElementById('clientHint'),
@@ -83,6 +86,34 @@ async function api(url, opts = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
+}
+
+function fmtElapsed(sec) {
+  const n = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(n / 60);
+  const s = n % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function fmtIdleSeconds(lastLogAt) {
+  if (!lastLogAt) return '';
+  const diff = Math.max(0, Math.floor((Date.now() - new Date(lastLogAt).getTime()) / 1000));
+  return diff <= 1 ? '刚刚有输出' : `最近输出 ${diff}s 前`;
+}
+
+function syncExtractLocalUi() {
+  if (el.extractLocalCheckbox) el.extractLocalCheckbox.checked = state.extractLocal;
+  if (el.gameDirInput) el.gameDirInput.disabled = !state.extractLocal;
+  if (el.checkClientBtn) el.checkClientBtn.disabled = !state.extractLocal;
+}
+
+function renderUpstreamRepos() {
+  if (!el.upstreamLinks) return;
+  const repos = state.catalog.upstreamRepos || [];
+  if (!repos.length) return;
+  el.upstreamLinks.innerHTML = repos
+    .map((r) => `<a href="${escapeHtml(r.url)}" target="_blank" rel="noopener" title="${escapeHtml(r.role)}">${escapeHtml(r.name)}</a>`)
+    .join('<span>·</span>');
 }
 
 function renderStatus() {
@@ -153,8 +184,15 @@ function renderResources() {
     `;
     const input = label.querySelector('input');
     input.addEventListener('change', () => {
-      if (input.checked) state.selected.add(r.id);
-      else state.selected.delete(r.id);
+      if (input.checked) {
+        state.selected.add(r.id);
+        if (r.id === 'local_fx_lobby' && !state.extractLocal) {
+          state.extractLocal = true;
+          syncExtractLocalUi();
+        }
+      } else {
+        state.selected.delete(r.id);
+      }
       renderResources();
       updateSelectionSummary();
     });
@@ -224,23 +262,33 @@ function renderTask() {
   el.progressWrap.hidden = !t.running && t.exitCode === null;
 
   if (t.running) {
-    const pct = t.total ? Math.round(((Math.max(0, t.index - 1) + 0.35) / t.total) * 100) : 15;
+    const base = t.total ? Math.max(0, t.index - 1) / t.total : 0;
+    const span = t.total ? 1 / t.total : 1;
+    const inner = t.subTotal > 0 ? Math.min(0.95, Math.max(0.05, (t.subIndex - 0.3) / t.subTotal)) : 0.25;
+    const pct = Math.max(4, Math.min(98, Math.round((base + span * inner) * 100)));
     el.progressFill.style.width = `${pct}%`;
-    el.progressText.textContent = `[${t.index}/${t.total}] ${t.step}`;
+    el.progressFill.className = 'active';
+    const subLabel = t.subTotal > 0 ? ` · [${t.subIndex}/${t.subTotal}] ${t.subStep || ''}` : (t.subStep ? ` · ${t.subStep}` : '');
+    const elapsed = fmtElapsed(t.elapsedSec);
+    const idle = fmtIdleSeconds(t.lastLogAt);
+    el.progressText.textContent = `[${t.index}/${t.total}] ${t.step}${subLabel} · ${elapsed}${idle ? ` · ${idle}` : ''}`;
     el.termState.textContent = '运行中';
     el.termState.className = 'term-state running';
-    el.termLastCmd.textContent = t.command || t.step;
+    el.termLastCmd.textContent = t.subDetail || t.command || t.step;
   } else if (t.exitCode === 0) {
     el.progressFill.style.width = '100%';
-    el.progressText.textContent = '全部步骤已完成';
+    el.progressFill.className = '';
+    el.progressText.textContent = `全部步骤已完成（耗时 ${fmtElapsed(t.elapsedSec)}）`;
     el.termState.textContent = '完成 (0)';
     el.termState.className = 'term-state ok';
   } else if (t.exitCode !== null) {
     el.progressFill.style.width = '100%';
+    el.progressFill.className = '';
     el.progressText.textContent = `${t.step}（退出码 ${t.exitCode}）`;
     el.termState.textContent = `异常 (${t.exitCode})`;
     el.termState.className = 'term-state err';
   } else {
+    el.progressFill.className = '';
     el.termState.textContent = '空闲';
     el.termState.className = 'term-state';
   }
@@ -478,6 +526,11 @@ function bindEvents() {
     }
   });
 
+  el.extractLocalCheckbox?.addEventListener('change', () => {
+    state.extractLocal = el.extractLocalCheckbox.checked;
+    syncExtractLocalUi();
+  });
+
   el.checkClientBtn.addEventListener('click', async () => {
     const dir = el.gameDirInput.value.trim();
     const res = await api('/api/client/check', { method: 'POST', body: JSON.stringify({ dir }) });
@@ -503,6 +556,7 @@ function bindEvents() {
           mirrorId: state.mirrorId,
           customPrefix: el.customPrefixInput.value.trim(),
           gameDir: el.gameDirInput.value.trim(),
+          extractLocal: state.extractLocal,
         }),
       });
     } catch (err) {
@@ -552,6 +606,8 @@ async function init() {
     if (r.defaultSelected) state.selected.add(r.id);
   }
   renderStatus();
+  renderUpstreamRepos();
+  syncExtractLocalUi();
   renderMirrors();
   renderTask();
   // 进入页面自动测速一次
