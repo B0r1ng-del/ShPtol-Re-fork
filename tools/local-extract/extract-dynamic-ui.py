@@ -70,13 +70,52 @@ OUT_DIR = REPO_GAME / "public" / "assets" / "ui" / "native-autochess"
 SELECTION_DIR = REPO_GAME / "public" / "assets" / "ui" / "native-selection"
 
 TARGET_BUNDLES = [
-    ("ui/autochess", "[uc]autochessbattle"),
-    ("ui/autochess/autochessvariantskin", "[uc]ac_n_initial"),
-    ("ui/autochess", "[uc]autochesscommon"),
-    ("battle", "[pack]common"),
-    ("arts/ui", "[uc]battlecommon"),
-    ("arts/ui", "[uc]fxcommon"),
+    ("ui/autochess", "[uc]autochessbattle", True),
+    ("ui/autochess/autochessvariantskin", "[uc]ac_n_initial", True),
+    ("ui/autochess", "[uc]autochesscommon", True),
+    ("battle", "[pack]common", True),
+    ("arts/ui", "[uc]battlecommon", True),
+    ("arts/ui", "[uc]fxcommon", True),
+    # The outer shell owns the prepare page, band choose, stage info, battle-ready and mode choice;
+    # without it a fresh clone only gets the battle HUD half of the native UI.
+    ("ui/autochess", "[uc]autochessouter", True),
+    # Skin / page bundles are optional: older clients may not ship every one of them.
+    ("ui/autochess/autochessvariantskin", "[uc]ac_n_iron", False),
+    ("ui/autochess/autochessvariantskin", "[uc]ac_s_closur", False),
+    ("ui/pages", "home_page", False),
+    ("ui/autochess", "[uc]autochesstemplateshop", False),
 ]
+
+# Old-export layout keys whose producing GameObject is a subtree, not a prefab root. Each entry:
+# layout key -> ((bundle subdir, bundle prefix), [(container path, path inside the prefab), ...]).
+SUBTREE_TARGETS = {
+    "auto_chess_countdown_view": (("ui/autochess/autochessvariantskin", "[uc]ac_n_iron"), [
+        ("dyn/ui/autochess/autochessvariantskin/[uc]ac_n_iron/prefabs/panel_countdown.prefab", "/panel_countdown/auto_chess_countdown_view"),
+        ("dyn/ui/autochess/autochessvariantskin/[uc]ac_n_iron/prefabs/panel_countdown_effect_choose.prefab", "/panel_countdown_effect_choose/auto_chess_countdown_view"),
+    ]),
+    "panel_ready_continue": (("ui/autochess/autochessvariantskin", "[uc]ac_n_initial"), [
+        ("dyn/ui/autochess/autochessvariantskin/[uc]ac_n_initial/prefabs/panel_countdown.prefab", "/panel_countdown/view_holder/panel_ready_continue"),
+    ]),
+    "panel_cost": (("battle", "[pack]common"), [
+        ("dyn/battle/[pack]common/prefabs/ui.prefab", "/UI/orthogonal_root/panel_root_scaler/group_static/panel_cost"),
+    ]),
+    "life_lost_group": (("battle", "[pack]common"), [
+        ("dyn/battle/[pack]common/prefabs/ui.prefab", "/UI/orthogonal_root/panel_root_scaler/group_static/panel_topbar/panel_status_3part/life_lost_group"),
+    ]),
+    "sell_char_view_root": (("ui/autochess", "[uc]autochessbattle"), [
+        ("dyn/ui/autochess/[uc]autochessbattle/shop/autochess_shop.prefab", "/autochess_shop/sell_char_view_root"),
+    ]),
+    "sell_equip_view_root": (("ui/autochess", "[uc]autochessbattle"), [
+        ("dyn/ui/autochess/[uc]autochessbattle/shop/autochess_shop.prefab", "/autochess_shop/sell_equip_view_root"),
+    ]),
+}
+# Legacy keys whose exact source prefab no longer exists in this client release. They are runtime-dead
+# (no public/js reader) and are reported, never fabricated from a different hierarchy.
+UNAVAILABLE_LEGACY_KEYS = ("auto_chess_battle_ready_state", "auto_chess_band_choose_selected_detail_dialog", "prefab_auto_chess_battle_ready_player_card")
+# New roots this extractor always emits; the runtime falls back to the old "_view" keys when present.
+ROOT_LAYOUT_KEYS = ("autochess_difficulty_item", "auto_chess_mode_choice_view")
+# difficulty-animations.json is the difficulty-scoped subset of the clip table (same flat schema).
+DIFFICULTY_CLIP_PREFIXES = ("auto_chess_mode_choice_", "auto_chess_mode_select_")
 
 # Runtime-loaded sprites (not always statically attached to Image components in prefabs)
 EXTRA_SPRITE_EXACT = {
@@ -235,19 +274,49 @@ def full_go_path(go_obj) -> str:
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description="Extract the dynamic autochess UI (layouts/animations/sprites) from the local client")
+    ap.add_argument("--out", help="output dir under public/assets/ui (default: native-autochess)")
+    ap.add_argument("--selection-out", help="output dir for native-selection (default: public/assets/ui/native-selection)")
+    ap.add_argument("--game", help="install directory or AssetBundle root (default: locate the local client)")
+    args = ap.parse_args()
+    global OUT_DIR, SELECTION_DIR
+    if args.out:
+        OUT_DIR = Path(args.out)
+    if args.selection_out:
+        SELECTION_DIR = Path(args.selection_out)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    SELECTION_DIR.mkdir(parents=True, exist_ok=True)
     bundle_paths = []
-    for sub, pref in TARGET_BUNDLES:
+    missing_optional = []
+    for sub, pref, required in TARGET_BUNDLES:
         bp = find_bundle(sub, pref)
         if not bp:
-            print(f"ERROR: missing bundle {sub}/{pref}*.ab under {_client_roots()}", file=sys.stderr)
-            sys.exit(1)
+            if required:
+                print(f"ERROR: missing bundle {sub}/{pref}*.ab under {_client_roots()}", file=sys.stderr)
+                sys.exit(1)
+            missing_optional.append(f"{sub}/{pref}")
+            continue
         bundle_paths.append(bp)
 
     print("Loading bundles (read-only):")
     for bp in bundle_paths:
         print(" ", bp)
+    if missing_optional:
+        print(f"Optional bundles not present in this client: {', '.join(missing_optional)}")
 
     env = UnityPy.load(*[str(p) for p in bundle_paths])
+    # Relative bundle names (with the version suffix the client actually ships) plus content hashes.
+    sources = []
+    for bp in bundle_paths:
+        rel = None
+        for root in _client_roots():
+            try:
+                rel = bp.resolve().relative_to(root.resolve()).as_posix()
+                break
+            except ValueError:
+                continue
+        sources.append({"bundle": rel or bp.name, "sha256": hashlib.sha256(bp.read_bytes()).hexdigest()})
 
     by_cab_pid = {}
     by_type_pid = {}
@@ -259,8 +328,17 @@ def main():
 
     layouts_path = OUT_DIR / "layouts.json"
     animations_path = OUT_DIR / "animations.json"
-    layouts_doc = json.loads(layouts_path.read_text(encoding="utf-8"))
-    animations_doc = json.loads(animations_path.read_text(encoding="utf-8"))
+    bootstrapped = not layouts_path.is_file() or not animations_path.is_file()
+    if layouts_path.is_file():
+        layouts_doc = json.loads(layouts_path.read_text(encoding="utf-8"))
+    else:
+        layouts_doc = {"sources": [], "sprites": {}, "layouts": {}}
+    if animations_path.is_file():
+        animations_doc = json.loads(animations_path.read_text(encoding="utf-8"))
+    else:
+        animations_doc = {}
+    if bootstrapped:
+        print(f"Bootstrap: no existing layouts.json / animations.json in {OUT_DIR}; building from the client prefabs and clips.")
 
     sprites_meta = layouts_doc.setdefault("sprites", {})
     layouts_map = layouts_doc.setdefault("layouts", {})
@@ -301,7 +379,14 @@ def main():
         existing = sprites_meta.get(key)
         if existing:
             rel_url = existing.get("url", "")
-            disk_path = REPO_GAME / "public" / rel_url.lstrip("/") if rel_url.startswith("/") else None
+            # --out may point at an isolated directory: the sprite lives beside this layouts.json.
+            # Only URLs under /assets/ui/native-autochess/ belong to OUT_DIR; anything else is a repo path.
+            if rel_url.startswith("/assets/ui/native-autochess/"):
+                disk_path = OUT_DIR / rel_url.rsplit("/", 1)[-1]
+            elif rel_url.startswith("/"):
+                disk_path = REPO_GAME / "public" / rel_url.lstrip("/")
+            else:
+                disk_path = None
             if disk_path and disk_path.exists() and disk_path.stat().st_size > 0:
                 return key
         try:
@@ -400,6 +485,8 @@ def main():
             if comp_type == "RectTransform":
                 rt_comp = comp_ref
                 node["rect"] = parse_rect(comp_ref)
+            elif comp_type == "Transform" and rt_comp is None:
+                rt_comp = comp_ref
             elif comp_type == "CanvasGroup":
                 try:
                     cg = comp_ref.read_typetree()
@@ -521,6 +608,78 @@ def main():
 
     container_map = dict(env.container.items())
     extracted_layouts = 0
+
+    # Bootstrap/upgrade roots: every prefab root the loaded client bundles carry becomes a layout under its own
+    # GameObject name. Existing non-empty keys are never replaced (an upgrade run only fills missing or empty ones).
+    if True:
+        for cpath, cobj in env.container.items():
+            if not cpath.endswith(".prefab"):
+                continue
+            try:
+                root_name = getattr(cobj.read(), "m_Name", "") or cpath.rsplit("/", 1)[-1][:-len(".prefab")]
+            except Exception:
+                continue
+            if not root_name:
+                continue
+            existing = layouts_map.get(root_name)
+            if existing is not None and existing.get("children"):
+                continue
+            parsed = parse_go(cobj, "")
+            if parsed and parsed.get("children") is not None:
+                if existing is not None and not parsed.get("children"):
+                    continue
+                parsed["name"] = parsed.get("name") or root_name
+                layouts_map[root_name] = parsed
+                if existing is None:
+                    extracted_layouts += 1
+
+    # Legacy dialog aliases: when the client stores a dialog's real tree under the shorter
+    # root GameObject name and leaves *_dialog empty, mirror it under the *_dialog key.
+    for alias_key, src_key in (
+        ("round_start_dialog", "round_start"),
+        ("round_result_dialog", "round_result"),
+        ("help_battle_dialog", "help_battle"),
+    ):
+        existing = layouts_map.get(alias_key)
+        src = layouts_map.get(src_key)
+        if src and src.get("children") and (existing is None or not existing.get("children")):
+            copied = json.loads(json.dumps(src))
+            copied["name"] = alias_key
+            old_prefix = copied.get("path") or f"/{src_key}"
+            def _repath(n):
+                p = n.get("path", "")
+                if p == old_prefix or p.startswith(old_prefix + "/"):
+                    n["path"] = f"/{alias_key}" + p[len(old_prefix):]
+                for c in n.get("children", []):
+                    _repath(c)
+            _repath(copied)
+            layouts_map[alias_key] = copied
+            if existing is None:
+                extracted_layouts += 1
+            print(f"  + alias layout {alias_key} <- {src_key}")
+
+    # Upgrade runs keep the old layouts.json (bootstrapped is false): still fill root layouts the
+    # client renamed/added, by exact prefab root name, without touching existing keys.
+    if not bootstrapped:
+        for want in (*ROOT_LAYOUT_KEYS, "auto_chess_mode_choice_state"):
+            if want in layouts_map:
+                continue
+            for cpath, cobj in env.container.items():
+                if not cpath.endswith(".prefab"):
+                    continue
+                try:
+                    if getattr(cobj.read(), "m_Name", "") != want:
+                        continue
+                except Exception:
+                    continue
+                parsed = parse_go(cobj, "")
+                if parsed:
+                    parsed["name"] = parsed.get("name") or want
+                    layouts_map[want] = parsed
+                    extracted_layouts += 1
+                    print(f"  + root layout {want} (filled into existing layouts.json)")
+                break
+
     for cpath, layout_key in container_targets.items():
         obj = container_map.get(cpath)
         if obj is None:
@@ -535,28 +694,87 @@ def main():
             else:
                 print(f"  = layout {layout_key} already present")
 
-    # Subtree targets (sell_char_view_root, sell_equip_view_root, panel_cost, life_lost_group)
-    subtree_specs = {
-        "sell_char_view_root": lambda p: p == "autochess_shop/sell_char_view_root",
-        "sell_equip_view_root": lambda p: p == "autochess_shop/sell_equip_view_root",
-        "panel_cost": lambda p: p == "UI/orthogonal_root/panel_root_scaler/group_static/panel_cost",
-        "life_lost_group": lambda p: p == "UI/orthogonal_root/panel_root_scaler/group_static/panel_topbar/panel_status_3part/life_lost_group",
-    }
-    for obj in env.objects:
-        if obj.type.name != "GameObject":
-            continue
+    # Subtree targets: old exports rooted some layouts at a child GameObject, not at the prefab root.
+    # Resolve them by their exact prefab container + child path, and re-root node.path at /<layout_key>.
+    def locate_subtree(root_obj, subpath: str):
+        cur = root_obj
+        parts = [p for p in subpath.split("/") if p]
         try:
-            nm = getattr(obj.read(), "m_Name", "")
+            if parts and getattr(cur.read(), "m_Name", "") == parts[0]:
+                parts = parts[1:]
         except Exception:
+            pass
+        for part in parts:
+            go = cur.read()
+            nxt = None
+            for comp_ref in getattr(go, "m_Components", []):
+                if comp_ref.type.name not in ("RectTransform", "Transform"):
+                    continue
+                rt = comp_ref.read()
+                for ch_ref in getattr(rt, "m_Children", []):
+                    ch_go = ch_ref.read().m_GameObject
+                    if getattr(ch_go.read(), "m_Name", "") == part:
+                        nxt = ch_go
+                        break
+                if nxt is not None:
+                    break
+            if nxt is None:
+                return None
+            cur = nxt
+        return cur
+
+    def reroot(node, old_prefix, new_prefix):
+        p = node.get("path", "")
+        node["path"] = new_prefix + p[len(old_prefix):] if p.startswith(old_prefix) else new_prefix + "/" + node.get("name", "")
+        for c in node.get("children", []):
+            reroot(c, old_prefix, new_prefix)
+        return node
+
+    for layout_key, ((bsub, bpref), candidates) in SUBTREE_TARGETS.items():
+        if layout_key in layouts_map:
             continue
-        if nm in subtree_specs and nm not in layouts_map:
-            gp = full_go_path(obj)
-            if subtree_specs[nm](gp):
-                parsed = parse_go(obj, "")
-                if parsed:
-                    layouts_map[nm] = parsed
-                    extracted_layouts += 1
-                    print(f"  + subtree layout {nm} (from {gp})")
+        for cpath, subpath in candidates:
+            root_obj = container_map.get(cpath)
+            if root_obj is None:
+                bp = find_bundle(bsub, bpref)
+                if bp is None:
+                    continue
+                try:
+                    one = UnityPy.load(str(bp))
+                    root_obj = next((o for p, o in one.container.items() if p == cpath), None)
+                except Exception:
+                    root_obj = None
+            if root_obj is None:
+                continue
+            try:
+                found = locate_subtree(root_obj, subpath)
+                if found is None:
+                    continue
+                parsed = parse_go(found, "")
+            except Exception:
+                continue
+            if parsed:
+                old_prefix = parsed.get("path") or ("/" + parsed.get("name", ""))
+                if old_prefix != "/" + layout_key:
+                    reroot(parsed, old_prefix, "/" + layout_key)
+                    parsed["name"] = layout_key
+                layouts_map[layout_key] = parsed
+                extracted_layouts += 1
+                print(f"  + subtree layout {layout_key} (from {cpath} {subpath})")
+                break
+    # Current client renamed the character-menu panel prefab to underframe_panel; expose it under
+    # the runtime's panel_character_menu key too (same hierarchy, re-rooted; never invents nodes).
+    if "panel_character_menu" not in layouts_map and "underframe_panel" in layouts_map:
+        import copy as _copy
+        alias = _copy.deepcopy(layouts_map["underframe_panel"])
+        reroot(alias, "/underframe_panel", "/panel_character_menu")
+        alias["name"] = "panel_character_menu"
+        layouts_map["panel_character_menu"] = alias
+        print("  + layout panel_character_menu (re-rooted from underframe_panel)")
+    if bootstrapped:
+        for key in UNAVAILABLE_LEGACY_KEYS:
+            if key not in layouts_map:
+                print(f"  ! legacy layout {key}: no matching prefab in this client; left absent")
 
     # Extra runtime sprites
     extra_count = 0
@@ -572,19 +790,50 @@ def main():
                 extra_count += 1
     print(f"Ensured {extra_count} extra runtime sprites.")
 
-    # Verify native-selection PNGs exist on disk too
-    if SELECTION_DIR.exists():
-        sel_json = SELECTION_DIR / "layouts.json"
-        if sel_json.exists():
-            sel_doc = json.loads(sel_json.read_text(encoding="utf-8"))
-            missing_sel = [
-                k for k, v in sel_doc.get("sprites", {}).items()
-                if not (REPO_GAME / "public" / v["url"].lstrip("/")).exists()
-            ]
-            if missing_sel:
-                print("WARN: missing native-selection sprite files:", missing_sel, file=sys.stderr)
+    # native-selection document (fresh clones): built from this run's layouts, keeping only real nodes
+    # (panel_character_menu is the re-rooted underframe_panel). Existing selection output is preserved.
+    sel_json = SELECTION_DIR / "layouts.json"
+    if not sel_json.is_file():
+        sel_layouts = {}
+        for key in ("panel_character_menu", "act2autochess_panel_character_menu"):
+            if key in layouts_map:
+                sel_layouts[key] = layouts_map[key]
+        used = set()
+        def _collect(n):
+            img = n.get("image")
+            if isinstance(img, dict) and img.get("key"):
+                used.add(img["key"])
+            for c in n.get("children", []):
+                _collect(c)
+        for node in sel_layouts.values():
+            _collect(node)
+        sel_sprites = {}
+        missing_sel = []
+        for key in sorted(used):
+            meta = sprites_meta.get(key)
+            if not meta:
+                missing_sel.append(key)
+                continue
+            src = OUT_DIR / meta["url"].rsplit("/", 1)[-1]
+            if src.is_file():
+                dst = SELECTION_DIR / f"{key}.png"
+                dst.write_bytes(src.read_bytes())
+                entry = dict(meta)
+                entry["url"] = f"/assets/ui/native-selection/{key}.png"
+                sel_sprites[key] = entry
             else:
-                print(f"Verified native-selection sprites on disk: {len(sel_doc.get('sprites', {}))} OK")
+                missing_sel.append(key)
+        sel_doc = {"sources": sources, "sprites": sel_sprites, "layouts": sel_layouts}
+        sel_json.write_text(json.dumps(sanitize_json(sel_doc), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"  + native-selection layouts.json: {len(sel_layouts)} layouts ({', '.join(sel_layouts)}), {len(sel_sprites)} sprites")
+        if missing_sel:
+            print("  ! native-selection sprites unresolved:", missing_sel)
+    sel_doc = json.loads(sel_json.read_text(encoding="utf-8"))
+    missing_files = [k for k in sel_doc.get("sprites", {}) if not (SELECTION_DIR / f"{k}.png").exists()]
+    if missing_files:
+        print("WARN: missing native-selection sprite files:", missing_files, file=sys.stderr)
+    else:
+        print(f"Verified native-selection sprites on disk: {len(sel_doc.get('sprites', {}))} OK")
 
     # Merge missing AnimationClips
     added_clips = 0
@@ -603,9 +852,36 @@ def main():
 
     layouts_doc["sprites"] = sprites_meta
     layouts_doc["layouts"] = layouts_map
+    layouts_doc["sources"] = sources
 
     layouts_path.write_text(json.dumps(sanitize_json(layouts_doc), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     animations_path.write_text(json.dumps(animations_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+    # difficulty-layouts.json: the mode-choice / difficulty page document, same shape as layouts.json.
+    # Built whenever it is missing (bootstrap) from the layouts this run produced and the sprites they use.
+    diff_path = OUT_DIR / "difficulty-layouts.json"
+    if not diff_path.is_file():
+        diff_keys = [k for k in (*ROOT_LAYOUT_KEYS, "auto_chess_mode_choice_state") if k in layouts_map]
+        used_sprites = set()
+        def collect_sprites(n):
+            img = n.get("image")
+            if isinstance(img, dict) and img.get("key"):
+                used_sprites.add(img["key"])
+            for c in n.get("children", []):
+                collect_sprites(c)
+        for k in diff_keys:
+            collect_sprites(layouts_map[k])
+        diff_sprites = {k: sprites_meta[k] for k in sorted(used_sprites) if k in sprites_meta}
+        diff_doc = {"sources": sources, "sprites": diff_sprites, "layouts": {k: layouts_map[k] for k in diff_keys}}
+        diff_path.write_text(json.dumps(sanitize_json(diff_doc), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"  + difficulty-layouts.json: {len(diff_keys)} layouts ({', '.join(diff_keys)}), {len(diff_sprites)} sprites")
+
+    # difficulty-animations.json: difficulty-scoped clip table (flat dict, same schema as animations.json).
+    diff_anim_path = OUT_DIR / "difficulty-animations.json"
+    if not diff_anim_path.is_file():
+        diff_anims = {k: v for k, v in animations_doc.items() if k.startswith(DIFFICULTY_CLIP_PREFIXES)}
+        diff_anim_path.write_text(json.dumps(diff_anims, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"  + difficulty-animations.json: {len(diff_anims)} clips")
 
     print(f"\nDone! Layouts total: {len(layouts_map)} (+{extracted_layouts}), Sprites total: {len(sprites_meta)} (newly written PNGs: {exported_files}), Clips total: {len(animations_doc)} (+{added_clips})")
     if unresolved_sprites:

@@ -53,6 +53,8 @@ describe('extract.py board jobs', { skip: !PY && 'no python3' }, () => {
     assert.deepEqual(derived.map((d) => [d.sub, d.from, d.derive, d.name]), [
       ['map/autochess', 'TX_autochessi_N', 'normal_rg', 'TX_autochessi_N_rgb'],
       ['map/autochess', 'TX_autochessi_M', 'rough_from_gloss', 'TX_autochessi_M_rough'],
+      ['map/airship', 'TX_airship_N', 'normal_rg', 'TX_airship_N_rgb'],
+      ['map/airship', 'TX_airship_M', 'rough_from_gloss', 'TX_airship_M_rough'],
     ]);
   });
 

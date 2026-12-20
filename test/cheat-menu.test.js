@@ -46,6 +46,16 @@ function spawnedHp(m, opts) {
   return [...battle.units.values()].filter((u) => u.side === 'enemy').map((u) => u.s.maxHp);
 }
 
+test('cheat menu announces only once per player, including actual use after opening', () => {
+  const { m, bc } = prepMatch();
+  try {
+    assert.ok(m.handle('p_0', { t: 'g.cheat', opened: true }).ok);
+    assert.ok(m.handle('p_0', { t: 'g.cheat', set: { infiniteFunds: true } }).ok);
+    assert.ok(m.handle('p_1', { t: 'g.cheat', freeRefresh: true }).ok);
+    assert.deepEqual(bc.filter(x => x.t === 'm.chatEvent' && x.kind === 'cheat').map(x => x.playerId), ['p_0', 'p_1']);
+  } finally { m.dispose(); }
+});
+
 test('cheat menu — the switches exist, default OFF, and are their own list (not Mod 开关)', () => {
   assert.deepEqual([...CHEAT_KEYS], ['infiniteFunds', 'enemyOneHp']);
   assert.equal(CHEAT_DEFAULTS.infiniteFunds, false);

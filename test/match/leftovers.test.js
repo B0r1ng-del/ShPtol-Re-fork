@@ -150,6 +150,7 @@ test('solo pause: co-op never pauses; solo only while a battle runs; m.public.pa
   const co = makeMatch({ mode: 'coop', difficulty: 'NORMAL', humans: 2, seed: 5150, fake: true, clientCombat: true, clients: false, instant: false }).start();
   assert.ok(co.drive(() => co.m.phase === PHASE.COMBAT));
   assert.equal(co.m.handle('p_0', { t: 'g.pause', on: true }).error, ERR.WRONG_PHASE);
+  assert.equal(co.m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE);
   assert.equal(pub(co).paused, false);
   co.m.dispose();
 
@@ -161,6 +162,39 @@ test('solo pause: co-op never pauses; solo only while a battle runs; m.public.pa
   assert.deepEqual(m.handle('p_0', { t: 'g.pause', on: false }), { ok: true });
   assert.equal(m.paused, false);
   m.dispose();
+});
+
+test('solo battle speed preserves elapsed time across live and paused changes', () => {
+  const h = makeMatch({ mode: 'solo', difficulty: 'FUNNY', humans: 1, seed: 5152, fake: true, clientCombat: true, clients: false, instant: false }).start();
+  const m = h.m;
+  try {
+    const speed = speed => m.handle('p_0', { t: 'g.speed', speed });
+    assert.ok(h.drive(() => m.phase === PHASE.PREP));
+    assert.ok(speed(1).ok);
+    assert.equal(m.publicView().gameSpeed, 1);
+    assert.ok(h.drive(() => m.phase === PHASE.COMBAT));
+    const f = m.fields[0];
+    h.sched.advance(1000);
+    assert.equal(m._fieldElapsed(f), 1);
+    const now = m.sched.now();
+    const end = m.deadline;
+    const elapsed = m._fieldElapsed(f);
+    assert.ok(speed(2).ok);
+    assert.equal(m._fieldElapsed(f), elapsed);
+    assert.equal(m.deadline, Math.round(now + (end - now) / 2));
+    h.sched.advance(1000);
+    assert.equal(m._fieldElapsed(f), 3);
+    assert.ok(m.handle('p_0', { t: 'g.pause', on: true }).ok);
+    h.sched.advance(1000);
+    assert.ok(speed(1).ok);
+    assert.ok(m.paused);
+    assert.equal(m._fieldElapsed(f), 3);
+    assert.ok(m.handle('p_0', { t: 'g.pause', on: false }).ok);
+    h.sched.advance(1000);
+    assert.equal(m._fieldElapsed(f), 4);
+    assert.ok(f.deadlineTimer);
+    assert.ok(validateC2S({ t: 'g.speed', speed: 3 }));
+  } finally { m.dispose(); }
 });
 
 test('solo pause: the field clock, the result deadline and the HUD countdown stand still; resume shifts them by the pause', () => {

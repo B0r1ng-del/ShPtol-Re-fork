@@ -13,7 +13,6 @@
 .gm .gtop__right{position:absolute!important;right:.3rem!important;top:.1rem!important;width:2.0rem!important;display:flex!important;flex-direction:column!important;align-items:flex-end!important;gap:.05rem!important;pointer-events:auto!important}
 .gm .gtop__clock{display:flex!important;align-items:flex-start!important;gap:.1rem!important;flex-wrap:nowrap!important}
 .gm .gtop__clock .countdown{font-size:inherit!important}
-.gm .gtop__clock .pausebtn{width:.33rem!important;height:.33rem!important;min-height:0!important;padding:.03rem!important;font-size:calc(.14 * var(--t))!important}
 .gm .gtop__exit,.room-screen .topbar__left>.btn--danger{width:.76rem!important;height:.76rem!important;min-height:.76rem!important;flex:none!important;clip-path:none!important;border-radius:0!important;border:0!important;background:url('/assets/ui/native-autochess/btn_exit.png') center/100% 100% no-repeat!important;color:#eee!important;box-shadow:none!important}
 .gm .gtop__exit>.btn__icon,.room-screen .topbar__left>.btn--danger>.btn__icon{display:none!important}
 .native-hud-center{position:absolute;left:50%;top:0;width:800px;height:156px;transform-origin:50% 0;pointer-events:none}
@@ -63,15 +62,42 @@ button.native-ui-node:disabled{filter:none;opacity:1;cursor:inherit}
    宽 0、右缘跳到 1287.4（比 .gtop__right 还靠右 15px），把整列宽度撑到 130.8px。
    改为 0：不删除倒计时 / PauseButton 的任何逻辑（子节点与 JS 全不动），只取消这段挪位。 */
 .gm .gtop__clock{position:relative!important;right:0!important}
-.gm .gtop__clock .pausebtn{position:absolute!important;right:.02rem!important;top:1.45rem!important}
-.gm .gtop__clock [data-testid='battle-speed']{right:.42rem!important}
-.gm .gtop__clock .pausebtn{top:1.55rem!important;right:1.4rem!important}
-.gm .gtop__clock [data-testid='battle-speed']{right:1.8rem!important}
 /* ★ 2026-11-25 修：.53rem 的 margin-right 原本是给上面那个-.25rem负值打补丁用的（把
    「准备就绪」往回拉，才勉强留在屏内）；right 归正后它就是多余的偏移，会让准备就绪
    比上方工具按钮右移 34.7px，破坏整列右对齐。归零，与工具按钮共用同一条右缘。 */
 .gm .gtop__right .readywrap{margin-right:0!important}
 .gm .gtop__right .readybtn{margin-right:0!important}
+.gm .gtop__left .gtop__tools { position:absolute; left:0; top:calc(100% + .08rem); pointer-events:auto; }
+.gm .gtop__left .gm__tools { position:relative; gap:.06rem; }
+.gm .gtop__left .combat-metrics { left:0; right:auto; }
+.gm .battle-clock-row { display:flex; align-items:flex-start; justify-content:flex-end; gap:.08rem; min-height:.75rem; }
+.gm .battle-controls { display:flex; align-items:flex-start; justify-content:flex-end; gap:0; margin-right:-.08rem; pointer-events:auto; }
+.gm .gtop__right .readywrap { position:relative; right:calc(65px - .24rem); }
+.gm .gtop__right .readywrap__players { position:relative; left:calc(65px - .24rem); }
+.gm .gm__hud:has(.readywrap__players) .gm__effects { margin-top:max(.3rem,14px); }
+@media (max-height: 500px) {
+  .gm .gtop__right .readywrap { right:calc(65px - .65rem); }
+  .gm .gtop__right .readywrap__players { left:calc(65px - .65rem); }
+  .gm .battle-clock-row { gap:0; }
+}
+.gm .battle-controls :is(.pausebtn,.battle-rate) {
+  display:grid; place-items:center; width:clamp(46px,.89rem,104px); height:clamp(39px,.75rem,88px);
+  min-height:0; padding:0; border:0; border-radius:0; box-shadow:none; background:none; cursor:pointer;
+}
+.gm .battle-controls .pausebtn { width:clamp(50px,.97rem,113px); }
+.gm .battle-controls > * { flex:none; }
+.gm .battle-controls img { width:100%; height:100%; object-fit:contain; pointer-events:none; }
+.gm .battle-controls button:hover:not(:disabled) { filter:brightness(1.25); }
+.gm .battle-controls button:active:not(:disabled) { filter:brightness(.8); }
+.gm .battle-controls button:disabled { cursor:default; opacity:.68; }
+.gm .battle-controls .pausebtn.is-on {
+  background:#263733; color:#fff; clip-path:polygon(9% 0,76% 0,91% 80%,21% 80%);
+}
+.gm .battle-controls .pausebtn.is-on .pausebtn__glyph { margin-top:-15%; width:38%; height:38%; }
+@media (max-width: 900px) {
+  .gm .battle-clock-row .countdown { transform:scale(.8); transform-origin:top right; }
+  .gm .gtop__left .gm__tools { gap:1px; }
+}
 .native-bond-disc{position:relative;appearance:none;display:block;border:0;margin:0;padding:0;background:none;border-radius:0;box-shadow:none;flex:none;cursor:inherit}
 /* Keep the transparent disc hitbox flat instead of inheriting generic button lift/shadows. */
 button.native-bond-disc:hover,button.native-bond-disc:active{background:none;box-shadow:none;translate:none;scale:none}

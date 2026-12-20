@@ -62,6 +62,10 @@ export class MatchBoss {
         BOSS_HIT_STEPS.forEach((s, i) => { if (share >= s) reached = Math.max(reached, i + 1); });
         if (reached > done) {
           hitSteps.set(pid, reached);
+          // A single hit may cross both chat thresholds. The original HUD keeps its highest ticker.
+          for (const step of BOSS_HIT_STEPS.slice(done, reached)) {
+            if (step === 0.2 || step === 0.5) this.broadcast({ t: 'm.chatEvent', kind: 'boss', playerId: pid, name: ps.name, value: Math.round(step * 100) });
+          }
           this.tickerFor('BOSS_HIT', [ps.name], { playerId: pid, param: String(BOSS_HIT_STEPS[reached - 1]) });
         }
       },

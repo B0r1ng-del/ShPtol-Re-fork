@@ -9,6 +9,8 @@
 // keys left by an earlier --only merge are not stale. There is no canonical file count: it
 // depends on the client. fx is opt-in (--only fx) and is not one of these keys.
 export const EXPECTED_LOCAL_GROUPS = Object.freeze([
+  "cc4-arclight/rune",
+  "cc4-arclight/sanctum",
   "emoticon/basic",
   "emoticon/basic_2",
   "emoticon/foolamiya",
@@ -16,6 +18,7 @@ export const EXPECTED_LOCAL_GROUPS = Object.freeze([
   "emoticon/foolwisdel",
   "emoticon/slug",
   "guide",
+  "map/airship",
   "map/autochess",
   "map/autochesssand",
   "map/common",
@@ -42,6 +45,16 @@ export const EXPECTED_LOCAL_GROUPS = Object.freeze([
   "scene/act2autochess_m02",
   "scene/act2autochess_m03",
   "scene/act2autochess_m04",
+  "scene/act3autochess_m01",
+  "scene/act3autochess_m02",
+  "scene/act3autochess_m03",
+  "scene/act3autochess_m04",
+  "scene/act3autochess_m05",
+  "scene/act3autochess_m06",
+  "scene/act3autochess_m09",
+  "scene/act3autochess_m10",
+  "scene/act3autochess_m11",
+  "scene/act3autochess_m12",
   "scene/tex",
   "spine/enemy/enemy_1201_sfzhi",
   "spine/enemy/enemy_1249_lysdb",
@@ -121,4 +134,39 @@ export const EXPECTED_FX = Object.freeze({
   formatVersion: 1,
   indexVersion: 3,
   meshVersion: 2,
+});
+
+// Extra UI trees written by tools/local-extract/extract-all.py (steps prepare/battlehud/dynamic/extras).
+// Counts are the stable contract; individual sprite counts may grow when the client adds UI, so those are
+// minimums. Source of truth for the files: tools/local-extract/extract-ui-extras.py, battle_hud.py,
+// tools/extract-prepare-ui.py and extract-dynamic-ui.py. Checked by tools/setup.mjs checkLocal().uiExtras
+// and test/setup-ui-extras.test.js. Paths are relative to public/assets.
+//   ui/native-autochess/   layouts.json, animations.json, difficulty-{layouts,animations}.json, vehicle-fx.json,
+//                          boss-prompt/<11 battle + 2 fxcommon + 6 ac_n_initial>.png, vehicle-avatar-<mode>.png,
+//                          fonts/<20 TTF> + manifest.json (20 TTF + the auto_chess_num_font atlas entry),
+//                          fonts/auto_chess_num_font.json/.png + -48..-53.png/-54..-57.png glyphs (32x68)
+//   ui/native-selection/  layouts.json (2 layouts: panel_character_menu, act2autochess_panel_character_menu)
+//   ui/prepare-native/    prepare-layouts.json + sprites/*.webp
+//   ui/battleHud/         manifest.json + 19 sprites
+export const EXPECTED_UI_EXTRAS = Object.freeze({
+  bossPrompt: 19,
+  vehicleAvatars: 4,
+  vehicleModes: Object.freeze(["funny", "normal", "hard", "abyss"]),
+  fonts: 20,
+  fontManifest: 21,
+  numGlyphMin: 48,
+  numGlyphMax: 57,
+  numGlyphSize: Object.freeze([32, 68]),
+  nativeAutochessLayoutsMin: 300,
+  nativeAutochessSpritesMin: 1500,
+  nativeAutochessPngMin: 1500,
+  animationsMin: 300,
+  difficultyLayouts: 3,
+  difficultyAnimations: 12,
+  difficultySpritesMin: 100,
+  selectionLayouts: 2,
+  selectionSpritesMin: 15,
+  prepareLayouts: 34,
+  prepareSpritesMin: 278,
+  battleHud: 19,
 });

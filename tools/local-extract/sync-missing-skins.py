@@ -213,7 +213,24 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Extract missing operator skins from H:\\Arknights")
     ap.add_argument("--dry-run", action="store_true", help="Only inspect and list missing skins without writing files")
     ap.add_argument("--normalize", action="store_true", help="Normalize skins-installed.json to LF even when no skins are missing")
+    ap.add_argument("--game", help="install directory or AssetBundle root (default: locate the client)")
+    ap.add_argument("--assets", help="output public/assets directory (default: this repo's)")
+    ap.add_argument("--manifest", help="data/assets.json to update (default: this repo's)")
     args = ap.parse_args(argv)
+
+    global ASSETS, LOCAL_OUT, MANIFEST_PATH, LOCAL_MANIFEST_PATH
+    ab_dir = extract.locate_client(args.game) if args.game else extract.locate_client()
+    if args.game and (not ab_dir or not ab_dir.exists()):
+        raise RuntimeError(f"No client found at --game {args.game}")
+    fma.configure_paths(args.game)
+    chibis.configure_paths(args.game)
+    if args.assets:
+        ASSETS = Path(args.assets)
+        LOCAL_OUT = ASSETS / "local"
+    if args.manifest:
+        MANIFEST_PATH = Path(args.manifest)
+        if not args.assets:
+            LOCAL_MANIFEST_PATH = MANIFEST_PATH.with_name("local-assets.json")
 
     assets = json.loads(MANIFEST_PATH.read_text("utf-8"))
     local_assets = json.loads(LOCAL_MANIFEST_PATH.read_text("utf-8")) if LOCAL_MANIFEST_PATH.is_file() else {}

@@ -26,6 +26,29 @@ const GAME_CSS = read('public/css/screens/game.css');
 const CHAT_CSS = read('public/css/chat.css');
 const EMOTES_CSS = read('public/css/emotes.css');
 const CHAT_JS = read('public/js/ui/chat.js');
+
+test('self notices survive delayed echoes and the previous round returns once at prep', async () => {
+  const { appendNotice, showRoundNotices } = await import('../../public/js/ui/matchNotices.js');
+  const cheat = { kind: 'cheat', playerId: 'me' };
+  const leaks = { kind: 'leaks', round: 6, playerId: 'me', value: 7 };
+  let lines = appendNotice([], { ...cheat, local: true }, 1);
+  lines = appendNotice(lines, cheat, 2);
+  lines = appendNotice(lines, { ...leaks, local: true }, 3);
+  lines = appendNotice(lines, { ...leaks, playerId: 'mate', value: 0 }, 4);
+  lines = showRoundNotices(lines, 6, 15000);
+  lines = appendNotice(lines, leaks, 16000);
+  assert.deepEqual(lines.map(x => [x.kind, x.value, x.at]), [
+    ['cheat', undefined, 1], ['leaks', 7, 15000],
+  ]);
+  assert.equal(showRoundNotices(lines, 6, 20000), lines);
+  assert.equal(appendNotice(lines, { ...leaks, local: true }, 21000), lines);
+  const report = { round: 6, players: [{ playerId: 'me', name: 'A', value: 7 }] };
+  const restored = showRoundNotices([], 6, 22000, report);
+  assert.deepEqual(showRoundNotices([], 6, 22000, { round: 6, players: [{ playerId: 'me', value: 0 }] }), []);
+  assert.equal(restored[0].value, 7);
+  assert.equal(showRoundNotices(restored, 6, 23000, report), restored);
+  assert.deepEqual(showRoundNotices([], 7, 24000, report), []);
+});
 const METRICS = read('public/js/ui/combatMetrics.js');
 const METRICS_CSS = GAME_CSS;
 const mod = (rel) => import(pathToFileURL(path.join(ROOT, rel)).href);
@@ -71,7 +94,7 @@ test('2: 盟约条 is centred without a transform', () => {
 });
 
 test('3: the chat window no longer clips the emote panel, which opens upwards again', () => {
-  const chat = CHAT_CSS.slice(CHAT_CSS.indexOf('.chat {'), CHAT_CSS.indexOf('.chat::before'));
+  const chat = CHAT_CSS.slice(CHAT_CSS.indexOf('.chat {'), CHAT_CSS.indexOf('.chat.is-folded'));
   assert.match(chat, /overflow: visible;/, 'the window does not clip its own popovers');
   assert.doesNotMatch(chat, /overflow: hidden;/, 'the clipping that cut the panel in half is gone');
   assert.match(CHAT_CSS, /\.chat__body \.ewheel__panel \{ left: 0; \}/, 'the panel keeps the base rule\'s upward anchor');
@@ -183,7 +206,7 @@ test('9: 上下并列 — the corner 交流 wheel clears the folded chat window'
   assert.match(GAME, /class=\$\{`gm__corner\$\{chatOn && !chatOpen \? ' is-chat-folded' : ''\}`\}/,
     'the corner flags the folded state the wheel is rendered in');
   const chat = read('public/css/chat.css');
-  assert.match(chat, /\.gm__corner\.is-chat-folded \{ bottom: calc\(\.24rem \+ \.34rem \+ \.06rem\); \}/);
+  assert.match(chat, /\.gm__corner\.is-chat-folded \{ bottom: calc\(\.24rem \+ max\(\.34rem, 34px\) \+ \.06rem\); \}/);
   assert.match(chat, /\.gm__corner\.is-chat-folded \{ bottom: calc\(\.2rem \+ max\(\.34rem, 34px\) \+ \.06rem\); \}/);
 });
 

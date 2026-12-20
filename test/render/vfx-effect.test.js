@@ -42,6 +42,20 @@ const pe = (fields) => ({ class: 'ParticleEffect', enabled: true, fields: { _del
 function runUntil(fx, seconds, dt = 1 / 30) { for (let t = 0; t < seconds && !fx.done; t += dt) fx.update(dt); return fx; }
 
 describe('effect lifecycle', () => {
+  test('a trail-only renderer keeps its ribbon without emitting a particle quad at high FPS', () => {
+    const n = psNode(1, 0, { life: 0.7 });
+    n.particleSystemRenderer.renderMode = 'none';
+    n.particleSystemRenderer.materials = [0, 0];
+    n.particleSystem.InitialModule.startSpeed = 4;
+    n.particleSystem.TrailModule = { mode: 0, lifetime: 1, minVertexDistance: 0 };
+    const fx = new Effect(compileEffect(desc([root([pe({})]), n])), { seed: 1 });
+    for (let i = 0; i < 72; i++) fx.update(1 / 120);
+    const items = [];
+    fx.gather({ pos: [0, 0, -10] }, item => items.push(item.part));
+    assert.deepEqual(items, ['trailmod']);
+    assert.ok(fx.sys[1].trailBuf[3] < 0.05, 'first trail point still available after 0.6 seconds');
+  });
+
   test('a one-shot finishes when its particles are gone, then lingers `_delayToFinish`', () => {
     const fx = new Effect(compileEffect(desc([root([pe({ _delayToFinish: 0.4 })]), psNode(1, 0)])), { seed: 1 });
     fx.update(1 / 30);

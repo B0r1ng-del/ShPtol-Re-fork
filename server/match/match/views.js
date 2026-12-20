@@ -142,6 +142,7 @@ export class MatchViews {
       combatMode: this.clientCombat ? 'client' : 'server',
       // solo pause (g.pause, DESIGN §14): the battle, its field clock and every deadline are frozen while true
       paused: !!this.paused,
+      gameSpeed: this.gameSpeed,
       players: this.order.map((ps) => ({
         playerId: ps.playerId,
         seat: ps.seat,
@@ -236,6 +237,9 @@ export class MatchViews {
       v.uniteResult = { through: ur.through, helpers: ur.helpers.slice(), leakers: ur.leakers.slice(), losses: { ...ur.losses } };
     }
     // 六.E: a collectible shield / 时间机器 changes the charge even without a 联防, so SETTLE publishes it directly
+    if (this.phase === PHASE.PREP && this.lastLeakReport?.round === this.round - 1) {
+      v.previousLeaks = this.lastLeakReport;
+    }
     if (this.phase === PHASE.SETTLE && this.roundLossesView?.round === this.round) {
       v.roundLosses = { ...this.roundLossesView.losses };
     }

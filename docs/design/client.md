@@ -1551,14 +1551,20 @@ Implementation:
 * `public/js/render/units.js` `_updateOfficialEp` / `_hideOfficialEp` feed it `{el, isEnemy, fill, cooling,
   remaining, coolFrac, dt, t}` and copy the sampled outputs onto the sprites; `gameT` (written by `UnitView.sync`)
   is the simulation clock used for `remaining = (elUntil - gameT) / elDur`.
+* Appearance deviation (user request 2026-12-20): `_updateOfficialEp` no longer draws the element-coloured
+  additive outer halo (`aura`) nor the ally's element-tinted trailing band (`slider_ep_fill` under the arc) — they
+  read as a pale green ring/halo around the gauge. The motion model still samples those outputs, but both
+  sprites stay hidden. The dark back plate, tinted centre disc, warm-white main arc, element icon, gold flare,
+  break rings, radial threads and the ally hit flash are unchanged; the enemy's dark `slider_ep_fill_back_enemy`
+  underlay (not element-tinted) stays.
 
 Phases:
 
 | Phase | Trigger | Visual |
 | --- | --- | --- |
-| Accumulating | `fill` rises | coloured outer halo grows with `sqrt(fill)`, dim disc becomes more opaque, warm-white arc (`#fff9ef`) fills clockwise; each real gain (`+0.005`) boosts and scales the halo once |
+| Accumulating | `fill` rises | motion model: coloured outer halo grows with `sqrt(fill)` (not drawn, see deviation above), dim disc becomes more opaque, warm-white arc (`#fff9ef`) fills clockwise; each real gain (`+0.005`) boosts and scales the halo once |
 | Full | `fill` reaches `≥ 0.999` from below | gold `flare` (peak alpha .92, ends within `flareDur` = .34 s); holding at full does not re-trigger |
-| Cooling | `cooling` goes false→true | `breakSpread`/`breakHint` expand once, 12 radial threads leave in a staggered ring (`age = -i × .016 s`), disc/halo/arc fade toward the dark warm grey, arc shrinks with `remaining`; all hidden once `fadeOut` reaches zero |
+| Cooling | `cooling` goes false→true | `breakSpread`/`breakHint` expand once, 12 radial threads leave in a staggered ring (`age = -i × .016 s`), disc/arc fade toward the dark warm grey (halo not drawn), arc shrinks with `remaining`; all hidden once `fadeOut` reaches zero |
 
 Edge rules pinned in code and tests: the first observed frame (or an element/side change) is a baseline and
 never fires an edge, so a unit met mid-cooldown does not burst; repeated hits do not repeatedly reset the hit
@@ -1577,4 +1583,4 @@ Evidence & honesty notes:
 
 Tests: `test/render/ep-motion.test.js` (11 pure-state tests), `test/render/battle-hud-official.test.js` (6,
 including the shield-order assertion) and `test/render/ep-motion.browser.test.js` (real headless Chrome + PIXI:
-halo/arc/flare/rays/desaturation with zero page errors).
+hidden halo/ally trailing band, arc/flare/rays/desaturation with zero page errors).

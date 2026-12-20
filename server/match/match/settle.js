@@ -36,6 +36,7 @@ export class MatchSettle {
       losses: {},
     } : null;
     const alive = this.alivePlayers();
+    this.lastLeakReport = { round: this.round, players: [] };
     // 六.E: the collectible-adjusted charge is no longer derivable from the leak count (a shield absorbs part of it, a
     // 时间机器 reverses it), so SETTLE publishes the number itself (`m.public.roundLosses`, read by the result dialog).
     // Only with the switch on — an off match keeps its payload exactly as before.
@@ -52,6 +53,11 @@ export class MatchSettle {
       ps.lp -= loss;
       ps.stats.lpLost += Math.max(0, loss);
       ps.stats.leaks += counted;
+      if (!r.synthetic && counted > 0) {
+        const entry = { playerId: ps.playerId, name: ps.name, value: counted };
+        this.lastLeakReport.players.push(entry);
+        this.broadcast({ t: 'm.chatEvent', kind: 'leaks', round: this.round, ...entry });
+      }
       ps.stats.kills += Number(r.killed) || 0;
       ps.stats.dmgDealt += Number(r.damageDealt) || 0;
       ps.stats.healing += Number(r.healingDone) || 0;

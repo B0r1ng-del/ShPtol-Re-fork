@@ -18,6 +18,15 @@
   contain: layout style;
 }
 
+.battle-text-prompt {
+  position: absolute; top: 43%; left: 50%; transform: translate(-50%, -50%);
+  display: grid; justify-items: center; gap: .06rem; padding: .18rem .54rem;
+  background: rgb(12 19 21 / 88%); color: #fff; font-size: max(14px, .2rem);
+  border-left: 3px solid #22dfbb; text-align: center;
+}
+.battle-text-prompt strong { font-size: 1.4em; }
+.battle-text-prompt span { color: #ffd468; }
+
 .native-prompt-layer.is-ending {
   z-index: 92;
   pointer-events: auto;

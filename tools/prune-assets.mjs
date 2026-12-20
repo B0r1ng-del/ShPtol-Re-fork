@@ -171,6 +171,12 @@ const PROTECTED = [
   'char/',             // operator pictures: a chess record or the local client names them, never a manifest field
   'skill/skchr_',      // operator skill icons, named skchr_<shortName>_<n>.png
   'spine/op/',         // operator battle Spine
+  'ui/native-autochess/fonts/',       // TTFs + auto_chess_num_font atlas/glyphs, read by name in nativeAutocheUi/font manifest
+  'ui/native-autochess/boss-prompt/', // 19 boss-prompt PNGs referenced by name from layouts/native code
+  'ui/native-selection/',             // layouts.json + glyph PNGs; key names built at runtime
+  'ui/battleHud/',                    // manifest.json + 19 sprites read by battleHudAssets
+  'ui/native-autochess/vehicle-avatar-', // vehicle-avatar-<mode>.png, mode from vehicle-fx.json
+  'ui/native-autochess/difficulty-',     // difficulty-layouts.json / difficulty-animations.json
 ];
 
 // --- decide ----------------------------------------------------------------

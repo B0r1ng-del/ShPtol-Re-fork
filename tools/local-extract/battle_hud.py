@@ -5,6 +5,7 @@ Handles tight-cropped sprites (such as slider_ep_color_enemy: 27x27 content insi
 by placing d.image onto an RGBA canvas of (round(m_Rect.width), round(m_Rect.height)).
 """
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -18,9 +19,8 @@ if str(HERE) not in sys.path:
 # Must be imported before UnityPy so AkLZ4 bundle decompression registers automatically.
 import aklz4  # noqa: F401,E402
 import UnityPy  # noqa: E402
+import extract  # noqa: E402
 
-PD_ROOT = Path(r"H:\Arknights\Arknights_Data\PersistentData\Bundles")
-AB_ROOT = Path(r"H:\Arknights\Arknights_Data\StreamingAssets\AB\Windows")
 OUT_DIR = HERE.parent.parent / "public" / "assets" / "ui" / "battleHud"
 
 TARGET_SPRITES = (
@@ -46,9 +46,16 @@ TARGET_SPRITES = (
 )
 
 
-def find_battlecommon_bundles():
+def find_battlecommon_bundles(ab_root):
+    roots = []
+    # Arknights_Data/StreamingAssets/AB/Windows -> Arknights_Data/PersistentData/Bundles
+    if ab_root.name.lower() in ("windows", "android", "ios") and ab_root.parent.name.lower() == "ab":
+        pd_root = ab_root.parents[2] / "PersistentData" / "Bundles"
+        if pd_root.is_dir():
+            roots.append(pd_root)
+    roots.append(ab_root)
     found = []
-    for root in (PD_ROOT, AB_ROOT):
+    for root in roots:
         ui_dir = root / "arts" / "ui"
         if ui_dir.is_dir():
             found.extend(
@@ -104,13 +111,21 @@ def export_sprite_image(obj, data):
 
 
 def main():
-    bundles = find_battlecommon_bundles()
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--game", help="install directory or AssetBundle root (…/AB/Windows)")
+    ap.add_argument("--out", help="output directory (default: public/assets/ui/battleHud)")
+    args = ap.parse_args()
+    out_dir = Path(args.out).resolve() if args.out else OUT_DIR
+    ab_root = extract.locate_client(args.game)
+    if not ab_root or not ab_root.exists():
+        raise RuntimeError("No Arknights install found. Pass --game <install directory or AssetBundle root>.")
+    bundles = find_battlecommon_bundles(ab_root)
     if not bundles:
-        raise RuntimeError("No [uc]battlecommon*.ab bundle found under H:\\Arknights")
+        raise RuntimeError(f"No [uc]battlecommon*.ab bundle found under {ab_root}")
 
     wanted = set(TARGET_SPRITES)
     extracted = {}
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     for bundle_path in bundles:
         if len(extracted) == len(wanted):
@@ -124,7 +139,7 @@ def main():
             if name not in wanted or name in extracted:
                 continue
             img, meta = export_sprite_image(obj, data)
-            out_png = OUT_DIR / f"{name}.png"
+            out_png = out_dir / f"{name}.png"
             img.save(out_png)
             meta["sourceBundle"] = bundle_path.name
             extracted[name] = meta
@@ -138,8 +153,8 @@ def main():
         "count": len(TARGET_SPRITES),
         "sprites": {name: extracted[name] for name in TARGET_SPRITES},
     }
-    (OUT_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"Extracted {len(TARGET_SPRITES)} sprites to {OUT_DIR}")
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Extracted {len(TARGET_SPRITES)} sprites to {out_dir}")
 
 
 if __name__ == "__main__":

@@ -71,12 +71,13 @@ describe('expected.mjs matches the extractor (no game client)', { skip: !PY && '
   });
 });
 
-test('this version expects 96 local groups, 11 battlefields and scene/tex', () => {
-  assert.equal(EXPECTED_LOCAL_GROUPS.length, 96);
-  assert.equal(new Set(EXPECTED_LOCAL_GROUPS).size, 96);
+test('this version expects 109 local groups, 21 battlefields (11 single bundles + 10 act3 piece stages) and scene/tex', () => {
+  assert.equal(EXPECTED_LOCAL_GROUPS.length, 109);
+  assert.equal(new Set(EXPECTED_LOCAL_GROUPS).size, 109);
   const scenes = EXPECTED_LOCAL_GROUPS.filter((g) => g.startsWith('scene/'));
   assert.ok(scenes.includes('scene/tex'));
-  assert.equal(scenes.length, 12);
+  assert.equal(scenes.length, 22);
+  assert.equal(scenes.filter((g) => g.startsWith('scene/act3autochess_')).length, 10);
   assert.deepEqual(EXPECTED_FX.groups, ['fx', 'fx/prefabs', 'fx/tex', 'fx/mesh']);
   assert.equal(EXPECTED_FX.indexVersion, 3);
   assert.equal(EXPECTED_FX.manifestVersion, 1);
@@ -92,8 +93,8 @@ test('an 90-group / 1658-entry manifest that only lacks scene/tex is stale', () 
   assert.deepEqual(assessed.missingGroups, ['scene/tex']);
   assert.equal(assessed.stale, true);
   assert.equal(assessed.scenes, false);
-  assert.equal(assessed.sceneStagesHave, 11);
-  assert.equal(assessed.sceneGroupHave, 11);
+  assert.equal(assessed.sceneStagesHave, 21);
+  assert.equal(assessed.sceneGroupHave, 21);
   assert.equal(localArtState(assessed), 'warn');
   const sceneGap = `，已有 ${haveN} 个分组、1658 项，这一版期望 ${expectedN} 个分组（缺少 scene/tex）`;
   assert.equal(localGaps(assessed, { client: true }), `${sceneGap}，请重新运行 node tools/setup.mjs --scenes`);
@@ -104,7 +105,7 @@ test('an 90-group / 1658-entry manifest that only lacks scene/tex is stale', () 
   const ask = sceneInstallPlan(sceneOpts(assessed, { client: true, python: true }));
   assert.equal(ask.state, 'ask');
   assert.equal(ask.run, false);
-  assert.match(ask.detail, /已有 11 个战场，这一版期望 11 个，缺少共用贴图 scene\/tex/);
+  assert.match(ask.detail, /已有 21 个战场，这一版期望 21 个，缺少共用贴图 scene\/tex/);
   assert.match(ask.detail, /node tools\/setup\.mjs --scenes/);
   assert.doesNotMatch(ask.detail, /0\.2\.5/);
 
@@ -130,7 +131,7 @@ test('the full group set is not stale, and a superset of local-assets groups is 
   assert.equal(localArtState(full), 'ok');
   const scene = sceneInstallPlan(sceneOpts(full, { client: false }));
   assert.equal(scene.state, 'ok');
-  assert.match(scene.detail, /11 个战场/);
+  assert.match(scene.detail, /21 个战场/);
   assert.match(scene.detail, /金属地块/);
   assert.doesNotMatch(scene.detail, /0\.2\.5/);
   assert.equal(localArtDetail(full, '，3D 棋盘可用'), `已提取 ${expectedN} 项，3D 棋盘可用（重新提取：--local）`);

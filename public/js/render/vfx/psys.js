@@ -157,6 +157,7 @@ export function compileSystem(ps, psr, res = {}) {
   const T = ps.TrailModule;
   if (T) {
     def.trail = {
+      ribbonOnly: psr?.renderMode === 'none' || psr?.m_RenderMode === 5,
       mode: num(T.mode, 0) | 0, ratio: Math.min(1, Math.max(0, num(T.ratio, 1))), life: mm(T.lifetime, 1),
       minDist: Math.max(0, num(T.minVertexDistance, 0.2)), textureMode: num(T.textureMode, 0) | 0, world: bool(T.worldSpace),
       die: T.dieWithParticles !== false && T.dieWithParticles !== 0, sizeWidth: T.sizeAffectsWidth !== false && T.sizeAffectsWidth !== 0,
@@ -830,6 +831,9 @@ export class PSys {
     const n = this.trailLen[i], head = this.trailHead[i];
     if (n > 0) {
       const last = base + ((head + P - 1) % P) * 4;
+      // At high frame rates a zero-distance trail otherwise exhausts its
+      // fixed history in a fraction of the particle lifetime.
+      if (tr.ribbonOnly && tr.minDist === 0 && this.age[i] - buf[last + 3] < this.life[i] / P) return;
       const dx = x - buf[last], dy = y - buf[last + 1], dz = z - buf[last + 2];
       if (dx * dx + dy * dy + dz * dz < tr.minDist * tr.minDist) return;
     }

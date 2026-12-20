@@ -138,7 +138,7 @@ test('Radial360 is a preallocated subdivided ring band that sweeps clockwise fro
     const end30 = station(drawn30);
     assert.ok(Math.abs(Math.atan2(end30.ox, -end30.oy) - 0.3 * Math.PI * 2) < 1e-4, 'last drawn station is clamped to the fractional angle');
 
-    // innerRatio 0 (solid pie, used for the enemy dark disc) collapses all inner vertices to the centre
+    // innerRatio 0 (solid pie) collapses all inner vertices to the centre
     updateRadial360Ring(ring, 0.5, 28, undefined, 0);
     const solid = station(3);
     assert.ok(Math.abs(solid.ix) < 1e-9 && Math.abs(solid.iy) < 1e-9);
@@ -191,6 +191,8 @@ test('UnitView official HUD lays out bars below feet, trails damage, renders EP 
     assert.ok(Math.abs(h.hpFill.y - (op.screen.y + OFFICIAL_HUD.char.yOffset)) < 1);
     assert.ok(Math.abs((h.spFill.y - h.hpFill.y) - (h.hpFill.height + h.spFill.height) / 2) < 1e-4);
     assert.equal(h.bgShadow.tint, 0x000000);
+    assert.equal(h.bgShadow.x + h.bgShadow.leftWidth, h.hpFill.x);
+    assert.equal(h.bgShadow.width - h.bgShadow.leftWidth - h.bgShadow.rightWidth, h.hpFill.width);
     assert.equal(h.hpGhost.visible, true, 'full-width white slider_back underlays full-HP char bar');
     assert.equal(h.hpGhost.x, h.hpFill.x);
     assert.ok(Math.abs(h.hpGhost.width - OFFICIAL_HUD.char.width) < 1e-4);
@@ -216,6 +218,7 @@ test('UnitView official HUD lays out bars below feet, trails damage, renders EP 
     assert.equal(h.hpGhost.x, h.hpFill.x);
     assert.ok(h.hpGhost.width > h.hpFill.width, 'char ghost bar covers full [0..g] behind [0..k] fill');
     assert.ok(Math.abs(h.hpFill.width - OFFICIAL_HUD.char.width * 0.6) < 1e-4);
+    assert.equal(h.bgShadow.width - h.bgShadow.leftWidth - h.bgShadow.rightWidth, OFFICIAL_HUD.char.width);
     assert.notEqual(h.hpFill.texture, sentinelTex, 'hpFill keeps pure white texture');
     assert.notEqual(h.negFill.texture, sentinelTex, 'negFill keeps pure white texture');
     assert.notEqual(h.shieldFill.texture, sentinelTex, 'shieldFill keeps pure white texture');
@@ -228,6 +231,10 @@ test('UnitView official HUD lays out bars below feet, trails damage, renders EP 
     assert.equal(h.ep.root.visible, true);
     assert.equal(h.ep.ally.root.visible, true);
     assert.equal(h.ep.ally.hitSpread.visible, true);
+    assert.equal(h.ep.ally.aura.visible, false, 'element-coloured outer halo is hidden (user request: no pale ring)');
+    assert.equal(h.ep.ally.backRing.visible, false, 'ally element-tinted trailing band is hidden');
+    assert.equal(h.ep.ally.mainRing.visible, true, 'warm-white main arc stays');
+    assert.equal(h.ep.ally.epIcon.visible, true, 'element icon stays');
     assert.ok(h.ep.ally.root.parent.y < h.hpFill.y, 'EP ring stays between feet and HP bar');
 
     // Live switch to 'web' and back to 'official'
@@ -263,6 +270,8 @@ test('UnitView official HUD lays out bars below feet, trails damage, renders EP 
     assert.ok(boss._offHud.hpGhost.x > boss._offHud.hpFill.x, 'boss ghost trails at end [k..g]');
     assert.equal(boss._offHud.ep.enemy.root.visible, true);
     assert.equal(boss._offHud.ep.enemy.breakSpread.visible, true, 'cooling start triggers break rings');
+    assert.equal(boss._offHud.ep.enemy.aura.visible, false, 'enemy element-coloured outer halo is hidden');
+    assert.equal(boss._offHud.ep.enemy.backRing.visible, true, 'enemy dark underlay stays visible');
     // recovery fades the burst ink toward the dark warm grey; at coolK=0.5 it is no longer the pure burst colour
     assert.notEqual(boss._offHud.ep.enemy.centerColor.tint, OFFICIAL_HUD.ep.enemyColors.necrosisBurst);
     assert.ok(boss._offHud.ep.enemy.centerColor.alpha < 1, 'cooling dims and desaturates the centre disc');
@@ -284,6 +293,28 @@ test('UnitView official HUD lays out bars below feet, trails damage, renders EP 
     assert.equal(mob._offHud.hpGhost.x, mob._offHud.hpFill.x);
     assert.ok(Math.abs(mob._offHud.hpFill.width - OFFICIAL_HUD.enemy.width * 0.6) < 1e-4);
     assert.ok(mob._offHud.hpGhost.width > mob._offHud.hpFill.width, 'damaged enemy ghost bar covers [0..g] under fill');
+
+    // Changing element or entering recovery must never turn the gauge into
+    // a sector over the glyph. Check actual geometry, not just visibility.
+    for (const unit of [op, mob, boss]) {
+      for (const el of ['neural', 'erosion', 'burn', 'necrosis', 'apoptosis', 'anger']) {
+        for (const cooling of [false, true]) {
+          unit.sync({ x: 2, y: 0, hp: 600, maxHp: 1000, el, elFill: 0.5, elUntil: cooling ? 5 : 0, elDur: 2 });
+          unit.gameT = 4;
+          unit.update(0.016, cam, 2);
+          const g = unit._offHud.ep[unit.isEnemy ? 'enemy' : 'ally'];
+          assert.ok(g.root.visible && g.epIcon.visible && g.mainRing.visible, el);
+          const arc = g.mainRing._radial;
+          assert.ok(arc.size * arc.inner > g.epIcon.width, el + ' arc must clear the icon');
+          assert.equal(arc.frac, 0.5);
+          if (unit.isEnemy) {
+            assert.equal(g.backRing._radial.inner, arc.inner);
+            assert.equal(g.backRing._radial.size, arc.size);
+            assert.equal(g.backRing._radial.frac, 1);
+          }
+        }
+      }
+    }
 
     // 4. DeviceView official bar uses white hpBack instead of dark hpTrack
     const crate = new DeviceView(ctx, { id: 3, defId: 'trap_001_crate', x: 1, y: 1, maxHp: 500 });

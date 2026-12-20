@@ -19,6 +19,7 @@
 // Effects never touch the sim: they only read the views (render/vfx/wiring.js).
 
 import { FxLibrary } from './library.js';
+import { cameraAxes } from '../projection.js';
 import { FxGL } from './gl.js';
 import { Effect } from './effect.js';
 import { FrameData, cameraBasis } from './geom.js';
@@ -47,17 +48,19 @@ const U2B = (() => { const m = mat4(); m[10] = -1; m[12] = 10; m[13] = 9; return
  * View-projection of a projection.js Camera for a W × H CSS px viewport (board frame → clip space), exactly
  * Camera.project's pinhole with an OpenGL depth range [near, far] along the view axis.
  */
-export function boardViewProj(cam, W, H, near = 0.5, far = 80, out = mat4()) {
-  const t = cam.tilt * Math.PI / 180, s = Math.sin(t), c = Math.cos(t);
+export function boardViewProj(cam, W, H, near = 0.5, far = 80, out = mat4(), axes = cameraAxes(cam)) {
   const k = cam.scale * cam.dist;
   const P = cam.position();
   const ax = 2 * cam.cx / W - 1, ay = 1 - 2 * cam.cy / H;
   const A = (far + near) / (far - near), B = -2 * far * near / (far - near);
-  // rows: x = (2k/W)·r + ax·f, y = (2k/H)·u + ay·f, z = A·f (+B), w = f; with r = (1,0,0), u = (0,c,s), f = (0,s,−c)
-  const rx = [2 * k / W, ax * s, -ax * c];
-  const ry = [0, (2 * k / H) * c + ay * s, (2 * k / H) * s - ay * c];
-  const rz = [0, A * s, -A * c];
-  const rw = [0, s, -c];
+  // Use the same moving axes as the board, including the deployment side angle.
+  const { right, up, forward: rw } = axes;
+  const rx = [], ry = [], rz = [];
+  for (let i = 0; i < 3; i++) {
+    rx[i] = (2 * k / W) * right[i] + ax * rw[i];
+    ry[i] = (2 * k / H) * up[i] + ay * rw[i];
+    rz[i] = A * rw[i];
+  }
   const dot = (r) => r[0] * P.x + r[1] * P.y + r[2] * P.z;
   out[0] = rx[0]; out[4] = rx[1]; out[8] = rx[2]; out[12] = -dot(rx);
   out[1] = ry[0]; out[5] = ry[1]; out[9] = ry[2]; out[13] = -dot(ry);
@@ -291,7 +294,10 @@ export class OfficialFx {
       };
       for (let i = 0; i < def.n; i++) {
         const r = def.psr[i];
-        if (r && r.enabled && r.mode !== 'none') { add(r.mode === 'mesh' ? 'mesh' : 'quad', r.mats[0]); if (def.ps[i]?.trail) add('strip', r.mats[1]); }
+        if (r && r.enabled) {
+          if (r.mode !== 'none') add(r.mode === 'mesh' ? 'mesh' : 'quad', r.mats[0]);
+          if (def.ps[i]?.trail) add('strip', r.mats[1]);
+        }
         for (const x of [def.mesh[i]]) if (x) for (const mi of x.mats) add('mesh', mi);
         for (const x of [def.skinned[i], def.trail[i], def.line[i]]) if (x) for (const mi of x.mats) add('strip', mi);
       }
@@ -384,11 +390,12 @@ export class OfficialFx {
     this.prepared = this.frameNo;
     const cam = this.ctx.cam();
     const W = renderer.screen.width, H = renderer.screen.height;
-    boardViewProj(cam, W, H, 0.5, cam.dist + 60, this.vpB);
+    const axes = cameraAxes(cam);
+    boardViewProj(cam, W, H, 0.5, cam.dist + 60, this.vpB, axes);
     mat4Mul(this.vpB, U2B, this.vpU);
     const P = cam.position();
     this.camU[0] = P.x - 10; this.camU[1] = P.y - 9; this.camU[2] = -P.z;
-    const basis = cameraBasis(cam.tilt, this.camU, H, 2 * Math.atan(H / 2 / Math.max(1e-6, cam.scale * cam.dist)));
+    const basis = cameraBasis(cam.tilt, this.camU, H, 2 * Math.atan(H / 2 / Math.max(1e-6, cam.scale * cam.dist)), axes);
     const fd = this.fd;
     fd.reset();
     const g = this.items.ground, o = this.items.over;

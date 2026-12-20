@@ -22,8 +22,10 @@ describe('frames', () => {
 
   test("the effects' view-projection lands every point on Camera.project's pixel", () => {
     const W = 1280, H = 720;
-    for (const kind of ['normal', 'prep', 'unite', 'boss']) {
+    for (const kind of ['normal', 'prep', 'unite', 'boss']) for (const angle of [0, 2.5, 5, 10, -10]) {
       const cam = presetCamera(kind, { width: W, height: H }, { side: 'L' });
+      cam.sideAngle = angle;
+      cam.update();
       const vpB = boardViewProj(cam, W, H, 0.5, 80, mat4());
       const vpU = unityViewProj(cam, W, H, 0.5, 80, mat4());
       for (const [x, y, z] of [[5, 10, 0], [0, 9, 0.4], [10, 12, 1.5], [3.3, 7.7, 0.1]]) {

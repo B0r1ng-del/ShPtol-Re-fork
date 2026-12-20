@@ -515,12 +515,16 @@ function startCombat(phase) {
   if (phase === PHASE.SETTLE) enemies.forEach((e) => { e.dead = true; });
   const spawned = new Set();
   let pausedFor = 0;
+  let speedOffset = 0, lastRunning = 0;
   let pausedSince = null;
   const tick = () => {
     // a paused solo battle stands still (the server's runner stops the clock too)
     if (S.pub.paused) { if (pausedSince == null) pausedSince = performance.now(); return; }
     if (pausedSince != null) { pausedFor += performance.now() - pausedSince; pausedSince = null; }
-    const t = (performance.now() - t0 - pausedFor) / 1000 + 4;
+    const running = performance.now() - t0 - pausedFor;
+    if (S.pub.gameSpeed === 1) speedOffset += (running - lastRunning) / 2;
+    lastRunning = running;
+    const t = (running - speedOffset) / 1000 + 4;
     const ev = [];
     for (const d of deviceUnits) if (!spawned.has(d.id)) { spawned.add(d.id); ev.push(['spawn', { ...d }]); }
     for (const e of enemies) {
@@ -556,7 +560,7 @@ function startCombat(phase) {
     const d = deviceUnits[i];
     if (!d || d.deadAt != null) return false;
     d.hp = Math.max(0, d.hp - dmg);
-    if (d.hp <= 0) { d.deadAt = (performance.now() - t0 - pausedFor) / 1000 + 4; net._emit('b.ev', { t: 'b.ev', fieldId: fieldRef.id, gt: d.deadAt, ev: [['die', d.id]] }); }
+    if (d.hp <= 0) { d.deadAt = (performance.now() - t0 - pausedFor - speedOffset) / 1000 + 4; net._emit('b.ev', { t: 'b.ev', fieldId: fieldRef.id, gt: d.deadAt, ev: [['die', d.id]] }); }
     return true;
   } };
   setTimeout(tick, 60);
@@ -692,6 +696,11 @@ async function mockRequest(t, f = {}) {
       }
       target.items = [...items, { uid: it.piece.uid, id: it.piece.id }];
       refreshPrivate(); return {};
+    }
+    case 'g.speed': {
+      if (S.pub.players.length > 1 || ![1,2].includes(f.speed)) fail('WRONG_PHASE');
+      pub.gameSpeed = f.speed;
+      pushPublic(); return {};
     }
     case 'g.pause': {
       // solo battles only (server: g.pause {on} → m.public.paused)

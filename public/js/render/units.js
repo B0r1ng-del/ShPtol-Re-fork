@@ -587,6 +587,17 @@ const BOSS_HUD_DX = Object.freeze({ enemy_9021_acduml_2: 1.4 });
 let _whiteTex = null;
 const white = () => (_whiteTex || (_whiteTex = globalThis.PIXI.Texture.WHITE));
 
+// Align the solid part of sprite_bg with the full HP track. Pixi scales
+// nine-slice edges together only when the bar is shorter than both caps.
+function layoutBarShadow(bg, x, y, width, height) {
+  const caps = (bg.topHeight || 0) + (bg.bottomHeight || 0);
+  const scale = caps ? Math.min(1, height / caps) : 1;
+  const left = (bg.leftWidth || 0) * scale;
+  bg.position.set(x - left, y);
+  bg.width = width + left + (bg.rightWidth || 0) * scale;
+  bg.height = height;
+}
+
 function bar(P, parent, color, alpha = 1) {
   const s = new P.Sprite(white());
   s.tint = color;
@@ -2130,8 +2141,9 @@ export class UnitView {
     epRoot.visible = false;
     root.addChild(epRoot);
 
-    // Motion layers (see epMotion.js): aura + gold flare are additive soft-light discs of sprite_ep_hit_spread;
-    // the 12 light threads are preallocated 1x1 white sprites (no per-frame allocation).
+    // Motion layers (see epMotion.js): the gold flare is an additive soft-light disc of sprite_ep_hit_spread (the
+    // element-coloured aura sprite is kept but never shown, user request 2026-12-20); the 12 light threads are
+    // preallocated 1x1 white sprites (no per-frame allocation).
     const ADD = typeof P.BLEND_MODES?.ADD === 'number' ? P.BLEND_MODES.ADD : null;
     const mkAdd = (parent, tex) => {
       const sp = new P.Sprite(tex || white());
@@ -2184,11 +2196,10 @@ export class UnitView {
     const enemyAura = mkAdd(enemyEp, t.sprite_ep_hit_spread);
     const enemyEpBack = mkCenter(enemyEp, t.slider_ep_back_enemy, E.backSize, E.backSize, 0xffffff, 1);
     const enemyCenterColor = mkCenter(enemyEp, t.slider_ep_color_enemy, E.colorSize, E.colorSize, 0x149882, 1);
-    const enemyBackRing = createRadial360Ring(P, t.slider_ep_fill_back_enemy, E.fillBackSize, 0);
+    const enemyBackRing = createRadial360Ring(P, t.slider_ep_fill, E.ringSize);
     enemyEp.addChild(enemyBackRing);
     const enemyFlare = mkAdd(enemyEp, t.sprite_ep_hit_spread);
-    const enemyMainRing = createRadial360Ring(P, t.slider_ep_fill_enemy, E.fillSize, 0);
-    enemyMainRing.tint = E.fillTint;
+    const enemyMainRing = createRadial360Ring(P, t.slider_ep_fill, E.ringSize);
     enemyEp.addChild(enemyMainRing);
     const enemyIcon = mkCenter(enemyEp, t.sprite_ep_icon, E.iconSize, E.iconSize, 0xffffff, 1);
     const enemyBreakSpread = mkCenter(enemyEp, t.sprite_ep_break_spread, E.breakSpreadW, E.breakSpreadH, 0xffffff, 0);
@@ -2281,14 +2292,10 @@ export class UnitView {
     g.centerColor.visible = true;
     g.centerColor.tint = o.centerTint;
     g.centerColor.alpha = o.centerAlpha;
-    // coloured outer halo (sprite_ep_hit_spread, additive) with hit boost and burst gold flare
-    g.aura.visible = o.auraVisible;
-    if (g.aura.visible) {
-      g.aura.tint = o.auraTint;
-      g.aura.alpha = o.auraAlpha;
-      g.aura.width = spec.auraW * o.auraScale;
-      g.aura.height = spec.auraH * o.auraScale;
-    }
+    // The element-coloured outer halo (sprite_ep_hit_spread, additive) is no longer drawn: user request 2026-12-20
+    // removes the pale ring/halo around the element gauge. Its sprite stays allocated for _hideOfficialEp.
+    g.aura.visible = false;
+    // burst gold flare (still shown on reaching full gauge / entering cooling)
     g.flare.visible = o.flareVisible;
     if (g.flare.visible) {
       g.flare.tint = o.flareTint;
@@ -2296,15 +2303,18 @@ export class UnitView {
       g.flare.width = spec.auraW * o.flareScale;
       g.flare.height = spec.auraH * o.flareScale;
     }
-    // trailing element-coloured fill (under) + warm-white clockwise main arc (above)
-    const backSize = isEnemy ? spec.fillBackSize : spec.ringSize;
-    const mainSize = isEnemy ? spec.fillSize : spec.ringSize;
-    if (!isEnemy) { g.backRing.tint = o.tint; g.backRing.alpha = OFFICIAL_HUD.ep.char.backFillAlpha * (1 - 0.45 * coolK); }
-    else { g.backRing.tint = 0xffffff; g.backRing.alpha = 1 - 0.35 * coolK; }
-    updateRadial360Ring(g.backRing, isEnemy ? 1 : o.backFrac, backSize, isEnemy ? tex.slider_ep_fill_back_enemy : tex.slider_ep_fill, isEnemy ? 0 : undefined);
+    // trailing fill (under) + warm-white clockwise main arc (above). The ally trailing band (an element-tinted
+    // slider_ep_fill ring) is hidden on user request 2026-12-20: it read as a pale green outer ring. The enemy's
+    // dark track occupies the same annulus as the progress arc.
+    g.backRing.visible = isEnemy;
+    if (isEnemy) {
+      g.backRing.tint = 0x101918;
+      g.backRing.alpha = 0.62 * (1 - 0.35 * coolK);
+      updateRadial360Ring(g.backRing, 1, spec.ringSize, tex.slider_ep_fill);
+    }
     g.mainRing.tint = o.arcTint;
     g.mainRing.alpha = o.arcAlpha;
-    updateRadial360Ring(g.mainRing, o.arcFrac, mainSize, isEnemy ? tex.slider_ep_fill_enemy : tex.slider_ep_fill, isEnemy ? 0 : undefined);
+    updateRadial360Ring(g.mainRing, o.arcFrac, spec.ringSize, tex.slider_ep_fill);
     const iconKey = OFFICIAL_HUD.ep.iconMap[this.el] || 'sprite_ep_icon';
     if (g.epIcon) {
       g.epIcon.visible = true;
@@ -2398,9 +2408,7 @@ export class UnitView {
 
       h.bgShadow.visible = !!(showHp || spAttached);
       if (h.bgShadow.visible) {
-        h.bgShadow.position.set(x0 - spec.bgPadX * u, stackTopY - spec.bgPadY * u * 0.5);
-        h.bgShadow.width = bw + spec.bgPadX * 2 * u;
-        h.bgShadow.height = stackH + spec.bgPadY * u;
+        layoutBarShadow(h.bgShadow, x0, stackTopY - spec.bgPadY * u * 0.5, bw, stackH + spec.bgPadY * u);
         h.bgShadow.alpha = spec.bgAlpha;
       }
 
@@ -3424,9 +3432,7 @@ export class DeviceView {
         }
         h.root.visible = true;
         const u = clamp(p.s / OFFICIAL_HUD.refTilePx, 0.35, 1.35);
-        h.bgShadow.position.set(p.x - bw / 2 - OFFICIAL_HUD.char.bgPadX * u, p.y - bh / 2 - OFFICIAL_HUD.char.bgPadY * u * 0.5);
-        h.bgShadow.width = bw + OFFICIAL_HUD.char.bgPadX * 2 * u;
-        h.bgShadow.height = bh + OFFICIAL_HUD.char.bgPadY * u;
+        layoutBarShadow(h.bgShadow, p.x - bw / 2, p.y - bh / 2 - OFFICIAL_HUD.char.bgPadY * u * 0.5, bw, bh + OFFICIAL_HUD.char.bgPadY * u);
         h.hpBack.position.set(p.x - bw / 2, p.y); h.hpBack.width = bw * frac; h.hpBack.height = bh;
         h.hpFill.position.set(p.x - bw / 2, p.y); h.hpFill.width = bw * frac; h.hpFill.height = bh;
       } else {

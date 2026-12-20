@@ -25,7 +25,7 @@ const skeletons = new RefLru({
     const baseUri = document.baseURI;
     const pages = ownedResources
       ? new Set()
-      : new Set(data.spineAtlas.pages.map(page => new URL(page.name, new URL(src, baseUri)).href));
+      : new Set(data.spineAtlas.pages.map(page => new URL(page.name, new URL(loadedUrl, baseUri)).href));
     return { data, loadedUrl, src, maxDim, pages, assets: P.Assets, ownedResources };
   },
   async unload(_key, { loadedUrl, pages, assets, ownedResources }) {

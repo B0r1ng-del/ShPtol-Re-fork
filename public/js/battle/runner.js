@@ -1157,6 +1157,17 @@ export function createBattleRunner(deps) {
       lastRound = round;
       // solo pause (DESIGN §14): the local battle clocks follow m.public.paused
       setPaused(!!(pub && pub.paused));
+      if ((pub?.gameSpeed === 1 || pub?.gameSpeed === 2) && (entries.size || pending.size)) {
+        const t = clock();
+        let changed = false;
+        for (const e of [...entries.values(), ...pending.values()]) {
+          if (e.done || e.speed === pub.gameSpeed) continue;
+          if (e.t0 != null) e.t0 = t - (t - e.t0) * e.speed / pub.gameSpeed;
+          e.speed = pub.gameSpeed;
+          changed = true;
+        }
+        if (changed) publishState();
+      }
       const phase = pub ? pub.phase : null;
       if (phase === lastPhase && !resetMetrics) return;
       lastPhase = phase;

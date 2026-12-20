@@ -89,7 +89,7 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
  //   直接用一天内的旧副本 —— 实测改了 catalog 里的 `dynamic` 后页面仍渲染旧值，排查了很久才发现不是代码问题。
  //   `no-cache` 不是不缓存：它强制带 If-None-Match 回源校验，ETag 是内容哈希，未变时仍是 304，代价可忽略。
  useEffect(()=>{let live=true;fetch('/assets/lobby/catalog.json',{cache:'no-cache'}).then(r=>r.json()).then(j=>{if(live)setCatalog(j);}).catch(()=>{});return()=>{live=false;};},[]);
- const scene=catalog?.backgrounds.find(s=>s.id===selected)||catalog?.backgrounds[0];
+ const scene=catalog?.backgrounds?.find(s=>s.id===selected)||catalog?.backgrounds?.[0]||{id:'plain',weather:'none'};
  // ★ 已选皮肤决定渲染哪条 actor：皮肤在 catalog 里的 id 就是 `char_xxx@skin#n`，命中它就用那条（它的 image 与
  //   dynamic 已经是皮肤资源）；没命中退回基础干员那条。
  const actor=assistantActorFor(catalog?.actors,actorId,chosenSkinId);
@@ -129,7 +129,7 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
   host.current?.querySelector('.lobby-dynamic-assistant')?.dispatchEvent(new CustomEvent('assistant-interact',{detail:motion}));
   if(!motion.started)turn.motionDone();
   const list=actor.dialogues||[],line=list[talkIndex.current++%Math.max(1,list.length)];
-  setDialogue(line||null);
+  setDialogue(line?.text ? line : null);
   const url=resolveAssistantSpeech(actor,line,settings,audio.getVoicePrefs?.());
   speech.current.play(url,settings).then(turn.speechDone);
  };
@@ -145,7 +145,7 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
   const hasMotion=hasDynamicAssistant(actor);
   if(portraitImage&&!hasMotion)image.src=portraitImage;
   if(scene.category==='cg')cg.src=scene.image;
-  texture.src='/assets/lobby/'+(scene.weather==='rain'?'rain':'snow')+'.webp';
+  if(scene.weather==='rain'||scene.weather==='snow')texture.src='/assets/lobby/'+scene.weather+'.webp';
   const resize=()=>{w=el.clientWidth;h=el.clientHeight;const d=profile.resolution;c.width=w*d;c.height=h*d;ctx.setTransform(d,0,0,d,0,0);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';};resize();
   const observer=new ResizeObserver(resize);observer.observe(el);
   // ★ 2026-11-21（第 14 轮·跟随重构）：事件驱动自愈。
@@ -248,12 +248,12 @@ export function LobbyScene({picker,onClose,paused=false,occluded=false,swallow=f
  //   改成用 class 交给 CSS 做 opacity 过渡（visibility 仍然保留在 CSS 里，
  //   但只在过渡结束后才真正隐藏，这样它既不参与合成层重建，又不会挡住点击）。
  return html`<div ref=${host} class=${`lobby-scene ${scene?.category==='cg'?'is-cg':''}${occluded?' is-occluded':''}${swallow?' is-swallow':''}`} aria-hidden="true">
-  <div class="lobby-scene__image" style=${scene?`background-image:url("${scene.image}")`:''}></div><div class="lobby-scene__wash"></div><canvas ref=${canvas}></canvas><${AssistantStage} paused=${effectivePaused} actor=${actor} position=${livePosition} onReady=${assistantReady} />
+  <div class="lobby-scene__image" style=${scene.image?`background-image:url("${scene.image}")`:''}></div><div class="lobby-scene__wash"></div><canvas ref=${canvas}></canvas><${AssistantStage} paused=${effectivePaused} actor=${actor} position=${livePosition} onReady=${assistantReady} />
  </div>${actor?html`<button class="assistant-interact" aria-label=${t('与助理交谈')} style=${`left:${position.x-14}%;top:${Math.max(12,position.y+12)}%`} disabled=${interacting} aria-busy=${interacting} onClick=${interact}></button>`:null}
  ${dialogue?html`<aside class="assistant-dialogue" aria-live="polite"><button aria-label=${t('关闭')} onClick=${e=>{e.stopPropagation();setDialogue(null);}}>×</button><p>${formatAssistantText(dialogue.text,playerName)}</p></aside>`:null}<${Modal} open=${picker&&!editing} onClose=${onClose} title=${t('背景替换')} class="background-picker" veilClass="background-picker-veil" closeOnBackdrop=${false} actions=${html`<${Button} onClick=${onClose}>${t('完成')}<//>`}>
   <div class="background-picker__layout">
    <aside class="background-picker__preview">
-    <div class="background-picker__art" style=${scene?{backgroundImage:`url("${scene.image||scene.thumb}")`}:undefined}>
+      <div class="background-picker__art" style=${scene.image||scene.thumb?{backgroundImage:`url("${scene.image||scene.thumb}")`}:undefined}>
      ${portraitImage?html`<img src=${portraitImage} alt="" decoding="async" style=${{left:position.x+'%',top:position.y+'%',height:104*position.scale+'%'}}/>`:null}
      <span>${scene?.name}</span>
     </div>

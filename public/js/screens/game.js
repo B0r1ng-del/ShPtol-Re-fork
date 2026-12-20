@@ -113,6 +113,8 @@ import { BattlePromptHost, NativeHudLoseHpHook } from '../ui/dynamicUi/BattlePro
 import { isPointInSellZone } from '../ui/dynamicUi/ShopSellZone.js';
 import { EmoteWheel, EmoteBarrage, emotePrefsStore } from '../ui/emotes.js';
 import { ChatWindow, ChatBarrage } from '../ui/chat.js';
+import { appendNotice, showRoundNotices } from '../ui/matchNotices.js';
+import { hotkeyLabel } from '../ui/gameLogic/shortcuts.js';
 import { EffectsList } from '../ui/effectsList.js';
 import { BandCommand, CommandDraft } from '../ui/bandCommand.js';
 import { RelicCollection, RelicChoice, ownerRelics, revivalTargets } from '../ui/relicPanel.js';
@@ -364,7 +366,9 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   const chatOn = useStore((s) => s.match.public?.hostConfig?.onlineChat === true);
   const chatLines = useStore((s) => s.chat, shallowEqual);
   const chatRoom = useStore((s) => s.room, shallowEqual);
-  const [chatOpen, setChatOpen] = useState(true);
+  const chatEvents = useStore(s => s.chatEvents, shallowEqual);
+  const [chatOpen, setChatOpen] = useState(false);
+  useEffect(() => { if (!chatOn) setChatOpen(false); }, [chatOn]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [drag, setDrag] = useState(null);                // { uid, kind, id } while dragging a piece
@@ -479,6 +483,47 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   //   null | 'wait' | 'enter'；reduced-motion 下不等（null）。
   const [hudIn, setHudIn] = useState(() => (reducedMotion() ? null : 'wait')); // null | 'wait' | 'enter'
   useEffect(() => onBannerBlocking(setBannerLocked), []);
+  const pendingCheat = useRef(false);
+  const announceCheat = useCallback(() => {
+    const { me } = store.get();
+    pendingCheat.current = true;
+    store.set(s => ({ chatEvents: appendNotice(s.chatEvents, {
+      kind: 'cheat', playerId: me.playerId, name: me.name, local: true,
+    }) }));
+    actions.cheatOpened();
+  }, []);
+  const leakBase = useRef(null);
+  const roundNo = pub?.round;
+  const totalLeaks = priv?.stats?.leaks;
+  useEffect(() => {
+    if (settingsOpen || bannerLocked || !myId) return;
+    if (pendingCheat.current) {
+      pendingCheat.current = false;
+      store.set(s => ({ chatEvents: s.chatEvents.map(l => l.kind === 'cheat' && l.playerId === myId
+        ? { ...l, at: Date.now() } : l) }));
+    }
+  }, [settingsOpen, bannerLocked, myId]);
+  useEffect(() => {
+    if (!Number.isInteger(roundNo) || !myId) return;
+    const base = leakBase.current;
+    // Capture cumulative counted leaks before settlement. LP loss can be
+    // capped or prevented by teammates and must not be used for this delta.
+    if (!spectator && Number.isInteger(totalLeaks) && (phase === PHASE.PREP || phase === PHASE.COMBAT)) {
+      if (phase === PHASE.PREP && base?.round === roundNo - 1 && base.id === myId && totalLeaks > base.total) {
+        store.set(s => ({ chatEvents: appendNotice(s.chatEvents, {
+          kind: 'leaks', playerId: myId, name: s.me.name, value: totalLeaks - base.total, round: base.round, local: true,
+        }) }));
+      }
+      if (!base || base.id !== myId || roundNo < base.round || (phase === PHASE.COMBAT && base.round !== roundNo)) {
+        leakBase.current = { round: roundNo, id: myId, total: totalLeaks };
+      }
+    }
+    if (phase !== PHASE.PREP || bannerLocked || settingsOpen) return;
+    const timer = setTimeout(() => {
+      store.set(s => ({ chatEvents: showRoundNotices(s.chatEvents, roundNo - 1, Date.now(), s.match.public?.previousLeaks) }));
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [phase, roundNo, totalLeaks, myId, spectator, bannerLocked, settingsOpen]);
 
   const prepLoadoutOpen = prepLoadoutAllowed();
   const hasOffers = !!pub?.offers?.length;
@@ -1574,6 +1619,9 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
     setPauseBusy(false);
   }, []);
   const togglePauseRef = useRef(togglePause);
+  useEffect(() => {
+    if (field?.local && pub?.gameSpeed) view?.raw?.setLocalFeed?.({ on: true, speed: pub.gameSpeed });
+  }, [view, field?.local, pub?.gameSpeed]);
   togglePauseRef.current = togglePause;
 
   // a press on the field deselects (a tap on a piece selects it again at release — see pieceClick)
@@ -1842,6 +1890,14 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
       if (document.querySelector('.offerov[role="dialog"]')) return; // Only the visible dialog owns keyboard input.
       // dialogs / the guide own the keyboard; behind the 本局信息 / 敌方情报 drawer only Esc (closing it) acts
       if (shortcutBlocked(act, { modal: !!document.querySelector('.modal, .guide'), drawer: !!L.drawer })) return;
+      if (act === 'chat') {
+        if (L.pub?.hostConfig?.onlineChat && !L.settingsOpen && !L.exitOpen && !L.facing && !e.isComposing) {
+          e.preventDefault();
+          setEmoteOpen(false);
+          setChatOpen(true);
+        }
+        return;
+      }
       // Spectating, eliminated, watching another board, or AI 托管: prep shortcuts do nothing. Esc still closes,
       // except a pending 教鞭 choice, whose overlay keeps Escape. Solo pause is below and does not run for these seats.
       // ★ 开场横幅播放期间，除 Esc 外的快捷键一律不生效（与商店 / 落地同一把锁）。
@@ -2176,6 +2232,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
         readyBusy=${readyBusy} readyCount=${readyCount} playerCount=${solo ? 1 : aliveCount}
         pen=${pen} penAvail=${penAvail} onPen=${togglePen} onEnemyAnchor=${setEnemyAnchor} config=${gd.config} frozenAt=${frozenAt}
         pause=${canPause || paused ? { show: canPause, paused, busy: pauseBusy, onToggle: () => togglePause(!paused) } : null}
+        onSpeed=${solo && alive && !spectator && (phase === PHASE.PREP || canPause || paused) ? actions.speed : null}
         live=${liveLpNow} spectator=${spectator}
         spectators=${specFacts.list} myId=${myId} isHost=${specFacts.isHost} onRemoveSpectator=${removeSpectator} room=${modRoom}
       crisis=${crisisSel}
@@ -2254,6 +2311,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
       </div>` : null}
 
       <${CheatBall} cheats=${priv?.cheats} canUse=${phase === PHASE.PREP && !priv?.ready && !spectator}
+        onOpen=${spectator ? null : announceCheat}
         onSet=${(k, v) => actions.cheatSet(k, v)}
         onAction=${(a) => (a === 'bondLayers' ? actions.cheatBondLayers() : actions.cheatFreeRefresh())} />
 
@@ -2312,14 +2370,13 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
              skillPicker，所以「整备期可改」这个开关照样生效。 */''}
       </div>
 
-      ${/* 在线聊天 (fork): the floating frosted window, and the 交流 wheel's new home while the option is on. A spectator
-           gets the window read-only (no wheel: the official rule keeps emotes off for spectators — game.js already
-           hides the wheel for them), so the room can be watched with the chat side by side. */
-        chatOn ? html`<${ChatWindow} lines=${chatLines} room=${chatRoom} myId=${myId}
-          open=${chatOpen} onToggle=${setChatOpen} onSend=${(text) => actions.chat(text)}
-          disabled=${conn.status !== 'online'}
+      ${/* Match notices remain visible when the host disables player chat. */
+        html`<${ChatWindow} lines=${chatLines} events=${chatEvents} room=${chatRoom} myId=${myId}
+          enabled=${chatOn} hotkey=${hotkeyLabel(playerSettings.keys?.chat || 'KeyY')}
+          open=${chatOn && chatOpen} onToggle=${setChatOpen} onSend=${(text) => actions.chat(text)}
+          disabled=${spectator || conn.status !== 'online'}
           emote=${spectator ? null : html`<${EmoteWheel} open=${emoteOpen} onToggle=${setEmoteOpen}
-            onSend=${(id, o) => (o && o.burst ? actions.emoteBurst(id) : actions.emote(id))} disabled=${conn.status !== 'online'} />`} />` : null}
+            onSend=${(id, o) => (o && o.burst ? actions.emoteBurst(id) : actions.emote(id))} disabled=${conn.status !== 'online'} />`} />`}
 
       ${/* ★ fork 的聊天弹幕飘落层（上游 v0.3.2 没有这个功能，合并时这一行丢了 —— 表情仍会发，但飘落层不渲染） */ ''}
       ${barrage ? html`<${EmoteBarrage} emotes=${emotes} myId=${myId} />` : null}

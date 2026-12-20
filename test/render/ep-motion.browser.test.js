@@ -91,14 +91,16 @@ describe('official HUD element-gauge motion in a real renderer', { skip }, () =>
     await page.screenshot({ path: path.join(OUT, 'ep-buildup.png') });
     const ally = built.find((s) => s.id === 1); const enemy = built.find((s) => s.id === 2);
     assert.ok(ally && enemy, 'both element rings are mounted');
-    assert.equal(ally.aura.vis, true, 'ally halo visible during buildup');
-    assert.equal(ally.aura.tint, 'ff4901', 'ally burn halo carries the burn ink');
-    assert.ok(ally.aura.a > 0.4 && ally.aura.a <= 0.9, `ally halo alpha is modulated, got ${ally.aura.a}`);
+    // user request 2026-12-20: the element-coloured outer halo and the ally element-tinted trailing band are not
+    // drawn any more; the remaining layers (centre disc, arc, flare, break rings, threads) still are.
+    assert.equal(ally.aura.vis, false, 'ally element-coloured halo is hidden');
+    assert.equal(ally.back.vis, false, 'ally element-tinted trailing band is hidden');
     assert.equal(ally.center.tint, 'ff4901');
     assert.equal(ally.main.vis, true, 'warm-white main arc visible');
     assert.ok(ally.main.tris > 80 && ally.main.tris % 2 === 0, `ally arc geometry drawn as SimpleMesh triangles, got ${ally.main.tris}`);
     assert.ok(ally.main.frac > 0.84 && ally.main.frac <= 0.921, `ally arc fraction follows fill, got ${ally.main.frac}`);
-    assert.equal(enemy.aura.tint, '266ad0', 'enemy erosion halo carries its own ink');
+    assert.equal(enemy.aura.vis, false, 'enemy element-coloured halo is hidden');
+    assert.equal(enemy.back.vis, true, 'enemy dark underlay stays visible');
     assert.equal(enemy.center.tint, '266ad0');
     assert.ok(enemy.main.tris > 30 && enemy.main.tris < ally.main.tris, 'enemy arc covers less than ally at fill 0.5');
     assert.equal(ally.flare.vis, false, 'no flare before full');
@@ -140,6 +142,8 @@ describe('official HUD element-gauge motion in a real renderer', { skip }, () =>
     assert.ok(snap.early, 'disc starts to desaturate while threads are still flying');
     assert.equal(b.flare.vis, true, 'burst onset carries the flare');
     assert.ok(b.flare.a > 0.6, `flare is strong on the burst frame, got ${b.flare.a}`);
+    assert.equal(b.aura.vis, false, 'element-coloured halo stays hidden on the burst frame');
+    assert.equal(b.back.vis, false, 'ally trailing band stays hidden on the burst frame');
     assert.equal(b.breakS.vis, true, 'break spread ring is drawn');
     assert.ok(snap.burst.raysOn >= 1 && snap.burst.raysOn <= 12, `staggered threads are live, got ${snap.burst.raysOn}`);
     assert.ok(b.ray0.w === 2.4 && b.ray0.h > 1, 'radial threads are thin sprites pointing outward');
@@ -151,13 +155,15 @@ describe('official HUD element-gauge motion in a real renderer', { skip }, () =>
     assert.ok(snap.mid, 'recovery mid state observed after threads expired');
     assert.equal(snap.mid.raysOn, 0, 'all radial threads expire');
     assert.ok(snap.mid.main.frac < 0.9 && snap.mid.main.frac > 0, `main arc shrinks with remaining cooling, mid frac ${snap.mid.main.frac}`);
-    assert.ok(snap.mid.aura.a < b.aura.a, 'halo gets darker through recovery');
+    assert.equal(snap.mid.aura.vis, false, 'element-coloured halo stays hidden through recovery');
+    assert.equal(snap.mid.back.vis, false, 'ally trailing band stays hidden through recovery');
     assert.ok(snap.mid.center.tint !== b.center.tint, 'disc keeps desaturating toward the dim ink');
     await page.screenshot({ path: path.join(OUT, 'ep-cooling.png') });
     const end = snap.last;
     if (end) {
       assert.ok(end.main.frac < snap.mid.main.frac, 'arc fraction keeps falling');
-      assert.ok(end.aura.a <= snap.mid.aura.a + 0.02, 'halo never brightens again during recovery');
+      assert.equal(end.aura.vis, false, 'element-coloured halo never reappears during recovery');
+      assert.equal(end.back.vis, false, 'ally trailing band never reappears during recovery');
       assert.ok(end.flare.vis === false, 'flare is over by the end');
       assert.ok(end.main.vis === false || end.main.a < 0.2, 'arc gone or faded at the end');
     }

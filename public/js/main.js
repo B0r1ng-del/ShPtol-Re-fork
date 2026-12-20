@@ -83,6 +83,7 @@ import { cosmetics } from './cosmetics.js';
 import { sanitizeVersions, roomVersion, isDefaultVersion, matchFrameVersion } from './versions.js';
 // ★ fork：在线聊天的历史上限（m.chat 只留最近 CHAT_KEEP 行）与 mod 面板注册表。
 import { CHAT_KEEP } from '../../shared/constants.js';
+import { appendNotice } from './ui/matchNotices.js';
 import { createPanelRegistry } from './ui/extensions.js';
 // 开场动画 (需求方 2026-10-25)：每次打开页面、标题画面出现之前播一遍「卫戍协议：盟约」的活动入场动画。
 // 素材全是游戏已有的（entry/* 与 prepareBkg/* 的图、act1autochess_g_ui_load 音效、大厅 BGM），不新增任何文件。
@@ -300,6 +301,7 @@ function backToLobby() {
     ticker: [],
     emotes: [],
     chat: [],
+    chatEvents: [],
     ui: { ...cur.ui, restoring: false },
   }));
 }
@@ -334,7 +336,7 @@ function onWelcome(msg) {
     versions: sanitizeVersions(msg.versions),
     maxSpectators: Number.isSafeInteger(msg.maxSpectators) ? msg.maxSpectators : null,
     ...(isSessionReset ? {
-      room: null, match: emptyMatch(), ticker: [], emotes: [], chat: [],
+      room: null, match: emptyMatch(), ticker: [], emotes: [], chat: [], chatEvents: [],
       ui: { ...s.ui, restoring: false },
     } : isResumeRestore ? {
       ui: { ...s.ui, restoring: true },
@@ -388,7 +390,7 @@ function onRoomState(msg) {
   if (myId != null && seats.length && !seats.some((s) => s && s.playerId === myId) && !isSpectating(room, myId)) {
     // We are no longer seated (kicked / left elsewhere) — neither in a player seat nor a spectator seat.
     if (store.get().room) toast(t('你已不在该同盟中'), 'warn');
-    store.set({ room: null, match: emptyMatch() });
+    store.set({ room: null, match: emptyMatch(), chat: [], chatEvents: [] });
     return;
   }
   const prevRoom = store.get().room;
@@ -396,7 +398,7 @@ function onRoomState(msg) {
   // Or the room switched its version (DESIGN §35.23): drop stale result of the old version.
   const resetMatch = (room.inMatch && !(prevRoom && prevRoom.inMatch && prevRoom.code === room.code))
     || (!room.inMatch && prevRoom && prevRoom.code === room.code && roomVersion(prevRoom) !== roomVersion(room) && store.get().match.public);
-  store.set({ room, ...(resetMatch ? { match: emptyMatch() } : null) });
+  store.set({ room, ...(resetMatch ? { match: emptyMatch(), chat: [], chatEvents: [] } : null) });
   identity.rememberMatch(room.inMatch && seats.some((seat) => seat?.playerId === myId)
     ? { name: store.get().me.name, code: room.code || '' } : null);
   if (room.mode === 'coop' && typeof room.code === 'string') rememberRoom(room.code, room.test === true);
@@ -473,6 +475,12 @@ function wireNet() {
     // msgid + params (server ≥ 0.2.0) or the text itself as a msgid, in the current language
     toast(translateWire(msg), kind);
   });
+  function addChatEvent(kind, playerId, name, value, round) {
+    store.set(s => ({ chatEvents: appendNotice(s.chatEvents, { kind, playerId, name, value, round }) }));
+  }
+  net.on('m.chatEvent', msg => {
+    if (['leaks', 'boss', 'cheat'].includes(msg.kind)) addChatEvent(msg.kind, msg.playerId, msg.name, msg.value, msg.round);
+  });
   net.on('m.ticker', (msg) => {
     if (typeof msg.text !== 'string') return;
     const text = tickerText(msg);
@@ -484,6 +492,9 @@ function wireNet() {
     const priority = Number.isFinite(msg.priority) ? msg.priority : 0;
     const broadcastId = typeof msg.id === 'string' ? msg.id : null;
     const args = Array.isArray(msg.args) ? msg.args : null;
+    if (args?.length >= 2 && (type === 'SHOP_LEVEL' || type === 'GOLDEN_CHAR')) {
+      addChatEvent(type === 'SHOP_LEVEL' ? 'shop' : 'merge', playerId, args[0], args[1]);
+    }
     store.set((s) => ({ ticker: [...s.ticker.slice(-(TICKER_KEEP - 1)), { id: ++seq, text, at: Date.now(), type, playerId, round: s.match?.public?.round ?? null, priority, broadcastId, args }] }));
   });
   net.on('m.emote', (msg) => {

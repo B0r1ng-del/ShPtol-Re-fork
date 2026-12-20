@@ -22,7 +22,12 @@ import re
 import sys
 from pathlib import Path
 
-import UnityPy
+HERE = Path(__file__).resolve().parent
+if str(HERE / 'local-extract') not in sys.path:
+    sys.path.insert(0, str(HERE / 'local-extract'))
+import aklz4  # noqa: E402,F401  (registers the LZ4AK decoder before UnityPy loads a bundle)
+import UnityPy  # noqa: E402
+import extract  # noqa: E402  (client location shared with the other extractors)
 
 ARKNIGHTS_BUNDLES = Path(r"H:\Arknights\Arknights_Data\PersistentData\Bundles")
 ARKNIGHTS_STREAMING_BUNDLES = Path(r"H:\Arknights\Arknights_Data\StreamingAssets\AB\Windows")
@@ -89,6 +94,21 @@ def find_bundle(subdir: str, prefix: str) -> Path | None:
     return None
 
 
+def configure_paths(game=None, out_dir=None):
+    """Point the module at a client (--game) and output dir (--out). Default keeps the old local paths."""
+    global ARKNIGHTS_BUNDLES, ARKNIGHTS_STREAMING_BUNDLES, OUT_DIR, SPRITE_DIR
+    ab = extract.locate_client(game) if game else extract.locate_client()
+    if game and (not ab or not ab.exists()):
+        raise RuntimeError(f"No client found at --game {game}")
+    if ab and ab.exists():
+        ARKNIGHTS_STREAMING_BUNDLES = ab
+        data_dir = ab.parents[2] if ab.parent.name.lower() == 'ab' else None
+        ARKNIGHTS_BUNDLES = (data_dir / 'PersistentData' / 'Bundles') if data_dir is not None else Path('Z:/no-such-PD')
+    if out_dir:
+        OUT_DIR = Path(out_dir)
+        SPRITE_DIR = OUT_DIR / 'sprites'
+
+
 def safe_filename(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_\-]", "_", name).strip("_") or "sprite"
 
@@ -127,6 +147,12 @@ def color_dict(c) -> dict:
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description="Extract the native autochess prepare UI layouts/sprites (read-only client)")
+    ap.add_argument("--game", help="install directory or AssetBundle root (default: locate the client)")
+    ap.add_argument("--out", help="output directory (default: public/assets/ui/prepare-native)")
+    args = ap.parse_args()
+    configure_paths(args.game, args.out)
     outer_ab = find_bundle("ui/autochess", "[uc]autochessouter")
     common_ab = find_bundle("ui/autochess", "[uc]autochesscommon")
     act3_ab = find_bundle("activity", "[uc]act3autochess")

@@ -30,9 +30,9 @@ const rebound = { ...DEFAULT_HOTKEYS, retreat: 'KeyW', buy: 'KeyQ' };
 
 describe('the key map: defaults and labels', () => {
   test('the defaults include W to buy (W / R / F / D / Q / X / Space), in the settings order', () => {
-    assert.deepEqual([...HOTKEY_ACTIONS], ['buy', 'refresh', 'freeze', 'levelUp', 'retreat', 'sell', 'ready']);
-    assert.deepEqual({ ...DEFAULT_HOTKEYS }, { buy: 'KeyW', refresh: 'KeyR', freeze: 'KeyF', levelUp: 'KeyD', retreat: 'KeyQ', sell: 'KeyX', ready: 'Space' });
-    assert.deepEqual(HOTKEY_ACTIONS.map((a) => hotkeyLabel(DEFAULT_HOTKEYS[a])), ['W', 'R', 'F', 'D', 'Q', 'X', 'Space']);
+    assert.deepEqual([...HOTKEY_ACTIONS], ['buy', 'refresh', 'freeze', 'levelUp', 'retreat', 'sell', 'ready', 'chat']);
+    assert.deepEqual({ ...DEFAULT_HOTKEYS }, { buy: 'KeyW', refresh: 'KeyR', freeze: 'KeyF', levelUp: 'KeyD', retreat: 'KeyQ', sell: 'KeyX', ready: 'Space', chat: 'KeyY' });
+    assert.deepEqual(HOTKEY_ACTIONS.map((a) => hotkeyLabel(DEFAULT_HOTKEYS[a])), ['W', 'R', 'F', 'D', 'Q', 'X', 'Space', 'Y']);
     assert.ok(Object.isFrozen(DEFAULT_HOTKEYS) && Object.isFrozen(HOTKEY_ACTIONS));
     assert.equal(DEFAULT_SETTINGS.keys, DEFAULT_HOTKEYS, 'the settings default is the same map');
     assert.deepEqual(sanitizeSettings(null).keys, { ...DEFAULT_HOTKEYS });
@@ -58,6 +58,12 @@ describe('the key map: defaults and labels', () => {
 });
 
 describe('the key map: sanitising (the settings store, localStorage sp.pref.settings)', () => {
+  test('legacy Y bindings survive the chat key migration', () => {
+    const keys = sanitizeHotkeys({ sell: 'KeyY' });
+    assert.equal(keys.sell, 'KeyY');
+    assert.equal(keys.chat, 'KeyT');
+    assert.equal(shortcutFor({ key: 't' }, keys), 'chat');
+  });
   test('legacy maps gain buy without overwriting a saved W binding', () => {
     for (const action of HOTKEY_ACTIONS.filter((a) => a !== 'buy')) {
       const legacy = { ...DEFAULT_HOTKEYS, [action]: 'KeyW' };
@@ -71,7 +77,7 @@ describe('the key map: sanitising (the settings store, localStorage sp.pref.sett
     assert.deepEqual(sanitizeHotkeys(legacy), { ...legacy, buy: 'KeyW' }, 'free W is the default');
   });
   test('a valid map is kept as saved; it survives the JSON round trip of the store', () => {
-    const mine = { buy: 'KeyB', refresh: 'KeyG', freeze: 'Digit2', levelUp: 'Comma', retreat: 'KeyW', sell: 'Delete', ready: 'KeyE' };
+    const mine = { buy: 'KeyB', refresh: 'KeyG', freeze: 'Digit2', levelUp: 'Comma', retreat: 'KeyW', sell: 'Delete', ready: 'KeyE', chat: 'KeyH' };
     assert.deepEqual(sanitizeHotkeys(mine), mine);
     const saved = JSON.parse(JSON.stringify(sanitizeSettings({ bgm: 0.3, keys: mine })));
     assert.deepEqual(sanitizeSettings(saved).keys, mine);
@@ -108,7 +114,7 @@ describe('the key map: rebinding and conflicts', () => {
   test('rebinding retreat to W swaps the new buy key onto Q', () => {
     const r = rebindHotkey(DEFAULT_HOTKEYS, 'retreat', 'KeyW');
     assert.deepEqual(r, { keys: rebound, changed: true, swapped: 'buy' });
-    assert.deepEqual({ ...DEFAULT_HOTKEYS }, { buy: 'KeyW', refresh: 'KeyR', freeze: 'KeyF', levelUp: 'KeyD', retreat: 'KeyQ', sell: 'KeyX', ready: 'Space' }, 'the defaults are untouched');
+    assert.deepEqual({ ...DEFAULT_HOTKEYS }, { buy: 'KeyW', refresh: 'KeyR', freeze: 'KeyF', levelUp: 'KeyD', retreat: 'KeyQ', sell: 'KeyX', ready: 'Space', chat: 'KeyY' }, 'the defaults are untouched');
   });
 
   test('a key another action holds is swapped: that action takes the old key', () => {
@@ -151,6 +157,7 @@ function oldShortcut(e) {
   if (code === 'KeyQ' || key === 'q') return 'retreat';
   if (code === 'KeyX' || key === 'x') return 'sell';
   if (code === 'Space' || key === ' ') return 'ready';
+  if (code === 'KeyY' || key === 'y') return 'chat';
   return null;
 }
 
@@ -373,7 +380,7 @@ describe('every handler and key hint reads the map', () => {
       return null;
     };
     const priv = { ready: false, alive: true, temp: [], funds: 0 };
-    assert.deepEqual(HOTKEY_ACTIONS.map(hotkeyLabelOf), ['W', 'R', 'F', 'D', 'Q', 'X', 'Space']);
+    assert.deepEqual(HOTKEY_ACTIONS.map(hotkeyLabelOf), ['W', 'R', 'F', 'D', 'Q', 'X', 'Space', 'Y']);
     assert.equal(kbdOf(ReadyToggle({ priv, onToggle() {} })), 'Space');
     updateSettings({ keys: rebindHotkey(settingsStore.get().keys, 'ready', 'KeyE').keys });
     updateSettings({ keys: rebindHotkey(settingsStore.get().keys, 'retreat', 'KeyW').keys });

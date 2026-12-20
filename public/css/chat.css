@@ -1,128 +1,65 @@
-/* 在线聊天 (fork) — public/js/ui/chat.js. The in-match chat window, shown when the room option `onlineChat` is on.
-   Loaded after the screen sheets so it also overrides the emote rules that used to place 交流 in the HUD corner
-   (css/emotes.css): inside the window the wheel is a block of the body, not an absolutely placed button.
-
-   ACRYLIC: the window is the one surface in a match that is meant to read as material rather than as another HUD panel,
-   so it is the frosted-glass recipe the rest of the UI uses (a translucent plate plus backdrop-filter blur and
-   saturation) — NOT an opaque plate. `@supports` keeps a browser without backdrop-filter on the opaque fallback, which
-   is the same colour the plate composites to anyway. */
-
-.chat {
-  position: absolute; left: .24rem; bottom: .24rem; z-index: 6;
-  width: 3.6rem; max-width: calc(100vw - .48rem);
-  display: flex; flex-direction: column;
-  /* the frosted plate: translucent fill + blur + saturation */
-  background: rgba(14, 19, 17, .62);
-  -webkit-backdrop-filter: blur(.12rem) saturate(1.6);
-  backdrop-filter: blur(.12rem) saturate(1.6);
-  border: 1px solid var(--line-2); border-radius: .04rem;
-  box-shadow: 0 .08rem .3rem rgba(0, 0, 0, .45);
-  /* 需求方 2026-10-17: NOT hidden — the 交流 emote panel is a popover that hangs above the window (see
-     `.chat__body .ewheel__panel` below), and clipping turned it into a sliver of its first row. The window's own
-     background still honours the border radius (it is the element's own background), the log scrolls inside
-     `.chat__log`'s own `overflow-y`, and no child paints into a corner. */
+/* In-match feed. The collapsed log must never block deployment or shop clicks. */
+.gm .chat {
+  position: absolute; left: .24rem; bottom: .24rem; z-index: 9;
+  width: min(5.5rem, 46vw); max-width: calc(100vw - .48rem);
   overflow: visible;
-  transform: translateZ(0);
-  backface-visibility: hidden;
-  isolation: isolate;
+  font: 600 clamp(14px, .16rem, 19px)/1.5 Arial, "Microsoft YaHei", sans-serif;
+  color: #f6f6f6; text-align: left; letter-spacing: 0;
+  text-shadow: 0 1px 2px #000, 1px 0 2px #000;
 }
-@supports not (backdrop-filter: blur(1px)) {
-  .chat { background: rgba(14, 19, 17, .94); }
+.chat.is-folded { pointer-events: none; }
+.gm .chat.is-open { padding: 7px; background: rgb(15 14 12 / 62%); }
+.gm .chat__log {
+  height: min(14.8em, 39vh); max-height: none; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  scrollbar-color: #ffffff65 transparent; background: rgb(0 0 0 / 56%);
 }
-/* the frosted top edge: a hairline highlight, the way a lit acrylic sheet catches its rim */
-.chat::before {
-  content: ''; position: absolute; inset: 0 0 auto 0; height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .16), transparent);
-  pointer-events: none;
+.chat__stack { display: flex; flex-direction: column; justify-content: flex-end; min-height: 100%; padding: .44em .72em; box-sizing: border-box; }
+.chat__line { overflow-wrap: anywhere; white-space: pre-wrap; }
+.chat__channel { color: #b4ed65; }
+.chat__line.cheat, .chat__line.cheat .chat__channel { color: #ff997d; }
+.chat__line.boss, .chat__line.boss .chat__channel { color: #ffda74; }
+.chat__line.say { color: #dcecff; }
+.gm .chat.is-folded .chat__log {
+  position: absolute; bottom: max(1.08rem, 86px); width: 100%; height: auto; max-height: 30vh;
+  display: flex; flex-direction: column; justify-content: flex-end;
+  overflow: hidden; background: none;
 }
-
-/* ---- title bar (always visible: the fold handle) ------------------------------------------------------------ */
-.chat__head { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
-.chat__title {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: .07rem;
-  height: .36rem; padding: 0 .12rem;
-  background: transparent; border: 0; color: var(--text-md);
-  font-size: calc(.126 * var(--t)); font-weight: 700; letter-spacing: .04em;
-  cursor: pointer; text-align: left;
+.is-folded .chat__stack { min-height: auto; flex: none; padding: 0; }
+.is-folded .chat__line { animation: chat-fade 8s linear forwards; }
+@keyframes chat-fade { 0%, 82% { opacity: 1; } 100% { opacity: 0; } }
+.gm .chat__toggle {
+  pointer-events: auto; display: flex; align-items: center; justify-content: center; gap: .06rem;
+  height: max(.34rem,34px); padding: 0 .12rem; background: #0808088c; color: #fff;
+  border: 0; cursor: pointer;
 }
-.chat__title:hover { color: var(--mint-400); }
-.chat__icon { width: .18rem; height: .18rem; color: var(--mint-500); flex: none; }
-.chat__titletext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chat__chev { width: .15rem; height: .15rem; margin-left: auto; flex: none; color: var(--text-lo); }
-
-/* ---- body (the log + the wheel + the input) ----------------------------------------------------------------- */
-.chat__body { display: flex; flex-direction: column; min-height: 0; }
-.chat__log {
-  /* the log is what grows: it is capped so a phone in landscape keeps the input on screen */
-  max-height: 1.75rem; min-height: .72rem; overflow-y: auto; overscroll-behavior: contain;
-  contain: paint;
-  padding: .09rem .12rem; display: flex; flex-direction: column; gap: .08rem;
+.chat__toggle svg { width: 1.1em; height: 1.1em; }
+.chat__toggle kbd { font: inherit; }
+.chat__form { display: flex; align-items: stretch; margin-top: 7px; background: #0009; }
+.gm .chat__input, .gm .chat__send {
+  height: max(34px,2.6em); background: transparent; border: 0; border-radius: 0;
+  padding: 0 .75em; font: inherit; color: #fff; box-shadow: none;
 }
-.chat__empty { margin: 0; padding: .18rem 0; color: var(--text-dim); font-size: calc(.115 * var(--t)); text-align: center; }
-
-.chat__line { display: flex; align-items: flex-start; gap: .08rem; }
-.chat__line .avatar { flex: none; margin-top: .01rem; }
-.chat__speech { min-width: 0; flex: 1; }
-.chat__meta { display: flex; align-items: baseline; gap: .06rem; }
-.chat__name {
-  color: var(--mint-400); font-size: calc(.115 * var(--t)); font-weight: 700; letter-spacing: .02em;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%;
-}
-.chat__line.is-self .chat__name { color: var(--gold); }
-.chat__stamp { color: var(--text-dim); font-size: calc(.1 * var(--t)); flex: none; }
-.chat__text {
-  margin: 0; color: var(--text-hi); font-size: calc(.122 * var(--t)); line-height: 1.45;
-  word-break: break-word; white-space: pre-wrap;
-}
-
-/* ---- 交流 wheel, re-parented into the body ------------------------------------------------------------------ */
-/* The wheel's own button is absolutely placed in the HUD corner (css/emotes.css .ewheel is `position: relative` with an
-   absolutely positioned panel); inside the window it is a left-aligned row of the body instead.
-   需求方 2026-10-17 (「聊天中表情菜单显示错误」): the panel used to be flipped to open DOWNWARDS (`top: 100%`) while the
-   window clipped its overflow, so only the top sliver of the first emote row was ever visible. It now opens UPWARDS like
-   it does in the corner (the base rule), and the window no longer clips it (`.chat { overflow: visible }` above) — the
-   panel is a popover over the log, exactly as it is over the board. */
-.chat__body .ewheel { display: flex; align-items: center; padding: 0 .12rem .07rem; }
+.gm .chat__input { flex: 1; min-width: 0; outline: none; font-weight: 400; }
+.gm .chat__input::placeholder { color: #ccc; }
+.gm .chat__send { cursor: pointer; }
+.gm .chat__send:disabled { opacity: .55; cursor: default; }
+.gm .chat__send:hover:not(:disabled) { background: #ffffff20; }
+.gm .chat__body .ewheel { position: absolute; left: 0; bottom: calc(100% + 5px); padding: 0; }
 .chat__body .ewheel__panel { left: 0; }
-
-/* ---- the input row ------------------------------------------------------------------------------------------- */
-.chat__form { display: flex; align-items: center; gap: .07rem; padding: .08rem .12rem; border-top: 1px solid var(--line); }
-.chat__input {
-  flex: 1; min-width: 0; height: .32rem; padding: 0 .1rem;
-  background: rgba(8, 11, 10, .75); border: 1px solid var(--line-2); border-radius: .03rem;
-  color: var(--text-hi); font-family: var(--font-cjk); font-size: calc(.122 * var(--t)); line-height: 1;
+.gm__corner.is-chat-folded { bottom: calc(.24rem + max(.34rem, 34px) + .06rem); }
+@media not all and (any-pointer: coarse) {
+  .gm .chat__toggle { display: none; }
+  .gm .gm__corner.is-chat-folded { bottom: .24rem; }
+  .gm .chat.is-folded .chat__log { bottom: max(.54rem, 46px); }
 }
-.chat__input::placeholder { color: var(--text-dim); }
-.chat__input:focus { outline: none; border-color: var(--mint-700); box-shadow: 0 0 0 1px var(--mint-a20); }
-.chat__input:disabled { opacity: .5; cursor: not-allowed; }
-.chat__send {
-  flex: none; width: .32rem; height: .32rem; display: grid; place-items: center;
-  background: var(--mint-800); border: 1px solid var(--mint-700); border-radius: .03rem;
-  color: var(--mint-400); cursor: pointer;
-  transition: background var(--t-fast), color var(--t-fast);
+@media (max-width: 767px), (pointer: coarse) {
+  .gm .chat { bottom: .2rem; width: min(84vw, 510px); }
+  .gm .chat__log { height: min(33vh, 12em); }
+  .gm .chat__input { font-size: 16px; }
+  .gm__corner.is-chat-folded { bottom: calc(.2rem + max(.34rem, 34px) + .06rem); }
+  .gm .chat.is-folded .chat__log { bottom: max(.96rem,86px); }
 }
-.chat__send .icon { width: .17rem; height: .17rem; }
-.chat__send:hover:not(:disabled) { background: var(--mint-700); color: var(--text-hi); }
-.chat__send:disabled { opacity: .45; cursor: not-allowed; }
-
-/* ---- folded: the title bar only ------------------------------------------------------------------------------ */
-.chat.is-folded { width: 2.05rem; }
-.chat.is-folded .chat__title { height: .34rem; }
-
-/* ---- 上下并列 (需求方 2026-10-17 任务 6) --------------------------------------------------------------------- */
-/* With 在线聊天 on, the folded window and the 交流 wheel BOTH live in the bottom-left corner (`.chat` at bottom .24rem
-   and `.gm__corner` with the same inset, css/screens/game.css) — they used to land on the very same pixels, so the wheel
-   covered the chat window's 展开 title bar and the two read as one broken control. The corner row is lifted above the
-   folded window instead: `.is-chat-folded` is set by screens/game.js exactly when the corner copy of the wheel is
-   rendered (chatOn && !chatOpen), so the two are stacked with a gap — 交流 on top, the window's title bar under it.
-   The corner row never moves while the window is OPEN (the wheel is a block of the window's body then), so this rule
-   only ever applies to the folded state. `calc()` on the same .24rem inset keeps both aligned on the left edge. */
-.gm__corner.is-chat-folded { bottom: calc(.24rem + .34rem + .06rem); }
-@media (max-width: 767px) {
-  /* a phone keeps the window's own bottom (.2rem, below) and its touch-taller title bar (34 px) */
-  .gm__corner.is-chat-folded { bottom: calc(.2rem + max(.34rem, calc(34px * var(--sp-ui, 1))) + .06rem); }
-}
-
 /* ---- 聊天弹幕 (设置「聊天弹幕」) — the room's lines cross the screen --------------------------------------------- */
 /* A flat layer under the HUD chrome (below the corner window at z 6 and the emote barrage at z 40 is fine: this one is
    text, so it must stay readable UNDER the panels rather than over them). `pointer-events: none` keeps every control
@@ -155,23 +92,4 @@
   /* pure motion: with motion reduced, park the recent lines in the top-left instead of disabling the feature */
   .cbarrage { display: flex; flex-wrap: wrap; gap: .06rem; height: auto; padding: .1rem; justify-content: flex-end; }
   .cbarrage__item { position: static; left: auto; top: auto; animation: none; opacity: .9; }
-}
-
-/* ---------------------------------------------------------------------------------------------------------------
-   手机端聊天 UI 整体放大 30%（需求方 2026-10-23）。桌面端一个像素都不动。
-
-   做法是给窗口本身一个缩放倍数、让**里面的一切**跟着走 —— 而不是逐个改字号：窗口里的文字、头像、输入框、按钮、
-   交流轮盘全是 `rem` 与 `em`，所以「整体等比」用一个 CSS 变量乘上去就够了，也不会出现字号放大而框没放大的错位。
-
-   `transform: scale()` 会同时放大圆角与阴影，并且**不参与布局**（窗口在左下角，右/上方向溢出不影响别的元素）；但
-   它也会把 `position: absolute` 的左上角锚点放大到屏幕外，所以配上 `transform-origin: left bottom` 让左下角钉住，
-   这正是这个窗口贴的那一角。
-
-   宽度同时按 1/1.3 收一点：`max-width` 是相对视口的，缩放之后实际占位会是 1.3 倍 —— 不收会让 390 px 的手机上
-   窗口顶到屏幕右边。1.3 倍缩放下 `min(3.6rem, (100vw - .48rem) / 1.3)` 才是「放大后仍放得下」的那个宽度。 */
-.sp-coarse .chat {
-  --chat-zoom: 1.3;
-  width: min(calc(3.6rem / var(--chat-zoom)), calc((100vw - .48rem) / var(--chat-zoom)));
-  transform: scale(var(--chat-zoom));
-  transform-origin: left bottom;
 }

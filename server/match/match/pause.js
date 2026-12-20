@@ -6,6 +6,33 @@ import { PHASE, ERR } from '../../../shared/constants.js';
 import { BOSS_CLOCK_MS, OK, fail } from './common.js';
 
 export class MatchPause {
+  setBattleSpeed(ps, speed) {
+    if (!this.isSolo || !ps?.alive || ps.isBot || this._finalEnding) return fail(ERR.WRONG_PHASE);
+    if (speed !== 1 && speed !== 2) return fail(ERR.BAD_MSG);
+    const prep = this.phase === PHASE.PREP;
+    if (!prep && (![PHASE.COMBAT, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE].includes(this.phase)
+      || !this.fields.some(f => f.live && !f.done))) return fail(ERR.WRONG_PHASE);
+    if (speed === this.gameSpeed) return OK;
+    const ratio = this.gameSpeed / speed;
+    this.gameSpeed = speed;
+    if (!prep) {
+      // Preserve elapsed game time, even when the player changes speed while paused.
+      const now = this._clockNow();
+      const retime = at => now + (at - now) * ratio;
+      if (this.deadline) this.deadline = Math.round(retime(this.deadline));
+      if (this.overtimeAt) this.overtimeAt = Math.round(retime(this.overtimeAt));
+      if (this._bossStartAt != null) this._bossStartAt = retime(this._bossStartAt);
+      for (const f of this.fields) {
+        if (!f.cc || f.done) continue;
+        f.startAt = retime(f.startAt);
+        if (f.deadlineTimer) this._armDeadline(f);
+        if (f.doneTimer) this._armRelease(f);
+      }
+    }
+    this.markPublic();
+    return OK;
+  }
+
   /**
    * Solo pause (official PauseUp / ResumeUp; DESIGN §14 "Solo pause"): g.pause { on } freezes the running battle — the
    * field clock (b.start `elapsed`, the boss budgets and overtime), the result deadline / server release timers, the

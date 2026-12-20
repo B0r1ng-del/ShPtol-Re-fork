@@ -12,10 +12,13 @@
 //      is missing or data/assets.json lists files that are not on disk. A failure is a warning: the game still runs
 //      with fallback visuals and the next run resumes.
 //   6. Optional: official board/UI art from a locally installed Arknights client (Windows native install, CrossOver
-//      bottle or PlayCover on macOS, or --game <dir>) with tools/local-extract/extract.py in a project-local Python
-//      venv (.venv-extract), then the board tile crops (tools/crop-board-atlas.mjs → tiles.json). Asked once on a
-//      terminal (the answer is remembered in .cache/setup-state.json; without a terminal it is skipped); never fatal.
-//   7. Optional: the eleven official battlefield scenes. The full release zip already contains
+//      bottle or PlayCover on macOS, or --game <dir>) with tools/local-extract/extract-all.py in a project-local
+//      Python venv (.venv-extract): core art + 21 battlefields + used effects + lobby assistants + extra UI trees
+//      (native-autochess, native-selection, prepare-native, battleHud), then the board tile crops
+//      (tools/crop-board-atlas.mjs → tiles.json). The run writes a JSON report to .cache/local-extract-report.json.
+//      Asked once on a terminal (the answer is remembered in .cache/setup-state.json; without a terminal it is
+//      skipped); never fatal. A manifest gap that names only battlefields is finished by --scenes below.
+//   7. Optional: the official battlefield scenes. The full release zip already contains
 //      them when the maintainer extracted them. A lite package or a source install may download the in-season bundles
 //      (tools/local-extract/fetch_scenes.py) and extract them (extract.py --only scene). Missing Python or
 //      UnityPy / lz4 / Pillow is a warning: the 3D board keeps the metal tiles. --scenes does it without asking;
@@ -38,7 +41,8 @@
 //                    SP_ASSET_SOURCE sets the default; SP_GITHUB_PROXY sets the HTTPS prefix (https://gh-proxy.com/)
 //                    An empty SP_GITHUB_PROXY disables the proxy, including in mirror mode.
 //   --no-local       skip the local-client detection and extraction (the scene step still runs unless --no-scenes)
-//   --local          extract local art and used official effects, including installed plugin references
+//   --local          extract all local art, used official effects, assistants, extra UI trees and installed
+//                    plugin references in one pass (tools/local-extract/extract-all.py; alias --local=force)
 //   --scenes         download and extract the official battlefield scenes without asking
 //   --no-scenes      do not download or extract battlefield scenes (the metal board stays)
 //   --game <dir>     local client: the install directory (Arknights.exe / Arknights_Data, including "Arknights Game") or the AssetBundle root (…/StreamingAssets/AB/Windows, PlayCover …/Documents/Bundles). A path that still exists is remembered in .cache/setup-state.json.
@@ -50,13 +54,17 @@
 // Helpers are exported for tools/doctor.mjs and scripts/launch.mjs; main() only runs when executed directly.
 
 import fs from 'node:fs';
+import { GUIDE_PAGES } from './assets/plan.mjs';
+import { ensureLobbyIndex } from './assets/lobby-index.mjs';
+import { parseAtlas } from './assets/atlas.mjs';
+import { alternatePortrait } from '../shared/assistantPaths.js';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { validateSource } from './assets/network.mjs';
-import { EXPECTED_FX, EXPECTED_LOCAL_GROUPS, EXPECTED_SCENE } from './local-extract/expected.mjs';
+import { EXPECTED_FX, EXPECTED_LOCAL_GROUPS, EXPECTED_SCENE, EXPECTED_UI_EXTRAS } from './local-extract/expected.mjs';
 import { installedFxReferences, pluginFxGap } from '../server/plugins/fxReferences.js';
 import { pluginArtGap } from '../server/plugins/artReferences.js';
 import { preparePluginOfficialTables } from './assets/official-tables.mjs';
@@ -95,10 +103,10 @@ export const VENDOR_OPTIONAL = ['three.core.js', 'three.module.js'];
 const STATE_FILE = path.join(ROOT, '.cache', 'setup-state.json');
 export const VENV_DIR = path.join(ROOT, '.venv-extract');
 const EXTRACT_PY = path.join(ROOT, 'tools', 'local-extract', 'extract.py');
+const EXTRACT_ALL_PY = path.join(ROOT, 'tools', 'local-extract', 'extract-all.py');
 const FETCH_SCENES_PY = path.join(ROOT, 'tools', 'local-extract', 'fetch_scenes.py');
 const EXTRACT_REQ = path.join(ROOT, 'tools', 'local-extract', 'requirements.txt');
 const LOCAL_MANIFEST = path.join(ROOT, 'data', 'local-assets.json');
-const LOCAL_BOARD_ATLAS = path.join(ROOT, 'public', 'assets', 'local', 'map', 'autochess', 'TX_autochessi_D.png');
 const LOCAL_BOARD_TILES = path.join(ROOT, 'public', 'assets', 'local', 'map', 'autochess', 'tiles.json');
 
 // ---------------------------------------------------------------------------------------------------
@@ -372,13 +380,158 @@ export function fxCatalogReport(doc) {
  * manifest's group keys are the set this version's extractor writes (enemy and token models included). Also reads
  * data/local-fx.json. Disk flags (board3d, tiles, dirPresent) are added here; assessLocal is the pure comparison.
  */
-export function checkLocal() {
-  const assessed = assessLocal(readJson(LOCAL_MANIFEST), readJson(LOCAL_FX));
+/**
+ * Extra UI trees written by tools/local-extract/extract-all.py (ui/native-autochess, ui/native-selection,
+ * ui/prepare-native, ui/battleHud): counts and file presence against tools/local-extract/expected.mjs.
+ * Pure filesystem read under assetsDir (default public/assets). ok=false with `missing` naming the trees.
+ */
+export function assessUiExtras(assetsDir = path.join(ROOT, 'public', 'assets')) {
+  const E = EXPECTED_UI_EXTRAS;
+  const missing = [];
+  const at = (rel) => path.join(assetsDir, ...rel.split('/'));
+  const json = (rel) => readJson(at(rel));
+  const count = (rel, re) => { try { return fs.readdirSync(at(rel)).filter(f => re.test(f) && usable(rel + '/' + f)).length; } catch { return 0; } };
+  const na = 'ui/native-autochess';
+  const usable = rel => {
+    if (typeof rel !== 'string' || !rel.startsWith('ui/') || rel.split('/').some(p => !p || p === '..' || /[\\:]/.test(p))) return false;
+    try {
+      const st = fs.statSync(at(rel), { throwIfNoEntry: false });
+      return st?.isFile() && st.size > 0;
+    } catch { return false; }
+  };
+  const spritesPresent = sprites => Object.values(sprites).every(s => usable(s?.url?.replace?.(/^\/assets\//, '')));
+  if (count(`${na}/boss-prompt`, /\.png$/i) < E.bossPrompt) missing.push('boss-prompt');
+  const vfx = json(`${na}/vehicle-fx.json`);
+  const vmodes = vfx && vfx.modes && typeof vfx.modes === 'object' ? Object.keys(vfx.modes) : [];
+  if (!(E.vehicleModes.every((m) => vmodes.includes(m)) && /^[0-9a-f]{64}$/i.test(String(vfx?.sha256 || ''))
+    && E.vehicleModes.every((m) => usable(`${na}/vehicle-avatar-${m}.png`)))) missing.push('vehicle-avatar');
+  const fm = json(`${na}/fonts/manifest.json`);
+  const fmOk = Array.isArray(fm) && fm.length >= E.fontManifest && fm[0]?.name === 'auto_chess_num_font'
+    && fm.filter((e) => e && typeof e.url === 'string').length >= E.fonts
+    && fm.filter((e) => e && typeof e.url === 'string').every((e) => usable(e.url.replace(/^\/assets\//, '')))
+    && count(`${na}/fonts`, /\.ttf$/i) >= E.fonts;
+  if (!fmOk) missing.push('fonts');
+  if (!(json(`${na}/fonts/auto_chess_num_font.json`) && usable(`${na}/fonts/auto_chess_num_font.png`)
+    && count(`${na}/fonts`, /^auto_chess_num_font-(4[89]|5[0-7])\.png$/) >= 10)) missing.push('num-font-glyphs');
+  const nl = json(`${na}/layouts.json`);
+  if (!(nl?.layouts && Object.keys(nl.layouts).length >= E.nativeAutochessLayoutsMin
+    && nl?.sprites && Object.keys(nl.sprites).length >= E.nativeAutochessSpritesMin && spritesPresent(nl.sprites))) missing.push('native-autochess/layouts');
+  if (nl?.layouts) {
+    const required = {
+      home_page: ['home_state_engine'], panel_prep_ready: ['btn_ready'], autochess_hud_panel: ['player_info_view'],
+      round_start_dialog: ['container'], round_result_dialog: ['panel_perfect', 'panel_miss'], help_battle_dialog: ['container'],
+    };
+    for (const [key, names] of Object.entries(required)) {
+      const children = nl.layouts[key]?.children;
+      if (!Array.isArray(children) || !names.every(name => children.some(n => n?.name === name && n.children?.length))) {
+        missing.push('layout/' + key);
+      }
+    }
+  }
+  const nya = json(`${na}/animations.json`);
+  if (!(nya && Object.keys(nya).length >= E.animationsMin && ['round_start_dialog_in', 'round_start_dialog_out',
+    'round_result_dialog_miss', 'round_result_dialog_perfect', 'help_battle_dialog', 'btn_ready_switch', 'btn_ready_frame_loop']
+    .every(k => nya[k]))) missing.push('native-autochess/animations');
+  const dl = json(`${na}/difficulty-layouts.json`);
+  if (!(dl?.layouts && Object.keys(dl.layouts).length >= E.difficultyLayouts
+    && dl?.sprites && Object.keys(dl.sprites).length >= E.difficultySpritesMin && spritesPresent(dl.sprites))) missing.push('difficulty-layouts');
+  const da = json(`${na}/difficulty-animations.json`);
+  if (!(da && Object.keys(da).length >= E.difficultyAnimations)) missing.push('difficulty-animations');
+  const sel = json('ui/native-selection/layouts.json');
+  if (!(sel?.layouts && Object.keys(sel.layouts).length >= E.selectionLayouts
+    && sel?.sprites && Object.keys(sel.sprites).length >= E.selectionSpritesMin
+    && Object.keys(sel.sprites).every((k) => usable(`ui/native-selection/${k}.png`)))) missing.push('native-selection');
+  const prep = json('ui/prepare-native/prepare-layouts.json');
+  if (!(prep?.layouts && Object.keys(prep.layouts).length >= E.prepareLayouts
+    && prep?.sprites && Object.keys(prep.sprites).length >= E.prepareSpritesMin
+    && spritesPresent(prep.sprites))) missing.push('prepare-native');
+  const bh = json('ui/battleHud/manifest.json');
+  if (!(bh && bh.count === E.battleHud && bh.sprites && Object.keys(bh.sprites).length >= E.battleHud
+    && Object.keys(bh.sprites).every(k => usable('ui/battleHud/' + k + '.png')))) missing.push('battleHud');
+  return { ok: missing.length === 0, missing };
+}
+
+// Match the runtime's artUrls lookup. A guide is complete only when every
+// page has a usable local or bundled URL. Never invent manifest records.
+export function auditLocalFiles(assetsDir, manifest, fxDoc, web, catalog) {
+  const invalid = [], invalidFx = [], guideMissing = [];
+  const valid = (url, bytes) => {
+    if (typeof url !== 'string' || !url.startsWith('/assets/')) return false;
+    try {
+      const rel = decodeURIComponent(url.slice(8));
+      if (rel.split('/').some(s => !s || s === '.' || s === '..' || /[\\:]/.test(s))) return false;
+      const stat = fs.statSync(path.join(assetsDir, rel), { throwIfNoEntry: false });
+      return !!stat?.isFile() && stat.size > 0 && (!Number.isFinite(bytes) || stat.size === bytes);
+    } catch { return false; }
+  };
+  for (const [doc, bad] of [[manifest, invalid], [fxDoc, invalidFx]]) {
+    for (const [group, rows] of Object.entries(doc?.groups || {})) {
+      for (const [key, rec] of Object.entries(rows || {})) {
+        if (group === 'guide' && GUIDE_PAGES.includes(key)) continue;
+        if (!valid(rec?.path, rec?.bytes)) bad.push(group + '/' + key);
+        if (rec?.half && !valid(rec.half)) bad.push(group + '/' + key + '/half');
+      }
+    }
+  }
+  let guideFallbacks = 0;
+  for (const key of GUIDE_PAGES) {
+    const page = manifest?.groups?.guide?.[key];
+    if (valid(page?.path, page?.bytes)) continue;
+    if (valid(web?.ui?.['guide/' + key])) guideFallbacks++;
+    else guideMissing.push(key);
+  }
+  let alternateModels = 0;
+  const complete = url => {
+    if (!valid(url)) return false;
+    const atlas = url.replace(/\.(skel|json)$/i, '.atlas');
+    if (!valid(atlas)) return false;
+    try {
+      const { pages } = parseAtlas(fs.readFileSync(path.join(assetsDir, atlas.slice(8)), 'utf8'));
+      return pages.length > 0 && pages.every(page => valid(path.posix.dirname(atlas) + '/' + page.name));
+    } catch { return false; }
+  };
+  const refs = new Set();
+  function visit(value) {
+    if (typeof value === 'string' && value.startsWith('/assets/local/assistant/')) refs.add(value.split(/[?#]/)[0]);
+    else if (value && typeof value === 'object') Object.values(value).forEach(visit);
+  }
+  visit(catalog?.actors);
+  for (const url of refs) {
+    if (/\.(skel|json)$/i.test(url)) {
+      if (complete(url)) continue;
+      if (complete(alternatePortrait(url))) { alternateModels++; continue; }
+    } else if (valid(url)) continue;
+    invalid.push(url.slice('/assets/local/'.length));
+  }
+  return { invalid, invalidFx, guideMissing, guideFallbacks, alternateModels };
+}
+
+export function checkLocal({ assetsDir = path.join(ROOT, 'public', 'assets'), manifestPath = LOCAL_MANIFEST,
+  fxPath = LOCAL_FX, webPath = path.join(ROOT, 'data', 'assets.json'),
+  catalogPath = path.join(assetsDir, 'lobby/catalog.json') } = {}) {
+  const manifest = readJson(manifestPath), fx = readJson(fxPath);
+  const catalog = readJson(catalogPath);
+  const files = auditLocalFiles(assetsDir, manifest, fx, readJson(webPath), catalog);
+  if (!Array.isArray(catalog?.actors) || !catalog.actors.length || !Array.isArray(catalog.backgrounds)) files.invalid.push('lobby/catalog.json');
+  if (Array.isArray(catalog?.missing)) files.invalid.push(...catalog.missing.filter(x => typeof x === 'string'));
+  const assessed = assessLocal(manifest, fx);
+  if (manifest && !files.guideMissing.length) {
+    assessed.missingGroups = assessed.missingGroups.filter(g => g !== 'guide');
+  }
+  if (files.invalidFx.length) {
+    assessed.fx = { ...assessed.fx, stale: true, state: 'warn',
+      detail: '特效文件缺失或大小不符：' + formatMissing(files.invalidFx) };
+  }
+  const uiExtras = assessUiExtras(assetsDir);
   return {
     ...assessed,
-    board3d: exists(LOCAL_BOARD_ATLAS),
-    tiles: exists(LOCAL_BOARD_TILES),
-    dirPresent: exists(path.join(ROOT, 'public', 'assets', 'local')),
+    files,
+    uiExtras,
+    stale: !manifest || !!assessed.missingGroups.length || assessed.countMismatch || assessed.sceneVersionStale ||
+      !uiExtras.ok || !!files.invalid.length || !!files.guideMissing.length,
+    board3d: exists(path.join(assetsDir, 'local/map/autochess/TX_autochessi_D.png')),
+    tiles: exists(path.join(assetsDir, 'local/map/autochess/tiles.json')),
+    dirPresent: exists(path.join(assetsDir, 'local')),
   };
 }
 
@@ -436,9 +589,12 @@ function sceneOnlyGap(local) {
  * `opt.client === true` means a client with the mode's bundles. See sceneRepairClause.
  */
 export function localGaps(local, opt = {}) {
+  const extrasGap = local && local.uiExtras && !local.uiExtras.ok
+    ? `，缺少界面扩展产物（${formatMissing(local.uiExtras.missing)}），请重新运行 ${LOCAL_REEXTRACT}`
+    : '';
   if (local && Array.isArray(local.missingGroups)) {
     if (!local.missingGroups.length && !local.countMismatch) {
-      return local.sceneVersionStale ? `，${sceneVersionDetail({ ...local, client: opt.client })}` : '';
+      return (local.sceneVersionStale ? `，${sceneVersionDetail({ ...local, client: opt.client })}` : '') + extrasGap;
     }
     const groupCount = local.groupCount ?? 0;
     const count = local.count ?? 0;
@@ -446,21 +602,21 @@ export function localGaps(local, opt = {}) {
     let s = `，已有 ${groupCount} 个分组、${count} 项，这一版期望 ${expected} 个分组`;
     if (local.missingGroups.length) s += `（缺少 ${formatMissing(local.missingGroups)}）`;
     if (local.countMismatch) s += `，清单写 ${local.countField} 项，分组里是 ${count} 项`;
-    if (!sceneOnlyGap(local)) return `${s}，请重新运行 ${LOCAL_REEXTRACT}`;
+    if (!sceneOnlyGap(local)) return `${s}，请重新运行 ${LOCAL_REEXTRACT}${extrasGap}`;
     // A scene-only key list is not fixed by --local. A count mismatch is still named above.
-    return opt.client === true ? `${s}，${sceneRepairClause(true)}` : `${s}。${sceneRepairClause(false)}`;
+    return (opt.client === true ? `${s}，${sceneRepairClause(true)}` : `${s}。${sceneRepairClause(false)}`) + extrasGap;
   }
   const gaps = [];
   if (local && !local.enemySpines) gaps.push('灼热/炽焰源石虫模型');
   if (local && !local.tokenSpines) gaps.push('自选召唤物模型');
   if (local && local.scenes === false) gaps.push('各战场官方场景');
-  return gaps.length ? `，缺少新版的${gaps.join('和')}` : '';
+  return (gaps.length ? `，缺少新版的${gaps.join('和')}` : '') + extrasGap;
 }
 
 /** skip when nothing was extracted; warn when the manifest is present but stale; otherwise ok. */
 export function localArtState(local) {
   if (!local?.manifest) return 'skip';
-  return local.stale ? 'warn' : 'ok';
+  return local.stale || (local.uiExtras && !local.uiExtras.ok) ? 'warn' : 'ok';
 }
 
 /**
@@ -469,9 +625,15 @@ export function localArtState(local) {
  * `opt.client` is forwarded to localGaps (scene-only gaps).
  */
 export function localArtDetail(local, tail = '', verb = '已提取', opt = {}) {
-  const gap = localGaps(local, opt);
+  const gap = localGaps(local, opt) + fileDetail(local);
   const again = verb === '已提取' ? '（重新提取：--local）' : '';
   return `${verb} ${local.count} 项${tail}${gap}${gap ? '' : again}`;
+}
+
+function fileDetail(local) {
+  return (local.files?.invalid.length ? '，文件缺失或大小不符：' + formatMissing(local.files.invalid) : '')
+    + (local.files?.guideMissing.length ? '，教程缺页：' + formatMissing(local.files.guideMissing) : '')
+    + (local.files?.guideFallbacks ? '，使用通用教程 ' + local.files.guideFallbacks + ' 页' : '');
 }
 
 /**
@@ -526,7 +688,7 @@ export function doctorLocalDetail(local, clientUsable) {
   const versionOnly = !!(local && local.sceneVersionStale && !local.missingGroups?.length && !local.countMismatch);
   const sceneOnlyPartial = (sceneOnlyGap(local) || versionOnly) && !local.countMismatch && (local.sceneGroupHave || 0) > 0;
   const gaps = sceneOnlyPartial ? '' : localGaps(local, { client: clientUsable });
-  return `${scenePresencePhrase(local, { client: clientUsable })}${gaps}`;
+  return `${scenePresencePhrase(local, { client: clientUsable })}${gaps}${fileDetail(local)}`;
 }
 
 /**
@@ -976,7 +1138,18 @@ async function main() {
   await preparePluginOfficialTables(ROOT, { ...opts, log });
 
   // 6. local client (optional)
+  const refreshLobby = () => {
+    if (opts.check || !opts.assets) return;
+    try {
+      const result = ensureLobbyIndex(path.join(ROOT, 'public/assets'), readJson(path.join(ROOT, 'data/assets.json')));
+      if (result.status === 'generated') log(`  大厅索引已更新，${result.actors} 条助理记录，${result.backgrounds} 个背景`);
+    } catch (err) {
+      add('warn', '大厅索引', String(err.message));
+    }
+  };
+  refreshLobby();
   const local = checkLocal();
+  let lastCheck = local;
   const state = loadState();
   // §34.28: resolve art consent before a full run; its ordinary default-yes prompt is only for vanilla art.
   const missingArt = checkPluginArt();
@@ -991,6 +1164,7 @@ async function main() {
   const artAllowed = artClient && pluginFxExtractionAllowed(opts, missingArt, artAnswer);
   // Manifest assessments are replaced after step 7 (a scene extract in this run must not leave the art row on warn).
   let artRefresh = null;
+  let localExtracted = false;
   const pushArt = (snap, tail, verb, hasClient) => {
     add(localArtState(snap), '本地客户端美术（可选）', localArtDetail(snap, tail, verb, { client: hasClient }));
     artRefresh = { index: summary.length - 1, tail, verb, client: hasClient };
@@ -1036,11 +1210,18 @@ async function main() {
           const venv = ensureVenv(py, log);
           if (!venv.ok) add('warn', '本地客户端美术（可选）', venv.why);
           else {
-            log(`  ${c.cyan('▶')} 提取中（python tools/local-extract/extract.py --game …）`);
-            const r = run(venv.python, [EXTRACT_PY, '--game', client.path, ...(artAllowed ? ['--plugin-art'] : [])], { env: PY_ENV });
-            if (r.ok) cropBoardTiles(log);
-            const after = checkLocal();
-            if (r.ok && after.manifest) { pushArt(after, after.board3d ? '，3D 棋盘可用' : '', '提取', true); saveState({ localDeclined: false, localExtractedFrom: client.path }); }
+            log(`  ${c.cyan('▶')} 提取中（python tools/local-extract/extract-all.py --game …）`);
+            const r = run(venv.python, [EXTRACT_ALL_PY, '--game', client.path, ...(artAllowed ? ['--plugin-art'] : [])], { env: PY_ENV });
+            if (r.ok) {
+              cropBoardTiles(log);
+              refreshLobby();
+            }
+            const after = lastCheck = checkLocal();
+            if (r.ok && after.manifest) {
+              localExtracted = true;
+              pushArt(after, after.board3d ? '，3D 棋盘可用' : '', '提取', true);
+              if (!after.stale && after.fx.state === 'ok') saveState({ localDeclined: false, localExtractedFrom: client.path });
+            }
             else add('warn', '本地客户端美术（可选）', `提取未成功（退出码 ${r.code}）：游戏照常运行，${LOCAL_ART_FALLBACK}；可稍后重试 node tools/setup.mjs --local`);
           }
         }
@@ -1057,14 +1238,16 @@ async function main() {
     fxAnswer = await ask('Extract referenced official effects from the local game now?', false);
     if (fxAnswer === false) saveState({ pluginFxDeclined: gapKey });
   }
-  if (fxClient && pluginFxExtractionAllowed(opts, missingFx, fxAnswer)) {
+  // extract-all.py already wrote the fx catalog as its own step; this only retries after a partial or opted-in run.
+  if (fxClient && !localExtracted && pluginFxExtractionAllowed(opts, missingFx, fxAnswer)) {
     const py = findPython(), venv = py && ensureVenv(py, log);
     if (venv?.ok) {
       const r = run(venv.python, [EXTRACT_PY, '--game', fxClient.path, '--only', 'fx', '--fx-set', 'used'], { env: PY_ENV });
+      lastCheck = checkLocal();
       if (r.ok) saveState({ pluginFxDeclined: '' });
     }
   }
-  const fxAfter = checkLocal().fx;
+  const fxAfter = lastCheck.fx;
   add(fxAfter.state, '官方特效清单（可选）', fxAfter.detail);
   const fxGap = checkPluginFx();
   if (fxGap.length) add('warn', 'Plugin official effects', `Missing ${fxGap.join(', ')}; run node tools/setup.mjs --local with a local game install.`);
@@ -1074,6 +1257,7 @@ async function main() {
     const py = findPython(), venv = py && ensureVenv(py, log);
     if (venv?.ok) {
       const r = run(venv.python, [EXTRACT_PY, '--game', artClient.path, '--only', 'plugin-art'], { env: PY_ENV });
+      lastCheck = checkLocal();
       if (r.ok) saveState({ pluginArtDeclined: '' });
     }
   }
@@ -1082,7 +1266,7 @@ async function main() {
 
   // 7. official battlefield scenes (optional; the full zip ships them, a lite / source install may fetch them)
   if (opts.scenes !== 'no') {
-    const sceneLocal = checkLocal();
+    const sceneLocal = lastCheck;
     const sceneClient = findClient(opts.game);
     const scenePy = findPython();
     const clientFlag = sceneClient?.autochess ? true : (sceneClient ? 'incomplete' : false);
@@ -1135,7 +1319,7 @@ async function main() {
         else {
           log(`  ${c.cyan('▶')} 提取战场场景（extract.py --only scene）`);
           const er = run(venv.python, [EXTRACT_PY, '--game', sceneClient.path, '--only', 'scene'], { env: PY_ENV });
-          const afterScenes = checkLocal();
+          const afterScenes = lastCheck = checkLocal();
           if (er.ok && afterScenes.scenes) {
             add('ok', '各战场官方场景（可选）', '已提取；进入对局时按战场显示，没有的战场仍用金属地块');
             saveState({ sceneDeclined: false });
@@ -1144,7 +1328,7 @@ async function main() {
       }
     }
   }
-  if (artRefresh) summary[artRefresh.index] = artRowAfterScenes(summary[artRefresh.index], checkLocal(), artRefresh);
+  if (artRefresh) summary[artRefresh.index] = artRowAfterScenes(summary[artRefresh.index], lastCheck, artRefresh);
 
   // summary
   log(c.bold('\n── 准备情况 ──────────────────────────────'));

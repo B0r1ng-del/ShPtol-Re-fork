@@ -67,6 +67,23 @@ def resolve_ab(rel: str) -> Path | None:
     return None
 
 
+def configure_paths(game=None, assets=None, manifest=None):
+    """Point the module at a client (--game) and output tree (--assets). Default keeps the old local paths."""
+    global PD_ROOT, AB_ROOT, ASSETS, LOCAL_OUT, MANIFEST
+    ab = extract.locate_client(game) if game else extract.locate_client()
+    if game and (not ab or not ab.exists()):
+        raise RuntimeError(f"No client found at --game {game}")
+    if ab and ab.exists():
+        AB_ROOT = ab
+        data_dir = ab.parents[2] if ab.parent.name.lower() == 'ab' else None
+        PD_ROOT = (data_dir / 'PersistentData' / 'Bundles') if data_dir is not None else Path('Z:/no-such-PD')
+    if assets:
+        ASSETS = Path(assets)
+        LOCAL_OUT = ASSETS / 'local'
+    if manifest:
+        MANIFEST = Path(manifest)
+
+
 def normalize_chibi_atlas(text: str, page_rename: dict[str, str], sizes: dict[str, tuple[int, int]], use_pma: bool) -> str:
     """规范化 Spine atlas：替换页面文件名、写入实时 size: W,H、按 use_pma 增删 pma: true 行。"""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff").split("\n")
@@ -350,7 +367,11 @@ def main(argv=None) -> int:
     ap.add_argument("--pma-mode", choices=("off", "auto", "all"), default="off")
     ap.add_argument("--unpremultiply", choices=("auto", "on", "off"), default="auto")
     ap.add_argument("--backup-dir", help="optional directory to back up overwritten model files")
+    ap.add_argument("--game", help="install directory or AssetBundle root (default: locate the client)")
+    ap.add_argument("--assets", help="output public/assets directory (default: this repo's)")
+    ap.add_argument("--manifest", help="data/assets.json listing the operators/skins to extract")
     args = ap.parse_args(argv)
+    configure_paths(args.game, args.assets, args.manifest)
 
     if not args.all and not args.only:
         ap.error("Specify --all or --only <cid1,cid2,...>")

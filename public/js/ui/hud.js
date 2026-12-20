@@ -552,11 +552,6 @@ export function OvertimeWarning({ ot }) {
   </div>`;
 }
 
-/** Two-bar pause glyph (the official battle pause button). */
-function PauseGlyph() {
-  return html`<svg class="pausebtn__glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4.5v16H6zm7.5 0H18v16h-4.5z" /></svg>`;
-}
-
 /**
  * Solo pause / resume control (g.pause): pressed while paused.
  * @param {{ paused: boolean, busy?: boolean, onToggle: () => void }} props
@@ -567,7 +562,7 @@ export function PauseButton({ paused, busy = false, onToggle }) {
   return html`<${Tooltip} text=${paused ? t('继续作战（{key}）', { key }) : t('暂停作战（{key}）', { key })} placement="bottom">
     <button type="button" class=${cx('pausebtn', 'tapx', paused && 'is-on', busy && 'is-busy')} aria-pressed=${paused ? 'true' : 'false'}
         aria-label=${label} disabled=${busy} data-testid="pause" onClick=${() => onToggle?.()}>
-      ${paused ? html`<${Icon} name="play" class="pausebtn__glyph" />` : html`<${PauseGlyph} />`}
+      ${paused ? html`<${Icon} name="play" class="pausebtn__glyph" />` : html`<img src="/assets/ui/battleUi/btn_pause.png" alt="" draggable="false" />`}
     </button>
   <//>`;
 }
@@ -626,7 +621,7 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
   //   面板在 screens/game.js 里渲染（那层才有 pub/priv 与 setDetail），这里只负责把矩形量出来交上去。
   //   量的是 offsetTop/Left/Width + getBoundingClientRect().bottom，不读任何样式常量 ⇒ 换分辨率不用改代码。
   onEnemyAnchor = () => {},
-  config = null, frozenAt = null, pause = null, live = null, spectator = false,
+  config = null, frozenAt = null, pause = null, onSpeed = null, live = null, spectator = false,
   spectators = null, myId = null, isHost = false, tools = null, onRemoveSpectator = null, room = null, held = false,
   crisis = null }) {
   const phase = pub?.phase;
@@ -787,6 +782,7 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
         <${UnofficialMark} room=${room} compact=${true} class="gtop__mod" />
         ${ruleLine(room?.content?.rules) ? html`<span class="gtop__rules" data-testid="plugin-rules">${ruleLine(room?.content?.rules)}</span>` : null}
       </div>
+      ${tools ? html`<div class="gtop__tools">${tools}</div>` : null}
     </div>
 
     ${useNative && pkt && nativeData ? html`<div class="gtop__center gtop__center--native" data-native-topbar="1"
@@ -857,15 +853,24 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
 
     <div class="gtop__right">
       ${/* 「本局词条」入口已移到左侧放大镜左边（需求方 2026-11-13），这里不再放。 */''}
+      <div class="battle-clock-row">
       <div class="gtop__clock">
         ${frozenSecs != null
           ? html`<${Countdown} seconds=${frozenSecs} total=${total ?? undefined} size="md" label="PAUSED" />`
           : html`<${Countdown} deadline=${pub?.deadline} total=${total ?? undefined} size="md" />`}
-        ${pause && (pause.show || pause.paused) ? html`<${PauseButton} paused=${!!pause.paused} busy=${pause.busy} onToggle=${pause.onToggle} />` : null}
+      </div>
+      ${!spectator ? html`<div class="battle-controls">
+        <button type="button" class="battle-rate" data-testid="battle-speed" disabled=${!onSpeed}
+          aria-label=${pub?.gameSpeed === 1 ? t('切换至二倍速') : t('切换至一倍速')}
+          title=${onSpeed ? (pub?.gameSpeed === 1 ? '1× → 2×' : '2× → 1×') : t('仅独立模拟可调速')}
+          onClick=${() => onSpeed?.(pub?.gameSpeed === 1 ? 2 : 1)}>
+          <img src=${pub?.gameSpeed === 1 ? '/assets/ui/battleUi/btn_speed_1x.png' : '/assets/ui/battleUi/btn_speed_2x.png'} alt="" draggable="false" />
+        </button>
+        ${pause && (pause.show || pause.paused) ? html`<${PauseButton} paused=${!!pause.paused} busy=${pause.busy} onToggle=${pause.onToggle} />`
+          : html`<button type="button" class="pausebtn" disabled aria-label=${t('暂停')} title=${t('仅独立模拟作战中可暂停')}><img src="/assets/ui/battleUi/btn_pause.png" alt="" draggable="false" /></button>`}
+      </div>` : null}
       </div>
       <${OvertimeWarning} ot=${ot} />
-      ${/* 工具按钮（设置/玩法说明/全屏/作战统计）从顶栏左侧移到「准备就绪」**上方**（需求方 2026-11-13）。 */''}
-      ${tools ? html`<div class="gtop__tools">${tools}</div>` : null}
       ${showReady ? html`<${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${playerCount} />` : null}
     </div>
     ${html`<div class="modslot" data-mod-slot="screen.game.hud"></div>`}

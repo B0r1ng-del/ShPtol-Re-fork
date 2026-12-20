@@ -229,6 +229,33 @@ const BOSS_PROMPT_INK = {
  mat_boss_img_clear_add_sp:'#ff3636',
 };
 
+// Fractional stage transforms can leave hairline gaps between translucent
+// CSS border-image patches. Draw the round plate once in integer design pixels.
+function RoundPlate({url, border, size, opacity, fallback}) {
+ const ref=useRef(null);
+ const [failed,setFailed]=useState(false);
+ const w=Math.round(size.x), height=Math.round(size.y);
+ const [l,b,r,t]=border;
+ useLayoutEffect(()=>{
+  const canvas=ref.current, ctx=canvas?.getContext('2d');
+  if(!ctx){setFailed(true);return;}
+  const img=new Image();
+  img.onload=()=>{
+   const xs=[0,l,img.naturalWidth-r,img.naturalWidth], ys=[0,t,img.naturalHeight-b,img.naturalHeight];
+   const dx=[0,l,w-r,w], dy=[0,t,height-b,height];
+   ctx.clearRect(0,0,w,height);
+   for(let y=0;y<3;y++)for(let x=0;x<3;x++){
+    ctx.drawImage(img,xs[x],ys[y],xs[x+1]-xs[x],ys[y+1]-ys[y],dx[x],dy[y],dx[x+1]-dx[x],dy[y+1]-dy[y]);
+   }
+  };
+  img.onerror=()=>setFailed(true);
+  img.src=url;
+  return ()=>{img.onload=img.onerror=null;};
+ },[url,w,height,l,b,r,t]);
+ return failed?fallback:h('canvas',{ref,width:w,height,class:'native-ui-image','aria-hidden':'true',
+  style:{position:'absolute',inset:0,width:'100%',height:'100%',pointerEvents:'none',opacity}});
+}
+
 export function NativeNode({node:original,m,bind=()=>null,root=false,animations}){
  if(!original)return null;
  const node=nativeAnimatedNode(original,animations);
@@ -280,6 +307,10 @@ export function NativeNode({node:original,m,bind=()=>null,root=false,animations}
    Object.assign(imgStyle,{backgroundColor:hex,backgroundBlendMode:'multiply',maskImage:`url("${url}")`,maskSize:'100% 100%',maskRepeat:'no-repeat',maskPosition:'center'});
   }
   visual=h('span',{class:'native-ui-image',style:imgStyle,'data-material-ink':bossTexture?'1':undefined,'aria-hidden':'true'});
+  if((node.path==='/round_start_dialog/container/bg' ||
+    /^\/panel_prep_ready\/btn_ready\/group_(ready|cancel)\/panel_btn\/bg$/.test(node.path)) && imgStyle.borderImageSource){
+   visual=h(RoundPlate,{url,border:sp.border,size:original.rect.m_SizeDelta,opacity:imgStyle.opacity,fallback:visual});
+  }
  }
  if(node.maskGraphic===false&&sp){st.maskImage=`url("${sp.url}")`;st.maskSize='100% 100%';st.maskRepeat='no-repeat';}
  const text=o.text??node.text?.value;

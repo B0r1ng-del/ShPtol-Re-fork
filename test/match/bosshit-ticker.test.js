@@ -65,7 +65,10 @@ function assertTruthful(hits, phase, players) {
 test('C1 (solo 绝境, server-run fields): the Hidden Core\'s first hit announces nothing — the Final Assault\'s damage is not damage to the hidden leader', () => {
   // the reported case: a Final Assault pool larger than half the hidden leader's — solo 绝境 (HARD): 盐风主教昆图斯 525000,
   // 75 % of 假想敌：铳's 700000, so the old share announced 超过50% at the hidden leader's first hit
-  const { m, end, hits } = toHiddenCore({ mode: 'solo', difficulty: 'HARD', bossId: 'boss_4', hiddenBossId: 'boss_9', hiddenDps: 0.01 });
+  const { h, m, end, hits } = toHiddenCore({ mode: 'solo', difficulty: 'HARD', bossId: 'boss_4', hiddenBossId: 'boss_9', hiddenDps: 0.01 });
+  const notices = h.bc.filter(x => x.t === 'm.chatEvent');
+  assert.deepEqual(notices.filter(x => x.kind === 'boss').map(x => x.value), [20, 50, 20, 50]);
+  assert.ok(!notices.some(x => x.kind === 'leaks' && x.value === 0));
   assert.equal(end.hiddenReached, true);
   const fa = assertTruthful(hits, PHASE.FINAL_ASSAULT, ['p_0']);
   assert.deepEqual(fa.map(stepOf), [0.8], 'the Final Assault cleared by one hit: 80 %');

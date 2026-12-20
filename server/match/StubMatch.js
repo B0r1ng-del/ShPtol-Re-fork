@@ -146,6 +146,9 @@ export class StubMatch {
         p.lastEmoteAt = now;
         this.broadcastFn({ t: 'm.emote', playerId, id: msg.id });
       }
+    } else if (msg.t === 'g.cheat' && msg.opened && !p.cheatAnnounced) {
+      p.cheatAnnounced = true;
+      this.broadcastFn({ t: 'm.chatEvent', kind: 'cheat', playerId, name: p.name });
     } else if (msg.t === 'g.chat') {
       // 在线聊天 (fork): the same one-a-second relay the real match runs (MatchIntents.chat)
       if (this.onlineChat !== true) return { error: ERR.WRONG_PHASE };

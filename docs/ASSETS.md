@@ -2,6 +2,8 @@
 
 Owner: `tools/fetch-assets.mjs` and `tools/assets/*`. Research background: `docs/research/07-assets.md`.
 
+Run `node tools/verify-local-assets.mjs [staging-directory]` for a read-only inventory of local manifests, scene sizes, FX textures, assistant atlas pages and HUD layouts. The 19 guide pages can come from either the local manifest or the bundled guide URLs. A missing or empty page in both locations fails the check. The assistant loader prefers the catalog path and can retry the same model under its promotion directory. A different costume never substitutes for a missing model.
+
 All official game art, Spine models and audio are **downloaded at install time**. They are never committed; `public/assets/` is git-ignored.
 
 Setup and explicit Forge imports also fetch official JSON tables on demand for plugin operators outside the shipped
@@ -1593,3 +1595,39 @@ defined in the zero-dependency module `public/js/memoryBudget.js` (`globalThis._
   `URL.createObjectURL(blob)` when `Audio` + `createMediaElementSource` are available, revoking
   the object URL on cleanup.
 
+
+### One-shot local extraction (extract-all.py)
+
+`tools/local-extract/extract-all.py` runs every local-client extractor in one pass, so a fresh clone with a
+local Arknights client does not need a list of commands. `tools/setup.mjs` step 6 (and `--local`) runs it
+with the project venv; an isolated run passes explicit paths so nothing under `data/` or `public/assets` is touched:
+
+```
+.venv-extract/Scripts/python.exe tools/local-extract/extract-all.py --game <client-or-bundle-root> \
+  --assets <dir>/assets --manifest <dir>/local-assets.json --fx-manifest <dir>/local-fx.json --report <dir>/report.json
+```
+
+| # | Step | Writer | Output (under `public/assets`) |
+| --- | --- | --- | --- |
+| 1 | core | `extract.py` | `local/` groups: art, emotes, guide, meshes, module, projectiles, spines, `cc4-arclight/{rune,sanctum}`, `map/airship`, 21 battlefield scenes + `scene/tex`; `data/local-assets.json` |
+| 2 | fx | `extract.py --only fx --fx-set used` | `local/fx/**`; `data/local-fx.json` (4 groups, index version 3) |
+| 3 | assistants | `assistants.py --all` (+ `unrotate_atlas`) | `local/assistant/<dir>/` (101 client bundles) |
+| 4 | fix | `fix-missing-assets.py --skip-assistants` | HD skill icons, collab avatars/portraits, missing modules, `ui/native-dispatch` etc. |
+| 5 | prepare | `tools/extract-prepare-ui.py` | `ui/prepare-native/`: `prepare-layouts.json` (34 layouts) + `sprites/*.webp` (278) |
+| 6 | battlehud | `battle_hud.py` | `ui/battleHud/`: 19 PNG + `manifest.json` |
+| 7 | dynamic | `extract-dynamic-ui.py` | `ui/native-autochess/`: `layouts.json` (392 layouts here), `animations.json` (309 clips), `difficulty-layouts.json` (3), `difficulty-animations.json` (12), sprite PNGs; `ui/native-selection/`: `layouts.json` (2) + PNGs |
+| 8 | extras | `extract-ui-extras.py` | `ui/native-autochess/`: `boss-prompt/` 19 PNG, 4 `vehicle-avatar-*.png` + `vehicle-fx.json`, `fonts/` 20 TTF + `manifest.json`, `auto_chess_num_font.json/.png` + 10 glyph PNG (`-48`..`-57`, 32x68) |
+
+`--skip core,fx,...` reruns only some steps; `--dry-run` prints the commands. `--plugin-art` adds the optional official
+operator art referenced by installed plugins. The JSON report (`--report`, default `.cache/local-extract-report.json`) records
+each step command, exit code, seconds, output tail and the final counts; a failed step stops the run and prints the single
+command to retry. `tools/setup.mjs --check` validates the four UI trees against `EXPECTED_UI_EXTRAS` in
+`tools/local-extract/expected.mjs` and reports missing trees with `--local` as the repair.
+
+Notes and known limits of a client-fresh extraction:
+* The counts above are the measured result of a full run on the 2026-11-22 client; sprite/layout/clip counts are minimums in `EXPECTED_UI_EXTRAS` and grow when the client adds UI.
+* `native-autochess/layouts.json` is bootstrapped from the client when absent (outer + 6 bundles, 11 packages), so a fresh clone writes 392 layout roots instead of the 89 keys of the earlier hand-updated file. `native-selection` has 2 layouts and 15 sprites; 5 keys of the old 18-sprite set are not in the current client or no longer referenced (`sprite_free_retrigger_-2198247561878588597`, `sprite_skill_bullet_-6090494504076354658`, `sprite_skill_ready_-6204011198502901186`, `sprite_skill_ready_not_full_-2013988942288989705`, `btn_escape_-1417266673511758763`).
+* 43 unresolved external prefab placeholders are reported by the dynamic extractor on this client (decorative/tool-only prefabs); they are not invented.
+* `fonts/manifest.json` lists 20 client TTFs + the `auto_chess_num_font` atlas. `SourceHanSansCN-Heavy.ttf` comes from the current client bytes (2,566,652 B) and differs from the older copy; `方正特雅宋_GBK.ttf` (11,246,520 B) was absent from the older tree.
+* `assistants.py --all` extracts every illustration in `arts/dynchars` (101 dirs); `data/local-assets.json` carries only the subset of assistant groups earlier manifests listed, because the lobby catalog (`public/assets/lobby/catalog.json`) is hand-maintained and has no tracked generator.
+* No extractor exists in this repository for `cc4-arclight/settle`, `cc4-arclight/audio`, `sp-crisis-*/ui` or `lobby/catalog.json` / `lobby/native`: those trees are not part of the expected set and a fresh client extraction does not create them (the UI falls back or keeps the shipped subset).

@@ -277,6 +277,49 @@ print(json.dumps({'code': code, 'paths': {k: v['path'] for k, v in g.items()}, '
       assert.deepEqual(out.relisted, { autochess_home_1: 'lossless', autochess_shop_2: 'lossless', autochess_handbook_9: null });
       assert.ok(out.same, 'lossless: the same pixels, alpha included');
     });
+
+  test('job table: 弧光危机合约 extension jobs (sanctum/rune name filters, strip prefix) and the airship theme derived textures', () => {
+    const r = spawnSync(PY, [path.join(TOOL, 'extract.py'), '--print-jobs'], { encoding: 'utf8', env: ENV });
+    assert.equal(r.status, 0, r.stderr);
+    const { jobs, derived, expectedGroups, arcRunes, sanctumNames } = JSON.parse(r.stdout);
+    const sanctum = jobs.find((j) => j.sub === 'cc4-arclight/sanctum');
+    const rune = jobs.find((j) => j.sub === 'cc4-arclight/rune');
+    const airship = jobs.find((j) => j.sub === 'map/airship');
+    assert.equal(sanctum.bundle, 'ui/[uc]crisisv2.ab');
+    assert.equal(rune.bundle, 'arts/ui/[uc]crisisv2.ab');
+    assert.equal(airship.bundle, 'arts/maps/map_airship/res.ab');
+    for (const j of [sanctum, rune, airship]) assert.deepEqual(j.kinds, ['Texture2D'], j.sub);
+    assert.equal(sanctum.strip, null);
+    assert.equal(rune.strip, 'g_');
+    // sanctum: exactly the 26 whitelisted names, nothing else
+    assert.equal(sanctumNames.length, 26);
+    assert.equal(new Set(sanctumNames).size, 26);
+    assert.deepEqual([...sanctumNames].sort(), [...sanctumNames]);
+    const sanctumRe = new RegExp(sanctum.keep);
+    for (const n of sanctumNames) assert.ok(sanctumRe.test(n), n);
+    for (const n of ['add_button2', 'xadd_button', 'currency_extra', 'g_add_button']) assert.ok(!sanctumRe.test(n), n);
+    // rune: the 85 ARC_ICON keys of crisisGlyph.js, matched after stripping the bundle's g_ prefix
+    assert.equal(arcRunes.length, 85);
+    assert.equal(new Set(arcRunes).size, 85);
+    assert.deepEqual([...arcRunes].sort(), [...arcRunes]);
+    const runeRe = new RegExp(rune.keep);
+    for (const n of arcRunes) {
+      assert.ok(!n.startsWith('g_'), n);
+      assert.ok(runeRe.test(n), n);
+      assert.ok(!runeRe.test('g_' + n), 'the prefix is stripped before matching, so g_<name> is not an output name');
+    }
+    for (const n of ['bhrknf_atk_1', 'buff_outset', 'g_buff_outset']) assert.ok(!runeRe.test(n), n);
+    // airship: 7 textures + 2 derived normal/rough maps listed under the same group
+    assert.equal(jobs.filter((j) => j.sub === 'map/airship').length, 1);
+    const derivedAirship = derived.filter((d) => d.sub === 'map/airship');
+    assert.deepEqual(derivedAirship, [
+      { sub: 'map/airship', from: 'TX_airship_N', derive: 'normal_rg', name: 'TX_airship_N_rgb' },
+      { sub: 'map/airship', from: 'TX_airship_M', derive: 'rough_from_gloss', name: 'TX_airship_M_rough' },
+    ]);
+    // the three extension groups are part of the expected local manifest groups (once each)
+    for (const g of ['cc4-arclight/sanctum', 'cc4-arclight/rune', 'map/airship']) assert.ok(expectedGroups.includes(g), g);
+    assert.equal(new Set(expectedGroups).size, expectedGroups.length);
+  });
 });
 
 describe('extracted board-scene files (when a local client was extracted)', { skip: !manifest && 'no data/local-assets.json' }, () => {

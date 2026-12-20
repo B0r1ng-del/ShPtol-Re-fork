@@ -1,0 +1,591 @@
+{
+  "actors": [
+    {
+      "id": "char_1035_wisdel",
+      "name": "维什戴尔",
+      "image": "/assets/lobby/char_1035_wisdel.webp",
+      "dynamic": "/assets/local/assistant/char_1035_wisdel/dyn_illust_char_1035_wisdel.skel?v=straight-rgba7",
+      "nativeFx": "char_1035_wisdel"
+    },
+    {
+      "id": "char_1012_skadi2",
+      "name": "浊心斯卡蒂",
+      "image": "/assets/lobby/char_1012_skadi2.webp",
+      "dynamic": "/assets/local/assistant/char_1012_skadi2/dyn_illust_char_1012_skadi2.skel?v=straight-rgba7",
+      "nativeFx": "char_1012_skadi2"
+    },
+    {
+      "id": "char_1015_aglna2",
+      "name": "予愿安洁莉娜",
+      "image": "/assets/lobby/char_1015_aglna2.webp",
+      "dynamic": "/assets/local/assistant/char_1015_aglna2/dyn_illust_char_1015_aglna2.skel?v=straight-rgba7",
+      "nativeFx": "char_1015_aglna2"
+    },
+    {
+      "id": "char_1016_agoat2",
+      "name": "纯烬艾雅法拉",
+      "image": "/assets/lobby/char_1016_agoat2.webp",
+      "dynamic": "/assets/local/assistant/char_1016_agoat2/dyn_illust_char_1016_agoat2.skel?v=straight-rgba7",
+      "nativeFx": "char_1016_agoat2"
+    },
+    {
+      "id": "char_1023_ghost2",
+      "name": "归溟幽灵鲨",
+      "image": "/assets/lobby/char_1023_ghost2.webp",
+      "dynamic": "/assets/local/assistant/char_1023_ghost2/dyn_illust_char_1023_ghost2.skel?v=straight-rgba7",
+      "nativeFx": "char_1023_ghost2"
+    },
+    {
+      "id": "char_1041_angel2",
+      "name": "新约能天使",
+      "image": "/assets/lobby/char_1041_angel2.webp",
+      "dynamic": "/assets/local/assistant/char_1041_angel2/dyn_illust_char_1041_angel2.skel?v=straight-rgba7",
+      "nativeFx": "char_1041_angel2"
+    },
+    {
+      "id": "char_1044_hsgma2",
+      "name": "斩业星熊",
+      "image": "/assets/lobby/char_1044_hsgma2.webp",
+      "dynamic": "/assets/local/assistant/char_1044_hsgma2/dyn_illust_char_1044_hsgma2.skel?v=straight-rgba7",
+      "nativeFx": "char_1044_hsgma2"
+    },
+    {
+      "id": "char_1045_svash2",
+      "name": "凛御银灰",
+      "image": "/assets/lobby/char_1045_svash2.webp",
+      "dynamic": "/assets/local/assistant/char_1045_svash2/dyn_illust_char_1045_svash2.skel?v=straight-rgba7",
+      "nativeFx": "char_1045_svash2"
+    },
+    {
+      "id": "char_1052_kalts2",
+      "name": "凯尔希·思衡托",
+      "image": "/assets/lobby/char_1052_kalts2.webp",
+      "dynamic": "/assets/local/assistant/char_1052_kalts2/dyn_illust_char_1052_kalts2.skel?v=straight-rgba7",
+      "nativeFx": "char_1052_kalts2"
+    },
+    {
+      "id": "char_113_cqbw",
+      "name": "W",
+      "image": "/assets/lobby/char_113_cqbw.webp",
+      "dynamic": "/assets/local/assistant/char_113_cqbw/dyn_illust_char_113_cqbw.skel?v=straight-rgba7",
+      "nativeFx": "char_113_cqbw"
+    },
+    {
+      "id": "char_2014_nian",
+      "name": "年",
+      "image": "/assets/lobby/char_2014_nian.webp",
+      "dynamic": "/assets/local/assistant/char_2014_nian/dyn_illust_char_2014_nian2.skel?v=straight-rgba7",
+      "nativeFx": "char_2014_nian"
+    },
+    {
+      "id": "char_2015_dusk",
+      "name": "夕",
+      "image": "/assets/lobby/char_2015_dusk.webp",
+      "dynamic": "/assets/local/assistant/char_2015_dusk/dyn_illust_char_2015_dusk.skel?v=straight-rgba7",
+      "nativeFx": "char_2015_dusk"
+    },
+    {
+      "id": "char_2023_ling",
+      "name": "令",
+      "image": "/assets/lobby/char_2023_ling.webp",
+      "dynamic": "/assets/local/assistant/char_2023_ling/dyn_illust_char_2023_ling.skel?v=straight-rgba7",
+      "nativeFx": "char_2023_ling"
+    },
+    {
+      "id": "char_2024_chyue",
+      "name": "重岳",
+      "image": "/assets/lobby/char_2024_chyue.webp",
+      "dynamic": "/assets/local/assistant/char_2024_chyue/dyn_illust_char_2024_chyue.skel?v=straight-rgba7",
+      "nativeFx": "char_2024_chyue"
+    },
+    {
+      "id": "char_2025_shu",
+      "name": "黍",
+      "image": "/assets/lobby/char_2025_shu.webp",
+      "dynamic": "/assets/local/assistant/char_2025_shu/dyn_illust_char_2025_shu.skel?v=straight-rgba7",
+      "nativeFx": "char_2025_shu"
+    },
+    {
+      "id": "char_2026_yu",
+      "name": "余",
+      "image": "/assets/lobby/char_2026_yu.webp",
+      "dynamic": "/assets/local/assistant/char_2026_yu/dyn_illust_char_2026_yu.skel?v=straight-rgba7",
+      "nativeFx": "char_2026_yu"
+    },
+    {
+      "id": "char_2027_wang",
+      "name": "望",
+      "image": "/assets/lobby/char_2027_wang.webp",
+      "dynamic": "/assets/local/assistant/char_2027_wang/dyn_illust_char_2027_wang.skel?v=straight-rgba7",
+      "nativeFx": "char_2027_wang"
+    },
+    {
+      "id": "char_249_mlyss",
+      "name": "缪尔赛思",
+      "image": "/assets/lobby/char_249_mlyss.webp",
+      "dynamic": "/assets/local/assistant/char_249_mlyss/dyn_illust_char_249_mlyss.skel?v=straight-rgba7",
+      "nativeFx": "char_249_mlyss"
+    },
+    {
+      "id": "char_4058_pepe",
+      "name": "佩佩",
+      "image": "/assets/lobby/char_4058_pepe.webp",
+      "dynamic": "/assets/local/assistant/char_4058_pepe/dyn_illust_char_4058_pepe.json?v=straight-rgba7",
+      "nativeFx": "char_4058_pepe"
+    },
+    {
+      "id": "char_1046_sbell2",
+      "name": "圣聆初雪",
+      "image": "/assets/lobby/char_1046_sbell2.webp"
+    },
+    {
+      "id": "char_1046_sbell2@ambienceSynesthesia#8",
+      "name": "圣聆初雪 · 曙光祝颂",
+      "baseId": "char_1046_sbell2",
+      "image": "/assets/char/skin_illust/char_1046_sbell2_ambiencesynesthesia_8.webp",
+      "dynamic": "/assets/local/assistant/char_1046_sbell2_ambiencesynesthesia_8/dyn_illust_char_1046_sbell2_ambienceSynesthesia_8.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_1046_sbell2_ambiencesynesthesia_8.webp?v=bd10"
+    },
+    {
+      "id": "char_4064_mlynar",
+      "name": "玛恩纳",
+      "image": "/assets/lobby/char_4064_mlynar.webp"
+    },
+    {
+      "id": "char_4134_cetsyr",
+      "name": "魔王",
+      "image": "/assets/lobby/char_4134_cetsyr.webp"
+    },
+    {
+      "id": "char_1012_skadi2@iteration#2",
+      "name": "浊心斯卡蒂 · 红女爵",
+      "baseId": "char_1012_skadi2",
+      "image": "/assets/char/skin_illust/char_1012_skadi2_iteration_2.webp",
+      "dynamic": "/assets/local/assistant/char_1012_skadi2_iteration_2/dyn_illust_char_1012_skadi2_iteration_2.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_1012_skadi2_iteration_2.webp?v=bd3"
+    },
+    {
+      "id": "char_1016_agoat2@epoque#34",
+      "name": "纯烬艾雅法拉 · 远行前的野餐",
+      "baseId": "char_1016_agoat2",
+      "image": "/assets/char/skin_illust/char_1016_agoat2_epoque_34.webp",
+      "dynamic": "/assets/local/assistant/char_1016_agoat2_epoque_34/dyn_illust_char_1016_agoat2_epoque_34.json?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_1016_agoat2_epoque_34.webp?v=bd3"
+    },
+    {
+      "id": "char_1016_agoat2@epoque#57",
+      "name": "纯烬艾雅法拉 · 后来的故事",
+      "baseId": "char_1016_agoat2",
+      "image": "/assets/char/skin_illust/char_1016_agoat2_epoque_57.webp",
+      "dynamic": "/assets/local/assistant/char_1016_agoat2_epoque_57/dyn_illust_char_1016_agoat2_epoque_57.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_1016_agoat2_epoque_57.webp?v=bd3"
+    },
+    {
+      "id": "char_1035_wisdel@sale#14",
+      "name": "维什戴尔 · 超新星",
+      "baseId": "char_1035_wisdel",
+      "image": "/assets/char/skin_illust/char_1035_wisdel_sale_14.webp",
+      "dynamic": "/assets/local/assistant/char_1035_wisdel_sale_14/dyn_illust_char_1035_wisdel_sale_14.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_1035_wisdel_sale_14.webp?v=bd10"
+    },
+    {
+      "id": "char_1041_angel2@iteration#6",
+      "name": "新约能天使 · 寻翼之歌",
+      "baseId": "char_1041_angel2",
+      "image": "/assets/char/skin_illust/char_1041_angel2_iteration_6.webp",
+      "dynamic": "/assets/local/assistant/char_1041_angel2_iteration_6/sp_dyn_illust_char_1041_angel2_iteration_6.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_1041_angel2_iteration_6.webp?v=bd3",
+      "nativeFx": "char_1041_angel2@iteration#6"
+    },
+    {
+      "id": "char_113_cqbw@epoque#7",
+      "name": "W · 恍惚",
+      "baseId": "char_113_cqbw",
+      "image": "/assets/char/skin_illust/char_113_cqbw_epoque_7.webp",
+      "dynamic": "/assets/local/assistant/char_113_cqbw_epoque_7/dyn_illust_char_113_cqbw_epoque_7.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_113_cqbw_epoque_7.webp?v=bd3",
+      "nativeFx": "char_113_cqbw@epoque#7"
+    },
+    {
+      "id": "char_2023_ling@nian#12",
+      "name": "令 · 方遒卷",
+      "baseId": "char_2023_ling",
+      "image": "/assets/char/skin_illust/char_2023_ling_nian_12.webp",
+      "dynamic": "/assets/local/assistant/char_2023_ling_nian_12/dyn_illust_char_2023_ling_nian_12.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_2023_ling_nian_12.webp?v=bd3",
+      "nativeFx": "char_2023_ling@nian#12"
+    },
+    {
+      "id": "char_2024_chyue@cfa#1",
+      "name": "重岳 · 全能演员",
+      "baseId": "char_2024_chyue",
+      "image": "/assets/char/skin_illust/char_2024_chyue_cfa_1.webp",
+      "dynamic": "/assets/local/assistant/char_2024_chyue_cfa_1/dyn_illust_char_2024_chyue_cfa_1.skel?v=straight-rgba7",
+      "nativeFx": "char_2024_chyue@cfa#1"
+    },
+    {
+      "id": "char_249_mlyss@boc#8",
+      "name": "缪尔赛思 · 新枝",
+      "baseId": "char_249_mlyss",
+      "image": "/assets/char/skin_illust/char_249_mlyss_boc_8.webp",
+      "dynamic": "/assets/local/assistant/char_249_mlyss_boc_8/dyn_illust_char_249_mlyss_boc_8.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_249_mlyss_boc_8.webp?v=bd3",
+      "nativeFx": "char_249_mlyss@boc#8"
+    },
+    {
+      "id": "char_4064_mlynar@epoque#28",
+      "name": "玛恩纳 · 远路",
+      "baseId": "char_4064_mlynar",
+      "image": "/assets/char/skin_illust/char_4064_mlynar_epoque_28.webp",
+      "dynamic": "/assets/local/assistant/char_4064_mlynar_epoque_28/dyn_illust_char_4064_mlynar_epoque_28.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_4064_mlynar_epoque_28.webp?v=bd3",
+      "nativeFx": "char_4064_mlynar@epoque#28"
+    },
+    {
+      "id": "char_4134_cetsyr@epoque#50",
+      "name": "魔王 · 追悼",
+      "baseId": "char_4134_cetsyr",
+      "image": "/assets/char/skin_illust/char_4134_cetsyr_epoque_50.webp",
+      "dynamic": "/assets/local/assistant/char_4134_cetsyr_epoque_50/dyn_illust_char_4134_cetsyr_epoque_50.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_4134_cetsyr_epoque_50.webp?v=bd3",
+      "nativeFx": "char_4134_cetsyr@epoque#50"
+    },
+    {
+      "id": "char_1012_skadi2@boc#4",
+      "name": "浊心斯卡蒂 · 升华",
+      "baseId": "char_1012_skadi2",
+      "image": "/assets/char/skin_illust/char_1012_skadi2_boc_4.webp",
+      "dynamic": "/assets/local/assistant/char_1012_skadi2_boc_4/dyn_illust_char_1012_skadi2_boc_4.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_1012_skadi2_boc_4.webp?v=bd4"
+    },
+    {
+      "id": "char_1023_ghost2@boc#6",
+      "name": "归溟幽灵鲨 · 生而为一",
+      "baseId": "char_1023_ghost2",
+      "image": "/assets/char/skin_illust/char_1023_ghost2_boc_6.webp",
+      "dynamic": "/assets/local/assistant/char_1023_ghost2_boc_6/dyn_illust_char_1023_ghost2_boc_6.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_1023_ghost2_boc_6.webp?v=bd4"
+    },
+    {
+      "id": "char_2014_nian@cfa#1",
+      "name": "年 · 霹雳导演",
+      "baseId": "char_2014_nian",
+      "image": "/assets/char/skin_illust/char_2014_nian_cfa_1.webp",
+      "dynamic": "/assets/local/assistant/char_2014_nian_cfa_1/dyn_illust_char_2014_nian_cfa_1.skel?v=straight-rgba7"
+    },
+    {
+      "id": "char_2014_nian@nian#4",
+      "name": "年 · 乐逍遥",
+      "baseId": "char_2014_nian",
+      "image": "/assets/char/skin_illust/char_2014_nian_nian_4.webp",
+      "dynamic": "/assets/local/assistant/char_2014_nian_nian_4/dyn_illust_char_2014_nian_nian_4.skel?v=straight-rgba7"
+    },
+    {
+      "id": "char_2015_dusk@nian#12",
+      "name": "夕 · 青玉砚",
+      "baseId": "char_2015_dusk",
+      "image": "/assets/char/skin_illust/char_2015_dusk_nian_12.webp",
+      "dynamic": "/assets/local/assistant/char_2015_dusk_nian_12/dyn_illust_char_2015_dusk_nian_12.skel?v=straight-rgba7"
+    },
+    {
+      "id": "char_2015_dusk@nian#7",
+      "name": "夕 · 染尘烟",
+      "baseId": "char_2015_dusk",
+      "image": "/assets/char/skin_illust/char_2015_dusk_nian_7.webp",
+      "dynamic": "/assets/local/assistant/char_2015_dusk_nian_7/dyn_illust_char_2015_dusk_nian_7.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_2015_dusk_nian_7.webp?v=bd4"
+    },
+    {
+      "id": "char_2023_ling@ncg#1",
+      "name": "令 · 崖高梦远",
+      "baseId": "char_2023_ling",
+      "image": "/assets/char/skin_illust/char_2023_ling_ncg_1.webp",
+      "dynamic": "/assets/local/assistant/char_2023_ling_ncg_1/dyn_illust_char_2023_ling_ncg_1.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_2023_ling_ncg_1.webp?v=bd10"
+    },
+    {
+      "id": "char_2023_ling@nian#9",
+      "name": "令 · 濯缨",
+      "baseId": "char_2023_ling",
+      "image": "/assets/char/skin_illust/char_2023_ling_nian_9.webp",
+      "dynamic": "/assets/local/assistant/char_2023_ling_nian_9/dyn_illust_char_2023_ling_nian_9.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_2023_ling_nian_9.webp?v=bd4"
+    },
+    {
+      "id": "char_2024_chyue@nian#10",
+      "name": "重岳 · 何处栖",
+      "baseId": "char_2024_chyue",
+      "image": "/assets/char/skin_illust/char_2024_chyue_nian_10.webp",
+      "dynamic": "/assets/local/assistant/char_2024_chyue_nian_10/dyn_illust_char_2024_chyue_nian_10.skel?v=straight-rgba7"
+    },
+    {
+      "id": "char_2025_shu@nian#11",
+      "name": "黍 · 春日宴",
+      "baseId": "char_2025_shu",
+      "image": "/assets/char/skin_illust/char_2025_shu_nian_11.webp",
+      "dynamic": "/assets/local/assistant/char_2025_shu_nian_11/dyn_illust_char_2025_shu_nian_11.skel?v=straight-rgba7",
+      "backdrop": "/assets/local/assistant/backdrop/char_2025_shu_nian_11.webp?v=bd4"
+    },
+    {
+      "id": "char_2025_shu@nlc#1",
+      "name": "黍 · 源远流长",
+      "baseId": "char_2025_shu",
+      "image": "/assets/char/skin_illust/char_2025_shu_nlc_1.webp",
+      "dynamic": "/assets/local/assistant/char_2025_shu_nlc_1/dyn_illust_char_2025_shu_nlc_1.skel?v=straight-rgba7"
+    },
+    {
+      "id": "char_2026_yu@nian#12",
+      "name": "余 · 愿清晓",
+      "baseId": "char_2026_yu",
+      "image": "/assets/char/skin_illust/char_2026_yu_nian_12.webp",
+      "dynamic": "/assets/local/assistant/char_2026_yu_nian_12/dyn_illust_char_2026_yu_nian_12.skel?v=straight-rgba7"
+    }
+  ],
+  "backgrounds": [
+    {
+      "id": "bg_rhodes_day",
+      "name": "罗德岛 · 白昼",
+      "category": "scene",
+      "image": "/assets/lobby/bg_rhodes_day.webp",
+      "thumb": "/assets/lobby/bg_rhodes_day-thumb.webp"
+    },
+    {
+      "id": "bg_rhodes_night",
+      "name": "罗德岛 · 夜幕",
+      "category": "scene",
+      "image": "/assets/lobby/bg_rhodes_night.webp",
+      "thumb": "/assets/lobby/bg_rhodes_night-thumb.webp"
+    },
+    {
+      "id": "bg_rhodes_flower_1",
+      "name": "罗德岛 · 花房",
+      "category": "scene",
+      "image": "/assets/lobby/bg_rhodes_flower_1.webp",
+      "thumb": "/assets/lobby/bg_rhodes_flower_1-thumb.webp"
+    },
+    {
+      "id": "bg_lonetrail_1",
+      "name": "孑影 · 长路",
+      "category": "scene",
+      "image": "/assets/lobby/bg_lonetrail_1.webp",
+      "thumb": "/assets/lobby/bg_lonetrail_1-thumb.webp"
+    },
+    {
+      "id": "bg_siesta_1",
+      "name": "假日 · 汐斯塔",
+      "category": "scene",
+      "image": "/assets/lobby/bg_siesta_1.webp",
+      "thumb": "/assets/lobby/bg_siesta_1-thumb.webp"
+    },
+    {
+      "id": "bg_main_victoria_1",
+      "name": "维多利亚 · 主城",
+      "category": "scene",
+      "image": "/assets/lobby/bg_main_victoria_1.webp",
+      "thumb": "/assets/lobby/bg_main_victoria_1-thumb.webp"
+    },
+    {
+      "id": "bg_ursus_1",
+      "name": "乌萨斯 · 严冬",
+      "category": "scene",
+      "image": "/assets/lobby/bg_ursus_1.webp",
+      "thumb": "/assets/lobby/bg_ursus_1-thumb.webp"
+    },
+    {
+      "id": "bg_yan_1",
+      "name": "炎国 · 山岳",
+      "category": "scene",
+      "image": "/assets/lobby/bg_yan_1.webp",
+      "thumb": "/assets/lobby/bg_yan_1-thumb.webp"
+    },
+    {
+      "id": "bg_sui_1",
+      "name": "岁 · 庭园",
+      "category": "scene",
+      "image": "/assets/lobby/bg_sui_1.webp",
+      "thumb": "/assets/lobby/bg_sui_1-thumb.webp"
+    },
+    {
+      "id": "bg_iberia_1",
+      "name": "伊比利亚 · 秘海",
+      "category": "scene",
+      "image": "/assets/lobby/bg_iberia_1.webp",
+      "thumb": "/assets/lobby/bg_iberia_1-thumb.webp"
+    },
+    {
+      "id": "bg_kalts_1",
+      "name": "罗德岛 · 凯尔希",
+      "category": "scene",
+      "image": "/assets/lobby/bg_kalts_1.webp",
+      "thumb": "/assets/lobby/bg_kalts_1-thumb.webp"
+    },
+    {
+      "id": "bg_kazimierz_1",
+      "name": "卡西米尔 · 竞技场",
+      "category": "scene",
+      "image": "/assets/lobby/bg_kazimierz_1.webp",
+      "thumb": "/assets/lobby/bg_kazimierz_1-thumb.webp"
+    },
+    {
+      "id": "bg_laterano_1",
+      "name": "拉特兰 · 圣城",
+      "category": "scene",
+      "image": "/assets/lobby/bg_laterano_1.webp",
+      "thumb": "/assets/lobby/bg_laterano_1-thumb.webp"
+    },
+    {
+      "id": "bg_rhine_1",
+      "name": "莱茵生命 · 实验室",
+      "category": "scene",
+      "image": "/assets/lobby/bg_rhine_1.webp",
+      "thumb": "/assets/lobby/bg_rhine_1-thumb.webp"
+    },
+    {
+      "id": "bg_redvelvet_1",
+      "name": "红丝绒 · 剧院",
+      "category": "scene",
+      "image": "/assets/lobby/bg_redvelvet_1.webp",
+      "thumb": "/assets/lobby/bg_redvelvet_1-thumb.webp"
+    },
+    {
+      "id": "bg_elitelounge_1",
+      "name": "精英酒廊",
+      "category": "scene",
+      "image": "/assets/lobby/bg_elitelounge_1.webp",
+      "thumb": "/assets/lobby/bg_elitelounge_1-thumb.webp"
+    },
+    {
+      "id": "bg_dungeon_1",
+      "name": "地下城 · 幽窟",
+      "category": "scene",
+      "image": "/assets/lobby/bg_dungeon_1.webp",
+      "thumb": "/assets/lobby/bg_dungeon_1-thumb.webp"
+    },
+    {
+      "id": "bg_p3r_1",
+      "name": "P3R · 苍蓝",
+      "category": "scene",
+      "image": "/assets/lobby/bg_p3r_1.webp",
+      "thumb": "/assets/lobby/bg_p3r_1-thumb.webp"
+    },
+    {
+      "id": "bg_hunter_1",
+      "name": "猎人 · 荒野",
+      "category": "scene",
+      "image": "/assets/lobby/bg_hunter_1.webp",
+      "thumb": "/assets/lobby/bg_hunter_1-thumb.webp"
+    },
+    {
+      "id": "bg_little_pony_1",
+      "name": "小马 · 彩虹",
+      "category": "scene",
+      "image": "/assets/lobby/bg_little_pony_1.webp",
+      "thumb": "/assets/lobby/bg_little_pony_1-thumb.webp"
+    },
+    {
+      "id": "bg_sanrio_1",
+      "name": "三丽鸥 · 甜梦",
+      "category": "scene",
+      "image": "/assets/lobby/bg_sanrio_1.webp",
+      "thumb": "/assets/lobby/bg_sanrio_1-thumb.webp"
+    },
+    {
+      "id": "bg_avemujica_1",
+      "name": "Ave Mujica · 舞台",
+      "category": "scene",
+      "image": "/assets/lobby/bg_avemujica_1.webp",
+      "thumb": "/assets/lobby/bg_avemujica_1-thumb.webp"
+    },
+    {
+      "id": "bg_rainbowsix_1",
+      "name": "彩虹六号 · 突入",
+      "category": "scene",
+      "image": "/assets/lobby/bg_rainbowsix_1.webp",
+      "thumb": "/assets/lobby/bg_rainbowsix_1-thumb.webp"
+    },
+    {
+      "id": "bg_arcade_1",
+      "name": "街机厅 · 霓虹",
+      "category": "scene",
+      "image": "/assets/lobby/bg_arcade_1.webp",
+      "thumb": "/assets/lobby/bg_arcade_1-thumb.webp"
+    },
+    {
+      "id": "bg_recalrune_1",
+      "name": "复刻符文 · 其一",
+      "category": "scene",
+      "image": "/assets/lobby/bg_recalrune_1.webp",
+      "thumb": "/assets/lobby/bg_recalrune_1-thumb.webp"
+    },
+    {
+      "id": "bg_recalrune_2",
+      "name": "复刻符文 · 其二",
+      "category": "scene",
+      "image": "/assets/lobby/bg_recalrune_2.webp",
+      "thumb": "/assets/lobby/bg_recalrune_2-thumb.webp"
+    },
+    {
+      "id": "bg_anniversary_1",
+      "name": "周年 · 庆典",
+      "category": "scene",
+      "image": "/assets/lobby/bg_anniversary_1.webp",
+      "thumb": "/assets/lobby/bg_anniversary_1-thumb.webp"
+    },
+    {
+      "id": "bg_rogue_1",
+      "name": "集成战略 · 傀影",
+      "category": "scene",
+      "image": "/assets/lobby/bg_rogue_1.webp",
+      "thumb": "/assets/lobby/bg_rogue_1-thumb.webp"
+    },
+    {
+      "id": "bg_rogue_2",
+      "name": "集成战略 · 水月",
+      "category": "scene",
+      "image": "/assets/lobby/bg_rogue_2.webp",
+      "thumb": "/assets/lobby/bg_rogue_2-thumb.webp"
+    },
+    {
+      "id": "bg_rogue_3",
+      "name": "集成战略 · 萨米",
+      "category": "scene",
+      "image": "/assets/lobby/bg_rogue_3.webp",
+      "thumb": "/assets/lobby/bg_rogue_3-thumb.webp"
+    },
+    {
+      "id": "bg_rogue_4",
+      "name": "集成战略 · 萨卡兹",
+      "category": "scene",
+      "image": "/assets/lobby/bg_rogue_4.webp",
+      "thumb": "/assets/lobby/bg_rogue_4-thumb.webp"
+    },
+    {
+      "id": "bg_rogue_5",
+      "name": "集成战略 · 界园",
+      "category": "scene",
+      "image": "/assets/lobby/bg_rogue_5.webp",
+      "thumb": "/assets/lobby/bg_rogue_5-thumb.webp"
+    },
+    {
+      "id": "bg_volcano_1",
+      "name": "火山 · 熔岩",
+      "category": "scene",
+      "image": "/assets/lobby/bg_volcano_1.webp",
+      "thumb": "/assets/lobby/bg_volcano_1-thumb.webp"
+    },
+    {
+      "id": "bg_sandboxv2_1",
+      "name": "生息演算 · 其一",
+      "category": "scene",
+      "image": "/assets/lobby/bg_sandboxv2_1.webp",
+      "thumb": "/assets/lobby/bg_sandboxv2_1-thumb.webp"
+    },
+    {
+      "id": "bg_sandboxv3_1",
+      "name": "生息演算 · 其二",
+      "category": "scene",
+      "image": "/assets/lobby/bg_sandboxv3_1.webp",
+      "thumb": "/assets/lobby/bg_sandboxv3_1-thumb.webp"
+    }
+  ]
+}

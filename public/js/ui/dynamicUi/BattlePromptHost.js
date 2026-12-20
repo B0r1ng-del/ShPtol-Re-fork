@@ -458,6 +458,29 @@ export function NativeBroadcastStrip({ item, onComplete }) {
 /**
  * 原版局内提示与图 16/17 不可跳过结局板主舞台组件。
  */
+export function needsTextPrompt(item, manifest, clips) {
+  if (!item || !['ROUND_START', 'ROUND_RESULT', 'UNITE'].includes(item.type)) return false;
+  const root = manifest?.layouts?.[item.layout];
+  const key = item.activePanel || 'container';
+  if (manifest && !root?.children?.some?.(n => n?.name === key && n.children?.length)) return true;
+  return !!clips && stepsForPrompt(item).some(step => step.iterations !== Infinity && !clips[step.clip]);
+}
+
+function TextPrompt({ item, onComplete }) {
+  const callback = useRef(onComplete);
+  callback.current = onComplete;
+  useEffect(() => {
+    const timer = setTimeout(() => callback.current?.(), reducedMotion() ? 700 : 1500);
+    return () => clearTimeout(timer);
+  }, [item.dedupeKey]);
+  const title = item.type === 'ROUND_START' ? t('第 {round} 回合', { round: item.round }) : item.title;
+  const detail = item.gain > 0 ? t('获得') + ' +' + item.gain
+    : item.loss > 0 ? t('生命值减少') + ' −' + item.loss : item.desc;
+  return html`<div class="native-prompt-layer" data-prompt-type=${item.type}>
+    <div class="battle-text-prompt" role="status"><strong>${title}</strong>${detail && html`<span>${detail}</span>`}</div>
+  </div>`;
+}
+
 export function NativePromptOverlay({ item, gd = null, myId = null, onComplete, onEvent }) {
   const holdTimerRef = useRef(null);
   const doneRef = useRef(onComplete);
@@ -494,10 +517,12 @@ export function NativePromptOverlay({ item, gd = null, myId = null, onComplete, 
   }, [nonSkippable]);
 
   const m = useNativeUi();
+  const clips = useNativeClips();
   const steps = useMemo(() => stepsForPrompt(item), [item]);
   const bind = useMemo(() => createPromptBind(item, { gd, myId, m }), [item, gd, myId, m]);
 
   if (!item || !item.layout) return null;
+  if (needsTextPrompt(item, m, clips)) return html`<${TextPrompt} item=${item} onComplete=${onComplete} />`;
 
   const playKey = item.dedupeKey || `${item.type}:${item.kind || ''}:${item.round || 0}`;
   const handleComplete = () => {

@@ -1,0 +1,351 @@
+[
+  {
+    "group": "右侧 · 速度与暂停",
+    "label": "一倍速",
+    "key": "btn_speed_1x",
+    "url": "/assets/ui/battleUi/btn_speed_1x.png",
+    "width": 177,
+    "height": 147,
+    "manifestKey": "battleUi/btn_speed_1x",
+    "refs": []
+  },
+  {
+    "group": "右侧 · 速度与暂停",
+    "label": "二倍速",
+    "key": "btn_speed_2x",
+    "url": "/assets/ui/battleUi/btn_speed_2x.png",
+    "width": 177,
+    "height": 147,
+    "manifestKey": "battleUi/btn_speed_2x",
+    "refs": []
+  },
+  {
+    "group": "右侧 · 速度与暂停",
+    "label": "暂停",
+    "key": "btn_pause",
+    "url": "/assets/ui/battleUi/btn_pause.png",
+    "width": 193,
+    "height": 159,
+    "manifestKey": "battleUi/btn_pause",
+    "refs": []
+  },
+  {
+    "group": "左侧 · 退出候选",
+    "label": "退出",
+    "key": "btn_exit",
+    "url": "/assets/local/ui/battle/btn_exit.png",
+    "width": 83,
+    "height": 79,
+    "manifestKey": null,
+    "refs": []
+  },
+  {
+    "group": "战场 · 情报和暂停状态",
+    "label": "情报按钮底板",
+    "key": "bg_check_btn",
+    "url": "/assets/ui/hudPanel/bg_check_btn.png",
+    "width": 81,
+    "height": 44,
+    "manifestKey": "hudPanel/bg_check_btn",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/btn_check_player/bg",
+      "/autochess_hud_panel/player_info_view/btn_check_enemy/bg"
+    ]
+  },
+  {
+    "group": "战场 · 情报和暂停状态",
+    "label": "我方情报",
+    "key": "btn_check_player_normal",
+    "url": "/assets/ui/hudPanel/btn_check_player_normal.png",
+    "width": 35,
+    "height": 29,
+    "manifestKey": "hudPanel/btn_check_player_normal",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/btn_check_player/img_normal"
+    ]
+  },
+  {
+    "group": "战场 · 情报和暂停状态",
+    "label": "我方展开",
+    "key": "btn_check_player_unfold",
+    "url": "/assets/ui/hudPanel/btn_check_player_unfold.png",
+    "width": 35,
+    "height": 29,
+    "manifestKey": "hudPanel/btn_check_player_unfold",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/btn_check_player/img_grey"
+    ]
+  },
+  {
+    "group": "战场 · 情报和暂停状态",
+    "label": "我方返回",
+    "key": "btn_check_player_back",
+    "url": "/assets/ui/hudPanel/btn_check_player_back.png",
+    "width": 61,
+    "height": 29,
+    "manifestKey": "hudPanel/btn_check_player_back",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/btn_check_player/img_back"
+    ]
+  },
+  {
+    "group": "战场 · 情报和暂停状态",
+    "label": "敌方情报",
+    "key": "btn_check_enemy",
+    "url": "/assets/ui/hudPanel/btn_check_enemy.png",
+    "width": 61,
+    "height": 29,
+    "manifestKey": "hudPanel/btn_check_enemy",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/btn_check_enemy/img_normal"
+    ]
+  },
+  {
+    "group": "战场 · 情报和暂停状态",
+    "label": "敌方展开",
+    "key": "btn_check_enemy_unfold",
+    "url": "/assets/ui/hudPanel/btn_check_enemy_unfold.png",
+    "width": 35,
+    "height": 29,
+    "manifestKey": "hudPanel/btn_check_enemy_unfold",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/btn_check_enemy/img_grey"
+    ]
+  },
+  {
+    "group": "战场 · 情报和暂停状态",
+    "label": "暂停遮罩",
+    "key": "matte_pause",
+    "url": "/assets/ui/hudPanel/matte_pause.png",
+    "width": 157,
+    "height": 47,
+    "manifestKey": "hudPanel/matte_pause",
+    "refs": [
+      "/autochess_hud_panel/bond_list_info_view/view_root/root_pause/tip_pause"
+    ]
+  },
+  {
+    "group": "战场 · 顶栏框架与阶段",
+    "label": "左端底板",
+    "key": "bg_circle_left",
+    "url": "/assets/ui/hudPanel/bg_circle_left.png",
+    "width": 103,
+    "height": 85,
+    "manifestKey": "hudPanel/bg_circle_left",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/group_hud/root_bg/circle_left"
+    ]
+  },
+  {
+    "group": "战场 · 顶栏框架与阶段",
+    "label": "右端底板",
+    "key": "bg_right",
+    "url": "/assets/ui/hudPanel/bg_right.png",
+    "width": 103,
+    "height": 85,
+    "manifestKey": "hudPanel/bg_right",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/group_hud/root_bg/circle_right"
+    ]
+  },
+  {
+    "group": "战场 · 顶栏框架与阶段",
+    "label": "边框",
+    "key": "frame_left",
+    "url": "/assets/ui/hudPanel/frame_left.png",
+    "width": 7,
+    "height": 19,
+    "manifestKey": "hudPanel/frame_left",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/group_hud/root_frame/group_normal/left",
+      "/autochess_hud_panel/player_info_view/group_hud/root_frame/group_normal/right",
+      "/autochess_hud_panel/player_info_view/group_hud/root_frame/group_boss/left",
+      "/autochess_hud_panel/player_info_view/group_hud/root_frame/group_boss/right"
+    ]
+  },
+  {
+    "group": "战场 · 顶栏框架与阶段",
+    "label": "边框装饰",
+    "key": "frame_deco_box",
+    "url": "/assets/ui/hudPanel/frame_deco_box.png",
+    "width": 120,
+    "height": 11,
+    "manifestKey": "hudPanel/frame_deco_box",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/group_hud/root_bg/deco_left",
+      "/autochess_hud_panel/player_info_view/group_hud/root_bg/deco_right"
+    ]
+  },
+  {
+    "group": "战场 · 顶栏框架与阶段",
+    "label": "普通回合",
+    "key": "frame_mid_normal",
+    "url": "/assets/ui/hudPanel/frame_mid_normal.png",
+    "width": 183,
+    "height": 34,
+    "manifestKey": "hudPanel/frame_mid_normal",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/group_hud/root_frame/group_normal/mid"
+    ]
+  },
+  {
+    "group": "战场 · 顶栏框架与阶段",
+    "label": "领袖回合",
+    "key": "frame_mid_boss",
+    "url": "/assets/ui/hudPanel/frame_mid_boss.png",
+    "width": 54,
+    "height": 24,
+    "manifestKey": "hudPanel/frame_mid_boss",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/group_hud/root_frame/group_boss/mid"
+    ]
+  },
+  {
+    "group": "战场 · 顶栏框架与阶段",
+    "label": "休整",
+    "key": "bg_rest",
+    "url": "/assets/ui/hudPanel/bg_rest.png",
+    "width": 157,
+    "height": 45,
+    "manifestKey": "hudPanel/bg_rest",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/group_hud/group_mid_screen/group_rest/bg"
+    ]
+  },
+  {
+    "group": "战场 · 顶栏框架与阶段",
+    "label": "作战",
+    "key": "bg_battle",
+    "url": "/assets/ui/hudPanel/bg_battle.png",
+    "width": 155,
+    "height": 43,
+    "manifestKey": "hudPanel/bg_battle",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/group_hud/group_mid_screen/group_battle/bg"
+    ]
+  },
+  {
+    "group": "战场 · 顶栏框架与阶段",
+    "label": "联防",
+    "key": "bg_coop",
+    "url": "/assets/ui/hudPanel/bg_coop.png",
+    "width": 155,
+    "height": 43,
+    "manifestKey": "hudPanel/bg_coop",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/group_hud/group_mid_screen/group_coop/bg"
+    ]
+  },
+  {
+    "group": "战场 · 顶栏框架与阶段",
+    "label": "领袖",
+    "key": "bg_boss",
+    "url": "/assets/ui/hudPanel/bg_boss.png",
+    "width": 159,
+    "height": 47,
+    "manifestKey": "hudPanel/bg_boss",
+    "refs": [
+      "/autochess_hud_panel/player_info_view/group_hud/group_mid_screen/group_boss/group_trans/bg"
+    ]
+  },
+  {
+    "group": "相关 · 观战与统计候选",
+    "label": "观战他人",
+    "key": "btn_ob_other",
+    "url": "/assets/local/ui/battle/btn_ob_other.png",
+    "width": 87,
+    "height": 79,
+    "manifestKey": null,
+    "refs": [
+      "/player_status_item/normal_ob_part/bg"
+    ]
+  },
+  {
+    "group": "相关 · 观战与统计候选",
+    "label": "返回自己",
+    "key": "btn_return_self",
+    "url": "/assets/local/ui/battle/btn_return_self.png",
+    "width": 98,
+    "height": 98,
+    "manifestKey": null,
+    "refs": [
+      "/player_status_item/cancel_ob_part/bg"
+    ]
+  },
+  {
+    "group": "相关 · 观战与统计候选",
+    "label": "他人图标",
+    "key": "icon_ob_other",
+    "url": "/assets/local/ui/battle/icon_ob_other.png",
+    "width": 28,
+    "height": 16,
+    "manifestKey": null,
+    "refs": []
+  },
+  {
+    "group": "相关 · 观战与统计候选",
+    "label": "自己图标",
+    "key": "icon_ob_self",
+    "url": "/assets/local/ui/battle/icon_ob_self.png",
+    "width": 30,
+    "height": 30,
+    "manifestKey": null,
+    "refs": []
+  },
+  {
+    "group": "相关 · 观战与统计候选",
+    "label": "观战退出",
+    "key": "icon_ob_player_quit",
+    "url": "/assets/local/ui/battle/icon_ob_player_quit.png",
+    "width": 70,
+    "height": 75,
+    "manifestKey": null,
+    "refs": []
+  },
+  {
+    "group": "相关 · 观战与统计候选",
+    "label": "伤害统计",
+    "key": "icon_btn_damage",
+    "url": "/assets/local/ui/battle/icon_btn_damage.png",
+    "width": 36,
+    "height": 40,
+    "manifestKey": null,
+    "refs": []
+  },
+  {
+    "group": "易混淆 · 非局内角落按钮",
+    "label": "首页设置",
+    "key": "icon_setting_729014285560579326",
+    "url": "/assets/ui/native-autochess/icon_setting_729014285560579326.png",
+    "width": 99,
+    "height": 99,
+    "manifestKey": null,
+    "refs": [
+      "/home_page/home_state_engine/panel_front/panel_top_ui/panel_home_front/panel_topbar/btn_setting"
+    ]
+  },
+  {
+    "group": "易混淆 · 淘汰弹窗",
+    "label": "淘汰后继续",
+    "key": "btn_continue",
+    "url": "/assets/local/ui/battle/btn_continue.png",
+    "width": 216,
+    "height": 62,
+    "manifestKey": null,
+    "refs": [
+      "/self_dead_dialog/btn_continue/bg"
+    ]
+  },
+  {
+    "group": "易混淆 · 淘汰弹窗",
+    "label": "淘汰后结束",
+    "key": "btn_end",
+    "url": "/assets/local/ui/battle/btn_end.png",
+    "width": 218,
+    "height": 62,
+    "manifestKey": null,
+    "refs": [
+      "/self_dead_dialog/btn_end/bg"
+    ]
+  }
+]

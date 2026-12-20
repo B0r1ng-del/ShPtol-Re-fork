@@ -36,6 +36,23 @@ ASSETS = PUBLIC / "assets"
 LOCAL_OUT = ASSETS / "local"
 LOCAL_MANIFEST = ROOT / "data" / "local-assets.json"
 
+
+def configure_paths(game=None, assets=None, manifest=None):
+    """Point the module at a client (--game), output tree (--assets) and manifest (--manifest)."""
+    global AB_ROOT, PD_ROOT, ASSETS, LOCAL_OUT, LOCAL_MANIFEST
+    ab = extract.locate_client(game) if game else extract.locate_client()
+    if game and (not ab or not ab.exists()):
+        raise RuntimeError(f"No client found at --game {game}")
+    if ab and ab.exists():
+        AB_ROOT = ab
+        data_dir = ab.parents[2] if ab.parent.name.lower() == 'ab' else None
+        PD_ROOT = (data_dir / 'PersistentData' / 'Bundles') if data_dir is not None else Path('Z:/no-such-PD')
+    if assets:
+        ASSETS = Path(assets)
+        LOCAL_OUT = ASSETS / 'local'
+    if manifest:
+        LOCAL_MANIFEST = Path(manifest)
+
 LOCAL_SKILL_ICONS = [
     "skchr_bison_2", "skchr_bluep_1", "skchr_bluep_2", "skchr_brigid_1", "skchr_brigid_2",
     "skchr_frncat_1", "skchr_frncat_2", "skchr_glassb_1", "skchr_glassb_2", "skchr_hbound_1",
@@ -434,7 +451,11 @@ def restore_missing_assistants(manifest_path: Path) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-assistants", action="store_true")
+    ap.add_argument("--game", help="install directory or AssetBundle root (default: locate the client)")
+    ap.add_argument("--assets", help="output public/assets directory (default: this repo's)")
+    ap.add_argument("--manifest", help="data/local-assets.json to update (default: this repo's)")
     args = ap.parse_args()
+    configure_paths(args.game, args.assets, args.manifest)
 
     print("1/7 Extracting autochessouter sprites + shop atlas crops...")
     extract_autochess_outer()

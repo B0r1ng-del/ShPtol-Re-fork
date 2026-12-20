@@ -1,4 +1,5 @@
 import { fixAssistantPathChains } from './assistant/pathConstraints.js';
+import { alternatePortrait } from '../../../shared/assistantPaths.js';
 import { memoryBudget } from '../memoryBudget.js';
 
 /** Unity portraits use Y-up. Reflect the display container, not the rig: mirrored
@@ -379,6 +380,12 @@ export async function loadAssistantSpine(P, src, alive = () => true, onLoaded = 
   try { return await load(src); }
   catch (error) {
     if (!alive()) return null;
+    const alt = alternatePortrait(src);
+    if (alt) {
+      const found = await fetch(alt, { method: 'HEAD' }).then(r => r.ok && !r.headers.get('content-type')?.includes('text/html'), () => false);
+      if (!alive()) return null;
+      if (found) return load(alt);
+    }
     if (!/Failed to fetch|NetworkError|ERR_NETWORK/.test(String(error))) throw error;
     return load(appendParam(src, 'retry', 1));
   }

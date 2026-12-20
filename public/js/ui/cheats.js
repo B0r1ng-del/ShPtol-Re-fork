@@ -117,7 +117,7 @@ export const CHEAT_ROWS = Object.freeze([
  * one-shot (`CHEAT_ROWS[].action`) so the two buttons share one handler.
  * @param {{ cheats?: any, canUse?: boolean, onSet?: (key: string, on: boolean) => void, onAction?: (action: string) => void }} props
  */
-export function CheatBall({ cheats = null, canUse = false, onSet, onAction }) {
+export function CheatBall({ cheats = null, canUse = false, onSet, onAction, onOpen }) {
   const enabled = useCheatBall();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(() => cheatBallPos());
@@ -167,6 +167,8 @@ export function CheatBall({ cheats = null, canUse = false, onSet, onAction }) {
     };
   }, []);
 
+  // Report enablement even if the player never expands the floating control.
+  useEffect(() => { if (enabled) onOpen?.(); }, [enabled, onOpen]);
   if (!enabled) return null;
 
   const start = (e) => {

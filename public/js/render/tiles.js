@@ -873,14 +873,12 @@ export class TileField {
       const tiles = Array.isArray(d.dev.rangeTiles) ? d.dev.rangeTiles : [];
       const dx = d.dir === 'LEFT' ? -1 : d.dir === 'RIGHT' ? 1 : 0, dy = d.dir === 'UP' ? 1 : d.dir === 'DOWN' ? -1 : 0;
       const px = dy !== 0 ? 1 : 0, py = dx !== 0 ? 1 : 0;
-      for (const [r, c] of tiles) {
-        if (r === d.row && c === d.col) continue;
-        if (!this.tile(r, c).drawn) continue;
-        const z = this.heightAt(r, c) + 0.06;
+      if (tiles.some(([r,c]) => (r !== d.row || c !== d.col) && this.tile(r,c).drawn)) {
+        const r = d.row, c = d.col, z = (this.tile(r,c).h || 0) + 0.36;
         for (let k = 0; k < 4; k++) {
           const ph = (this.time * 1.05 + k / 4 + ((r * 7 + c * 3) % 10) / 10) % 1;
           const off = (k - 1.5) * 0.21;
-          const x0 = c + off * px + dx * (ph - 0.56), y0 = r + off * py + dy * (ph - 0.56);
+          const x0 = c + off * px + dx * (0.35 + ph * 1.65), y0 = r + off * py + dy * (0.35 + ph * 1.65);
           const a = Math.sin(ph * Math.PI);
           cam.project(x0, y0, z, p);
           cam.project(x0 + dx * 0.42, y0 + dy * 0.42, z, q);

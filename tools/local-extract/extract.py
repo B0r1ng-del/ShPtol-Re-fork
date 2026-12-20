@@ -251,6 +251,37 @@ MESH_BUNDLES = [
     ('arts/maps/common/meshes/s_wind_device.ab', 's_wind_device'),
 ]
 
+# 弧光作战 / 重燃作战 (cc4-arclight) UI 与飞空艇主题：
+#   arts/maps/map_airship/res.<hash>.ab  → map/airship: 7 张 Texture2D，另加下方 DERIVED 的两张
+#   arts/ui/[uc]crisisv2.<hash>.ab       → cc4-arclight/rune: 524 张 g_ 前缀贴图里只留 public/js/ui/crisisGlyph.js
+#      ARC_ICON 用到的 85 个图标，输出名去掉 g_ 前缀（包内另有大量其它 g_* 图标，不是指标图标）
+#   ui/[uc]crisisv2.<hash>.ab            → cc4-arclight/sanctum: 26 张纹章商店贴图，原名输出
+# 两个 crisisv2 包分别在 ui/ 与 arts/ui/ 下，各只有一份带 hash 的文件（resolve_bundle_path 取该目录的匹配）。
+def _names_re(names):
+    """A regex matching exactly `names` (matches nothing when the list is empty)."""
+    return r'^(?:' + '|'.join(map(re.escape, names)) + r')$' if names else r'(?!)'
+
+
+def _arc_rune_names():
+    """The 85 弧光 rune names: the string literals of ARC_ICON in public/js/ui/crisisGlyph.js (the renderer's table)."""
+    src = ROOT / 'public' / 'js' / 'ui' / 'crisisGlyph.js'
+    try:
+        text = src.read_text(encoding='utf-8')
+    except OSError:
+        return []
+    m = re.search(r'const ARC_ICON\s*=\s*\{(.*?)\n\};', text, re.S)
+    return sorted(set(re.findall(r"'([a-z0-9_]+)'", m.group(1)))) if m else []
+
+
+SANCTUM_NAMES = ('add_button', 'already_have', 'cannot_buy_current', 'char_buy', 'coin_icon', 'confirm_buy_white',
+                 'currency', 'img_bg_tex', 'item_back', 'item_detail_back', 'item_detail_round_back', 'mask_07_02',
+                 'minus_button', 'open_btn', 'open_icon', 'perm_back_normal', 'perm_back_progress', 'price_back',
+                 'price_white_back', 'pt_bar', 'pt_icon', 'shop_back', 'shop_v2_back', 'sold_out_back',
+                 'sold_out_line', 'tag_1')
+ARC_RUNE_NAMES = _arc_rune_names()
+SANCTUM_RE = _names_re(SANCTUM_NAMES)
+ARC_RUNE_RE = _names_re(ARC_RUNE_NAMES)
+
 # (bundle path relative to the AB root, output subdir, which object types to export[, name regex to keep])
 JOBS = [
     ('arts/maps/map_autochess/res.ab', 'map/autochess', {'Texture2D', 'Material'}),
@@ -275,6 +306,9 @@ JOBS = [
     ('arts/maps/common/res.ab', 'map/common', {'Material', 'Texture2D'},
      r'^(TX|MT)_(wind_device|desert_wall|boat_trap)$'),
     ('arts/maps/effect.ab', 'map/water', {'Texture2D'}, r'water_normal|Caustics|WaterNoise|noise_clouds|Water_Foam|SmoothWaves'),
+    ('arts/maps/map_airship/res.ab', 'map/airship', {'Texture2D'}),
+    ('ui/[uc]crisisv2.ab', 'cc4-arclight/sanctum', {'Texture2D'}, SANCTUM_RE),
+    ('arts/ui/[uc]crisisv2.ab', 'cc4-arclight/rune', {'Texture2D'}, ARC_RUNE_RE, 'g_'),
 ]
 
 # Local enemy battle Spine models: six earlier-season enemies, plus two no community dump carries
@@ -333,6 +367,8 @@ TOKEN_SPINE_SUB = 'spine/token'
 DERIVED = [
     ('map/autochess', 'TX_autochessi_N', 'normal_rg', 'TX_autochessi_N_rgb'),
     ('map/autochess', 'TX_autochessi_M', 'rough_from_gloss', 'TX_autochessi_M_rough'),
+    ('map/airship', 'TX_airship_N', 'normal_rg', 'TX_airship_N_rgb'),
+    ('map/airship', 'TX_airship_M', 'rough_from_gloss', 'TX_airship_M_rough'),
 ]
 
 # The board textures every player downloads when a match shows the 3D board (public/js/render/board3d/load.js
@@ -396,10 +432,12 @@ def safe_name(name):
 
 
 def job_parts(job):
-    """(rel, sub, kinds, keep) of a JOBS entry; keep is a compiled name filter or None."""
+    """(rel, sub, kinds, keep, strip) of a JOBS entry; keep is a compiled name filter or None; strip is a name
+    prefix removed before matching and naming (None: the bundle name is the output name)."""
     rel, sub, kinds = job[:3]
     keep = re.compile(job[3]) if len(job) > 3 and job[3] else None
-    return rel, sub, kinds, keep
+    strip = job[4] if len(job) > 4 and job[4] else None
+    return rel, sub, kinds, keep, strip
 
 
 def only_prefix(prefix):
@@ -722,7 +760,7 @@ def merge_manifest(old_groups, new_groups, ran_subs):
 def export_bundle(ab_root, job, out_root, manifest, log):
     import aklz4  # noqa: F401  (registers the LZ4AK decoder)
     import UnityPy
-    rel, sub, kinds, keep = job_parts(job)
+    rel, sub, kinds, keep, strip = job_parts(job)
     src = scenes.resolve_bundle_path(ab_root, rel) or (ab_root / rel)
     if not src.exists():
         log(f'skip (missing) {rel}')
@@ -749,6 +787,8 @@ def export_bundle(ab_root, job, out_root, manifest, log):
         try:
             data = obj.read()
             raw_name = getattr(data, 'm_Name', '') or ''
+            if strip and raw_name.startswith(strip):
+                raw_name = raw_name[len(strip):]
             if keep is not None and not keep.search(raw_name):
                 continue
             name = safe_name(raw_name or f'obj_{obj.path_id}')
@@ -965,8 +1005,9 @@ def fx_selected(only):
 
 
 def scene_ids(only):
-    """The stage ids of scenes.SCENES that run under --only (all with no prefix, `scene` or a parent of it)."""
-    return spine_ids(only, scenes.SCENE_SUB, [sid for sid, _deps in scenes.SCENES])
+    """The stage ids of scenes.SCENES (prebuilt single bundles) and scenes.PIECE_STAGES (act3 three-piece prefabs)
+    that run under --only (all with no prefix, `scene` or a parent of it)."""
+    return spine_ids(only, scenes.SCENE_SUB, [sid for sid, _deps in scenes.SCENES] + list(scenes.PIECE_STAGES))
 
 
 def expected_local_groups():
@@ -981,6 +1022,7 @@ def expected_local_groups():
     keys += [f'{ENEMY_SPINE_SUB}/{i}' for i in ENEMY_SPINES]
     keys += [f'{TOKEN_SPINE_SUB}/{i}' for i in TOKEN_SPINES]
     keys += [f'{scenes.SCENE_SUB}/{sid}' for sid, _deps in scenes.SCENES]
+    keys += [f'{scenes.SCENE_SUB}/{sid}' for sid in scenes.PIECE_STAGES]
     keys.append(scenes.TEX_SUB)
     if len(keys) != len(set(keys)):
         raise RuntimeError('expected local groups are not unique')
@@ -997,7 +1039,8 @@ def scene_roots(ab_root, extra):
 
 def export_scenes(ab_root, out_root, manifest, log, ids, roots):
     """scenes.SCENES (the ids in `ids`) → scene/<stageId>/ (scenes.export_scene); a stage without a scene bundle in
-    any root is skipped."""
+    any root is skipped. scenes.PIECE_STAGES → scene/<stageId>/ (scenes.export_piece_scene, the three prefab pieces
+    shipped in the client; no --scenes fallback)."""
     root = Path(ab_root)
     shader_deps = dep_bundles(root, {'Material'})
     n = 0
@@ -1010,6 +1053,13 @@ def export_scenes(ab_root, out_root, manifest, log, ids, roots):
             continue
         try:
             n += scenes.export_scene(sid, deps, src, root, out_root, manifest, log, material_info, shader_deps)
+        except Exception as e:  # one broken scene must not stop the others
+            log(f'FAIL scene {sid}: {e}')
+    for sid in scenes.PIECE_STAGES:
+        if sid not in ids:
+            continue
+        try:
+            n += scenes.export_piece_scene(sid, root, out_root, manifest, log)
         except Exception as e:  # one broken scene must not stop the others
             log(f'FAIL scene {sid}: {e}')
     return n
@@ -1093,6 +1143,7 @@ def main():
     ap.add_argument('--game', help='install directory or AssetBundle root (…/AB/Windows or PlayCover …/Documents/Bundles)')
     ap.add_argument('--out', default=str(ROOT / 'public/assets/local'))
     ap.add_argument('--manifest', default=str(ROOT / 'data/local-assets.json'))
+    ap.add_argument('--fx-manifest', help='with --only fx: output fx catalog (default: local-fx.json beside --manifest)')
     ap.add_argument('--plugin-root', default=str(ROOT), help='installation whose plugin JSON and roster are scanned')
     ap.add_argument('--plugin-art', action='store_true', help='explicitly include referenced official operator art in a full run')
     ap.add_argument('--only', action='append', default=[], metavar='SUBDIR',
@@ -1117,8 +1168,9 @@ def main():
     args = ap.parse_args()
 
     if args.print_jobs:
-        jobs = [{'bundle': rel, 'sub': sub, 'kinds': sorted(kinds), 'keep': keep.pattern if keep else None}
-                for rel, sub, kinds, keep in map(job_parts, JOBS)]
+        jobs = [{'bundle': rel, 'sub': sub, 'kinds': sorted(kinds), 'keep': keep.pattern if keep else None,
+                 'strip': strip}
+                for rel, sub, kinds, keep, strip in map(job_parts, JOBS)]
         derived = [{'sub': sub, 'from': src, 'derive': kind, 'name': name} for sub, src, kind, name in DERIVED]
         webp = [{'sub': sub, 'name': name, 'mode': mode} for sub, name, mode in WEBP]
         print(json.dumps({'emoteThemes': [{'themeId': t, 'dir': d} for t, d in EMOTE_THEMES], 'jobs': jobs,
@@ -1128,6 +1180,7 @@ def main():
                           'enemySpines': {'bundles': ENEMY_ART, 'sub': ENEMY_SPINE_SUB, 'ids': ENEMY_SPINES},
                           'tokenSpines': {'bundles': TOKEN_PACKS, 'sub': TOKEN_SPINE_SUB, 'ids': TOKEN_SPINES},
                           'expectedGroups': expected_local_groups(),
+                          'arcRunes': list(ARC_RUNE_NAMES), 'sanctumNames': list(SANCTUM_NAMES),
                           'fx': {'sub': fx.FX_SUB, 'groups': list(fx.FX_GROUPS), 'version': fx.FORMAT_VERSION,
                                  'indexVersion': fx.INDEX_VERSION, 'meshVersion': fx.MESH_VERSION,
                                  'manifestVersion': fx.MANIFEST_VERSION, 'optIn': True,
@@ -1137,7 +1190,8 @@ def main():
                           'scenes': {'sub': scenes.SCENE_SUB, 'tex': scenes.TEX_SUB,
                                      'version': scenes.SCENE_EXTRACT_VERSION,
                                      'stages': [{'id': sid, 'bundle': scenes.scene_bundle(sid), 'deps': deps}
-                                                for sid, deps in scenes.SCENES]}},
+                                                for sid, deps in scenes.SCENES],
+                                     'pieceStages': list(scenes.PIECE_STAGES)}},
                          ensure_ascii=False))
         return 0
     if args.webp:
@@ -1179,7 +1233,8 @@ def main():
         keys = [k.strip().lower() for k in args.fx_keys.split(',') if k.strip()]
         total += fx.export_fx(ab_root, out_root, manifest, print, selection=args.fx_set, keys=keys or None,
                               jobs=args.fx_jobs or None, root=ROOT,
-                              fx_manifest=Path(args.manifest).with_name(fx.FX_MANIFEST), texture_format=args.fx_texture_format,
+                              fx_manifest=Path(args.fx_manifest) if args.fx_manifest else Path(args.manifest).with_name(fx.FX_MANIFEST),
+                              texture_format=args.fx_texture_format,
                               add_only=args.fx_add_only)
     if stage_ids:
         total += export_scenes(ab_root, out_root, manifest, print, stage_ids, scene_roots(ab_root, args.scenes))
@@ -1189,8 +1244,6 @@ def main():
             previous = json.loads(Path(args.manifest).read_text(encoding='utf-8'))
             old_chars = previous.get('chars') or {}
             old = previous.get('groups') or {}
-            if not args.only:
-                old = {g: v for g, v in old.items() if g.startswith(('char/', 'spine/char/'))}
         except (OSError, ValueError) as e:
             print(f'warn: previous manifest unreadable ({e}); writing only the re-extracted groups', file=sys.stderr)
     # Partial sprite packs and scene texture caches keep previously extracted entries.

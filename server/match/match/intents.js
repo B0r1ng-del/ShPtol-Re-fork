@@ -160,6 +160,7 @@ export class MatchIntents {
       case 'g.peek': return this.peek(ps, !!msg.open);
       case 'g.autoplay': return this.setAutoplay(ps, !!msg.on);
       case 'g.pause': return this.setPause(ps, !!msg.on);
+      case 'g.speed': return this.setBattleSpeed(ps, msg.speed);
       // 六.E: the collectible choice of the SETTLE phase and the 「时光之末」 revival of an eliminated teammate
       case 'g.relic': return this.pickRelicChoice(ps, msg.offerId, msg.idx);
       case 'g.relicRevive': return this.reviveTeammate(ps, msg.relicId, msg.playerId);
@@ -187,10 +188,18 @@ export class MatchIntents {
    */
   cheat(ps, msg = {}) {
     if (!ps || ps.isBot) return fail(ERR.BAD_MSG);
+    const announce = () => {
+      if (ps.cheatAnnounced) return;
+      ps.cheatAnnounced = true;
+      this.broadcast({ t: 'm.chatEvent', kind: 'cheat', playerId: ps.playerId, name: ps.name });
+    };
+    if (msg.opened === true) { announce(); return OK; }
     if (!ps.alive) return fail(ERR.ELIMINATED);
     if (this.phase !== PHASE.PREP) return fail(ERR.WRONG_PHASE, 'cheats are PREP only');
     if (ps.ready) return fail(ERR.WRONG_PHASE, 'ready');
-    return ps.cheat(msg);
+    const result = ps.cheat(msg);
+    if (result?.ok) announce();
+    return result;
   }
 
   emote(ps, id) {

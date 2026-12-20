@@ -1,24 +1,6 @@
-// 在线聊天 (fork) — the in-match chat window, and the home of the 交流 emote button while it is on.
-//
-// WHAT THIS IS
-// The room option `onlineChat` (shared/constants.js HOST_CONFIG_KEYS, room.setHostConfig) turns on a floating window in
-// the corner of a match. It shows the room's chat (`m.chat`, one line per `g.chat`) with each speaker's name and avatar,
-// folds in the 交流 emote button (the wheel renders INSIDE the window instead of the HUD corner), and collapses down to
-// its title bar so it covers almost nothing while a battle runs. With the option off nothing here renders and the wheel
-// stays exactly where it was.
-//
-// WHY THE WHEEL MOVES IN
-// The owner asked for it (2026-10-16): 交流 belongs to the same "talk to the room" surface as chat, so the option owns
-// both. `EmoteWheel` is used unchanged — same button, same panel, same cooldown — it is only re-parented into the
-// window's body, so nothing about sending an emote differs.
-//
-// NAMES AND AVATARS
-// A chat line carries only `playerId`; the name and seat come from `room.state.seats` (store `s.room.seats`, which stays
-// populated during a match), the same source the ready room and the team panel use. A spectator has no seat, so the line
-// falls back to 观战者 — the window never guesses a name it does not have.
-
-import { useState, useEffect, useRef } from '../../vendor/hooks.module.js';
-import { html, Icon, AvatarFrame, MicroLabel } from './components.js';
+// In-match text log and optional scrolling chat barrage.
+import { useState, useEffect, useLayoutEffect, useRef } from '../../vendor/hooks.module.js';
+import { html } from './components.js';
 import { GIcon } from './gameComponents.js';
 import { t } from '../../../shared/i18n.js';
 import { CHAT_MAX_LEN, CHAT_BARRAGE_MS, CHAT_BARRAGE_KEEP, CHAT_BARRAGE_LANES } from '../../../shared/constants.js';
@@ -65,7 +47,7 @@ export function barrageTrack(seq) {
  * @param {{ lines?: any[], room: any, myId: string|null, on?: boolean }} props `lines` = store.chat ({ seq, playerId, text, at })
  */
 export function ChatBarrage({ lines = [], room, myId, on = false }) {
-  const [tick, bump] = useState(0);
+  const [, bump] = useState(0);
   const now = Date.now();
   const live = (Array.isArray(lines) ? lines : [])
     .filter((l) => l && typeof l.text === 'string' && now - (Number.isFinite(l.at) ? l.at : now) < CHAT_BARRAGE_MS)
@@ -90,80 +72,97 @@ export function ChatBarrage({ lines = [], room, myId, on = false }) {
   </div>`;
 }
 
-/**
- * The floating 在线聊天 window.
- *
- * @param {{ lines: Array<{seq:number, playerId:string, text:string, at:number}>, room: any, myId: string|null,
- *   open: boolean, onToggle: (open:boolean)=>void, onSend: (text:string)=>void, emote?: any, disabled?: boolean }} props
- *   `emote` is the rendered `<EmoteWheel/>` vnode, re-parented into the window's body (null ⇒ no wheel, e.g. spectating).
- */
-export function ChatWindow({ lines, room, myId, open, onToggle, onSend, emote = null, disabled = false }) {
+
+const LIFE = 8000;
+const colors = ['#a7ceff', '#b2eb68', '#ffc66d', '#d4adff'];
+
+export function eventText(line) {
+  switch (line.kind) {
+    case 'merge': return t('进阶了干员「{name}」', { name: line.value });
+    case 'shop': return t('将商店升级至 {level} 级', { level: line.value });
+    case 'leaks': return t('第 {round} 回合漏敌 {count} 个', { round: line.round, count: line.value });
+    case 'boss': return t('累计打掉领袖 {share}% 的生命值', { share: line.value });
+    case 'cheat': return t('开启了作弊菜单');
+    default: return line.text;
+  }
+}
+
+export function ChatWindow({ lines = [], events = [], room, myId, open, onToggle, onSend, emote = null, disabled = false, enabled = true, hotkey }) {
   const [text, setText] = useState('');
-  const logRef = useRef(null);
-  const list = Array.isArray(lines) ? lines : [];
-
-  // follow the newest line (the log scrolls; the panel is short, so a new line must bring itself into view)
+  const [sending, setSending] = useState(false);
+  const [, refresh] = useState(0);
+  const input = useRef(null), log = useRef(null), panel = useRef(null), follow = useRef(true);
+  const now = Date.now();
+  const list = [...events, ...(enabled ? lines : [])].sort((a,b) => a.at - b.at);
+  const shown = open ? list : list.filter(l => now - l.at < LIFE).slice(-6);
+  const expires = !open && shown.length ? shown[0].at + LIFE : 0;
   useEffect(() => {
-    const el = logRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [list.length, open]);
-
-  // Esc closes the body the same way the 收起 button does (the window is not a modal: it never traps focus)
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return;
-      const el = document.activeElement;
-      // a draft in the box is what Esc should drop first, like every other input on this screen
-      if (el instanceof HTMLInputElement && el.value) { setText(''); return; }
+    if (!expires) return;
+    const timer = setTimeout(() => refresh(x => x + 1), Math.max(1, expires - Date.now() + 5));
+    return () => clearTimeout(timer);
+  }, [expires]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    follow.current = true;
+    input.current?.focus({ preventScroll: true });
+    const outside = e => { if (!panel.current?.contains(e.target)) onToggle(false); };
+    const escape = e => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      setText('');
       onToggle(false);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+    document.addEventListener('pointerdown', outside, true);
+    window.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('keydown', escape, true);
+    };
+  }, [open, onToggle]);
+  useEffect(() => {
+    if (log.current && follow.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [open, lines, events]);
 
-  const submit = (e) => {
+  const submit = async e => {
     e.preventDefault();
+    if (disabled || sending) return;
     const body = text.trim();
-    if (!body || disabled) return;
-    onSend(body);
-    setText('');   // the server trims and caps; the box clears on send rather than on the echo, so typing keeps up
+    if (!body) { onToggle(false); return; }
+    setSending(true);
+    try {
+      if (await onSend(body) !== false) { setText(''); onToggle(false); }
+      else input.current?.focus();
+    } finally { setSending(false); }
   };
-
-  return html`<div class=${`chat ${open ? 'is-open' : 'is-folded'}`} data-testid="chat-window">
-    <div class="chat__head">
-      <button type="button" class="chat__title" data-testid="chat-toggle" aria-expanded=${open ? 'true' : 'false'}
-        title=${open ? t('收起') : t('展开')} aria-label=${t('在线聊天')} onClick=${() => onToggle(!open)}>
-        <${GIcon} name="chat" class="chat__icon" />
-        <span class="chat__titletext">${t('在线聊天')}</span>
-        <${MicroLabel}>CHAT<//>
-        <${Icon} name=${open ? 'collapse' : 'expand'} class="chat__chev" />
-      </button>
-    </div>
-    ${open ? html`<div class="chat__body">
-      <div class="chat__log" ref=${logRef} data-testid="chat-log" role="log" aria-label=${t('在线聊天')}>
-        ${list.length ? list.map((l) => {
+  const label = t('全局聊天');
+  return html`<div ref=${panel} class=${open ? 'chat is-open' : 'chat is-folded'} data-testid="chat-window">
+    <div class="chat__body">
+      <div class="chat__log" ref=${log} role="log" aria-label=${label} data-testid="chat-log"
+        onScroll=${e => { const el=e.currentTarget; follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 12; }}>
+        <div class="chat__stack">
+        ${shown.map(l => {
           const who = speaker(room, l.playerId, myId);
-          return html`<div class=${`chat__line ${who.self ? 'is-self' : ''}`} key=${l.seq} data-testid="chat-line">
-            <${AvatarFrame} size="sm" name=${who.name} seat=${who.seat} bot=${who.isBot} self=${who.self} />
-            <div class="chat__speech">
-              <div class="chat__meta">
-                <span class="chat__name">${who.name}</span>
-                <span class="chat__stamp num">${stamp(l.at)}</span>
-              </div>
-              <p class="chat__text">${l.text}</p>
-            </div>
+          return html`<div key=${(l.kind || 'say') + l.seq + ':' + l.at} data-testid="chat-line" class=${'chat__line ' + (l.kind || 'say')}
+            style=${open ? null : { animationDelay: Math.min(0, l.at - now) + 'ms' }}>
+            ${l.kind ? html`<span class="chat__channel">${l.kind === 'cheat' ? t('[提示]') : t('[战报]')} </span>` : null}
+            <b style=${{ color: colors[who.seat % colors.length] }}>${l.name || who.name}</b>${l.kind ? ' ' : '：'}${eventText(l)}
           </div>`;
-        }) : html`<p class="chat__empty">${t('还没有人发言。')}</p>`}
+        })}
+        </div>
       </div>
-      ${emote}
-      <form class="chat__form" onSubmit=${submit}>
-        <input class="chat__input" type="text" value=${text} maxlength=${CHAT_MAX_LEN} autocomplete="off"
-          data-testid="chat-input" placeholder=${t('说点什么…')} aria-label=${t('发言')}
-          disabled=${disabled} onInput=${(e) => setText(e.currentTarget.value)} />
-        <button type="submit" class="chat__send" data-testid="chat-send" disabled=${disabled || !text.trim()}
-          title=${t('发送')} aria-label=${t('发送')}><${Icon} name="chevrons" /></button>
-      </form>
-    </div>` : null}
+      ${open ? html`<form class="chat__form" onSubmit=${submit}>
+        <input ref=${input} class="chat__input" value=${text} maxlength=${CHAT_MAX_LEN} autocomplete="off" enterkeyhint="send"
+          data-testid="chat-input" placeholder=${label} aria-label=${label} disabled=${disabled} readOnly=${sending}
+          onKeyDown=${e => {
+            e.stopPropagation();
+            if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) submit(e);
+          }}
+          onInput=${e => setText(e.currentTarget.value)} />
+        <button type="submit" class="chat__send" data-testid="chat-send" disabled=${disabled || sending || !text.trim()}>${t('发送')}</button>
+      </form>` : enabled ? html`<button class="chat__toggle" data-testid="chat-toggle" aria-label=${label} title=${label + ' (' + hotkey + ')'}
+        onClick=${() => onToggle(true)}><${GIcon} name="chat" /><kbd>${hotkey}</kbd></button>` : null}
+      ${open ? emote : null}
+    </div>
   </div>`;
 }

@@ -46,7 +46,9 @@ for (let i = 0; i < args.length; i++) {
   opt[k] = args[i + 1] && !args[i + 1].startsWith('--') ? args[++i] : true;
 }
 const DIR = path.resolve(ROOT, typeof opt.dir === 'string' ? opt.dir : 'public/assets/local/map/autochess');
-const URL_BASE = '/' + path.relative(path.join(ROOT, 'public'), DIR).split(path.sep).join('/');
+// Staging directories are not URL roots. Emit the deployed path for a staged board.
+const URL_BASE = DIR.split(path.sep).join('/').endsWith('/assets/local/map/autochess')
+  ? '/assets/local/map/autochess' : '/' + path.relative(path.join(ROOT, 'public'), DIR).split(path.sep).join('/');
 
 export const SOURCES = Object.freeze({
   D: { file: 'TX_autochessi_D.png', w: 2048, h: 2048 },

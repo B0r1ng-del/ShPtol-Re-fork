@@ -83,6 +83,10 @@ test('SETTLE: LP −min(leaks, 10), bounty coins next round, IN_BATTLE layer gai
   assert.equal(m.unitePlan, null, 'nobody perfect → no 联防');
   h.drive(() => m.phase === PHASE.PREP && m.round === 2);
   assert.equal(a.funds, m.gd.income(2) + 2, 'coins credited at the next round start');
+  const report = m.publicView().previousLeaks;
+  assert.equal(report.round, 1);
+  assert.equal(report.players.find(x => x.playerId === a.playerId).value, 14, 'prep restores the uncapped count');
+  assert.equal(report.players.find(x => x.playerId === b.playerId).value, 3);
   checkInvariants(m);
   m.dispose();
 });

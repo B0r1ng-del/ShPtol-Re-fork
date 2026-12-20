@@ -95,10 +95,9 @@ export const OFFICIAL_HUD = Object.freeze({
       scale: 1.2,
       backSize: 51,
       colorSize: 51,
-      fillBackSize: 17,
-      fillSize: 12,
-      iconSize: 12,
-      fillTint: 0xd5d5d5,
+      // The enemy centre texture has a 23px visible disc within a 51px shadow.
+      ringSize: 36,
+      iconSize: 16,
       breakSpreadW: 41,
       breakSpreadH: 42,
       breakHintSize: 33,

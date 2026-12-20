@@ -764,7 +764,8 @@ export const C2S = {
     }),
     freeRefresh: nullable((v) => v === true),
     bondLayers: nullable((v) => v === true),
-    $optional: ['set', 'freeRefresh', 'bondLayers'],
+    opened: (v) => v === true,
+    $optional: ['set', 'freeRefresh', 'bondLayers', 'opened'],
   },
   'g.sell': { uid: isUid },
   // dir: the facing chosen on the deploy wheel for a board target (absent ⇒ RIGHT; the piece's own tile ⇒ re-orient)
@@ -804,6 +805,7 @@ export const C2S = {
   // solo pause (official PauseUp / ResumeUp, DESIGN §14): freezes the running battle (field clock, deadlines, the
   // browser's local runner) — solo matches only (co-op ⇒ WRONG_PHASE), only while a battle runs; m.public.paused
   'g.pause': { on: isBool },
+  'g.speed': { speed: v => v === 1 || v === 2 },
   // the stats the own board's units start their next battle with (user playtest #4 item 7; prep phases): answered by
   // the push m.unitStats { seq, round, units: [unitStatsEntry] }; `seq` is echoed so the client keeps the newest answer
   'g.unitStats': { seq: (v) => isInt(v, 0, 2 ** 31), $optional: ['seq'] },
@@ -888,7 +890,7 @@ export const S2C = [
   'm.public', 'm.private', 'm.field', 'm.toast', 'm.ticker', 'm.emote', 'm.result',
   // 在线聊天 (fork): m.chat { playerId, text, seq } — one g.chat relayed to the room. Ephemeral like m.emote (it is not
   // replayed on a resync: only the lines sent while a client is connected are shown).
-  'm.chat',
+  'm.chat', 'm.chatEvent',
   // m.layer { playerId, bondId, add } — own live prep layer gain; ephemeral, never replayed on resync.
   'm.layer',
   // m.peek { seq, ops | seat, ops } — 同盟盟约速查 (g.peek)

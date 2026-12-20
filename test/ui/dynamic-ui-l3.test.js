@@ -20,7 +20,18 @@ globalThis.fetch = async (url) => {
 const { ChoiceView, CHOICE_ARM_LOCK_MS, isArmConfirmLocked } = await import('../../public/js/ui/choiceOverlay.js');
 const { SELL_ZONE_STATES, nextSellZoneState, isPointInSellZone } = await import('../../public/js/ui/dynamicUi/ShopSellZone.js');
 const { deriveEndingBoard } = await import('../../public/js/ui/adapters/dynamicUiAdapter.js');
-const { createPromptBind } = await import('../../public/js/ui/dynamicUi/BattlePromptHost.js');
+const { createPromptBind, needsTextPrompt } = await import('../../public/js/ui/dynamicUi/BattlePromptHost.js');
+
+test('round banners fall back on empty nodes or missing finite clips, not during normal loading', () => {
+  const item = { type: 'ROUND_START', layout: 'round_start_dialog' };
+  assert.equal(needsTextPrompt(item, null, null), false);
+  const root = { children: [] };
+  const m = { layouts: { round_start_dialog: root } };
+  assert.equal(needsTextPrompt(item, m, null), true);
+  root.children.push({ name: 'container', children: [{}] });
+  assert.equal(needsTextPrompt(item, m, {}), true);
+  assert.equal(needsTextPrompt(item, m, { round_start_dialog_in: {}, round_start_dialog_out: {} }), false);
+});
 
 function* walk(v) {
   if (Array.isArray(v)) {

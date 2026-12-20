@@ -181,11 +181,11 @@ describe('sim fx coverage', () => {
     const map = new MapFx();
     const stage = { id: 'test', devices: [] };
     const tile = { glyph: 'w', drawn: true, playable: true, h: 0 };
-    const tiles = { grid: [[tile]], tile: () => tile, blowers: [{ row: 1, col: 0, dir: 'DOWN', dev: { rangeTiles: [[1,0],[0,0]] } }] };
+    const tiles = { grid: [[tile]], tile: () => tile, blowers: [{ row: 3, col: 0, dir: 'DOWN', dev: { rangeTiles: [[3,0],[2,0],[1,0],[0,0]] } }] };
     const idx = { generic: { map: { wind: 'air', duelGrass: 'grass', stealthGrass: 'stealth' } } };
     const calls = [];
-    const fx = { active: true, generation: 1, lib: { has: () => true }, spawn(key, place) {
-      const h = { key, place, alive: true, effect: {}, kill() { this.cancelled = true; } };
+    const fx = { active: true, generation: 1, lib: { has: () => true }, spawn(key, place, opts) {
+      const h = { key, place, opts, alive: true, effect: {}, kill() { this.cancelled = true; } };
       calls.push(h);
       return h;
     } };
@@ -193,6 +193,9 @@ describe('sim fx coverage', () => {
     map.sync(stage, tiles, fx, idx, true);
     assert.deepEqual(calls.map(x => x.key), ['grass','air']);
     assert.equal(calls[1].place.yaw, WIND_YAW.DOWN);
+    assert.deepEqual(calls[1].place.pos.slice(0, 2), [-10, -6]);
+    assert.equal(calls[1].opts.particlesOnly, true);
+    assert.equal(map.windCells.size, 3);
     const views = new Map([[1,{ x: 0, y: 0 }]]);
     map.syncUnits(views, tiles, fx, idx);
     map.syncUnits(views, tiles, fx, idx);

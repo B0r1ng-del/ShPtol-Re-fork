@@ -22,7 +22,8 @@ Rotated atlas regions are NOT handled here. Every output must be followed by
     python tools/local-extract/unrotate_atlas.py public/assets/local/assistant/<dir>
 
 because pixi-spine 4.0.6 draws `rotate: true` regions with mismatched UV/size and stretches thin
-limbs into slivers. `--all` runs that pass itself; a single-stem run tells you to.
+limbs into slivers. `--all` runs that pass itself after writing (unless `--dry-run`); a single-stem
+run only tells you to run it.
 
 The client is opened read-only; nothing under the client path is ever written.
 """
@@ -37,18 +38,22 @@ ROOT = HERE.parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import aklz4  # noqa: E402,F401  (registers the LZ4AK decoder before UnityPy loads a bundle)
 import extract  # noqa: E402  (the sibling module owns write_spine / normalize_atlas)
 
-DEFAULT_CLIENT = Path(r"H:/Arknights/Arknights_Data/StreamingAssets/AB/Windows/arts/dynchars")
 OUT_SUB = "assistant"
 
 
 def client_dirs(explicit):
-    """Candidate dynchars directories: the explicit one first, then the stock install path."""
+    """Candidate dynchars directories: the explicit one first, then the detected local install."""
     out = []
     if explicit:
         out.append(Path(explicit))
-    out.append(DEFAULT_CLIENT)
+    detected = extract.locate_client(explicit)
+    if detected:
+        d = detected / "arts" / "dynchars"
+        if d.is_dir():
+            out.append(d)
     return out
 
 
@@ -186,14 +191,14 @@ def main(argv=None):
     ap.add_argument("--all", action="store_true", help="every illustration in the client's dynchars dir")
     ap.add_argument("--list", action="store_true", help="list the available stems and exit")
     ap.add_argument("--dry-run", action="store_true", help="report what would be written")
-    ap.add_argument("--client", help=f"dynchars dir (default {DEFAULT_CLIENT})")
+    ap.add_argument("--client", help="dynchars dir (default: locate the local client, see extract.locate_client)")
     ap.add_argument("--out", default=str(ROOT / "public" / "assets" / "local"),
                     help="public/assets/local (default)")
     args = ap.parse_args(argv)
 
     dyn_dir = find_dir(args.client)
     if dyn_dir is None:
-        print(f"client dynchars dir not found: {args.client or DEFAULT_CLIENT}", file=sys.stderr)
+        print(f"client dynchars dir not found: {args.client or ' (no local client detected; pass --client <dir>)'}", file=sys.stderr)
         return 2
     print(f"client: {dyn_dir}")
 
@@ -220,18 +225,35 @@ def main(argv=None):
 
     log = print
     written = failed = 0
+    done = []
     for stem in wants:
         if extract_stem(stem, dyn_dir, args.out, args.dry_run, log):
             written += 1
+            done.append(stem)
         else:
             failed += 1
     print(f"\n写出 {written} / 失败 {failed}" + ("  (dry run)" if args.dry_run else ""))
-    if written and not args.dry_run and not args.all:
+    unrot_failed = 0
+    if written and not args.dry_run and args.all:
+        # 写完后对每个新目录摊平旋转区域；import 放在这里，单 stem 模式无需 Pillow 的 unrotate 模块。
+        import unrotate_atlas
+        print("\n摊平旋转区域（unrotate_atlas）——")
+        for stem in done:
+            sub = Path(args.out) / OUT_SUB / out_dir_for(stem)
+            res = unrotate_atlas.process_dir(sub)
+            ok = bool(res.get("written")) or res.get("skip") == "already clean"
+            if ok:
+                print(f"  OK  {res['dir']:38s} rot={res.get('rot', 0):3d}  {res.get('page', '')}".rstrip())
+            else:
+                unrot_failed += 1
+                print(f"  FAIL {res.get('dir', sub.name):38s} {res.get('skip')}", file=sys.stderr)
+        print(f"unrotate：{len(done) - unrot_failed} ok / {unrot_failed} 失败")
+    elif written and not args.dry_run:
         print("\n下一步（必须）：对每个新目录跑旋转区域摊平 ——")
-        for stem in wants:
+        for stem in done:
             print(f"  python tools/local-extract/unrotate_atlas.py "
                   f"public/assets/local/{OUT_SUB}/{out_dir_for(stem)}")
-    return 0 if failed == 0 else 1
+    return 0 if failed == 0 and unrot_failed == 0 else 1
 
 
 if __name__ == "__main__":

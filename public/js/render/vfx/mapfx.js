@@ -23,11 +23,11 @@ export class MapFx {
     this.hasBlowerWind = false;
   }
 
-  _spawn(ofx, key, x, y, z, yaw = 0) {
+  _spawn(ofx, key, x, y, z, yaw = 0, options = {}) {
     if (!key || !ofx?.active) return false;
     const k = String(key).toLowerCase();
     if (!ofx.lib?.has?.(k)) return false;
-    const h = ofx.spawn(k, { pos: [x - 10, y - 9, -z], groundZ: -z, yaw }, { loop: true, important: true });
+    const h = ofx.spawn(k, { pos: [x - 10, y - 9, -z], groundZ: -z, yaw }, { loop: true, important: true, ...options });
     if (!h) return false;
     this.handles.push(h);
     return true;
@@ -121,13 +121,14 @@ export class MapFx {
       }
     }
 
-    // Blower wind along drawn rangeTiles
+    // One plume per outlet. rangeTiles defines gameplay coverage only.
     const windKey = mapIdx.wind;
     let windPlaced = 0;
     if (windKey) {
       for (const b of blowers) {
         const rangeTiles = Array.isArray(b.dev?.rangeTiles) ? b.dev.rangeTiles : [];
         const yaw = WIND_YAW[b.dir] ?? 0;
+        let visible = false;
         for (const pt of rangeTiles) {
           const rr = Array.isArray(pt) ? pt[0] : pt?.row;
           const cc = Array.isArray(pt) ? pt[1] : pt?.col;
@@ -135,12 +136,14 @@ export class MapFx {
           if (rr === b.row && cc === b.col) continue;
           const t = tiles.tile(rr, cc);
           if (!t.drawn || t.scenery) continue;
-          const z = (typeof tiles.heightAt === 'function' ? tiles.heightAt(rr, cc) : t.h || 0) + 0.05;
-          if (this._spawn(ofx, windKey, cc, rr, z, yaw)) {
-            windPlaced++;
-            this.windCells.add(rr * 21 + cc);
-          }
+          visible = true;
+          this.windCells.add(rr * 21 + cc);
         }
+        if (!visible) continue;
+        // The ribbon travels 4–5 units/s for 0.7 s. Match the recorded ~2 cells
+        // along local X without shrinking its width or drawing the floor meshes.
+        const z = (tiles.tile(b.row, b.col).h || 0) + 0.08;
+        if (this._spawn(ofx, windKey, b.col, b.row, z, yaw, { particlesOnly: true, axisScale: 0.63 })) windPlaced++;
       }
     }
     this.hasBlowerWind = windPlaced > 0;

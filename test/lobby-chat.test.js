@@ -148,6 +148,20 @@ describe('在线聊天 (lobby option + g.chat relay)', () => {
     assert.equal((await onHost).playerId, guest.id, 'the host hears the same line, from the same sender');
   });
 
+  test('opening the cheat menu announces the actual caller once even with free chat off', async () => {
+    const host = await pool.player('noticeHost');
+    await roomOf(host);
+    await ok(host, { t: 'room.setHostConfig', key: 'onlineChat', on: false });
+    await ok(host, { t: 'room.start' });
+    await host.waitFor('m.public');
+    host.clearInbox();
+    await ok(host, { t: 'g.cheat', opened: true });
+    await ok(host, { t: 'g.cheat', opened: true });
+    const messages = seen(host, 'm.chatEvent').filter(m => m.kind === 'cheat');
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].playerId, host.id);
+  });
+
   test('the protocol caps: an empty message and an over-long one never leave the client', async () => {
     // this is the C2S table's own validator — what the server enforces before the match ever sees the message
     const { C2S } = await import('../shared/protocol.js');

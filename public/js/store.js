@@ -97,6 +97,7 @@ export const initialState = Object.freeze({
   emotes: [],
   // 在线聊天 (fork): recent `m.chat` lines, `{ seq, playerId, text, at }` (main.js caps it at CHAT_KEEP)
   chat: [],
+  chatEvents: [],
   clock: { offset: 0, rtt: null, synced: false },
   ui: { pendingJoin: null, restoring: false, buildStale: false },
   // official versions (DESIGN §35.23, versions.js): welcome.versions (null: the switch is off), this browser's lobby choice

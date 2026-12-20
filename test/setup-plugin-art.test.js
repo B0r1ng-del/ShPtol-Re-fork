@@ -132,9 +132,9 @@ test('full setup and dedicated operator extraction both obey explicit art consen
         if (args.includes('--plugin-art') || args.includes('--only') && args.includes('plugin-art')) extracted = true;
         return { ok: true };
       },
-      c: { cyan: s => s, dim: s => s, warn: s => s }, IS_WIN: false, LOCAL_ART_FALLBACK: 'fallback', EXTRACT_PY: 'extract.py', PY_ENV: {},
+      c: { cyan: s => s, dim: s => s, warn: s => s }, IS_WIN: false, LOCAL_ART_FALLBACK: 'fallback', EXTRACT_PY: 'extract.py', EXTRACT_ALL_PY: 'extract-all.py', PY_ENV: {},
       cropBoardTiles() {}, localArtState: () => 'ok', localArtDetail: () => '',
-      checkPluginFx: () => [], checkPluginArt: () => extracted || c.complete ? [] : [ID], pluginFxExtractionAllowed,
+      refreshLobby: () => {}, checkPluginFx: () => [], checkPluginArt: () => extracted || c.complete ? [] : [ID], pluginFxExtractionAllowed,
     };
     await new AsyncFunction(...Object.keys(deps), source.slice(start, end))(...Object.values(deps));
     assert.equal(extracted, !!c.allowed, JSON.stringify(runs));

@@ -28,6 +28,7 @@
 // 0.9999 so that the last frame does not wrap to the first).
 
 import { hashRand, RF } from './rng.js';
+import { cameraAxes } from '../projection.js';
 import { quatEuler, mat4Point, mat4Dir } from './math.js';
 
 /** Sign of a billboard's roll: −1 = positive angles turn clockwise on screen (Unity, §33.5, assumed). */
@@ -77,9 +78,9 @@ export class FrameData {
  * The camera of a frame in Unity battle space: right, up, forward (unit) and position; px: world units per CSS px at a
  * depth of 1 (for the on-screen particle size clamp).
  */
-export function cameraBasis(tiltDeg, posUnity, viewportH, fovYRad) {
-  const t = tiltDeg * Math.PI / 180, s = Math.sin(t), c = Math.cos(t);
-  return { right: [1, 0, 0], up: [0, c, -s], fwd: [0, s, c], pos: posUnity, h: viewportH, tanHalf: Math.tan(fovYRad / 2) };
+export function cameraBasis(tiltDeg, posUnity, viewportH, fovYRad, axes = cameraAxes({ tilt: tiltDeg })) {
+  const unity = ([x, y, z]) => [x, y, -z];
+  return { right: unity(axes.right), up: unity(axes.up), fwd: unity(axes.forward), pos: posUnity, h: viewportH, tanHalf: Math.tan(fovYRad / 2) };
 }
 
 const _c4 = [1, 1, 1, 1], _d4 = [1, 1, 1, 1], _e4 = [1, 1, 1, 1];

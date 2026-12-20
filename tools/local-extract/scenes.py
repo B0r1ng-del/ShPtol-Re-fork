@@ -27,6 +27,7 @@ A chunk's `group` is '' for what the scene shows at rest and the sub-graphic nam
 for the meshes the game switches on later.
 """
 import json
+import math
 import re
 import struct
 from pathlib import Path
@@ -939,3 +940,551 @@ def patch_piece_scene(stage_id, ab_root, out_root, manifest, log):
         entry['scene']['version'] = SCENE_EXTRACT_VERSION
     log(f'{stage_id} (pieces): vcb={matched_v}/{total_v} grad={grad_v}, env={doc.get("env")}')
     return wrote
+
+
+# ---- act3autochess pieces scenes: three *_sub_01..03 prefab bundles stitched into one scene ---------------------------
+# The stage ships as three overlapping prefab pieces (sub_01..03), each with its own MeshRenderers, key light, baked
+# Lightmap-0_comp_light / _comp_shadowmask page and ReflectionProbe. All three pages share one 2048² lightmap atlas
+# (lm0): sub_03 top-left, sub_01 bottom-left, sub_02 bottom-right (the quadrants their lightmap UVs address once the
+# texture is uploaded with flipY, u, 1 − v). A stage may also place the salt-cannon trap (trap_196_cnnon) whose mesh
+# lives in arts/maps/common/trap/trap_19.*.ab and is drawn as a device chunk ('device:trap_196_cnnon').
+PIECE_SEASON = 'act3autochess'
+PIECE_GROUPS = ('sub_01', 'sub_02', 'sub_03')
+PIECE_GRID = {'sub_01': [7, 20], 'sub_02': [6, 21], 'sub_03': [13, 21]}
+# [ASSUMED] tile depth heights as the historical extractions carry them; the runtime never reads it.
+PIECE_TILE_DEPTH = {
+    'act3autochess_m01': 0.4, 'act3autochess_m02': 0.4, 'act3autochess_m03': 0.4, 'act3autochess_m04': 0.4,
+    'act3autochess_m05': 0.38, 'act3autochess_m06': 0.4, 'act3autochess_m09': 0.4, 'act3autochess_m10': 0.3,
+    'act3autochess_m11': 0.4, 'act3autochess_m12': 0.3,
+}
+PIECE_TILE_DEPTH_DEFAULT = 0.4
+# piece → top-left pixel of its 1024² sheet inside the 2048² lm0 atlas
+PIECE_LM_SHEETS = {'sub_03': (0, 0), 'sub_01': (0, 1024), 'sub_02': (1024, 1024)}
+PIECE_LM_PAGE = {'sub_01': (0.0, 0.0), 'sub_02': (0.5, 0.0), 'sub_03': (0.0, 0.5)}  # atlas uv offset of each piece's page
+PIECE_LM_SIZE = 2048
+PIECE_TRAP_BUNDLE = 'arts/maps/common/trap/trap_19.ab'
+PIECE_DEVICE_MODELS = ('trap_196_cnnon',)
+# The ten playable act3autochess battlefields (data/versions/act3autochess-v3_1*/stages.json; m07/m08 have no client
+# prefab and the two act3autochess_escaped_* entries are modes of another stage, not maps). Each is exported by
+# export_piece_scene from its three prefab pieces under battle/prefabs/levelprefabs/activities/act3autochess/.
+PIECE_STAGES = ['act3autochess_m01', 'act3autochess_m02', 'act3autochess_m03', 'act3autochess_m04', 'act3autochess_m05',
+                'act3autochess_m06', 'act3autochess_m09', 'act3autochess_m10', 'act3autochess_m11', 'act3autochess_m12']
+
+_PIECE_ENVS = {}
+_PIECE_DEVICE_CACHE = None
+
+
+def _piece_env(ab_root):
+    """Shared fx.AssetEnv for the pieces exporter: its CAB scan covers the theme bundles, shaders, trap packs and
+    bundle prefabs so typetree PPtrs (material → shader / texture) resolve across files."""
+    import fx
+    key = str(Path(ab_root).resolve())
+    if key not in _PIECE_ENVS:
+        cabs = fx.scan_cabs(ab_root, dirs=('arts/maps', 'shaders', 'refs/fx', 'pkgrps', 'anon', 'battle/prefabs'),
+                            files=('[uc]shaders.ab',))
+        _PIECE_ENVS[key] = fx.AssetEnv(ab_root, cabs)
+    return _PIECE_ENVS[key]
+
+
+def _piece_num(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return 0.0
+    # non-finite floats (inf/nan, e.g. _CameraFadeParams) are not valid JSON numbers: the bake stores 0.0
+    return round(f, 6) + 0.0 if math.isfinite(f) else 0.0
+
+
+def piece_lightmap(name, info):
+    """Lightmap page of a pieces material: 0 for the lit scene shaders, −1 for water, unlit, trap, background and
+    MT_LAND (what the bake leaves to realtime shading)."""
+    if info.get('kind') == 'water':
+        return -1
+    sh = info.get('shader') or ''
+    if not sh:
+        return -1
+    low = sh.lower()
+    if 'unlit' in low or '/trap/' in low:
+        return -1
+    if name.endswith('_background') or name.endswith('_BG') or name == 'MT_LAND':
+        return -1
+    return 0
+
+
+def _piece_material(env, mo, cache):
+    """Material name; parses its typetree into cache[name] = (info, {slot: texture ObjectReader})."""
+    md = env.tt(mo)
+    name = md.get('m_Name') or ''
+    if not name or name in cache:
+        return name
+    shader = None
+    try:
+        f2, so = env.resolve(mo.assets_file, md.get('m_Shader'))
+        if so is not None and f2 != 'builtin':
+            sd = env.tt(so)
+            shader = (sd.get('m_ParsedForm') or {}).get('m_Name') or None
+    except Exception:
+        shader = None
+    kw_raw = md.get('m_ValidKeywords')
+    if kw_raw is None:
+        kw_raw = md.get('m_ShaderKeywords') or ''
+    kws = kw_raw.split() if isinstance(kw_raw, str) else list(kw_raw or [])
+    keywords = sorted({k for k in kws if k})
+    kind = 'water' if any(w in (shader or '') for w in WATER_SHADERS) else 'lit'
+    sp = md.get('m_SavedProperties') or {}
+    textures, tex_objects = {}, {}
+    for slot, ev in sp.get('m_TexEnvs') or []:
+        ev = ev or {}
+        pptr = ev.get('m_Texture') or {}
+        if not isinstance(pptr, dict) or not pptr.get('m_PathID'):
+            continue
+        try:
+            tf, to = env.resolve(mo.assets_file, pptr)
+            tname = env.tt(to).get('m_Name') if to is not None and tf != 'builtin' else None
+        except Exception:
+            tname = None
+        if not tname:
+            continue
+        # the bake drops _EmissionMap from textures unless the _EMISSION keyword is on (MT_AutochessSand, MT_Syracuse_metro_floor);
+        # trap shaders (Torappu/Scene/Trap/...) keep it even without the keyword (MT_trap_196_cnnon)
+        if slot == '_EmissionMap' and '_EMISSION' not in keywords and 'Trap' not in (shader or ''):
+            continue
+        sc, of = ev.get('m_Scale') or {}, ev.get('m_Offset') or {}
+        textures[slot] = {'texture': tname,
+                          'scale': [_piece_num(sc.get('x', 1.0)), _piece_num(sc.get('y', 1.0))],
+                          'offset': [_piece_num(of.get('x', 0.0)), _piece_num(of.get('y', 0.0))]}
+        tex_objects[slot] = to
+    floats = {k: _piece_num(v) for k, v in sorted(sp.get('m_Floats') or [], key=lambda kv: kv[0])}
+    colors = {k: [_piece_num((c or {}).get(x, 0.0)) for x in 'rgba']
+              for k, c in sorted(sp.get('m_Colors') or [], key=lambda kv: kv[0])}
+    info = {'shader': shader, 'keywords': keywords, 'textures': dict(sorted(textures.items())),
+            'floats': floats, 'colors': colors, 'kind': kind}
+    cache[name] = (info, tex_objects)
+    return name
+
+
+def _piece_devices(stage_id):
+    """Official device models a stage places, read from the shipped version tables (data/versions/*/stages.json),
+    stage devices and arena devices alike; limited to the models this exporter builds."""
+    global _PIECE_DEVICE_CACHE
+    if _PIECE_DEVICE_CACHE is None:
+        found = {}
+        data_dir = Path(__file__).resolve().parents[2] / 'data' / 'versions'
+        for f in (sorted(data_dir.glob('*/stages.json')) if data_dir.is_dir() else []):
+            try:
+                doc = json.loads(f.read_text(encoding='utf-8'))
+            except Exception:
+                continue
+            if not isinstance(doc, dict):
+                continue
+            for sid, st in doc.items():
+                if not isinstance(st, dict):
+                    continue
+                keys = {d['key'] for d in (st.get('devices') or []) if isinstance(d, dict) and d.get('key')}
+                keys |= {d['key'] for d in ((st.get('arena') or {}).get('devices') or []) if isinstance(d, dict) and d.get('key')}
+                if keys:
+                    found.setdefault(sid, set()).update(keys)
+        _PIECE_DEVICE_CACHE = found
+    return [k for k in PIECE_DEVICE_MODELS if k in (_PIECE_DEVICE_CACHE.get(stage_id) or set())]
+
+
+def _piece_save_webp(img, tex_dir, stem, lossless):
+    """WebP copy of a scene material texture under scene/tex; returns its manifest entry."""
+    p = Path(tex_dir) / f'{stem}.webp'
+    try:
+        if lossless:
+            img.save(p, 'WEBP', lossless=True, quality=100, method=6, exact=True)
+        else:
+            img.save(p, 'WEBP', quality=95, method=6, alpha_quality=100, exact=True)
+        return {'path': f'/assets/local/{TEX_SUB}/{stem}.webp', 'kind': 'Texture2D'}
+    except Exception:
+        q = Path(tex_dir) / f'{stem}.png'
+        img.save(q)
+        return {'path': f'/assets/local/{TEX_SUB}/{stem}.png', 'kind': 'Texture2D'}
+
+
+def _piece_trap_chunk(env, cache, log):
+    """Vertex chunk of the salt-cannon trap mesh (trap_196_cnnon in trap_19.*.ab; scale 0.01, parent none): world
+    (z, −x, −y) · 0.01, triangles (0, 2, 1): pos = (z, −x, y) · 0.01, normal = ((nz, −nx, −ny) / |·|, then −z)."""
+    from UnityPy.helpers.MeshHelper import MeshHandler
+    path = resolve_bundle_path(Path(env.ab_root), PIECE_TRAP_BUNDLE)
+    if path is None:
+        return None
+    sfs = env.load(str(path))
+    mesh_name, mat_name = 'trap_196_cnnon', 'MT_trap_196_cnnon'
+    mesh_o = mat_o = None
+    for sf in sfs:
+        for o in sf.objects.values():
+            if o.type.name not in ('Mesh', 'Material'):
+                continue
+            try:
+                nm = env.tt(o).get('m_Name')
+            except Exception:
+                continue
+            if o.type.name == 'Mesh' and nm == mesh_name:
+                mesh_o = o
+            elif o.type.name == 'Material' and nm == mat_name:
+                mat_o = o
+    if mesh_o is None or mat_o is None:
+        log(f'  warn trap: mesh or material missing in {path.name}')
+        return None
+    name = _piece_material(env, mat_o, cache)
+    if not name:
+        return None
+    h = MeshHandler(mesh_o.read())
+    h.process()
+    tris = h.get_triangles()[0] if h.get_triangles() else []
+    cols = normalize_vertex_colors(h.m_Colors)
+    ch = {'material': name, 'lightmap': -1, 'group': 'device:' + mesh_name,
+          'pos': [], 'uv': [], 'uv1': [], 'nrm': [], 'col': [], 'idx': []}
+    s = 0.01
+    for tri in tris:
+        for vi in (tri[0], tri[2], tri[1]):
+            v = h.m_Vertices[vi]
+            ch['pos'].append((v[2] * s, -v[0] * s, v[1] * s))
+            nv = h.m_Normals[vi] if h.m_Normals else (0.0, 0.0, -1.0)
+            nw = (nv[2], -nv[0], -nv[1])
+            ln = (nw[0] ** 2 + nw[1] ** 2 + nw[2] ** 2) ** 0.5 or 1.0
+            ch['nrm'].append((nw[0] / ln, nw[1] / ln, -nw[2] / ln))
+            t0 = h.m_UV0[vi] if h.m_UV0 else (0.0, 0.0)
+            ch['uv'].append((t0[0], t0[1]))
+            t1 = h.m_UV1[vi] if h.m_UV1 else (0.0, 0.0)
+            ch['uv1'].append((t1[0], t1[1]))
+            col = cols[vi] if cols else (1.0, 1.0, 1.0, 1.0)
+            ch['col'].append(tuple(col[:4]) if len(col) >= 4 else (*col[:3], 1.0))
+            ch['idx'].append(len(ch['pos']) - 1)
+    return ch
+
+
+def export_piece_scene(stage_id, ab_root, out_root, manifest, log):
+    """Write one act3autochess pieces stage. Returns the number of files written (0 on failure). Reads the three
+    prefab pieces, stitches their enabled MeshRenderers (one vertex per triangle corner, no remap), resolves
+    materials / shaders / textures through the client's CAB dependencies, writes the 2048² lm0 atlas from the baked
+    light + shadowmask pages, and exports the enabled ReflectionProbe (else the scene's default reflection) as env.png."""
+    import aklz4  # noqa: F401  (registers the LZ4AK decoder)
+    from UnityPy.helpers.MeshHelper import MeshHandler
+    from PIL import Image
+
+    ab = Path(ab_root)
+    try:
+        env = _piece_env(ab)
+    except Exception as e:
+        log(f'FAIL scene {stage_id}: {e}')
+        return 0
+    out_dir = Path(out_root) / SCENE_SUB / stage_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    sub_group = f'{SCENE_SUB}/{stage_id}'
+    cache, chunks = {}, {}
+    light = None
+    pages = {}
+    pieces_rel, sub_objs, probe, cube = [], {}, None, None
+    skipped = 0
+
+    for sub in PIECE_GROUPS:
+        rel = f'battle/prefabs/levelprefabs/activities/{PIECE_SEASON}/level_{stage_id}/level_{stage_id}_{sub}/level_{stage_id}_{sub}.ab'
+        pieces_rel.append(rel)
+        base = ab / Path(rel)
+        cand = base if base.is_file() else None
+        if cand is None and base.parent.is_dir():
+            hits = sorted(p for p in base.parent.glob('*.ab') if p.is_file())
+            cand = hits[0] if hits else None
+        if cand is None:
+            log(f'  warn {stage_id}: piece bundle {rel} missing')
+            continue
+        try:
+            sfs = env.load(str(cand))
+        except Exception as e:
+            log(f'  warn {stage_id}: piece {sub}: {e}')
+            continue
+        objs = [o for sf in sfs for o in sf.objects.values()]
+
+        # hierarchy of this piece: Transform records, GO active flags, world matrices
+        tf, go_active, world_cache = {}, {}, {}
+        for o in objs:
+            if o.type.name == 'Transform':
+                t = env.tt(o)
+                p, r, s = t.get('m_LocalPosition') or {}, t.get('m_LocalRotation') or {}, t.get('m_LocalScale') or {}
+                tf[o.path_id] = (trs((p.get('x', 0.0), p.get('y', 0.0), p.get('z', 0.0)),
+                                      (r.get('x', 0.0), r.get('y', 0.0), r.get('z', 0.0), r.get('w', 1.0)),
+                                      (s.get('x', 1.0), s.get('y', 1.0), s.get('z', 1.0))),
+                                  (t.get('m_Father') or {}).get('m_PathID', 0), (t.get('m_GameObject') or {}).get('m_PathID', 0))
+            elif o.type.name == 'GameObject':
+                go_active[o.path_id] = bool(env.tt(o).get('m_IsActive', 1))
+
+        def world(tid, tf=tf, wc=world_cache):
+            if tid not in tf:
+                return IDENTITY
+            if tid not in wc:
+                loc, fa, _g = tf[tid]
+                wc[tid] = mul(world(fa), loc) if fa else loc
+            return wc[tid]
+
+        tf_of_go = {rec[2]: tid for tid, rec in tf.items()}
+
+        def active(gid):
+            tid, steps = tf_of_go.get(gid), 0
+            while tid in tf and steps < 100000:  # // loop-cap: one parent per transform
+                if not go_active.get(tf[tid][2], True):
+                    return False
+                tid = tf[tid][1]
+                steps += 1
+            return True
+
+        sub_objs[sub] = objs
+        bake = {}  # renderer path id → (sx, sy, ox, oy) of the lightmap page bake (LightmapSettings MonoBehaviour m_RendererInfo)
+        for o in objs:
+            if o.type.name == 'MonoBehaviour':
+                d = env.tt(o)
+                for e in d.get('m_RendererInfo') or []:
+                    ls = e.get('lightmapOffsetScale') or {}
+                    if 'x' in ls:
+                        bake[((e.get('renderer') or {}).get('m_PathID', 0))] = (ls['x'], ls['y'], ls['z'], ls['w'])
+            tname = o.type.name
+            if tname == 'Texture2D':
+                try:
+                    nm = env.tt(o).get('m_Name') or ''
+                except Exception:
+                    continue
+                if nm in ('Lightmap-0_comp_light', 'Lightmap-0_comp_shadowmask'):
+                    pages.setdefault(sub, {})['light' if nm.endswith('comp_light') else 'shadow'] = o
+            elif tname == 'Light' and sub == 'sub_01' and light is None:
+                d = env.tt(o)
+                gid = (d.get('m_GameObject') or {}).get('m_PathID', 0)
+                if d.get('m_Type') == 1 and d.get('m_Enabled', 1) and active(gid):
+                    m = world(tf_of_go.get(gid))
+                    fwd = (m[0][2], m[1][2], m[2][2])
+                    n = (fwd[0] ** 2 + fwd[1] ** 2 + fwd[2] ** 2) ** 0.5 or 1.0
+                    c = d.get('m_Color') or {}
+                    light = {'dir': [round(-fwd[0] / n, 5), round(-fwd[1] / n, 5), round(fwd[2] / n, 5)],
+                             'color': [round(c.get(k, 1.0), 5) for k in 'rgb'],
+                             'intensity': round(d.get('m_Intensity', 1.0), 5)}
+            elif tname == 'ReflectionProbe' and sub == 'sub_01':
+                d = env.tt(o)
+                if d.get('m_Enabled', 1) and active((d.get('m_GameObject') or {}).get('m_PathID', 0)):
+                    probe = d
+            elif tname == 'Cubemap' and sub == 'sub_01':
+                d = env.tt(o)
+                if d.get('m_Name') == 'ReflectionProbe-0' or cube is None:
+                    cube = o
+
+        # renderers → chunk vertices
+        for o in objs:
+            if o.type.name != 'MeshRenderer':
+                continue
+            mr = env.tt(o)
+            if not mr.get('m_Enabled', 1):
+                continue
+            gid = (mr.get('m_GameObject') or {}).get('m_PathID', 0)
+            if not active(gid):
+                continue
+            m = world(tf_of_go.get(gid))
+            mf_pptr = None
+            for other in objs:
+                if other.type.name == 'GameObject' and other.path_id == gid:
+                    for comp in (env.tt(other).get('m_Component') or []):
+                        cp = (comp or {}).get('component') or {}
+                        fc, co = env.resolve(other.assets_file, cp)
+                        if co is not None and fc != 'builtin' and co.type.name == 'MeshFilter':
+                            mf_pptr = (env.tt(co) or {}).get('m_Mesh')
+                            break
+                    break
+            if not mf_pptr or not mf_pptr.get('m_PathID'):
+                continue
+            fm, mesh_o = env.resolve(o.assets_file, mf_pptr)
+            if mesh_o is None or fm == 'builtin':
+                continue
+            try:
+                h = MeshHandler(mesh_o.read())
+                h.process()
+            except Exception as e:
+                log(f'  warn {stage_id}: mesh #{mesh_o.path_id}: {e}')
+                continue
+            if not h.m_Vertices:
+                continue
+            tris = h.get_triangles()
+            normals, uv0, uv1 = h.m_Normals, h.m_UV0, h.m_UV1
+            cols = normalize_vertex_colors(h.m_Colors)
+            flip = det3(m) > 0
+            for k, mptr in enumerate(mr.get('m_Materials') or []):
+                if k >= len(tris):
+                    break
+                name = None
+                if isinstance(mptr, dict) and mptr.get('m_PathID'):
+                    try:
+                        fm2, mo = env.resolve(o.assets_file, mptr)
+                        if mo is not None and fm2 != 'builtin':
+                            name = _piece_material(env, mo, cache)
+                    except Exception as e:
+                        log(f'  warn {stage_id}: material: {e}')
+                if not name:
+                    skipped += 1
+                    continue
+                info, _tex = cache[name]
+                lm = piece_lightmap(name, info)
+                bk = bake.get(o.path_id) if lm >= 0 else None
+                pgx, pgy = PIECE_LM_PAGE.get(sub, (0.0, 0.0))
+                ch = chunks.setdefault((sub, name, lm), {'material': name, 'lightmap': lm, 'group': sub,
+                                                        'pos': [], 'uv': [], 'uv1': [], 'nrm': [], 'col': [], 'idx': []})
+                for tri in tris[k]:
+                    if flip:
+                        tri = (tri[0], tri[2], tri[1])
+                    for vi in tri:
+                        v = h.m_Vertices[vi]
+                        px = m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2] + m[0][3]
+                        py = m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2] + m[1][3]
+                        pz = m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2] + m[2][3]
+                        ch['pos'].append((px, py, -pz))
+                        nv = normals[vi] if normals else (0.0, 0.0, 1.0)
+                        nx = m[0][0] * nv[0] + m[0][1] * nv[1] + m[0][2] * nv[2]
+                        ny = m[1][0] * nv[0] + m[1][1] * nv[1] + m[1][2] * nv[2]
+                        nz = m[2][0] * nv[0] + m[2][1] * nv[1] + m[2][2] * nv[2]
+                        ln = (nx * nx + ny * ny + nz * nz) ** 0.5 or 1.0
+                        ch['nrm'].append((nx / ln, ny / ln, -nz / ln))
+                        t0 = uv0[vi] if uv0 else (0.0, 0.0)
+                        ch['uv'].append((t0[0], t0[1]))
+                        luv = uv1 if uv1 else uv0
+                        t1 = luv[vi] if luv else (0.0, 0.0)
+                        if bk is not None:
+                            # the bake stores per-renderer page rect: atlas uv = ((uv1 · scale + offset) · 0.5) + sheet origin
+                            ch['uv1'].append(((t1[0] * bk[0] + bk[2]) * 0.5 + pgx, (t1[1] * bk[1] + bk[3]) * 0.5 + pgy))
+                        else:
+                            ch['uv1'].append((t1[0], t1[1]))
+                        col = cols[vi] if cols else (1.0, 1.0, 1.0, 1.0)
+                        ch['col'].append(tuple(col[:4]) if len(col) >= 4 else (*col[:3], 1.0))
+                        ch['idx'].append(len(ch['pos']) - 1)
+
+    if not chunks:
+        log(f'  warn {stage_id}: no drawable piece meshes')
+        return 0
+
+    # device models placed by the stage (salt-cannon trap)
+    device_models = {}
+    for dev in _piece_devices(stage_id):
+        if dev == 'trap_196_cnnon':
+            try:
+                tch = _piece_trap_chunk(env, cache, log)
+            except Exception as e:
+                log(f'  warn {stage_id}: trap {dev}: {e}')
+                tch = None
+            if tch is not None:
+                chunks[(tch['group'], tch['material'], -1)] = tch
+                device_models[dev] = tch['group']
+
+    # pack chunks, sorted by (group, material, lightmap)
+    blob, records = bytearray(), []
+    for key in sorted(chunks):
+        ch = chunks[key]
+        data, idx32 = pack_chunk(ch)
+        xs, ys, zs = zip(*ch['pos'])
+        records.append({'material': ch['material'], 'lightmap': ch['lightmap'], 'group': ch['group'],
+                        'verts': len(ch['pos']), 'tris': len(ch['idx']) // 3, 'offset': len(blob), 'index32': idx32,
+                        'bounds': [round(v, 3) for v in (min(xs), min(ys), min(zs), max(xs), max(ys), max(zs))]})
+        blob += data
+    (out_dir / 'scene.bin').write_bytes(bytes(blob))
+
+    # materials (in place, like the historical documents) + textures under scene/tex
+    materials = {}
+    for name in sorted(cache):
+        info, _tex = cache[name]
+        out = {'shader': info['shader'], 'keywords': info['keywords'], 'textures': info['textures'],
+               'floats': info['floats'], 'colors': info['colors'], 'kind': info['kind']}
+        for slot, key in map_exports(info['kind'], info['keywords']):
+            if slot in info['textures']:
+                out[key] = re.sub(r'[^A-Za-z0-9_.\-\[\]]+', '_', info['textures'][slot]['texture'])
+        materials[name] = out
+    tex_dir = Path(out_root) / TEX_SUB
+    tex_dir.mkdir(parents=True, exist_ok=True)
+    tex_manifest = manifest.setdefault(TEX_SUB, {})
+    tex_written = 0
+    for name in sorted(cache):
+        info, tex_objects = cache[name]
+        for slot, key in map_exports(info['kind'], info['keywords']):
+            to, stem = tex_objects.get(slot), materials[name].get(key)
+            if to is None or not stem or stem in tex_manifest:
+                continue
+            try:
+                tex = to.read()
+                img = normal_rgb(tex.image) if key == 'normalMap' else tex.image
+                if img is None:
+                    continue
+                tex_manifest[stem] = _piece_save_webp(img, tex_dir, stem, key in LOSSLESS_MAPS)
+                tex_written += 1
+            except Exception as e:
+                log(f'  warn {stage_id}: texture {slot} of {name}: {e}')
+
+    # lm0 atlas: 2048² RGBA (RGB = decode_rgbm(light page), A = shadowmask R) over an opaque black base
+    atlas = Image.new('RGBA', (PIECE_LM_SIZE, PIECE_LM_SIZE), (0, 0, 0, 255))
+    for sub, (gx, gy) in PIECE_LM_SHEETS.items():
+        pgs = pages.get(sub) or {}
+        lo = pgs.get('light')
+        if lo is None:
+            continue
+        try:
+            rgb = decode_rgbm(lo.read().image)
+            sh = pgs.get('shadow')
+            alpha = sh.read().image.convert('RGB').getchannel('R') if sh is not None else Image.new('L', rgb.size, 255)
+            if alpha.size != rgb.size:
+                alpha = alpha.resize(rgb.size)
+            atlas.paste(Image.merge('RGBA', (*rgb.split(), alpha)), (gx, gy))
+        except Exception as e:
+            log(f'  warn {stage_id}: lightmap page {sub}: {e}')
+    lm_entry = {'path': f'/assets/local/{sub_group}/lm0.webp', 'webp': 'lossy', 'kind': 'Lightmap'}
+    try:
+        atlas.save(out_dir / 'lm0.webp', 'WEBP', quality=95, method=6, alpha_quality=100, exact=True)
+    except Exception:
+        atlas.save(out_dir / 'lm0.png')
+        lm_entry = {'path': f'/assets/local/{sub_group}/lm0.png', 'kind': 'Lightmap'}
+
+    # reflection: an enabled ReflectionProbe of sub_01 uses its cubemap and multiplier; else the default reflection
+    # scaled by the main scene's RenderSettings.m_ReflectionIntensity (the historical default ranges)
+    env_img = None
+    try:
+        intensity = float(probe.get('m_IntensityMultiplier', 1.0)) if probe is not None else 1.0
+        if probe is None:
+            main = find_scene(stage_id, [ab])
+            if main is not None:
+                for sf in env.load(str(main)):
+                    for o in sf.objects.values():
+                        if o.type.name == 'RenderSettings':
+                            intensity = float(env.tt(o).get('m_ReflectionIntensity', 1.0))
+                            break
+        if cube is not None:
+            t = cube.read()
+            atlas_env, rng = env_atlas(bytes(t.get_image_data()), t.m_Width, t.m_MipCount, t.m_TextureFormat,
+                                       cube.assets_file.version, cube.assets_file.target_platform, intensity)
+            atlas_env.save(out_dir / 'env.png')
+            env_img = atlas_env
+            env_doc = {'size': t.m_Width, 'mips': t.m_MipCount, 'range': rng, 'source': 'probe' if probe is not None else 'default'}
+    except Exception as e:
+        log(f'  warn {stage_id}: reflection cubemap: {e}')
+        env_doc = None
+
+    if light is None:
+        log(f'  warn {stage_id}: no enabled directional light in sub_01')
+        light = {'dir': [0.0, 0.0, 1.0], 'color': [1.0, 1.0, 1.0], 'intensity': 1.0}
+    if skipped:
+        log(f'{stage_id}: {skipped} sub-mesh(es) without a material')
+
+    doc = {'version': SCENE_VERSION, 'stage': stage_id, 'bundle': pieces_rel[0], 'pieces': pieces_rel, 'light': light,
+           'lightmaps': 1, 'lightRange': LIGHT_RANGE, 'lightEncoding': LIGHT_ENCODING, 'layout': 'pieces',
+           'pieceGrid': {k: list(v) for k, v in PIECE_GRID.items()}, 'materials': materials,
+           'groups': sorted({r['group'] for r in records}), 'chunks': records, 'binBytes': len(blob)}
+    if device_models:
+        doc['deviceModels'] = device_models
+    tdh = PIECE_TILE_DEPTH.get(stage_id, PIECE_TILE_DEPTH_DEFAULT)
+    doc['tileDepthHeights'] = {sub: tdh for sub in PIECE_GROUPS}
+    if env_img is not None:
+        doc['env'] = env_doc
+    (out_dir / 'scene.json').write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+
+    entry = manifest.setdefault(sub_group, {})
+    entry['bin'] = {'path': f'/assets/local/{sub_group}/scene.bin', 'kind': 'SceneData', 'bytes': len(blob)}
+    if env_img is not None:
+        entry['env'] = {'path': f'/assets/local/{sub_group}/env.png', 'w': env_img.width, 'h': env_img.height,
+                        'kind': 'Reflection'}
+    entry['lm0'] = lm_entry
+    entry['scene'] = {'path': f'/assets/local/{sub_group}/scene.json', 'kind': 'Scene', 'chunks': len(records),
+                      'version': SCENE_EXTRACT_VERSION}
+    log(f'{stage_id}: {len(records)} chunks, {sum(r["verts"] for r in records)} vertices, {len(materials)} materials, '
+        f'{tex_written} textures -> {sub_group}')
+    return 3 + (1 if env_img is not None else 0) + tex_written

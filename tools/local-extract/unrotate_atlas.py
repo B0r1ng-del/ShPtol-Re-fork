@@ -448,7 +448,13 @@ def main():
         print(f'已从备份还原 {n} 个文件到 {r0}')
         return
 
-    ALIST = Path(__file__).resolve().parents[2] / 'public/assets/local/assistant'
+    assets_base = None
+    for i, a in enumerate(sys.argv[1:]):
+        if a == '--assets' and i + 2 <= len(sys.argv[1:]):
+            assets_base = Path(sys.argv[1:][i + 1])
+        elif a.startswith('--assets='):
+            assets_base = Path(a.split('=', 1)[1])
+    ALIST = (assets_base / 'local/assistant') if assets_base else Path(__file__).resolve().parents[2] / 'public/assets/local/assistant'
 
     if '--all' in flags:
         targets = [d for d in sorted(ALIST.iterdir())

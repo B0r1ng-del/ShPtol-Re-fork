@@ -101,6 +101,7 @@ export const actions = {
   // 作弊菜单 (ui/cheats.js): this player's own cheats. One `g.cheat` carries a switch, the 「免费刷新 +5」 press or the
   // 「盟约+100」 press; the server gates all of them to PREP (`Match.cheat`) and the panel disables its controls to match,
   // so a refusal here is a stale UI, not a normal path. No SFX: this is a development aid, not a game action.
+  cheatOpened: () => act('g.cheat', { opened: true }, { quiet: true }),
   cheatSet: (key, on) => act('g.cheat', { set: { [key]: on === true } }, { quiet: true }),
   cheatFreeRefresh: () => act('g.cheat', { freeRefresh: true }, { quiet: true }),
   cheatBondLayers: () => act('g.cheat', { bondLayers: true }, { quiet: true }),
@@ -133,6 +134,7 @@ export const actions = {
   autoplay: (on) => act('g.autoplay', { on }),
   // solo battles only (ui/matchStatus.js pauseAvailable): m.public.paused follows
   pause: (on) => act('g.pause', { on: !!on }, { sfx: on ? 'click' : 'confirm' }),
+  speed: speed => act('g.speed', { speed }, { sfx: 'click' }),
   // room-level intent (NOT g.*): the host frees a spectator seat while the match runs — the server takes room.removeSpectator at
   // any time (server/lobby.js removeSpectator), the game screen had no entry for it (ui/hud.js SpectatorPill; GitHub #120)
   removeSpectator: (playerId) => act('room.removeSpectator', { playerId }, { sfx: 'back' }),

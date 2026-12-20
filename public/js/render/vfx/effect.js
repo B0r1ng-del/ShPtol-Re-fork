@@ -644,6 +644,12 @@ export class Effect {
     basisOf(w, this.mirror ? -1 : 1, B);
     const m = f.m;
     for (let r = 0; r < 3; r++) { m[r] = B[r] * sx; m[4 + r] = B[3 + r] * sy; m[8 + r] = B[6 + r] * sz; }
+    // Local-space emitters normalize parent scale. Scale travel after that
+    // normalization, leaving the mouth offset and ribbon width unchanged.
+    const axisScale = this.handle?.opts?.axisScale;
+    if (mode === 1 && axisScale != null) {
+      m[0] *= axisScale; m[1] *= axisScale; m[2] *= axisScale;
+    }
     m[3] = 0; m[7] = 0; m[11] = 0; m[12] = w[12]; m[13] = w[13]; m[14] = w[14]; m[15] = 1;
     if (mode === 1) { f.scale[0] = sx; f.scale[1] = sy; f.scale[2] = sz; } else mat4Scale(w, f.scale);
     return f;
@@ -719,8 +725,9 @@ export class Effect {
       const nearGround = Math.abs(w[14] - this.groundZ) < 0.25;
       const ov = this.matOv.get(i) || null;
       const r = def.psr[i], s = this.sys[i];
-      if (r && s && r.enabled && r.mode !== 'none') {
-        const m0 = r.mats[0] != null ? def.material(r.mats[0], lite) : null;
+      if (r && s && r.enabled) {
+        // RenderMode.None suppresses particle bodies, not TrailModule ribbons.
+        const m0 = r.mode !== 'none' && r.mats[0] != null ? def.material(r.mats[0], lite) : null;
         if (m0 && s.count > 0) {
           const meshData = r.mode === 'mesh' ? (r.mesh && this.lib ? this.lib.mesh(r.mesh) : null) : null;
           if (r.mode !== 'mesh' || meshData) {
@@ -732,7 +739,7 @@ export class Effect {
           if (m1) sink(entry('trailmod', i, 0, m1, ov, r.order, r.layer, dist + r.fudge, behindUnits(r.layer, r.order, def.back), this, null));
         }
       }
-      const mr = def.mesh[i];
+      const mr = !this.handle?.opts?.particlesOnly && def.mesh[i];
       if (mr && mr.enabled && mr.mesh && (this.rendOv.get(i)?.enabled ?? true)) {
         const md = this.lib ? this.lib.mesh(mr.mesh) : null;
         if (md && md.submeshes) {
