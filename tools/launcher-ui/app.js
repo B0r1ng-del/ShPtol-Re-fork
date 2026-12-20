@@ -1,4 +1,8 @@
 /* global document, window, EventSource */
+const MAX_LOGS = 1500;
+const MAX_DOM_LINES = 600;
+const MAX_LINE_DISPLAY_CHARS = 1200;
+
 const state = {
   catalog: { resources: [], mirrors: [] },
   status: null,
@@ -11,6 +15,9 @@ const state = {
   logs: [],
   task: { running: false, index: 0, total: 0, step: '', exitCode: null },
 };
+
+let pendingLogs = [];
+let logFlushRaf = 0;
 
 const el = {
   appVersion: document.getElementById('appVersion'),
@@ -241,23 +248,104 @@ function renderTask() {
   }
 }
 
-function appendLogElement(entry) {
-  const filter = el.logFilterInput.value.trim().toLowerCase();
-  if (filter && !entry.text.toLowerCase().includes(filter)) return;
+function createLogElement(entry, filter, showTs) {
+  const text = entry.text || '';
+  if (filter && !text.toLowerCase().includes(filter)) return null;
   const line = document.createElement('div');
   line.className = `log-line ${entry.stream || 'stdout'}`;
-  const tsHtml = el.toggleTimestamp.checked ? `<span class="log-ts">${fmtTime(entry.ts)}</span>` : '';
-  line.innerHTML = `${tsHtml}<span class="log-msg"></span>`;
-  line.querySelector('.log-msg').textContent = entry.text;
-  el.termBody.appendChild(line);
-  if (el.toggleAutoScroll.checked) {
-    el.termBody.scrollTop = el.termBody.scrollHeight;
+  if (showTs) {
+    const ts = document.createElement('span');
+    ts.className = 'log-ts';
+    ts.textContent = fmtTime(entry.ts);
+    line.appendChild(ts);
+  }
+  const msg = document.createElement('span');
+  msg.className = 'log-msg';
+  msg.textContent = text.length > MAX_LINE_DISPLAY_CHARS
+    ? `${text.slice(0, MAX_LINE_DISPLAY_CHARS)}… (已截断，完整内容请点击复制)`
+    : text;
+  line.appendChild(msg);
+  return line;
+}
+
+function trimDomLines() {
+  const excess = el.termBody.childElementCount - MAX_DOM_LINES;
+  if (excess <= 0) return;
+  const range = document.createRange();
+  range.setStart(el.termBody, 0);
+  range.setEnd(el.termBody, excess);
+  range.deleteContents();
+}
+
+function flushPendingLogs() {
+  logFlushRaf = 0;
+  if (!pendingLogs.length) return;
+  const batch = pendingLogs.length > MAX_DOM_LINES ? pendingLogs.slice(-MAX_DOM_LINES) : pendingLogs;
+  pendingLogs = [];
+
+  const filter = el.logFilterInput.value.trim().toLowerCase();
+  const showTs = el.toggleTimestamp.checked;
+  const frag = document.createDocumentFragment();
+  let appended = 0;
+  for (const entry of batch) {
+    const node = createLogElement(entry, filter, showTs);
+    if (node) {
+      frag.appendChild(node);
+      appended++;
+    }
+  }
+  if (appended > 0) {
+    el.termBody.appendChild(frag);
+    trimDomLines();
+    if (el.toggleAutoScroll.checked) {
+      el.termBody.scrollTop = el.termBody.scrollHeight;
+    }
+  }
+  el.termLineCount.textContent = `${state.logs.length} 行输出`;
+}
+
+function queueLogEntries(entries) {
+  if (!entries || !entries.length) return;
+  for (const entry of entries) {
+    state.logs.push(entry);
+    pendingLogs.push(entry);
+  }
+  if (state.logs.length > MAX_LOGS) {
+    state.logs.splice(0, state.logs.length - MAX_LOGS);
+  }
+  if (pendingLogs.length > MAX_DOM_LINES * 2) {
+    pendingLogs.splice(0, pendingLogs.length - MAX_DOM_LINES);
+  }
+  if (!logFlushRaf) {
+    logFlushRaf = window.requestAnimationFrame(flushPendingLogs);
   }
 }
 
 function rebuildLogs() {
-  el.termBody.innerHTML = '';
-  for (const entry of state.logs) appendLogElement(entry);
+  if (logFlushRaf) {
+    window.cancelAnimationFrame(logFlushRaf);
+    logFlushRaf = 0;
+  }
+  pendingLogs = [];
+  const filter = el.logFilterInput.value.trim().toLowerCase();
+  const showTs = el.toggleTimestamp.checked;
+  const matched = [];
+  for (let i = state.logs.length - 1; i >= 0 && matched.length < MAX_DOM_LINES; i--) {
+    const entry = state.logs[i];
+    if (!filter || (entry.text || '').toLowerCase().includes(filter)) {
+      matched.push(entry);
+    }
+  }
+  const frag = document.createDocumentFragment();
+  for (let i = matched.length - 1; i >= 0; i--) {
+    const node = createLogElement(matched[i], '', showTs);
+    if (node) frag.appendChild(node);
+  }
+  el.termBody.textContent = '';
+  el.termBody.appendChild(frag);
+  if (el.toggleAutoScroll.checked) {
+    el.termBody.scrollTop = el.termBody.scrollHeight;
+  }
   el.termLineCount.textContent = `${state.logs.length} 行输出`;
 }
 
@@ -292,11 +380,11 @@ async function runMirrorProbe({ autoSelect = false } = {}) {
 function connectEvents() {
   const es = new EventSource('/api/events');
   es.addEventListener('log', (e) => {
-    const entry = JSON.parse(e.data);
-    state.logs.push(entry);
-    if (state.logs.length > 1500) state.logs.shift();
-    appendLogElement(entry);
-    el.termLineCount.textContent = `${state.logs.length} 行输出`;
+    queueLogEntries([JSON.parse(e.data)]);
+  });
+  es.addEventListener('logs', (e) => {
+    const batch = JSON.parse(e.data);
+    if (Array.isArray(batch)) queueLogEntries(batch);
   });
   es.addEventListener('task', (e) => {
     state.task = JSON.parse(e.data);

@@ -193,9 +193,15 @@ function sendJson(res, status, data) {
 
 function splitLines(buf, state, onLine) {
   state.carry += buf.toString('utf8');
-  const parts = state.carry.split(/\r?\n/);
+  const parts = state.carry.split(/\r\n|\n|\r/);
   state.carry = parts.pop() ?? '';
-  for (const line of parts) onLine(line);
+  for (const line of parts) {
+    if (line.length > 0) onLine(line);
+  }
+  if (state.carry.length > 4096) {
+    onLine(`${state.carry.slice(0, 4096)}…`);
+    state.carry = '';
+  }
 }
 
 /** 创建启动器 HTTP 服务实例（方便测试注入 root / probeImpl / spawnImpl）。 */
@@ -210,6 +216,9 @@ export function createLauncherServer({
   const sseClients = new Set();
   const logHistory = [];
   const MAX_HISTORY = 1200;
+  const LOG_FLUSH_MS = 40;
+  let sseLogBuffer = [];
+  let sseLogTimer = null;
 
   let activeProc = null;
   let stopRequested = false;
@@ -228,6 +237,19 @@ export function createLauncherServer({
     }
   }
 
+  function flushLogBuffer() {
+    if (sseLogTimer) {
+      clearTimeout(sseLogTimer);
+      sseLogTimer = null;
+    }
+    if (!sseLogBuffer.length) return;
+    const batch = sseLogBuffer;
+    sseLogBuffer = [];
+    if (sseClients.size > 0) {
+      emit('logs', batch);
+    }
+  }
+
   function pushLog(stream, text) {
     const entry = {
       id: Date.now() + '-' + Math.random().toString(36).slice(2, 7),
@@ -237,7 +259,12 @@ export function createLauncherServer({
     };
     logHistory.push(entry);
     if (logHistory.length > MAX_HISTORY) logHistory.shift();
-    emit('log', entry);
+    sseLogBuffer.push(entry);
+    if (sseLogBuffer.length >= 80) {
+      flushLogBuffer();
+    } else if (!sseLogTimer) {
+      sseLogTimer = setTimeout(flushLogBuffer, LOG_FLUSH_MS);
+    }
   }
 
   function updateTask(patch) {
@@ -320,6 +347,7 @@ export function createLauncherServer({
     const status = inspectStatus(root, { gamePort, gameRunning: !!gameProc, taskState });
     emit('status', status);
     pushLog(finalCode === 0 ? 'system' : 'warn', finalCode === 0 ? '══ 所有选中任务已执行完毕 ══' : `══ 任务结束（退出码 ${finalCode}）══`);
+    flushLogBuffer();
   }
 
   async function startGameServer() {
@@ -432,8 +460,8 @@ export function createLauncherServer({
         });
         res.write(`event: hello\ndata: ${JSON.stringify({ ok: true })}\n\n`);
         res.write(`event: task\ndata: ${JSON.stringify(taskState)}\n\n`);
-        for (const entry of logHistory) {
-          res.write(`event: log\ndata: ${JSON.stringify(entry)}\n\n`);
+        if (logHistory.length) {
+          res.write(`event: logs\ndata: ${JSON.stringify(logHistory)}\n\n`);
         }
         sseClients.add(res);
         req.on('close', () => sseClients.delete(res));
@@ -508,6 +536,7 @@ export function createLauncherServer({
 
   async function close() {
     stopRequested = true;
+    flushLogBuffer();
     if (activeProc) {
       try { activeProc.kill('SIGTERM'); } catch { /* ignore */ }
     }
