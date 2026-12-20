@@ -24,6 +24,8 @@ const el = {
   useMirrorCheckbox: document.getElementById('useMirrorCheckbox'),
   mirrorSummary: document.getElementById('mirrorSummary'),
   toggleMirrorListBtn: document.getElementById('toggleMirrorListBtn'),
+  closeMirrorListBtn: document.getElementById('closeMirrorListBtn'),
+  mirrorPopover: document.getElementById('mirrorPopover'),
   mirrorList: document.getElementById('mirrorList'),
   reprobeBtn: document.getElementById('reprobeBtn'),
   customProxyRow: document.getElementById('customProxyRow'),
@@ -47,6 +49,14 @@ const el = {
   copyLogBtn: document.getElementById('copyLogBtn'),
   clearLogBtn: document.getElementById('clearLogBtn'),
 };
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 function fmtBytes(bytes) {
   if (!bytes) return '0 MB';
@@ -91,11 +101,14 @@ function renderStatus() {
     el.clientChip.textContent = '已检测到本机客户端';
     el.clientChip.className = 'chip ok';
     if (!el.gameDirInput.value) el.gameDirInput.value = s.local.client.dir;
-    el.clientHint.textContent = `来源：${s.local.client.kind === 'remembered' ? '上次记住路径' : '自动扫描'}`;
-    el.clientHint.className = 'hint-text ok';
+    el.clientHint.textContent = s.local.client.kind === 'remembered' ? '上次记住' : '已自动发现';
+    el.clientHint.title = s.local.client.dir;
+    el.clientHint.className = 'client-hint ok';
   } else {
-    el.clientChip.textContent = '未检测到本机客户端（可仅在线下载）';
+    el.clientChip.textContent = '未检测到客户端（仅在线下载）';
     el.clientChip.className = 'chip';
+    el.clientHint.textContent = '';
+    el.clientHint.className = 'client-hint';
   }
 
   el.launchGameBtn.textContent = s.gameRunning ? '打开游戏' : '启动游戏';
@@ -121,15 +134,15 @@ function renderResources() {
       <input type="checkbox" data-res-id="${r.id}" ${selected ? 'checked' : ''} />
       <div class="res-body">
         <div class="res-top">
-          <span class="res-title">${r.title}</span>
-          <span class="badge ${r.importance}">${r.importanceLabel}</span>
+          <span class="res-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</span>
+          <span class="badge ${escapeHtml(r.importance)}">${escapeHtml(r.importanceLabel)}</span>
           ${statusBadge(gStatus[r.id])}
         </div>
-        <div class="res-sub">${r.subtitle}</div>
+        <div class="res-sub" title="${escapeHtml(r.subtitle)}">${escapeHtml(r.subtitle)}</div>
         <div class="res-meta">
-          <span>${r.sourceLabel}</span>
+          <span>${escapeHtml(r.sourceLabel)}</span>
           <span>·</span>
-          <span>${r.estimatedSize}</span>
+          <span>${escapeHtml(r.estimatedSize)}</span>
         </div>
       </div>
     `;
@@ -155,21 +168,22 @@ function updateSelectionSummary() {
 
 function renderMirrors() {
   el.useMirrorCheckbox.checked = state.useMirror;
-  el.mirrorList.hidden = !state.mirrorListExpanded;
+  el.mirrorPopover.hidden = !state.mirrorListExpanded;
+  el.mirrorList.hidden = false;
   el.toggleMirrorListBtn.setAttribute('aria-expanded', String(state.mirrorListExpanded));
   el.toggleMirrorListBtn.textContent = state.mirrorListExpanded ? '收起列表 ▴' : '展开列表 ▾';
-  el.customProxyRow.hidden = !(state.useMirror && state.mirrorId === 'custom');
+  el.customProxyRow.hidden = !(state.mirrorId === 'custom');
 
   const current = state.mirrors.find((m) => m.id === state.mirrorId);
   if (state.probing) {
-    el.mirrorSummary.innerHTML = '正在并行测速所有镜像源…';
+    el.mirrorSummary.textContent = '正在并行测速所有镜像源…';
   } else if (!state.useMirror) {
     const rec = state.mirrors.find((m) => m.recommended);
     el.mirrorSummary.innerHTML = rec
-      ? `默认直连（测速推荐：<strong>${rec.label}</strong> · ${rec.message}）`
-      : '当前使用：<strong>GitHub 官方直连</strong>';
+      ? `默认直连 · 测速推荐：<strong>${escapeHtml(rec.label)}</strong>（${escapeHtml(rec.message || '可用')}）`
+      : '当前：<strong>GitHub 官方直连</strong>';
   } else if (current) {
-    el.mirrorSummary.innerHTML = `已选镜像：<strong>${current.label}</strong>（${current.message || '待测速'}）`;
+    el.mirrorSummary.innerHTML = `已选：<strong>${escapeHtml(current.label)}</strong>（${escapeHtml(current.message || '待测速')}）`;
   }
 
   el.mirrorList.innerHTML = '';
@@ -180,17 +194,18 @@ function renderMirrors() {
     const recBadge = m.recommended ? '<span class="badge ready">推荐</span>' : '';
     const desc = m.proxyPrefix ? `${m.desc} · ${m.proxyPrefix}` : m.desc;
     item.innerHTML = `
-      <input type="radio" name="mirrorPick" value="${m.id}" ${state.mirrorId === m.id ? 'checked' : ''} />
+      <input type="radio" name="mirrorPick" value="${escapeHtml(m.id)}" ${state.mirrorId === m.id ? 'checked' : ''} />
       <div class="mirror-info">
-        <div class="mirror-name">${m.label} ${recBadge}</div>
-        <div class="mirror-desc">${desc}</div>
+        <div class="mirror-name">${escapeHtml(m.label)} ${recBadge}</div>
+        <div class="mirror-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
       </div>
-      <span class="mirror-speed ${speedClass}">${m.message || '待测速'}</span>
+      <span class="mirror-speed ${escapeHtml(speedClass)}">${escapeHtml(m.message || '待测速')}</span>
     `;
     const radio = item.querySelector('input');
     radio.addEventListener('change', () => {
       state.mirrorId = m.id;
       if (m.mode === 'mirror') state.useMirror = true;
+      else if (m.mode === 'direct') state.useMirror = false;
       renderMirrors();
     });
     el.mirrorList.appendChild(item);
@@ -321,7 +336,6 @@ function bindEvents() {
   el.useMirrorCheckbox.addEventListener('change', () => {
     state.useMirror = el.useMirrorCheckbox.checked;
     if (state.useMirror) {
-      state.mirrorListExpanded = true;
       const cur = state.mirrors.find((m) => m.id === state.mirrorId);
       if (!cur || cur.mode !== 'mirror') {
         const bestMirror = state.mirrors.find((m) => m.mode === 'mirror' && m.ok) || state.mirrors.find((m) => m.mode === 'mirror');
@@ -331,9 +345,29 @@ function bindEvents() {
     renderMirrors();
   });
 
-  el.toggleMirrorListBtn.addEventListener('click', () => {
+  el.toggleMirrorListBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
     state.mirrorListExpanded = !state.mirrorListExpanded;
     renderMirrors();
+  });
+
+  el.closeMirrorListBtn.addEventListener('click', () => {
+    state.mirrorListExpanded = false;
+    renderMirrors();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!state.mirrorListExpanded) return;
+    if (el.mirrorPopover.contains(e.target) || el.toggleMirrorListBtn.contains(e.target)) return;
+    state.mirrorListExpanded = false;
+    renderMirrors();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.mirrorListExpanded) {
+      state.mirrorListExpanded = false;
+      renderMirrors();
+    }
   });
 
   el.reprobeBtn.addEventListener('click', () => runMirrorProbe({ autoSelect: false }));
@@ -348,11 +382,13 @@ function bindEvents() {
     const res = await api('/api/client/check', { method: 'POST', body: JSON.stringify({ dir }) });
     if (res.valid) {
       el.gameDirInput.value = res.dir;
-      el.clientHint.textContent = '客户端目录校验通过，将参与提取。';
-      el.clientHint.className = 'hint-text ok';
+      el.clientHint.textContent = '校验通过';
+      el.clientHint.title = res.dir;
+      el.clientHint.className = 'client-hint ok';
     } else {
-      el.clientHint.textContent = '未在该目录找到 ui/autochess、chararts 或 arts 子目录。';
-      el.clientHint.className = 'hint-text err';
+      el.clientHint.textContent = '目录无效';
+      el.clientHint.title = '未在该目录找到 ui/autochess、chararts 或 arts 子目录。';
+      el.clientHint.className = 'client-hint err';
     }
   });
 

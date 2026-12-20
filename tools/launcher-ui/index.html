@@ -8,13 +8,13 @@
 </head>
 <body>
   <div class="shell">
-    <!-- 左侧主操作区 -->
+    <!-- 左侧主控台（单屏紧凑布局） -->
     <main class="main-pane">
       <header class="topbar">
         <div class="brand">
-          <div class="brand-mark" aria-hidden="true">SP</div>
+          <div class="brand-mark brackets" aria-hidden="true"><span>SP</span></div>
           <div class="brand-text">
-            <h1>卫戍协议：盟约</h1>
+            <h1>卫戍协议：盟约 <span class="brand-en">STRONGHOLD PROTOCOL</span></h1>
             <p class="subtitle">资源准备与启动控制台 · <span id="appVersion">v—</span></p>
           </div>
         </div>
@@ -25,19 +25,17 @@
       </header>
 
       <section class="intro-banner" id="firstRunBanner" hidden>
-        <div class="banner-dot"></div>
-        <div>
-          <strong>首次启动资源下载</strong>
-          <span>请选择需要准备的资源包（标有「重要」的条目为游戏运行核心推荐项），确认镜像源后点击下载，右侧会实时显示完整 CMD 输出。</span>
-        </div>
+        <span class="banner-tag">FIRST RUN</span>
+        <p>首次启动请勾选需要准备的资源（「<strong>重要</strong>」为运行核心项），确认镜像源后点击下载，右侧实时输出完整 CMD 日志。</p>
       </section>
 
-      <!-- 资源选择区 -->
-      <section class="card-section">
+      <!-- 01 资源选择区 -->
+      <section class="panel panel-resources brackets">
         <div class="section-head">
-          <div>
-            <h2>1. 选择需要下载 / 提取的资源</h2>
-            <p class="section-desc">勾选完成后可继续选择镜像源；已存在于本机的资源会标注「已就绪」，再次运行只会补齐缺失部分。</p>
+          <div class="section-title-group">
+            <span class="step-idx">01</span>
+            <h2>资源清单</h2>
+            <span class="section-hint">已就绪项将自动跳过，仅补齐缺失文件</span>
           </div>
           <div class="quick-actions">
             <button type="button" class="btn-ghost" data-preset="critical">仅选重要</button>
@@ -48,50 +46,53 @@
         </div>
 
         <div class="resource-grid" id="resourceGrid" aria-live="polite">
-          <!-- 动态渲染资源卡片 -->
+          <!-- 动态渲染 2x4 资源卡片 -->
         </div>
 
         <div class="client-bar" id="clientBar">
-          <label for="gameDirInput">本机明日方舟客户端 AB/Windows 目录（可选，用于提取场景/小人/特效）：</label>
-          <div class="client-input-row">
-            <input type="text" id="gameDirInput" placeholder="例如 H:\Arknights\Arknights_Data\StreamingAssets\AB\Windows" autocomplete="off" />
-            <button type="button" class="btn-secondary" id="checkClientBtn">校验路径</button>
-          </div>
-          <p class="hint-text" id="clientHint"></p>
+          <label class="client-label" for="gameDirInput">客户端目录</label>
+          <input type="text" id="gameDirInput" placeholder="可选：H:\Arknights\Arknights_Data\StreamingAssets\AB\Windows" autocomplete="off" />
+          <button type="button" class="btn-secondary" id="checkClientBtn">校验</button>
+          <span class="client-hint" id="clientHint"></span>
         </div>
       </section>
 
-      <!-- 镜像源配置与自动测速 -->
-      <section class="card-section">
-        <div class="section-head">
-          <div>
-            <h2>2. 镜像源与网络测速</h2>
-            <p class="section-desc">进入启动器时自动测速一次；勾选使用镜像源后可展开列表自由切换。</p>
+      <!-- 02 镜像源与测速（默认收起，浮层展开不挤占单屏） -->
+      <section class="panel panel-mirrors brackets">
+        <div class="mirror-bar">
+          <div class="mirror-bar-left">
+            <span class="step-idx">02</span>
+            <label class="switch-label">
+              <input type="checkbox" id="useMirrorCheckbox" />
+              <span class="switch-ui" aria-hidden="true"></span>
+              <span>使用镜像源</span>
+            </label>
+            <span class="mirror-divider" aria-hidden="true"></span>
+            <div class="mirror-summary" id="mirrorSummary">正在自动测速…</div>
           </div>
-          <button type="button" class="btn-secondary" id="reprobeBtn">重新测速</button>
-        </div>
-
-        <div class="mirror-toggle-row">
-          <label class="switch-label">
-            <input type="checkbox" id="useMirrorCheckbox" />
-            <span class="switch-ui" aria-hidden="true"></span>
-            <span>使用镜像源下载</span>
-          </label>
-          <div class="mirror-summary" id="mirrorSummary">正在自动测速…</div>
-          <button type="button" class="btn-ghost" id="toggleMirrorListBtn" aria-expanded="false">展开列表 ▾</button>
-        </div>
-
-        <div class="mirror-list" id="mirrorList" hidden>
-          <!-- 动态渲染镜像源列表 -->
-        </div>
-
-        <div class="custom-proxy-row" id="customProxyRow" hidden>
-          <label for="customPrefixInput">自定义 HTTPS 代理前缀</label>
-          <div class="client-input-row">
-            <input type="url" id="customPrefixInput" placeholder="https://your-mirror.example.com/" autocomplete="off" />
-            <button type="button" class="btn-secondary" id="probeCustomBtn">测试该源</button>
+          <div class="mirror-bar-actions">
+            <button type="button" class="btn-secondary" id="reprobeBtn">重新测速</button>
+            <button type="button" class="btn-ghost btn-toggle-mirror" id="toggleMirrorListBtn" aria-expanded="false" aria-controls="mirrorPopover">展开列表 ▾</button>
           </div>
-          <p class="hint-text" id="customProxyHint">仅支持 https:// 开头的无鉴权代理前缀。</p>
+        </div>
+
+        <!-- 浮层展开面板：所有镜像源节点 + 自定义 HTTPS 前缀 -->
+        <div class="mirror-popover brackets" id="mirrorPopover" hidden>
+          <div class="mirror-popover-head">
+            <span>选择下载节点（已按测速延迟排序）</span>
+            <button type="button" class="btn-term" id="closeMirrorListBtn" aria-label="收起镜像列表">收起 ▴</button>
+          </div>
+          <div class="mirror-list" id="mirrorList" role="radiogroup" aria-label="镜像源节点列表">
+            <!-- 动态渲染镜像源列表 -->
+          </div>
+          <div class="custom-proxy-row" id="customProxyRow" hidden>
+            <label for="customPrefixInput">自定义 HTTPS 代理前缀</label>
+            <div class="custom-input-row">
+              <input type="url" id="customPrefixInput" placeholder="https://your-mirror.example.com/" autocomplete="off" />
+              <button type="button" class="btn-secondary" id="probeCustomBtn">测速</button>
+            </div>
+            <p class="hint-text" id="customProxyHint">仅支持 https:// 开头的无鉴权代理前缀。</p>
+          </div>
         </div>
       </section>
 
@@ -112,11 +113,11 @@
       </footer>
     </main>
 
-    <!-- 右侧常驻 CMD 输出面板 -->
+    <!-- 右侧常驻 CMD 命令输出终端 -->
     <aside class="terminal-pane" aria-label="CMD 命令输出">
       <div class="term-header">
         <div class="term-title">
-          <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="term-bar-accent" aria-hidden="true"></span>
           <span class="term-name">CMD · 命令输出终端</span>
           <span class="term-state" id="termState">空闲</span>
         </div>
