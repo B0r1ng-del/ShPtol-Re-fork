@@ -303,6 +303,7 @@ export function buildDownloadCommands({
   customPrefix = '',
   gameDir = '',
   hasClient = false,
+  skipNetwork = false,
   concurrency = 16,
   nodeExec = process.execPath,
 } = {}) {
@@ -328,8 +329,9 @@ export function buildDownloadCommands({
 
   const commands = [];
 
-  if (wantNetwork) {
-    const args = ['tools/fetch-assets.mjs', `--concurrency=${safeConcurrency}`, `--asset-source=${mirror.source}`];
+  if (wantNetwork && !skipNetwork) {
+    // 默认使用 --add-only：仅补齐磁盘缺失文件，保留现有 data/assets.json 条目，避免重复下载或误触发 shrinkGuard
+    const args = ['tools/fetch-assets.mjs', '--add-only', `--concurrency=${safeConcurrency}`, `--asset-source=${mirror.source}`];
     if (mirror.source === 'mirror' && mirror.proxyPrefix) {
       args.push(`--proxy-prefix=${mirror.proxyPrefix}`);
     }
@@ -341,7 +343,7 @@ export function buildDownloadCommands({
     }
     commands.push({
       id: 'fetch-assets',
-      title: '下载公开资源与重建清单',
+      title: '补齐缺失公开资源与重建清单',
       cmd: nodeExec,
       args,
       displayCmd: `node ${args.join(' ')}`,

@@ -20,6 +20,12 @@ if not exist "node_modules\ws\package.json" (
   if errorlevel 1 goto :fail
 )
 
+if exist "tools\quick-verify-assets.mjs" (
+  echo [启动前] 正在快速校验本地资源...
+  node "tools\quick-verify-assets.mjs"
+  echo.
+)
+
 node scripts\launch.mjs --ui %*
 if errorlevel 1 goto :fail
 exit /b 0

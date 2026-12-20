@@ -15,6 +15,7 @@ import {
 import { openBrowser } from '../scripts/open-browser.mjs';
 import { probePort } from './doctor.mjs';
 import { normalizeProxyPrefix } from './assets/sources.mjs';
+import { quickVerifyAssets } from './quick-verify-assets.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(HERE, '..');
@@ -35,20 +36,6 @@ function readJsonSafe(filePath) {
     return JSON.parse(fs.readFileSync(filePath, 'utf8'));
   } catch {
     return null;
-  }
-}
-
-function countDirFiles(dirPath, limit = 50) {
-  try {
-    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-    let count = 0;
-    for (const e of entries) {
-      if (e.isDirectory() || e.isFile()) count++;
-      if (count >= limit) break;
-    }
-    return count;
-  } catch {
-    return 0;
   }
 }
 
@@ -99,60 +86,44 @@ export function isValidClientDir(dir) {
   }
 }
 
-/** 采集当前资源就绪度（供启动器首次界面与状态徽章展示）。 */
+/** 采集当前资源就绪度（供启动器首次界面与状态徽章展示，复用快速存在性校验）。 */
 export function inspectStatus(root = DEFAULT_ROOT, { gamePort = 3000, gameRunning = false, taskState = null } = {}) {
   const pkg = readJsonSafe(path.join(root, 'package.json')) || {};
-  const assetsManifest = readJsonSafe(path.join(root, 'data', 'assets.json'));
-  const localManifest = readJsonSafe(path.join(root, 'data', 'local-assets.json'));
-  const fxManifest = readJsonSafe(path.join(root, 'data', 'local-fx.json'));
-  const voiceCnCount = countDirFiles(path.join(root, 'public', 'assets', 'audio', 'voice', 'cn'), 10);
-  const voiceJpCount = countDirFiles(path.join(root, 'public', 'assets', 'audio', 'voice', 'jp'), 10);
-  const lobbyCatalog = fs.existsSync(path.join(root, 'public', 'assets', 'lobby', 'catalog.json'));
+  const v = quickVerifyAssets(root);
   const client = detectArknightsClient(root);
 
-  const hasAssets = !!assetsManifest && Number(assetsManifest?.stats?.files || 0) > 0;
-  const hasLocal = !!localManifest && typeof localManifest === 'object' && Object.keys(localManifest.groups || localManifest).length > 0;
-  const hasFx = !!fxManifest && Number(fxManifest?.count || Object.keys(fxManifest?.effects || {}).length || 0) > 0;
-  const hasVoiceCn = voiceCnCount > 0;
-  const hasVoiceJp = voiceJpCount > 0;
-  const hasUi = fs.existsSync(path.join(root, 'public', 'assets', 'ui', 'native-autochess', 'layouts.json'));
-
-  const groupStatus = {
-    maps: hasAssets && hasLocal ? 'ready' : hasAssets ? 'partial' : 'missing',
-    chibis: hasAssets ? 'ready' : 'missing',
-    ui: hasAssets && hasUi ? 'ready' : hasAssets ? 'partial' : 'missing',
-    sfx_bgm: Number(assetsManifest?.stats?.sfxUnits || 0) > 0 ? 'ready' : 'missing',
-    voice_cn: hasVoiceCn ? 'ready' : 'missing',
-    voice_jp: hasVoiceJp ? 'ready' : 'missing',
-    local_fx_lobby: hasFx && lobbyCatalog ? 'ready' : (hasFx || lobbyCatalog) ? 'partial' : 'missing',
-    voice_all: 'optional',
-  };
-
-  const firstRun = !hasAssets;
+  const firstRun = !v.hasAssetsManifest || (v.total > 0 && v.present === 0);
   return {
     version: pkg.version || '0.0.0',
     root,
     firstRun,
-    readyToPlay: hasAssets,
+    readyToPlay: v.hasAssetsManifest && v.coreReady,
     gamePort,
     gameUrl: `http://localhost:${gamePort}`,
     gameRunning,
     assets: {
-      manifest: hasAssets,
-      files: Number(assetsManifest?.stats?.files || 0),
-      bytes: Number(assetsManifest?.stats?.bytes || 0),
-      hash: assetsManifest?.hash || '',
-      voiceChars: Number(assetsManifest?.stats?.voiceChars || 0),
-      voiceJpChars: Number(assetsManifest?.stats?.voiceJpChars || 0),
-      sfxUnits: Number(assetsManifest?.stats?.sfxUnits || 0),
+      manifest: v.hasAssetsManifest,
+      allPresent: v.allPublicPresent,
+      present: v.present,
+      missing: v.missing,
+      coreMissing: v.coreMissing,
+      total: v.total,
+      verifyMs: v.elapsedMs,
+      files: v.manifestStats.files,
+      bytes: v.manifestStats.bytes,
+      hash: v.manifestStats.hash,
+      voiceChars: v.manifestStats.voiceChars,
+      voiceJpChars: v.manifestStats.voiceJpChars,
+      sfxUnits: v.manifestStats.sfxUnits,
+      sampleMissing: v.sampleMissing,
     },
     local: {
-      manifest: hasLocal,
-      fx: hasFx,
-      lobbyCatalog,
+      manifest: v.hasLocalManifest,
+      fx: v.hasFxManifest,
+      lobbyCatalog: v.hasLobbyCatalog,
       client,
     },
-    groupStatus,
+    groupStatus: v.groupStatus,
     task: taskState || { running: false, step: '', exitCode: null },
   };
 }
@@ -468,6 +439,21 @@ export function createLauncherServer({
         return;
       }
 
+      if (req.method === 'POST' && pathname === '/api/verify') {
+        const running = !!gameProc || (await probePort(gamePort, gameHost).then((p) => p.state === 'ours').catch(() => false));
+        const status = inspectStatus(root, { gamePort, gameRunning: running, taskState });
+        const a = status.assets;
+        if (!a.manifest) {
+          pushLog('warn', `[快速校验] 未找到有效 data/assets.json（耗时 ${a.verifyMs}ms）`);
+        } else if (a.missing === 0) {
+          pushLog('system', `[快速校验] 公开资源已完整就绪：${a.present}/${a.total}（缺失 0，耗时 ${a.verifyMs}ms）`);
+        } else {
+          pushLog('warn', `[快速校验] 已存在 ${a.present}/${a.total}，缺失 ${a.missing} 项（耗时 ${a.verifyMs}ms）`);
+        }
+        emit('status', status);
+        return sendJson(res, 200, status);
+      }
+
       if (req.method === 'POST' && pathname === '/api/download/start') {
         if (taskState.running) {
           return sendJson(res, 409, { error: '已有下载/提取任务正在运行' });
@@ -475,6 +461,13 @@ export function createLauncherServer({
         const body = await readBody(req);
         const client = detectArknightsClient(root);
         const gameDir = String(body.gameDir || '').trim();
+        const verify = quickVerifyAssets(root);
+        const skipNetwork = verify.allPublicPresent;
+        if (skipNetwork) {
+          pushLog('system', `[快速校验] 公开资源已完整就绪（${verify.present}/${verify.total}，耗时 ${verify.elapsedMs}ms），自动跳过在线下载，避免重复下载。`);
+        } else if (verify.hasAssetsManifest) {
+          pushLog('system', `[快速校验] 已存在 ${verify.present}/${verify.total}，缺失 ${verify.missing} 项（耗时 ${verify.elapsedMs}ms），将使用 --add-only 仅补齐缺失文件。`);
+        }
         const plan = buildDownloadCommands({
           selected: Array.isArray(body.selected) ? body.selected : [],
           useMirror: !!body.useMirror,
@@ -482,10 +475,11 @@ export function createLauncherServer({
           customPrefix: String(body.customPrefix || ''),
           gameDir,
           hasClient: client.found || isValidClientDir(gameDir),
+          skipNetwork,
           concurrency: body.concurrency,
         });
         void runQueue(plan);
-        return sendJson(res, 202, { ok: true, plan: { mirror: plan.mirror, selected: plan.selected, commands: plan.commands.map((c) => c.displayCmd) } });
+        return sendJson(res, 202, { ok: true, plan: { mirror: plan.mirror, selected: plan.selected, skippedNetwork: skipNetwork, commands: plan.commands.map((c) => c.displayCmd) } });
       }
 
       if (req.method === 'POST' && pathname === '/api/download/stop') {

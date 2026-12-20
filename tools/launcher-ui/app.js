@@ -25,6 +25,7 @@ const el = {
   clientChip: document.getElementById('clientChip'),
   firstRunBanner: document.getElementById('firstRunBanner'),
   resourceGrid: document.getElementById('resourceGrid'),
+  quickVerifyBtn: document.getElementById('quickVerifyBtn'),
   gameDirInput: document.getElementById('gameDirInput'),
   checkClientBtn: document.getElementById('checkClientBtn'),
   clientHint: document.getElementById('clientHint'),
@@ -65,12 +66,6 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function fmtBytes(bytes) {
-  if (!bytes) return '0 MB';
-  const mb = bytes / 1048576;
-  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(0)} MB`;
-}
-
 function fmtTime(iso) {
   try {
     const d = new Date(iso);
@@ -96,9 +91,12 @@ function renderStatus() {
   el.appVersion.textContent = `v${s.version}`;
   el.firstRunBanner.hidden = !s.firstRun;
 
-  if (s.assets.manifest) {
-    el.assetsChip.textContent = `已就绪 ${s.assets.files} 文件 (${fmtBytes(s.assets.bytes)})`;
+  if (s.assets.manifest && s.assets.missing === 0) {
+    el.assetsChip.textContent = `已就绪 ${s.assets.present}/${s.assets.total} (${s.assets.verifyMs || 0}ms)`;
     el.assetsChip.className = 'chip ok';
+  } else if (s.assets.manifest) {
+    el.assetsChip.textContent = `缺 ${s.assets.missing} 项 · 已存 ${s.assets.present}/${s.assets.total}`;
+    el.assetsChip.className = 'chip warn';
   } else {
     el.assetsChip.textContent = '首次启动 · 待下载核心资源';
     el.assetsChip.className = 'chip warn';
@@ -463,6 +461,21 @@ function bindEvents() {
     state.mirrorId = 'custom';
     state.useMirror = true;
     runMirrorProbe({ autoSelect: false });
+  });
+
+  el.quickVerifyBtn?.addEventListener('click', async () => {
+    el.quickVerifyBtn.disabled = true;
+    const prev = el.quickVerifyBtn.textContent;
+    el.quickVerifyBtn.textContent = '校验中…';
+    try {
+      state.status = await api('/api/verify', { method: 'POST' });
+      renderStatus();
+    } catch (err) {
+      queueLogEntries([{ ts: new Date().toISOString(), stream: 'stderr', text: `快速校验失败：${err.message}` }]);
+    } finally {
+      el.quickVerifyBtn.disabled = false;
+      el.quickVerifyBtn.textContent = prev;
+    }
   });
 
   el.checkClientBtn.addEventListener('click', async () => {

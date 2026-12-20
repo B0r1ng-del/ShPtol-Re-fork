@@ -10,6 +10,7 @@ import {
 import { createLauncherServer } from '../tools/launcher-server.mjs';
 import { parseArgs as parseFetchArgs } from '../tools/fetch-assets.mjs';
 import { parseArgs as parseLaunchArgs } from '../scripts/launch.mjs';
+import { quickVerifyAssets } from '../tools/quick-verify-assets.mjs';
 
 test('launcher catalog marks maps, chibis and ui as critical', () => {
   const criticalIds = RESOURCE_GROUPS.filter((g) => g.importance === 'critical').map((g) => g.id).sort();
@@ -59,12 +60,47 @@ test('buildDownloadCommands generates transparent commands from selections', () 
     hasClient: true,
   });
   assert.equal(plan.commands[0].id, 'fetch-assets');
+  assert.match(plan.commands[0].displayCmd, /--add-only/);
   assert.match(plan.commands[0].displayCmd, /--asset-source=mirror/);
   assert.match(plan.commands[0].displayCmd, /--proxy-prefix=https:\/\/gh-proxy\.com\//);
   assert.match(plan.commands[0].displayCmd, /--voice-lang=jp/);
   assert.match(plan.commands[0].displayCmd, /--voice-all/);
   assert.equal(plan.commands[1].id, 'extract-local');
   assert.equal(plan.commands[2].id, 'verify');
+
+  const skipped = buildDownloadCommands({
+    selected: ['maps', 'chibis', 'ui', 'sfx_bgm'],
+    hasClient: false,
+    skipNetwork: true,
+  });
+  assert.ok(!skipped.commands.some((c) => c.id === 'fetch-assets'));
+  assert.equal(skipped.commands[0].id, 'verify');
+});
+
+test('quickVerifyAssets reports present and missing manifest entries fast', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-qv-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'data'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'public', 'assets', 'ui'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'public', 'assets', 'ui', 'a.png'), 'x');
+    fs.writeFileSync(path.join(tmp, 'data', 'assets.json'), JSON.stringify({
+      stats: { files: 2, bytes: 10 },
+      ui: { a: '/assets/ui/a.png', b: '/assets/ui/b.png' },
+    }));
+    const res = quickVerifyAssets(tmp);
+    assert.equal(res.hasAssetsManifest, true);
+    assert.equal(res.total, 2);
+    assert.equal(res.present, 1);
+    assert.equal(res.missing, 1);
+    assert.equal(res.allPublicPresent, false);
+    assert.equal(res.groupStatus.ui, 'partial');
+    assert.deepEqual(res.sampleMissing, ['/assets/ui/b.png']);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('fetch-assets and launch parseArgs accept launcher flags', () => {
