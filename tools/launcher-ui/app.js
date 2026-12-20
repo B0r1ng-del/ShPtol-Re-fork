@@ -1,0 +1,427 @@
+/* global document, window, EventSource */
+const state = {
+  catalog: { resources: [], mirrors: [] },
+  status: null,
+  selected: new Set(),
+  useMirror: false,
+  mirrorId: 'direct',
+  mirrorListExpanded: false,
+  mirrors: [],
+  probing: false,
+  logs: [],
+  task: { running: false, index: 0, total: 0, step: '', exitCode: null },
+};
+
+const el = {
+  appVersion: document.getElementById('appVersion'),
+  assetsChip: document.getElementById('assetsChip'),
+  clientChip: document.getElementById('clientChip'),
+  firstRunBanner: document.getElementById('firstRunBanner'),
+  resourceGrid: document.getElementById('resourceGrid'),
+  gameDirInput: document.getElementById('gameDirInput'),
+  checkClientBtn: document.getElementById('checkClientBtn'),
+  clientHint: document.getElementById('clientHint'),
+  useMirrorCheckbox: document.getElementById('useMirrorCheckbox'),
+  mirrorSummary: document.getElementById('mirrorSummary'),
+  toggleMirrorListBtn: document.getElementById('toggleMirrorListBtn'),
+  mirrorList: document.getElementById('mirrorList'),
+  reprobeBtn: document.getElementById('reprobeBtn'),
+  customProxyRow: document.getElementById('customProxyRow'),
+  customPrefixInput: document.getElementById('customPrefixInput'),
+  probeCustomBtn: document.getElementById('probeCustomBtn'),
+  customProxyHint: document.getElementById('customProxyHint'),
+  progressWrap: document.getElementById('progressWrap'),
+  progressFill: document.getElementById('progressFill'),
+  progressText: document.getElementById('progressText'),
+  selectionSummary: document.getElementById('selectionSummary'),
+  stopDownloadBtn: document.getElementById('stopDownloadBtn'),
+  startDownloadBtn: document.getElementById('startDownloadBtn'),
+  launchGameBtn: document.getElementById('launchGameBtn'),
+  termBody: document.getElementById('termBody'),
+  termState: document.getElementById('termState'),
+  termLineCount: document.getElementById('termLineCount'),
+  termLastCmd: document.getElementById('termLastCmd'),
+  logFilterInput: document.getElementById('logFilterInput'),
+  toggleTimestamp: document.getElementById('toggleTimestamp'),
+  toggleAutoScroll: document.getElementById('toggleAutoScroll'),
+  copyLogBtn: document.getElementById('copyLogBtn'),
+  clearLogBtn: document.getElementById('clearLogBtn'),
+};
+
+function fmtBytes(bytes) {
+  if (!bytes) return '0 MB';
+  const mb = bytes / 1048576;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(0)} MB`;
+}
+
+function fmtTime(iso) {
+  try {
+    const d = new Date(iso);
+    return d.toTimeString().slice(0, 8);
+  } catch {
+    return '';
+  }
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function renderStatus() {
+  const s = state.status;
+  if (!s) return;
+  el.appVersion.textContent = `v${s.version}`;
+  el.firstRunBanner.hidden = !s.firstRun;
+
+  if (s.assets.manifest) {
+    el.assetsChip.textContent = `已就绪 ${s.assets.files} 文件 (${fmtBytes(s.assets.bytes)})`;
+    el.assetsChip.className = 'chip ok';
+  } else {
+    el.assetsChip.textContent = '首次启动 · 待下载核心资源';
+    el.assetsChip.className = 'chip warn';
+  }
+
+  if (s.local?.client?.found) {
+    el.clientChip.textContent = '已检测到本机客户端';
+    el.clientChip.className = 'chip ok';
+    if (!el.gameDirInput.value) el.gameDirInput.value = s.local.client.dir;
+    el.clientHint.textContent = `来源：${s.local.client.kind === 'remembered' ? '上次记住路径' : '自动扫描'}`;
+    el.clientHint.className = 'hint-text ok';
+  } else {
+    el.clientChip.textContent = '未检测到本机客户端（可仅在线下载）';
+    el.clientChip.className = 'chip';
+  }
+
+  el.launchGameBtn.textContent = s.gameRunning ? '打开游戏' : '启动游戏';
+  el.launchGameBtn.disabled = !s.readyToPlay && !s.gameRunning;
+  renderResources();
+}
+
+function statusBadge(st) {
+  if (st === 'ready') return '<span class="badge ready">已就绪</span>';
+  if (st === 'partial') return '<span class="badge partial">部分就绪</span>';
+  if (st === 'missing') return '<span class="badge missing">未下载</span>';
+  return '';
+}
+
+function renderResources() {
+  const gStatus = state.status?.groupStatus || {};
+  el.resourceGrid.innerHTML = '';
+  for (const r of state.catalog.resources) {
+    const selected = state.selected.has(r.id);
+    const label = document.createElement('label');
+    label.className = `res-card ${r.importance}${selected ? ' selected' : ''}`;
+    label.innerHTML = `
+      <input type="checkbox" data-res-id="${r.id}" ${selected ? 'checked' : ''} />
+      <div class="res-body">
+        <div class="res-top">
+          <span class="res-title">${r.title}</span>
+          <span class="badge ${r.importance}">${r.importanceLabel}</span>
+          ${statusBadge(gStatus[r.id])}
+        </div>
+        <div class="res-sub">${r.subtitle}</div>
+        <div class="res-meta">
+          <span>${r.sourceLabel}</span>
+          <span>·</span>
+          <span>${r.estimatedSize}</span>
+        </div>
+      </div>
+    `;
+    const input = label.querySelector('input');
+    input.addEventListener('change', () => {
+      if (input.checked) state.selected.add(r.id);
+      else state.selected.delete(r.id);
+      renderResources();
+      updateSelectionSummary();
+    });
+    el.resourceGrid.appendChild(label);
+  }
+  updateSelectionSummary();
+}
+
+function updateSelectionSummary() {
+  const count = state.selected.size;
+  const criticalTotal = state.catalog.resources.filter((r) => r.importance === 'critical').length;
+  const criticalPicked = state.catalog.resources.filter((r) => r.importance === 'critical' && state.selected.has(r.id)).length;
+  el.selectionSummary.textContent = `已选 ${count} 项（重要资源 ${criticalPicked}/${criticalTotal}）`;
+  el.startDownloadBtn.disabled = state.task.running || count === 0;
+}
+
+function renderMirrors() {
+  el.useMirrorCheckbox.checked = state.useMirror;
+  el.mirrorList.hidden = !state.mirrorListExpanded;
+  el.toggleMirrorListBtn.setAttribute('aria-expanded', String(state.mirrorListExpanded));
+  el.toggleMirrorListBtn.textContent = state.mirrorListExpanded ? '收起列表 ▴' : '展开列表 ▾';
+  el.customProxyRow.hidden = !(state.useMirror && state.mirrorId === 'custom');
+
+  const current = state.mirrors.find((m) => m.id === state.mirrorId);
+  if (state.probing) {
+    el.mirrorSummary.innerHTML = '正在并行测速所有镜像源…';
+  } else if (!state.useMirror) {
+    const rec = state.mirrors.find((m) => m.recommended);
+    el.mirrorSummary.innerHTML = rec
+      ? `默认直连（测速推荐：<strong>${rec.label}</strong> · ${rec.message}）`
+      : '当前使用：<strong>GitHub 官方直连</strong>';
+  } else if (current) {
+    el.mirrorSummary.innerHTML = `已选镜像：<strong>${current.label}</strong>（${current.message || '待测速'}）`;
+  }
+
+  el.mirrorList.innerHTML = '';
+  for (const m of state.mirrors) {
+    const item = document.createElement('label');
+    item.className = `mirror-item${state.mirrorId === m.id ? ' selected' : ''}`;
+    const speedClass = m.status || 'idle';
+    const recBadge = m.recommended ? '<span class="badge ready">推荐</span>' : '';
+    const desc = m.proxyPrefix ? `${m.desc} · ${m.proxyPrefix}` : m.desc;
+    item.innerHTML = `
+      <input type="radio" name="mirrorPick" value="${m.id}" ${state.mirrorId === m.id ? 'checked' : ''} />
+      <div class="mirror-info">
+        <div class="mirror-name">${m.label} ${recBadge}</div>
+        <div class="mirror-desc">${desc}</div>
+      </div>
+      <span class="mirror-speed ${speedClass}">${m.message || '待测速'}</span>
+    `;
+    const radio = item.querySelector('input');
+    radio.addEventListener('change', () => {
+      state.mirrorId = m.id;
+      if (m.mode === 'mirror') state.useMirror = true;
+      renderMirrors();
+    });
+    el.mirrorList.appendChild(item);
+  }
+}
+
+function renderTask() {
+  const t = state.task;
+  el.stopDownloadBtn.hidden = !t.running;
+  el.startDownloadBtn.disabled = t.running || state.selected.size === 0;
+  el.progressWrap.hidden = !t.running && t.exitCode === null;
+
+  if (t.running) {
+    const pct = t.total ? Math.round(((Math.max(0, t.index - 1) + 0.35) / t.total) * 100) : 15;
+    el.progressFill.style.width = `${pct}%`;
+    el.progressText.textContent = `[${t.index}/${t.total}] ${t.step}`;
+    el.termState.textContent = '运行中';
+    el.termState.className = 'term-state running';
+    el.termLastCmd.textContent = t.command || t.step;
+  } else if (t.exitCode === 0) {
+    el.progressFill.style.width = '100%';
+    el.progressText.textContent = '全部步骤已完成';
+    el.termState.textContent = '完成 (0)';
+    el.termState.className = 'term-state ok';
+  } else if (t.exitCode !== null) {
+    el.progressFill.style.width = '100%';
+    el.progressText.textContent = `${t.step}（退出码 ${t.exitCode}）`;
+    el.termState.textContent = `异常 (${t.exitCode})`;
+    el.termState.className = 'term-state err';
+  } else {
+    el.termState.textContent = '空闲';
+    el.termState.className = 'term-state';
+  }
+}
+
+function appendLogElement(entry) {
+  const filter = el.logFilterInput.value.trim().toLowerCase();
+  if (filter && !entry.text.toLowerCase().includes(filter)) return;
+  const line = document.createElement('div');
+  line.className = `log-line ${entry.stream || 'stdout'}`;
+  const tsHtml = el.toggleTimestamp.checked ? `<span class="log-ts">${fmtTime(entry.ts)}</span>` : '';
+  line.innerHTML = `${tsHtml}<span class="log-msg"></span>`;
+  line.querySelector('.log-msg').textContent = entry.text;
+  el.termBody.appendChild(line);
+  if (el.toggleAutoScroll.checked) {
+    el.termBody.scrollTop = el.termBody.scrollHeight;
+  }
+}
+
+function rebuildLogs() {
+  el.termBody.innerHTML = '';
+  for (const entry of state.logs) appendLogElement(entry);
+  el.termLineCount.textContent = `${state.logs.length} 行输出`;
+}
+
+async function runMirrorProbe({ autoSelect = false } = {}) {
+  state.probing = true;
+  el.reprobeBtn.disabled = true;
+  renderMirrors();
+  try {
+    const customPrefix = el.customPrefixInput.value.trim();
+    const res = await api('/api/mirrors/probe', {
+      method: 'POST',
+      body: JSON.stringify({ customPrefix }),
+    });
+    state.mirrors = res.mirrors || [];
+    if (autoSelect && res.recommendedId) {
+      state.mirrorId = res.recommendedId;
+      const best = state.mirrors.find((m) => m.id === res.recommendedId);
+      if (best && best.mode === 'mirror') state.useMirror = true;
+    }
+    el.customProxyHint.textContent = customPrefix ? '已完成自定义源测速。' : '仅支持 https:// 开头的无鉴权代理前缀。';
+    el.customProxyHint.className = 'hint-text';
+  } catch (err) {
+    el.customProxyHint.textContent = err.message;
+    el.customProxyHint.className = 'hint-text err';
+  } finally {
+    state.probing = false;
+    el.reprobeBtn.disabled = false;
+    renderMirrors();
+  }
+}
+
+function connectEvents() {
+  const es = new EventSource('/api/events');
+  es.addEventListener('log', (e) => {
+    const entry = JSON.parse(e.data);
+    state.logs.push(entry);
+    if (state.logs.length > 1500) state.logs.shift();
+    appendLogElement(entry);
+    el.termLineCount.textContent = `${state.logs.length} 行输出`;
+  });
+  es.addEventListener('task', (e) => {
+    state.task = JSON.parse(e.data);
+    renderTask();
+  });
+  es.addEventListener('status', (e) => {
+    state.status = JSON.parse(e.data);
+    renderStatus();
+  });
+  es.addEventListener('probe', (e) => {
+    const res = JSON.parse(e.data);
+    state.mirrors = res.mirrors || [];
+    renderMirrors();
+  });
+  es.addEventListener('game', (e) => {
+    const g = JSON.parse(e.data);
+    if (g.ready && g.url) {
+      window.open(g.url, '_blank', 'noopener');
+    }
+  });
+}
+
+function bindEvents() {
+  document.querySelectorAll('[data-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = btn.dataset.preset;
+      state.selected.clear();
+      for (const r of state.catalog.resources) {
+        if (p === 'all') state.selected.add(r.id);
+        else if (p === 'critical' && r.importance === 'critical') state.selected.add(r.id);
+        else if (p === 'recommended' && r.defaultSelected) state.selected.add(r.id);
+      }
+      renderResources();
+    });
+  });
+
+  el.useMirrorCheckbox.addEventListener('change', () => {
+    state.useMirror = el.useMirrorCheckbox.checked;
+    if (state.useMirror) {
+      state.mirrorListExpanded = true;
+      const cur = state.mirrors.find((m) => m.id === state.mirrorId);
+      if (!cur || cur.mode !== 'mirror') {
+        const bestMirror = state.mirrors.find((m) => m.mode === 'mirror' && m.ok) || state.mirrors.find((m) => m.mode === 'mirror');
+        if (bestMirror) state.mirrorId = bestMirror.id;
+      }
+    }
+    renderMirrors();
+  });
+
+  el.toggleMirrorListBtn.addEventListener('click', () => {
+    state.mirrorListExpanded = !state.mirrorListExpanded;
+    renderMirrors();
+  });
+
+  el.reprobeBtn.addEventListener('click', () => runMirrorProbe({ autoSelect: false }));
+  el.probeCustomBtn.addEventListener('click', () => {
+    state.mirrorId = 'custom';
+    state.useMirror = true;
+    runMirrorProbe({ autoSelect: false });
+  });
+
+  el.checkClientBtn.addEventListener('click', async () => {
+    const dir = el.gameDirInput.value.trim();
+    const res = await api('/api/client/check', { method: 'POST', body: JSON.stringify({ dir }) });
+    if (res.valid) {
+      el.gameDirInput.value = res.dir;
+      el.clientHint.textContent = '客户端目录校验通过，将参与提取。';
+      el.clientHint.className = 'hint-text ok';
+    } else {
+      el.clientHint.textContent = '未在该目录找到 ui/autochess、chararts 或 arts 子目录。';
+      el.clientHint.className = 'hint-text err';
+    }
+  });
+
+  el.startDownloadBtn.addEventListener('click', async () => {
+    try {
+      await api('/api/download/start', {
+        method: 'POST',
+        body: JSON.stringify({
+          selected: [...state.selected],
+          useMirror: state.useMirror,
+          mirrorId: state.mirrorId,
+          customPrefix: el.customPrefixInput.value.trim(),
+          gameDir: el.gameDirInput.value.trim(),
+        }),
+      });
+    } catch (err) {
+      state.logs.push({ ts: new Date().toISOString(), stream: 'stderr', text: `无法启动任务：${err.message}` });
+      rebuildLogs();
+    }
+  });
+
+  el.stopDownloadBtn.addEventListener('click', () => api('/api/download/stop', { method: 'POST' }));
+
+  el.launchGameBtn.addEventListener('click', async () => {
+    if (state.status?.gameRunning) {
+      window.open(state.status.gameUrl, '_blank', 'noopener');
+      return;
+    }
+    try {
+      await api('/api/game/start', { method: 'POST' });
+    } catch (err) {
+      state.logs.push({ ts: new Date().toISOString(), stream: 'stderr', text: `启动游戏失败：${err.message}` });
+      rebuildLogs();
+    }
+  });
+
+  el.logFilterInput.addEventListener('input', rebuildLogs);
+  el.toggleTimestamp.addEventListener('change', rebuildLogs);
+  el.clearLogBtn.addEventListener('click', () => { state.logs = []; rebuildLogs(); });
+  el.copyLogBtn.addEventListener('click', async () => {
+    const text = state.logs.map((l) => `${el.toggleTimestamp.checked ? `[${fmtTime(l.ts)}] ` : ''}${l.text}`).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      el.copyLogBtn.textContent = '已复制';
+      setTimeout(() => { el.copyLogBtn.textContent = '复制'; }, 1200);
+    } catch {
+      // ignore
+    }
+  });
+}
+
+async function init() {
+  connectEvents();
+  bindEvents();
+  const [catalog, status] = await Promise.all([api('/api/catalog'), api('/api/status')]);
+  state.catalog = catalog;
+  state.status = status;
+  state.mirrors = (catalog.mirrors || []).map((m) => ({ ...m, status: 'idle', message: '测速中…' }));
+  for (const r of catalog.resources) {
+    if (r.defaultSelected) state.selected.add(r.id);
+  }
+  renderStatus();
+  renderMirrors();
+  renderTask();
+  // 进入页面自动测速一次
+  await runMirrorProbe({ autoSelect: true });
+}
+
+init().catch((err) => {
+  state.logs.push({ ts: new Date().toISOString(), stream: 'stderr', text: `启动器初始化失败：${err.message}` });
+  rebuildLogs();
+});

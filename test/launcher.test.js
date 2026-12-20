@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  RESOURCE_GROUPS,
+  MIRROR_CANDIDATES,
+  probeAllMirrors,
+  resolveMirrorSelection,
+  buildDownloadCommands,
+} from '../tools/launcher-catalog.mjs';
+import { createLauncherServer } from '../tools/launcher-server.mjs';
+import { parseArgs as parseFetchArgs } from '../tools/fetch-assets.mjs';
+import { parseArgs as parseLaunchArgs } from '../scripts/launch.mjs';
+
+test('launcher catalog marks maps, chibis and ui as critical', () => {
+  const criticalIds = RESOURCE_GROUPS.filter((g) => g.importance === 'critical').map((g) => g.id).sort();
+  assert.deepEqual(criticalIds, ['chibis', 'maps', 'ui']);
+  assert.ok(MIRROR_CANDIDATES.some((m) => m.id === 'direct'));
+  assert.ok(MIRROR_CANDIDATES.some((m) => m.id === 'gh_proxy'));
+  assert.ok(MIRROR_CANDIDATES.some((m) => m.id === 'custom' && m.requiresInput));
+});
+
+test('probeAllMirrors ranks reachable mirrors by latency and recommends fastest', async () => {
+  const delays = new Map([
+    ['raw.githubusercontent.com', 90],
+    ['cdn.jsdelivr.net', 45],
+    ['gh-proxy.com', 20],
+    ['ghfast.top', 0],
+  ]);
+  const fetchImpl = async (url) => {
+    const host = new URL(url).host;
+    if (host === 'ghfast.top') throw new Error('ECONNREFUSED');
+    const ms = delays.get(host) ?? 30;
+    await new Promise((r) => setTimeout(r, ms));
+    return { ok: true, status: 200 };
+  };
+  const result = await probeAllMirrors({ fetchImpl, timeoutMs: 2000 });
+  assert.equal(result.recommendedId, 'gh_proxy');
+  assert.equal(result.mirrors[0].id, 'gh_proxy');
+  assert.equal(result.mirrors[0].recommended, true);
+  const failed = result.mirrors.find((m) => m.id === 'ghfast');
+  assert.equal(failed.ok, false);
+  assert.equal(failed.status, 'fail');
+});
+
+test('resolveMirrorSelection validates custom HTTPS prefix', () => {
+  assert.throws(() => resolveMirrorSelection({ useMirror: true, mirrorId: 'custom', customPrefix: '' }));
+  assert.throws(() => resolveMirrorSelection({ useMirror: true, mirrorId: 'custom', customPrefix: 'http://insecure.example.com/' }));
+  const ok = resolveMirrorSelection({ useMirror: true, mirrorId: 'custom', customPrefix: 'https://mirror.example.com' });
+  assert.equal(ok.source, 'mirror');
+  assert.equal(ok.proxyPrefix, 'https://mirror.example.com/');
+});
+
+test('buildDownloadCommands generates transparent commands from selections', () => {
+  assert.throws(() => buildDownloadCommands({ selected: [] }));
+  const plan = buildDownloadCommands({
+    selected: ['maps', 'chibis', 'ui', 'voice_jp', 'voice_all'],
+    useMirror: true,
+    mirrorId: 'gh_proxy',
+    hasClient: true,
+  });
+  assert.equal(plan.commands[0].id, 'fetch-assets');
+  assert.match(plan.commands[0].displayCmd, /--asset-source=mirror/);
+  assert.match(plan.commands[0].displayCmd, /--proxy-prefix=https:\/\/gh-proxy\.com\//);
+  assert.match(plan.commands[0].displayCmd, /--voice-lang=jp/);
+  assert.match(plan.commands[0].displayCmd, /--voice-all/);
+  assert.equal(plan.commands[1].id, 'extract-local');
+  assert.equal(plan.commands[2].id, 'verify');
+});
+
+test('fetch-assets and launch parseArgs accept launcher flags', () => {
+  const f = parseFetchArgs(['--asset-source=mirror', '--proxy-prefix=https://ghfast.top/']);
+  assert.equal(f.source, 'mirror');
+  assert.equal(f.proxyPrefix, 'https://ghfast.top/');
+  const l = parseLaunchArgs(['--ui', '--no-open']);
+  assert.equal(l.ui, true);
+  assert.equal(l.open, false);
+  const l2 = parseLaunchArgs(['--no-ui']);
+  assert.equal(l2.noUi, true);
+});
+
+test('launcher server serves UI, catalog, status and mirror probe API', async () => {
+  const app = createLauncherServer({
+    fetchImpl: async () => ({ ok: true, status: 200 }),
+  });
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const { port } = app.server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const html = await fetch(`${base}/`).then((r) => r.text());
+    assert.match(html, /卫戍协议：盟约/);
+    assert.match(html, /CMD · 命令输出终端/);
+
+    const catalog = await fetch(`${base}/api/catalog`).then((r) => r.json());
+    assert.equal(catalog.resources.length, RESOURCE_GROUPS.length);
+
+    const status = await fetch(`${base}/api/status`).then((r) => r.json());
+    assert.equal(typeof status.readyToPlay, 'boolean');
+    assert.equal(typeof status.version, 'string');
+
+    const probeRes = await fetch(`${base}/api/mirrors/probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ customPrefix: 'https://mirror.example.com/' }),
+    }).then((r) => r.json());
+    assert.ok(Array.isArray(probeRes.mirrors));
+    assert.ok(probeRes.recommendedId);
+
+    const badProbe = await fetch(`${base}/api/mirrors/probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ customPrefix: 'http://bad.example.com/' }),
+    });
+    assert.equal(badProbe.status, 400);
+  } finally {
+    await app.close();
+  }
+});

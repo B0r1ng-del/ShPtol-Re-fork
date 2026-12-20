@@ -2,7 +2,7 @@
 // scripts/launch.mjs — cross-platform "prepare + start + open the browser", used by scripts/start-windows.bat,
 // scripts/start-windows.ps1 and scripts/start.sh (docs/DEPLOY.md).
 //
-//   node scripts/launch.mjs [--port 3000] [--host ::] [--no-open] [--no-setup] [--scripts sandbox] [--test-mode 1] [--room-code ARK1] [setup options…]
+//   node scripts/launch.mjs [--port 3000] [--host ::] [--no-open] [--no-setup] [--ui] [--no-ui] [--scripts sandbox] [--test-mode 1] [--room-code ARK1] [setup options…]
 //
 //   1. If our server already answers on the port, just open the browser (double-clicking twice is harmless).
 //   2. An update package extracted over the folder (UPDATE.json) is finished (server/update.js; the server does it too,
@@ -54,7 +54,7 @@ export const TEST_MODE_FLAGS = Object.freeze(['off', '1', 'force']);
 const ROOM_CODE_RE = new RegExp(`^[A-Z0-9]{${ROOM_CODE_LEN}}$`);
 
 export function parseArgs(argv) {
-  const o = { port: Number(process.env.PORT) || 3000, host: process.env.HOST || '::', open: !/^(1|true|yes)$/i.test(process.env.SP_NO_BROWSER || ''), setup: true, setupArgs: [], help: false, scripts: undefined, testMode: undefined, roomCode: undefined };
+  const o = { port: Number(process.env.PORT) || 3000, host: process.env.HOST || '::', open: !/^(1|true|yes)$/i.test(process.env.SP_NO_BROWSER || ''), setup: true, ui: false, noUi: false, setupArgs: [], help: false, scripts: undefined, testMode: undefined, roomCode: undefined };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const [k, v] = a.split('=');
@@ -63,6 +63,8 @@ export function parseArgs(argv) {
     else if (k === '--host') o.host = val() || o.host;
     else if (a === '--no-open') o.open = false;
     else if (a === '--no-setup') o.setup = false;
+    else if (a === '--ui') o.ui = true;
+    else if (a === '--no-ui') o.noUi = true;
     else if (k === '--scripts') o.scripts = val() ?? '';
     else if (k === '--test-mode') o.testMode = v !== undefined ? v : argv[i + 1] && !argv[i + 1].startsWith('-') ? argv[++i] : '1';
     else if (k === '--room-code') o.roomCode = v !== undefined ? v : argv[i + 1] && !argv[i + 1].startsWith('-') ? argv[++i] : '';
@@ -174,6 +176,15 @@ async function main() {
 
   // before setup: setup and the server then see the new version's files (its message explains a refusal)
   if (applyPendingUpdate(ROOT).state === 'failed') return 1;
+
+  const missingCoreAssets = !fs.existsSync(path.join(ROOT, 'data', 'assets.json'));
+  const wantUi = o.ui || (!o.noUi && o.setup && missingCoreAssets && process.stdin.isTTY && process.stdout.isTTY);
+  if (wantUi) {
+    const args = [path.join(ROOT, 'tools', 'launcher-server.mjs'), `--game-port=${o.port}`];
+    if (!o.open) args.push('--no-open');
+    const r = spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit' });
+    return r.status ?? 0;
+  }
 
   if (o.setup) {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'setup.mjs'), '--quiet', ...o.setupArgs], { cwd: ROOT, stdio: 'inherit' });
