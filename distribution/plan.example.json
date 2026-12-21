@@ -1,0 +1,9 @@
+{
+  "version": "demo-1",
+  "partMiB": 128,
+  "sources": ["https://assets.example.org/releases/demo-1/", "https://backup.example.org/releases/demo-1/"],
+  "files": [
+    { "group": "ui", "path": "assets/example/menu.png" },
+    { "group": "maps", "path": "assets/example/layout.json" }
+  ]
+}

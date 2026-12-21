@@ -17,6 +17,7 @@ import { openBrowser } from '../scripts/open-browser.mjs';
 import { probePort } from './doctor.mjs';
 import { normalizeProxyPrefix } from './assets/sources.mjs';
 import { quickVerifyAssets } from './quick-verify-assets.mjs';
+import { INDEX as DISTRIBUTION_INDEX } from './assets/distribution.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(HERE, '..');
@@ -98,6 +99,7 @@ export function inspectStatus(root = DEFAULT_ROOT, { gamePort = 3000, gameRunnin
     version: pkg.version || '0.0.0',
     root,
     firstRun,
+    distribution: readJsonSafe(path.join(root, DISTRIBUTION_INDEX))?.version || null,
     // Art and audio are optional. The server and UI entry points are not.
     readyToPlay: ['server/index.js', 'public/index.html', 'public/js/main.js'].every(rel => fs.existsSync(path.join(root, rel))),
     gamePort,
@@ -359,6 +361,7 @@ export function createLauncherServer({
     }
 
     let finalCode = 0;
+    let distributionFailed = false;
     for (let i = 0; i < plan.commands.length; i++) {
       if (stopRequested) {
         pushLog('warn', '任务已被用户中止。');
@@ -366,6 +369,10 @@ export function createLauncherServer({
         break;
       }
       const step = plan.commands[i];
+      if (step.id === 'fetch-assets' && plan.commands[0]?.id === 'distribution' && quickVerifyAssets(root).allPublicPresent) {
+        pushLog('system', '公共资源已齐全，跳过逐文件下载。');
+        continue;
+      }
       updateTask({
         index: i + 1,
         step: step.title,
@@ -417,7 +424,10 @@ export function createLauncherServer({
         break;
       }
       if (code !== 0 && step.optional) {
-        pushLog('warn', `[EXIT ${code}] 校验步骤发现告警，请查看上方日志。`);
+        if (step.id === 'distribution') {
+          distributionFailed = true;
+          pushLog('warn', '分片未全部安装，保留断点并继续可用的备用步骤。');
+        } else pushLog('warn', `[EXIT ${code}] 校验步骤发现告警，请查看上方日志。`);
       } else {
         pushLog('system', `[EXIT 0] 完成：${step.title}`);
       }
@@ -428,8 +438,8 @@ export function createLauncherServer({
     taskStartMs = 0;
     const status = inspectStatus(root, { gamePort, gameRunning: !!gameProc, taskState });
     const a = status.assets;
-    const partial = !stopRequested && !a.allPresent;
-    const summary = !a.manifest ? '资源清单未生成' : '仍缺 ' + a.missing + ' 项';
+    const partial = !stopRequested && (!a.allPresent || distributionFailed);
+    const summary = !a.manifest ? '资源清单未生成' : a.missing ? '仍缺 ' + a.missing + ' 项' : '分片校验未通过';
     if (partial) {
       pushLog('warn', '公开资源' + summary + '，可以先启动游戏。');
       if (a.missing && a.missing >= initialMissing) pushLog('warn', '缺失数量没有减少，请导出缺失清单并核对下载报告，避免反复重试。');
@@ -581,7 +591,14 @@ export function createLauncherServer({
       if (req.method === 'GET' && pathname === '/api/assets/missing') {
         const { sampleMissing, buckets, total, present, missing, hasAssetsManifest } = quickVerifyAssets(root, { includeMissing: true });
         res.setHeader('Content-Disposition', 'attachment; filename="missing-assets.json"');
-        return sendJson(res, 200, { hasAssetsManifest, total, present, missing, buckets, paths: sampleMissing });
+        const prior = readJsonSafe(path.join(root, '.cache', 'assets-report.json'))?.coverage;
+        const coverage = {};
+        const unknown = new Set(sampleMissing);
+        for (const key of ['planned', 'localOnly', 'outsidePlan']) {
+          coverage[key] = Array.isArray(prior?.[key]) ? prior[key].filter(url => unknown.delete(url)) : [];
+        }
+        coverage.unclassified = [...unknown];
+        return sendJson(res, 200, { hasAssetsManifest, total, present, missing, buckets, paths: sampleMissing, coverage });
       }
 
       if (req.method === 'POST' && pathname === '/api/verify') {
@@ -618,6 +635,7 @@ export function createLauncherServer({
           pushLog('system', '[模式] 仅在线下载（已跳过本机客户端提取，直接从 GitHub 解包仓库拉取资源）。');
         }
         const plan = buildDownloadCommands({
+          distribution: fs.existsSync(path.join(root, DISTRIBUTION_INDEX)),
           selected: Array.isArray(body.selected) ? body.selected : [],
           useMirror: !!body.useMirror,
           mirrorId: String(body.mirrorId || 'direct'),

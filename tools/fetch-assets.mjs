@@ -80,6 +80,8 @@ import {
   LOCAL_TOKEN_SPINES_FILE, LOCAL_ENEMY_SPINE_DIR, LOCAL_TOKEN_SPINE_DIR,
 } from './assets/spine.mjs';
 import { collectLeaves, downloadLeaves, resolveTemplate, totalBytes, contentHash, droppedEntries, MANIFEST_VERSION } from './assets/manifest.mjs';
+import { planCoverage } from './assets/download-coverage.mjs';
+import { quickVerifyAssets } from './quick-verify-assets.mjs';
 import { fontJobs, buildFonts } from './assets/fonts.mjs';
 import { statsTemplateJobs } from './assets/stats-template.mjs';
 import { skelParserAvailable } from './assets/skel.mjs';
@@ -643,7 +645,9 @@ async function main() {
   // Leaves the plan had resolved and the manifest loses here (no alternative of theirs on disk): reported on their own
   // line below and kept in the report, whether or not they shrink the committed manifest.
   const droppedLeaves = resolved.droppedLeaves;
+  const coverage = planCoverage(quickVerifyAssets(ROOT, { includeMissing: true }).sampleMissing, leaves, plan.models, drawnLocally);
   const report = {
+    coverage,
     downloadedBytes: dl.totals.bytesDownloaded,
     totals: dl.totals,
     stats: manifest.stats,
@@ -662,6 +666,10 @@ async function main() {
     notes: plan.notes,
   };
   await writeJsonAtomic(REPORT, report, 1);
+  if (coverage.outsidePlan.length || coverage.localOnly.length || coverage.planned.length) {
+    log(`[校验] 在线候选仍缺 ${coverage.planned.length} 项，本地模型分流 ${coverage.localOnly.length} 项，当前在线计划未覆盖 ${coverage.outsidePlan.length} 项。`);
+    log('[校验] 分流和未覆盖项无法靠重复切换同一仓库的代理补齐。详见 .cache/assets-report.json 的 coverage。');
+  }
 
   // Summary
   const s = manifest.stats;

@@ -1033,6 +1033,7 @@ function parseArgs(argv) {
     else if (a === '--offline' || a === '--no-network') { o.offline = true; o.check = true; }
     else if (a === '--refresh-index') o.refresh = true;
     else if (a === '--no-assets') o.assets = false;
+    else if (a === '--skip-public-fetch') o.skipPublicFetch = true;
     else if (a === '--asset-source') o.source = argv[++i];
     else if (a.startsWith('--asset-source=')) o.source = a.slice('--asset-source='.length);
     else if (a === '--no-local') o.local = 'no';
@@ -1119,8 +1120,14 @@ async function main() {
 
   // 5. assets
   let assets = checkAssets();
+  if (opts.assets && !opts.check && !opts.skipPublicFetch && deps.ok && exists(path.join(ROOT, 'distribution/index.json'))) {
+    log('  正在校验版本分片…');
+    const shard = run(process.execPath, [path.join(ROOT, 'tools/assets/distribution.mjs'), 'install']);
+    if (!shard.ok) add('warn', '版本分片', '分片安装未完成，已保留断点。继续检查公共资源。');
+    assets = checkAssets();
+  }
   if (!opts.assets) add(assets.ok ? 'ok' : 'skip', '美术/音频 public/assets', assets.ok ? `${assets.total} 个文件` : '已跳过（--no-assets）');
-  else if (!assets.ok && deps.ok && !opts.check) {
+  else if (!assets.ok && deps.ok && !opts.check && !opts.skipPublicFetch) {
     const what = !assets.present ? `首次下载约 ${assets.bytes ? mb(assets.bytes) : ART_DOWNLOAD_FALLBACK}，可随时中断，重新运行会续传`
       : `补全缺失的 ${assets.missing} 个文件`;
     log(`\n${c.cyan('▶')} 下载美术与音频素材（${what}）…`);
@@ -1131,7 +1138,9 @@ async function main() {
   if (opts.assets) {
     if (assets.ok) add('ok', '美术/音频 public/assets', `${assets.total} 个文件`);
     else if (!assets.present) add('warn', '美术/音频 public/assets', '未下载（游戏会用占位图）→ node tools/fetch-assets.mjs');
-    else add('warn', '美术/音频 public/assets', `缺 ${assets.missing}/${assets.total} 个文件 → 重新运行 setup 续传`);
+    else add('warn', '美术/音频 public/assets', opts.skipPublicFetch
+      ? `缺 ${assets.missing}/${assets.total} 个文件，跳过重复下载，详见 .cache/assets-report.json`
+      : `缺 ${assets.missing}/${assets.total} 个文件 → 重新运行 setup 续传`);
   }
 
   // Startup/update launchers run this same setup before starting the game. No runtime downloader.

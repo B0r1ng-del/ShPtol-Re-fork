@@ -12,6 +12,216 @@ import { createLauncherServer, inspectStatus, parseProgressLine } from '../tools
 import { parseArgs as parseFetchArgs } from '../tools/fetch-assets.mjs';
 import { parseArgs as parseLaunchArgs } from '../scripts/launch.mjs';
 import { quickVerifyAssets } from '../tools/quick-verify-assets.mjs';
+import { planCoverage } from '../tools/assets/download-coverage.mjs';
+import {
+  buildDistribution,
+  candidateShardUrls,
+  generateDistributionPlan,
+  installDistribution,
+  validateIndex,
+} from '../tools/assets/distribution.mjs';
+import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, copyFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('version packs: resume, failover, incremental repair and atomic validation', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sp-distribution-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, 'release'), client = join(dir, 'client');
+  const data = randomBytes(400000);
+  mkdirSync(join(dir, 'public/assets'), { recursive: true });
+  const write = (name, value) => writeFileSync(join(dir, 'public/assets', name), value);
+  write('a.bin', data);
+  write('b.json', '1234');
+  write('c.mp3', 'voice');
+  let mode = 'interrupt';
+  const calls = [];
+  const http = createServer((req, res) => {
+    const bytes = readFileSync(join(out, req.url.split('/').at(-1)));
+    calls.push([req.url, req.headers.range]);
+    if (req.url.startsWith('/bad/')) return res.writeHead(503).end();
+    if (mode === 'interrupt') return res.end(bytes.subarray(0, 23000));
+    if (mode === 'broken') return res.end(Buffer.alloc(bytes.length));
+    if (req.headers.range && mode !== 'ignore-range') {
+      const pos = Number(req.headers.range.slice(6, -1));
+      res.writeHead(206, { 'Content-Range': 'bytes ' + pos + '-' + (bytes.length - 1) + '/' + bytes.length });
+      return res.end(bytes.subarray(pos));
+    }
+    res.end(bytes);
+  });
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  t.after(() => http.close());
+  const base = 'http://127.0.0.1:' + http.address().port;
+  const plan = { version: 'one', sources: [base + '/bad/', base + '/ok/'], files: [
+    {group:'ui',path:'assets/a.bin'}, {group:'ui',path:'assets/b.json'}, {group:'voice_cn',path:'assets/c.mp3'},
+  ] };
+  const doc = await buildDistribution(dir, plan, out);
+  const install = (index, selected = ['ui']) => installDistribution(client, index, { selected, log() {} });
+  const file = name => join(client, 'public/assets', name);
+  await assert.rejects(install(doc), /Incomplete response/);
+  assert.equal(existsSync(file('a.bin')), false);
+  mode = 'normal';
+  assert.deepEqual(await install(doc), { parts: 1, installed: 2 });
+  assert.equal(calls.at(-1)[1], 'bytes=23000-');
+  assert.deepEqual(readFileSync(file('a.bin')), data);
+  assert.equal(existsSync(file('c.mp3')), false);
+  calls.length = 0;
+  assert.equal((await install(doc)).parts, 0);
+  assert.equal(calls.length, 0);
+  writeFileSync(file('b.json'), '4321');
+  assert.equal((await install(doc)).installed, 1);
+  write('b.json', 'v2');
+  const next = await buildDistribution(dir, { ...plan, version: 'two' }, out);
+  assert.equal(doc.parts[1].sha256, next.parts[1].sha256);
+  mode = 'broken';
+  await assert.rejects(install(next), /Checksum mismatch/);
+  assert.equal(readFileSync(file('b.json'), 'utf8'), '1234');
+  mode = 'interrupt';
+  await assert.rejects(install(next), /Incomplete response/);
+  mode = 'ignore-range';
+  assert.equal((await install(next)).installed, 1);
+  assert.equal(readFileSync(file('b.json'), 'utf8'), 'v2');
+  write('d.mp3', 'voice');
+  const shared = await buildDistribution(dir, { ...plan, files: [
+    ...plan.files, {group:'voice_jp',path:'assets/d.mp3'},
+  ] }, out);
+  calls.length = 0;
+  assert.deepEqual(await install(shared, ['voice_cn', 'voice_jp']), { parts: 1, installed: 2 });
+  assert.equal(calls.length, 2, 'one unavailable mirror and one download for both groups');
+  const fresh = join(dir, 'fresh');
+  let active = 0, peak = 0;
+  const result = await installDistribution(fresh, shared, { concurrency: 2, log() {}, fetcher: async (url, opts) => {
+    peak = Math.max(peak, ++active);
+    try { return await fetch(url, opts); } finally { active--; }
+  } });
+  assert.equal(peak, 2);
+  assert.deepEqual(result, { parts: 2, installed: 4 });
+  assert.deepEqual(readFileSync(join(fresh,'public/assets/a.bin')), data);
+  // Run the real CLI as a launcher child with a synthetic, isolated project.
+  const appRoot = join(dir, 'launcher');
+  for (const sub of ['data','tools/assets','distribution']) mkdirSync(join(appRoot, sub), { recursive:true });
+  copyFileSync(new URL('../tools/assets/distribution.mjs', import.meta.url), join(appRoot, 'tools/assets/distribution.mjs'));
+  writeFileSync(join(appRoot, 'distribution/index.json'), JSON.stringify(shared));
+  writeFileSync(join(appRoot, 'data/assets.json'), JSON.stringify({ stats:{files:2}, ui:['/assets/a.bin','/assets/b.json'] }));
+  const app = createLauncherServer({ root: appRoot });
+  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  try {
+    const res = await fetch('http://127.0.0.1:' + app.server.address().port + '/api/download/start', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({selected:['ui'],extractLocal:false}),
+    });
+    assert.equal(res.status, 202);
+    const until = Date.now() + 15000;
+    while (app.inspectStatus().task.running && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 60));
+    const state = app.inspectStatus();
+    assert.equal(state.task.exitCode, 0, 'complete index skips the unavailable legacy downloader');
+    assert.equal(state.assets.missing, 0);
+    assert.deepEqual(readFileSync(join(appRoot,'public/assets/a.bin')), data);
+    assert.equal(existsSync(join(appRoot,'public/assets/c.mp3')), false);
+  } finally { await app.close(); }
+  const invalid = structuredClone(doc);
+  invalid.parts[0].files[0].path = 'assets/../index.html';
+  assert.throws(() => validateIndex(invalid), /Invalid asset path/);
+  assert.deepEqual(buildDownloadCommands({ selected:['ui'], distribution:true, extractLocal:false }).commands.map(c=>c.id),
+    ['distribution','fetch-assets','verify']);
+  calls.length = 0;
+  const freshVoice = join(dir, 'fresh-voice');
+  const voiceResult = await installDistribution(freshVoice, shared, { selected: ['voice_all'], log() {} });
+  assert.deepEqual(voiceResult, { parts: 1, installed: 2 });
+  assert.equal(readFileSync(join(freshVoice, 'public/assets/c.mp3'), 'utf8'), 'voice');
+  assert.equal(readFileSync(join(freshVoice, 'public/assets/d.mp3'), 'utf8'), 'voice');
+});
+
+test('distribution proxy routing and plan generation enforce scope, allowlist and deduplication', async t => {
+  const ghUrl = 'https://github.com/B0r1ng-del/ShPtol-Re-fork/releases/download/assets-v1/';
+  assert.deepEqual(
+    candidateShardUrls([ghUrl, 'https://assets.example.org/pack/', 'http://127.0.0.1:8080/p/'], 'abc.gz', 'https://gh-proxy.com'),
+    [
+      'https://gh-proxy.com/' + ghUrl + 'abc.gz',
+      ghUrl + 'abc.gz',
+      'https://assets.example.org/pack/abc.gz',
+      'http://127.0.0.1:8080/p/abc.gz',
+    ],
+  );
+  assert.throws(() => candidateShardUrls([ghUrl], 'abc.gz', 'http://insecure.example.com/'));
+
+  const distWithLocal = buildDownloadCommands({
+    selected: ['maps', 'ui'],
+    distribution: true,
+    hasClient: true,
+    extractLocal: true,
+    useMirror: true,
+    mirrorId: 'gh_proxy',
+  });
+  const distStep = distWithLocal.commands.find((c) => c.id === 'distribution');
+  const localStep = distWithLocal.commands.find((c) => c.id === 'extract-local');
+  assert.ok(distStep.args.includes('--proxy-prefix=https://gh-proxy.com/'));
+  assert.equal(distStep.env.SP_ASSET_SOURCE, 'mirror');
+  assert.ok(localStep.args.includes('--skip-public-fetch'));
+
+  const dir = mkdtempSync(join(tmpdir(), 'sp-dist-plan-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const put = (rel, content) => {
+    const full = join(dir, rel);
+    mkdirSync(join(full, '..'), { recursive: true });
+    writeFileSync(full, content);
+  };
+  put('data/assets.json', JSON.stringify({
+    ui: ['/assets/ui/menu.png', '/assets/ui/MENU.png', '/assets/ui/statistics/title-mask.svg', '/assets/ui/statistics/fonts.css', '/assets/ui/missing.png'],
+    audio: ['/assets/audio/voice/cn/a.ogg', '/assets/audio/voice/jp/a.ogg', '/assets/audio/sfx/hit.ogg'],
+    extra: ['/assets/enemy/e.png', '/assets/misc/unknown.png'],
+  }));
+  put('data/local-assets.json', JSON.stringify({ scene: ['/assets/local/scene/m01/scene.bin'] }));
+  put('data/local-fx.json', JSON.stringify({ fx: ['/assets/local/fx/hit.png'] }));
+  put('public/assets/ui/menu.png', 'png');
+  put('public/assets/ui/statistics/title-mask.svg', '<svg/>');
+  put('public/assets/ui/statistics/fonts.css', '@font-face{}');
+  put('public/assets/audio/voice/cn/a.ogg', 'cn');
+  put('public/assets/audio/voice/jp/a.ogg', 'jp');
+  put('public/assets/audio/sfx/hit.ogg', 'sfx');
+  put('public/assets/enemy/e.png', 'enemy');
+  put('public/assets/misc/unknown.png', 'misc');
+  put('public/fonts/ui.woff2', 'font');
+  put('public/assets/local/scene/m01/scene.bin', 'scene');
+  put('public/assets/local/scene/m01/lm0.png', 'lightmap');
+  put('public/assets/local/fx/hit.png', 'fx');
+  put('public/assets/ui/native-autochess/layout.json', '{}');
+  put('public/assets/lobby/catalog.json', '{}');
+  put('public/assets/skins/skip.png', 'skin');
+
+  const pub = await generateDistributionPlan(dir, { version: 'v1', sources: [ghUrl], scope: 'public' });
+  assert.equal(pub.summary.scope, 'public');
+  assert.equal(pub.summary.totalFiles, 6);
+  assert.equal(pub.summary.estimatedParts, 5);
+  assert.deepEqual(pub.summary.skipped, [
+    { path: 'assets/ui/statistics/title-mask.svg', reason: 'disallowed' },
+    { path: 'assets/ui/statistics/fonts.css', reason: 'disallowed' },
+    { path: 'assets/misc/unknown.png', reason: 'unmapped' },
+  ]);
+  assert.deepEqual(pub.summary.missing, [{ path: 'assets/ui/missing.png', reason: 'missing' }]);
+  assert.equal(pub.plan.files.some((f) => f.path.includes('local/') || f.path.includes('skins/')), false);
+
+  const full = await generateDistributionPlan(dir, { version: 'v1', sources: [ghUrl], scope: 'full' });
+  assert.equal(full.summary.scope, 'full');
+  assert.equal(full.summary.totalFiles, 11);
+  assert.equal(full.summary.estimatedParts, 7);
+  assert.ok(full.plan.files.some((f) => f.group === 'maps' && f.path === 'assets/local/scene/m01/scene.bin'));
+  assert.ok(full.plan.files.some((f) => f.group === 'maps' && f.path === 'assets/local/scene/m01/lm0.png'));
+  assert.ok(full.plan.files.some((f) => f.group === 'local_fx_lobby' && f.path === 'assets/local/fx/hit.png'));
+  assert.ok(full.plan.files.some((f) => f.group === 'local_fx_lobby' && f.path === 'assets/lobby/catalog.json'));
+  assert.ok(full.plan.files.some((f) => f.group === 'ui' && f.path === 'assets/ui/native-autochess/layout.json'));
+  assert.equal(full.plan.files.some((f) => f.path.includes('skins/')), false);
+});
+
+test('missing report distinguishes planned, locally routed and absent jobs', () => {
+  const paths = ['/assets/a.png', '/assets/b.skel', '/assets/c.png', '/assets/d%20e.png', '/assets/a.png'];
+  const leaves = [{ leaf: { alts: [{rel:'a.png'}, {rel:'d e.png'}] } }];
+  const models = new Map([['b', { skel:{rel:'b.skel'}, atlas:{rel:'b.atlas'}, pngs:[] }]]);
+  assert.deepEqual(planCoverage(paths, leaves, models, () => true), {
+    planned: [paths[0], paths[3]], localOnly: [paths[1]], outsidePlan: [paths[2]],
+  });
+});
 
 test('launcher catalog marks maps, chibis and ui as critical', () => {
   const criticalIds = RESOURCE_GROUPS.filter((g) => g.importance === 'critical').map((g) => g.id).sort();
@@ -67,6 +277,7 @@ test('buildDownloadCommands generates transparent commands from selections', () 
   assert.match(plan.commands[0].displayCmd, /--voice-lang=jp/);
   assert.match(plan.commands[0].displayCmd, /--voice-all/);
   assert.equal(plan.commands[1].id, 'extract-local');
+  assert.ok(plan.commands[1].args.includes('--skip-public-fetch'));
   assert.equal(plan.commands[2].id, 'verify');
 
   const skipped = buildDownloadCommands({
@@ -161,6 +372,7 @@ test('launcher permits play with 1400 missing files, including during a download
   try {
     const report = await fetch('http://127.0.0.1:' + app.server.address().port + '/api/assets/missing').then(r => r.json());
     assert.deepEqual(report.paths, paths);
+    assert.deepEqual(report.coverage.unclassified, paths);
     assert.equal(report.buckets.ui.missing, 1400);
   } finally { await app.close(); }
 });

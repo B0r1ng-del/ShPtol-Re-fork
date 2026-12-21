@@ -337,6 +337,7 @@ export function buildDownloadCommands({
   hasClient = false,
   extractLocal = true,
   skipNetwork = false,
+  distribution = false,
   concurrency = 16,
   nodeExec = process.execPath,
 } = {}) {
@@ -361,6 +362,14 @@ export function buildDownloadCommands({
   const safeConcurrency = Math.max(1, Math.min(64, Number(concurrency) || 16));
 
   const commands = [];
+  if (distribution) {
+    const args = ['tools/assets/distribution.mjs', 'install', validIds.join(',')];
+    if (mirror.source === 'mirror' && mirror.proxyPrefix) {
+      args.push(`--proxy-prefix=${mirror.proxyPrefix}`);
+    }
+    commands.push({ id: 'distribution', title: '校验并更新版本分片', cmd: nodeExec, args,
+      displayCmd: 'node ' + args.join(' '), env, optional: true });
+  }
 
   if (wantNetwork && !skipNetwork) {
     // 默认使用 --add-only：仅补齐磁盘缺失文件，保留现有 data/assets.json 条目，避免重复下载或误触发 shrinkGuard
@@ -387,6 +396,8 @@ export function buildDownloadCommands({
   if (extractLocal && (wantLocalCore || wantLocalExtras)) {
     if (hasClient || String(gameDir || '').trim()) {
       const setupArgs = ['tools/setup.mjs', '--local', '--yes'];
+      // Do not launch a second full network pass after the explicit network step.
+      if (distribution || wantNetwork || skipNetwork) setupArgs.push('--skip-public-fetch');
       if (String(gameDir || '').trim()) {
         setupArgs.push('--game', String(gameDir).trim());
       }

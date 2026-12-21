@@ -120,6 +120,7 @@ function renderStatus() {
   const s = state.status;
   if (!s) return;
   el.appVersion.textContent = `v${s.version}`;
+  if (s.distribution) el.appVersion.textContent += ' · 分片 ' + s.distribution;
   el.firstRunBanner.hidden = s.assets.allPresent;
   document.getElementById('missingReport').hidden = !s.assets.missing;
 
