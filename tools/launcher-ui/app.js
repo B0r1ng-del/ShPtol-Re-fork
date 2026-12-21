@@ -120,7 +120,8 @@ function renderStatus() {
   const s = state.status;
   if (!s) return;
   el.appVersion.textContent = `v${s.version}`;
-  el.firstRunBanner.hidden = !s.firstRun;
+  el.firstRunBanner.hidden = s.assets.allPresent;
+  document.getElementById('missingReport').hidden = !s.assets.missing;
 
   if (s.assets.manifest && s.assets.missing === 0) {
     el.assetsChip.textContent = `已就绪 ${s.assets.present}/${s.assets.total} (${s.assets.verifyMs || 0}ms)`;
@@ -147,7 +148,8 @@ function renderStatus() {
     el.clientHint.className = 'client-hint';
   }
 
-  el.launchGameBtn.textContent = s.gameRunning ? '打开游戏' : '启动游戏';
+  el.launchGameBtn.textContent = s.gameRunning ? '打开游戏' : !s.readyToPlay ? '缺少游戏程序' : s.assets.allPresent ? '启动游戏' : '先启动游戏';
+  el.launchGameBtn.title = !s.readyToPlay ? '请检查游戏入口文件' : s.assets.allPresent ? '' : '无需等待素材下载完毕';
   el.launchGameBtn.disabled = !s.readyToPlay && !s.gameRunning;
   renderResources();
 }
@@ -275,6 +277,12 @@ function renderTask() {
     el.termState.textContent = '运行中';
     el.termState.className = 'term-state running';
     el.termLastCmd.textContent = t.subDetail || t.command || t.step;
+  } else if (t.partial) {
+    el.progressFill.style.width = '100%';
+    el.progressFill.className = '';
+    el.progressText.textContent = t.step + '，可先启动游戏';
+    el.termState.textContent = t.exitCode === 0 ? '资源未齐' : '下载未完成';
+    el.termState.className = 'term-state err';
   } else if (t.exitCode === 0) {
     el.progressFill.style.width = '100%';
     el.progressFill.className = '';
@@ -423,6 +431,17 @@ async function runMirrorProbe({ autoSelect = false } = {}) {
   }
 }
 
+let gameTab = null;
+function finishLaunch(url) {
+  if (gameTab && !gameTab.closed) gameTab.location.replace(url);
+  gameTab = null;
+  if (state.status) {
+    state.status.gameRunning = true;
+    state.status.gameUrl = url;
+    renderStatus();
+  }
+}
+
 function connectEvents() {
   const es = new EventSource('/api/events');
   es.addEventListener('log', (e) => {
@@ -438,6 +457,7 @@ function connectEvents() {
   });
   es.addEventListener('status', (e) => {
     state.status = JSON.parse(e.data);
+    if (state.status.gameRunning && gameTab) finishLaunch(state.status.gameUrl);
     renderStatus();
   });
   es.addEventListener('probe', (e) => {
@@ -447,8 +467,11 @@ function connectEvents() {
   });
   es.addEventListener('game', (e) => {
     const g = JSON.parse(e.data);
-    if (g.ready && g.url) {
-      window.open(g.url, '_blank', 'noopener');
+    if (g.ready && g.url) finishLaunch(g.url);
+    else if (!g.running) {
+      gameTab?.close();
+      gameTab = null;
+      if (state.status) { state.status.gameRunning = false; renderStatus(); }
     }
   });
 }
@@ -572,9 +595,20 @@ function bindEvents() {
       window.open(state.status.gameUrl, '_blank', 'noopener');
       return;
     }
+    if (gameTab && !gameTab.closed) { gameTab.focus(); return; }
+    // Open on the user gesture. Waiting for SSE first trips popup blockers.
+    gameTab = window.open('about:blank', '_blank');
+    if (gameTab) {
+      gameTab.opener = null;
+      gameTab.document.title = '正在启动游戏';
+      gameTab.document.body.textContent = '正在等待本地游戏服务就绪…';
+    }
     try {
-      await api('/api/game/start', { method: 'POST' });
+      const result = await api('/api/game/start', { method: 'POST' });
+      if (result.alreadyRunning) finishLaunch(result.url);
     } catch (err) {
+      gameTab?.close();
+      gameTab = null;
       state.logs.push({ ts: new Date().toISOString(), stream: 'stderr', text: `启动游戏失败：${err.message}` });
       rebuildLogs();
     }

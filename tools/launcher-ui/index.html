@@ -20,13 +20,14 @@
         </div>
         <div class="status-chips">
           <span class="chip" id="assetsChip">资源检测中…</span>
+          <a id="missingReport" class="chip warn" href="/api/assets/missing" download="missing-assets.json" hidden>导出缺失清单</a>
           <span class="chip" id="clientChip">客户端检测中…</span>
         </div>
       </header>
 
       <section class="intro-banner" id="firstRunBanner" hidden>
         <span class="banner-tag">FIRST RUN</span>
-        <p>首次启动请勾选需要准备的资源（「<strong>重要</strong>」为运行核心项），确认镜像源后点击下载，右侧实时输出完整 CMD 日志。</p>
+        <p>可以先启动游戏，下载时请保持启动器运行。缺少的图片和模型可能显示为占位图，部分声音可能无法播放。补齐后刷新游戏。</p>
       </section>
 
       <!-- 01 资源选择区 -->
@@ -116,7 +117,7 @@
         <div class="action-buttons">
           <button type="button" class="btn-danger" id="stopDownloadBtn" hidden>停止任务</button>
           <button type="button" class="btn-primary" id="startDownloadBtn">开始下载 / 提取</button>
-          <button type="button" class="btn-launch" id="launchGameBtn">启动游戏</button>
+          <button type="button" class="btn-launch" id="launchGameBtn" disabled>启动游戏</button>
         </div>
       </footer>
     </main>

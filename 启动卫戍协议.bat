@@ -20,11 +20,8 @@ if not exist "node_modules\ws\package.json" (
   if errorlevel 1 goto :fail
 )
 
-if exist "tools\quick-verify-assets.mjs" (
-  echo [启动前] 正在快速校验本地资源...
-  node "tools\quick-verify-assets.mjs"
-  echo.
-)
+rem 资源校验由图形启动器统一执行，避免重复扫描。
+echo [启动] 素材未下载完也可进入游戏，缺失内容可稍后补齐。
 
 node scripts\launch.mjs --ui %*
 if errorlevel 1 goto :fail

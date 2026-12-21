@@ -8,7 +8,7 @@ import {
   resolveMirrorSelection,
   buildDownloadCommands,
 } from '../tools/launcher-catalog.mjs';
-import { createLauncherServer, parseProgressLine } from '../tools/launcher-server.mjs';
+import { createLauncherServer, inspectStatus, parseProgressLine } from '../tools/launcher-server.mjs';
 import { parseArgs as parseFetchArgs } from '../tools/fetch-assets.mjs';
 import { parseArgs as parseLaunchArgs } from '../scripts/launch.mjs';
 import { quickVerifyAssets } from '../tools/quick-verify-assets.mjs';
@@ -130,6 +130,39 @@ test('quickVerifyAssets reports present and missing manifest entries fast', asyn
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('launcher permits play with 1400 missing files, including during a download, and exports the complete list', async t => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'launcher-partial-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const put = (rel, data) => {
+    const p = path.join(root, rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, data);
+  };
+  for (const name of ['server/index.js', 'public/index.html', 'public/js/main.js']) put(name, 'test');
+  assert.equal(inspectStatus(root).readyToPlay, true);
+  const paths = Array.from({ length: 1400 }, (_, i) => '/assets/ui/' + i + '.png');
+  put('public/assets/ui/0.png', '');
+  put('public/assets/ui/1.png/nested', 'not an image');
+  put('public/fonts/test font.ttf', 'fixture');
+  put('data/assets.json', JSON.stringify({ stats: { files: 1401 }, ui: paths, font: '/fonts/test%20font.ttf' }));
+  const s = inspectStatus(root, { taskState: { running: true } });
+  assert.equal(s.readyToPlay, true);
+  assert.equal(s.assets.missing, 1400);
+  assert.equal(s.assets.present, 1);
+  assert.equal(s.assets.allPresent, false);
+  assert.equal(s.assets.sampleMissing.length, 10);
+  const app = createLauncherServer({ root });
+  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  try {
+    const report = await fetch('http://127.0.0.1:' + app.server.address().port + '/api/assets/missing').then(r => r.json());
+    assert.deepEqual(report.paths, paths);
+    assert.equal(report.buckets.ui.missing, 1400);
+  } finally { await app.close(); }
 });
 
 test('fetch-assets and launch parseArgs accept launcher flags', () => {

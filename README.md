@@ -82,7 +82,8 @@ English summary: [below](#english).
    - Linux：发行版的包管理器、nvm 或 fnm。
 2. **下载**：在 [Releases](../../releases/latest) 页面下载最新版本的完整包（或精简包），解压到一个路径较短的文件夹（Windows 上建议不要放在 OneDrive 同步的目录里）。
 3. **启动**
-   - Windows：双击 **`scripts\start-windows.bat`**。如果弹出「安全警告」，点「运行」；Windows 防火墙弹窗请勾选「专用网络」并允许。
+   - Windows 图形启动器：双击根目录的 **`启动卫戍协议.bat`**。依赖安装好后，即使素材尚未下完，也可点「先启动游戏」。请保持启动器运行，下载完成后刷新游戏。缺少素材时部分图像可能显示为占位图，部分声音可能无法播放。若多次下载后缺失数不变，可点「导出缺失清单」，对照 `.cache/assets-report.json` 排查。
+   - Windows 命令行启动：双击 **`scripts\start-windows.bat`**。如果弹出「安全警告」，点「运行」；Windows 防火墙弹窗请勾选「专用网络」并允许。
    - macOS / Linux：在解压出的文件夹里运行 `./scripts/start.sh`（或 `bash scripts/start.sh`）。
 4. 浏览器会自动打开 `http://localhost:3000`。窗口里列出的局域网地址可以直接发给同一网络的朋友。关闭窗口（或按 `Ctrl+C`）即停止服务器。
 

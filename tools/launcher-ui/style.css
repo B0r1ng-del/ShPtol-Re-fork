@@ -196,6 +196,7 @@ html, body {
   border-color: var(--mint-700);
   background: var(--mint-a10);
 }
+#missingReport[hidden], #firstRunBanner[hidden] { display: none; }
 .chip.warn {
   color: var(--gold);
   border-color: rgba(255, 198, 0, 0.42);

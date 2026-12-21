@@ -20,7 +20,7 @@ function readJsonSafe(filePath) {
 
 function collectAssetUrls(node, out) {
   if (typeof node === 'string') {
-    if (node.startsWith('/assets/')) out.add(node);
+    if (node.startsWith('/assets/') || node.startsWith('/fonts/')) out.add(node);
     return;
   }
   if (Array.isArray(node)) {
@@ -37,7 +37,7 @@ function classifyUrl(url) {
   if (url.startsWith('/assets/audio/voice/jp/')) return 'voice_jp';
   if (url.startsWith('/assets/audio/')) return 'sfx_bgm';
   if (url.startsWith('/assets/spine/') || url.startsWith('/assets/char/')) return 'chibis';
-  if (url.startsWith('/assets/ui/') || url.startsWith('/assets/fonts/')) return 'ui';
+  if (url.startsWith('/assets/ui/') || url.startsWith('/assets/fonts/') || url.startsWith('/fonts/')) return 'ui';
   if (url.startsWith('/assets/map/') || url.startsWith('/assets/scene/') || url.startsWith('/assets/tiles/')) return 'maps';
   return 'other';
 }
@@ -51,9 +51,9 @@ function statusOf(bucket, extraReady = true) {
 
 /**
  * 快速校验仓库下的公共资源清单与本地提取清单。
- * 仅检查文件路径是否存在（不读文件内容/不算哈希），速度极快。
+ * 只检查常规文件及非零大小，不读取文件内容。
  */
-export function quickVerifyAssets(root = DEFAULT_ROOT) {
+export function quickVerifyAssets(root = DEFAULT_ROOT, { includeMissing = false } = {}) {
   const t0 = Date.now();
   const publicDir = path.join(root, 'public');
   const assetsManifest = readJsonSafe(path.join(root, 'data', 'assets.json'));
@@ -90,14 +90,21 @@ export function quickVerifyAssets(root = DEFAULT_ROOT) {
       const b = bucketStats[cat];
       b.total++;
       total++;
-      const filePath = path.join(publicDir, url.slice(1));
-      if (fs.existsSync(filePath)) {
+      let valid = false;
+      try {
+        const parts = decodeURIComponent(url.split(/[?#]/)[0].slice(1)).split('/');
+        if (parts.every(p => p && p !== '.' && p !== '..' && !/[\\:]/.test(p))) {
+          const stat = fs.statSync(path.join(publicDir, ...parts), { throwIfNoEntry: false });
+          valid = stat?.isFile() && stat.size > 0;
+        }
+      } catch { /* malformed URLs and unreadable files are missing */ }
+      if (valid) {
         b.present++;
         present++;
       } else {
         b.missing++;
         missing++;
-        if (sampleMissing.length < 10) sampleMissing.push(url);
+        if (includeMissing || sampleMissing.length < 10) sampleMissing.push(url);
       }
     }
   }
@@ -181,7 +188,7 @@ async function main(argv) {
     if (res.sampleMissing.length) {
       console.log(`  示例缺失：${res.sampleMissing.slice(0, 3).join(', ')}`);
     }
-    console.log('[快速校验] 在启动器中点击「开始下载/提取」将仅补齐缺失文件，不会重复下载已有资源。');
+    console.log('[快速校验] 素材不齐仍可启动游戏。点击「开始下载 / 提取」尝试补齐，或导出缺失清单。');
   }
   const localTag = res.hasLocalManifest ? '就绪' : '未生成';
   const fxTag = res.hasFxManifest ? '就绪' : '未生成';

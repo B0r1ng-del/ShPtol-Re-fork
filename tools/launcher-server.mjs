@@ -98,7 +98,8 @@ export function inspectStatus(root = DEFAULT_ROOT, { gamePort = 3000, gameRunnin
     version: pkg.version || '0.0.0',
     root,
     firstRun,
-    readyToPlay: v.hasAssetsManifest && v.coreReady,
+    // Art and audio are optional. The server and UI entry points are not.
+    readyToPlay: ['server/index.js', 'public/index.html', 'public/js/main.js'].every(rel => fs.existsSync(path.join(root, rel))),
     gamePort,
     gameUrl: `http://localhost:${gamePort}`,
     gameRunning,
@@ -108,6 +109,7 @@ export function inspectStatus(root = DEFAULT_ROOT, { gamePort = 3000, gameRunnin
       present: v.present,
       missing: v.missing,
       coreMissing: v.coreMissing,
+      buckets: v.buckets,
       total: v.total,
       verifyMs: v.elapsedMs,
       files: v.manifestStats.files,
@@ -327,12 +329,13 @@ export function createLauncherServer({
     }
   }
 
-  async function runQueue(plan) {
+  async function runQueue(plan, initialMissing) {
     stopRequested = false;
     taskStartMs = Date.now();
     const startedIso = new Date(taskStartMs).toISOString();
     updateTask({
       running: true,
+      partial: false,
       index: 0,
       total: plan.commands.length,
       subIndex: 0,
@@ -423,20 +426,28 @@ export function createLauncherServer({
     stopHeartbeat();
     const totalElapsed = taskStartMs ? Math.floor((Date.now() - taskStartMs) / 1000) : 0;
     taskStartMs = 0;
+    const status = inspectStatus(root, { gamePort, gameRunning: !!gameProc, taskState });
+    const a = status.assets;
+    const partial = !stopRequested && !a.allPresent;
+    const summary = !a.manifest ? '资源清单未生成' : '仍缺 ' + a.missing + ' 项';
+    if (partial) {
+      pushLog('warn', '公开资源' + summary + '，可以先启动游戏。');
+      if (a.missing && a.missing >= initialMissing) pushLog('warn', '缺失数量没有减少，请导出缺失清单并核对下载报告，避免反复重试。');
+    }
     updateTask({
-      running: false,
+      running: false, partial,
       elapsedSec: totalElapsed,
       subIndex: 0,
       subTotal: 0,
       subStep: '',
       subDetail: '',
-      step: finalCode === 0 ? '全部完成' : stopRequested ? '已中止' : '执行失败',
+      step: stopRequested ? '已中止' : partial ? summary : finalCode === 0 ? '全部完成' : '执行失败',
       exitCode: finalCode,
       command: '',
     });
-    const status = inspectStatus(root, { gamePort, gameRunning: !!gameProc, taskState });
+    status.task = taskState;
     emit('status', status);
-    pushLog(finalCode === 0 ? 'system' : 'warn', finalCode === 0 ? '══ 所有选中任务已执行完毕 ══' : `══ 任务结束（退出码 ${finalCode}）══`);
+    pushLog(finalCode === 0 && !partial ? 'system' : 'warn', finalCode === 0 && !partial ? '══ 所有选中任务已执行完毕 ══' : `══ 任务结束（退出码 ${finalCode}）══`);
     flushLogBuffer();
   }
 
@@ -451,9 +462,7 @@ export function createLauncherServer({
     if (before.state !== 'free') {
       throw new Error(`端口 ${gamePort} 被其他程序占用（${before.code || before.state}）`);
     }
-    if (gameProc) {
-      return { ok: true, url: `http://localhost:${gamePort}` };
-    }
+    if (gameProc) throw new Error('游戏服务正在启动，请稍后再试。');
     const serverArgs = [path.join(root, 'server', 'index.js')];
     pushLog('cmd', `${root}> node server/index.js (PORT=${gamePort})`);
     const child = spawnImpl(process.execPath, serverArgs, {
@@ -463,6 +472,12 @@ export function createLauncherServer({
       windowsHide: true,
     });
     gameProc = child;
+    child.once('error', err => {
+      if (gameProc !== child) return;
+      gameProc = null;
+      pushLog('stderr', '游戏服务启动失败：' + err.message);
+      emit('game', { running: false, url: `http://localhost:${gamePort}` });
+    });
     const outState = { carry: '' };
     const errState = { carry: '' };
     child.stdout?.on('data', (chunk) => splitLines(chunk, outState, (l) => pushLog('stdout', l)));
@@ -480,7 +495,7 @@ export function createLauncherServer({
     (async () => {
       const until = Date.now() + 25000;
       while (Date.now() < until && gameProc === child) {
-        const p = await probePort(gamePort);
+        const p = await probePort(gamePort, gameHost);
         if (p.state === 'ours') {
           pushLog('system', `游戏服务器已就绪：${url}`);
           emit('game', { running: true, url, ready: true });
@@ -488,6 +503,10 @@ export function createLauncherServer({
           return;
         }
         await new Promise((r) => setTimeout(r, 300));
+      }
+      if (gameProc === child) {
+        pushLog('warn', '等待游戏服务就绪超时，请检查终端日志后重试。');
+        emit('game', { running: false });
       }
     })();
     return { ok: true, url };
@@ -559,6 +578,12 @@ export function createLauncherServer({
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/api/assets/missing') {
+        const { sampleMissing, buckets, total, present, missing, hasAssetsManifest } = quickVerifyAssets(root, { includeMissing: true });
+        res.setHeader('Content-Disposition', 'attachment; filename="missing-assets.json"');
+        return sendJson(res, 200, { hasAssetsManifest, total, present, missing, buckets, paths: sampleMissing });
+      }
+
       if (req.method === 'POST' && pathname === '/api/verify') {
         const running = !!gameProc || (await probePort(gamePort, gameHost).then((p) => p.state === 'ours').catch(() => false));
         const status = inspectStatus(root, { gamePort, gameRunning: running, taskState });
@@ -603,7 +628,7 @@ export function createLauncherServer({
           skipNetwork,
           concurrency: body.concurrency,
         });
-        void runQueue(plan);
+        void runQueue(plan, verify.missing);
         return sendJson(res, 202, { ok: true, plan: { mirror: plan.mirror, selected: plan.selected, extractLocal, skippedNetwork: skipNetwork, commands: plan.commands.map((c) => c.displayCmd) } });
       }
 
