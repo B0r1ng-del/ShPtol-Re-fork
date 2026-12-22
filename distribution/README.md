@@ -13,6 +13,11 @@
 
 图形启动器按勾选项下载，并在选择 GitHub 镜像源时自动向分片安装传入 `--proxy-prefix=<url>`（或通过 `SP_ASSET_SOURCE=mirror` 与 `SP_GITHUB_PROXY` 环境变量透传）；仅对 GitHub Releases 等 GitHub 域名 URL 前置代理并保留直连回退，非 GitHub 或本机回环地址保持原样。命令行 `npm run resources:install` 校验全部分组，`npm run resources:install -- ui,maps [--proxy-prefix=<url>]` 只更新指定分组。启动器在公共清单仍缺文件时保留逐文件补充流程。直接运行安装命令只处理版本分片。部署在本机的测试服务也可用 HTTP 回环地址。
 
-- 默认最多并发 3 个分片。每个文件先核对大小和摘要。分片中只要有一个文件不符，就需要整个分片，但只替换不符的文件。索引内的文件会按版本覆盖，本地定制请另行备份。不会删除未列入索引的文件。
-- 断点在 `.cache/distribution/`，重新运行会请求剩余区间。节点不支持 Range 时重下该分片。下载及解压均流式进行，先验证分片再校验单个文件并逐个原子替换。中断后重新运行即可继续。避免同时开启多个安装器。
+- 默认最多并发 3 个分片；大于 4 MiB 的分片自动按 4 MiB 分块启用多路 Range 并发下载（默认每片 3 路，`--range-concurrency=<1..6>`、`--chunk-mib=<n>`），避免跨境单连接传至 ~10 MiB 断流挂死。不支持 Range 的源自动回退为单流下载。
+- 内置 15 秒无新字节卡死检测（`--stall-sec=<5..120>`），超时立即中止并通过 Range 续传重试，不再傻等 10 分钟；失败或慢节点自动降级并切换备用 GitHub 代理（`--fallback-proxies=<csv>`），非 GitHub 源（如 ModelScope）保持直连。
+- 下载期间每 2 秒输出一行 `[progress] <已下>/<总量> MiB (<百分比>%) · <速度> MiB/s · 分片 <完成>/<总数> · 并发流 <数量>`。
+- 切换或追加多源节点（如将 ModelScope 数据集设为高速主源、GitHub Releases 留作兜底）可执行：
+  `npm run resources:sources -- https://www.modelscope.cn/datasets/<owner>/<dataset>/resolve/master/assets-v0.3.2/ https://github.com/B0r1ng-del/ShPtol-Re-fork/releases/download/assets-v0.3.2/`
+- 每个文件先核对大小和摘要。分片中只要有一个文件不符，就需要整个分片，但只替换不符的文件。索引内的文件会按版本覆盖，本地定制请另行备份。不会删除未列入索引的文件。
+- 断点在 `.cache/distribution/`（分块断点元数据位于同名 `.part.json`），重新运行会跳过已完成分块并请求剩余区间。节点不支持 Range 时重下该分片。下载完成后校验整片 SHA-256，再流式解压校验单个文件并逐个原子替换。中断后重新运行即可继续。避免同时开启多个安装器。
 - 导出的缺失清单中 `planned` 表示在线候选，`localOnly` 表示计划分流到本地模型，`outsidePlan` 表示未被当次逐文件计划覆盖，`unclassified` 表示没有对应报告。候选不代表请求成功，分流也不代表文件已存在。若公开清单和分片索引都没有正确覆盖项目所需文件，反复重试无法修复。

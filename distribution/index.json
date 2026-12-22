@@ -2,6 +2,7 @@
   "format": 1,
   "version": "assets-v0.3.2",
   "sources": [
+    "https://www.modelscope.cn/datasets/B0r1ng/shptol-assets/resolve/master/assets-v0.3.2/",
     "https://github.com/B0r1ng-del/ShPtol-Re-fork/releases/download/assets-v0.3.2/"
   ],
   "parts": [

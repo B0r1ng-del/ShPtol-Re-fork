@@ -180,10 +180,57 @@ function splitLines(buf, state, onLine) {
   }
 }
 
+const GITHUB_HOSTS = new Set(['github.com', 'raw.githubusercontent.com', 'objects.githubusercontent.com']);
+
+function getDistributionProbe(root) {
+  const doc = readJsonSafe(path.join(root, DISTRIBUTION_INDEX));
+  if (!Array.isArray(doc?.sources) || !doc.sources.length || !Array.isArray(doc?.parts) || !doc.parts.length) {
+    return null;
+  }
+  let smallest = doc.parts[0];
+  for (const p of doc.parts) {
+    if (p?.bytes > 0 && p.bytes < (smallest?.bytes ?? Infinity)) smallest = p;
+  }
+  if (!smallest?.sha256) return null;
+  const fileName = `${smallest.sha256}.gz`;
+  const joinSource = (src) => {
+    try {
+      const u = new URL(src);
+      if (!u.pathname.endsWith('/')) u.pathname += '/';
+      return new URL(fileName, u).href;
+    } catch {
+      return '';
+    }
+  };
+  const primaryUrl = joinSource(doc.sources[0]);
+  const ghSource = doc.sources.find((src) => {
+    try {
+      return GITHUB_HOSTS.has(new URL(src).host.toLowerCase());
+    } catch {
+      return false;
+    }
+  });
+  const githubUrl = ghSource ? joinSource(ghSource) : '';
+  return primaryUrl || githubUrl ? { primaryUrl, githubUrl } : null;
+}
+
 /** 从子进程输出行提取子步骤进度（如 extract-all.py 的 [1/8] core: ... 或下载计数）。 */
 export function parseProgressLine(line) {
   const s = String(line || '').trim();
   if (!s) return null;
+  const progMatch = /^\[progress\]\s+[\d.]+\/[\d.]+\s+MiB\s+\(([\d.]+)%\)\s*·\s*([\d.]+)\s+MiB\/s(?:\s*·\s*分片\s+(\d+)\/(\d+))?/i.exec(s);
+  if (progMatch) {
+    const pct = Math.min(100, Math.max(0, Math.round(Number(progMatch[1]))));
+    const speed = progMatch[2];
+    const done = progMatch[3];
+    const total = progMatch[4];
+    return {
+      subIndex: pct,
+      subTotal: 100,
+      subStep: done && total ? `${done}/${total} · ${speed} MiB/s` : `${speed} MiB/s`,
+      subDetail: s.slice(0, 120),
+    };
+  }
   const stepMatch = /^\[(\d+)\/(\d+)\]\s+([A-Za-z0-9_-]+)(?::|\s|$)/.exec(s);
   if (stepMatch) {
     const idx = Number(stepMatch[1]);
@@ -199,6 +246,9 @@ export function parseProgressLine(line) {
   const dlMatch = /ok\s+(\d+),\s*skip(?:ped)?\s+(\d+),\s*miss(?:ing)?\s+(\d+)/i.exec(s);
   if (dlMatch) {
     return { subStep: '汇总', subDetail: `完成 ${dlMatch[1]} / 跳过 ${dlMatch[2]} / 缺失 ${dlMatch[3]}` };
+  }
+  if (/^\[(?:shard|retry)\]/i.test(s)) {
+    return { subDetail: s.slice(0, 120) };
   }
   if (/^done\b/i.test(s) || /^AB root:/i.test(s) || /wrote\s+/i.test(s) || /extracted/i.test(s)) {
     return { subDetail: s.slice(0, 120) };
@@ -557,7 +607,7 @@ export function createLauncherServer({
         if (customPrefix) {
           normalizeProxyPrefix(customPrefix);
         }
-        const probe = await probeAllMirrors({ customPrefix, fetchImpl });
+        const probe = await probeAllMirrors({ customPrefix, distributionProbe: getDistributionProbe(root), fetchImpl });
         lastProbe = probe;
         const best = probe.mirrors.find((m) => m.id === probe.recommendedId);
         pushLog('system', `[测速] 完成 ${probe.mirrors.length} 个源探测，推荐：${best ? `${best.label} (${best.message})` : '无可用响应'}`);

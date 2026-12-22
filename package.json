@@ -35,6 +35,7 @@
     "resources:plan": "node tools/assets/distribution.mjs plan",
     "resources:build": "node tools/assets/distribution.mjs build",
     "resources:install": "node tools/assets/distribution.mjs install",
+    "resources:sources": "node tools/assets/distribution.mjs set-sources",
     "postinstall": "node tools/vendor.mjs",
     "setup": "node tools/setup.mjs",
     "doctor": "node tools/doctor.mjs",

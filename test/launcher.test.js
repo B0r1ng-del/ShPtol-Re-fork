@@ -18,6 +18,7 @@ import {
   candidateShardUrls,
   generateDistributionPlan,
   installDistribution,
+  updateDistributionSources,
   validateIndex,
 } from '../tools/assets/distribution.mjs';
 import { createServer } from 'node:http';
@@ -424,4 +425,241 @@ test('launcher server serves UI, catalog, status and mirror probe API', async ()
   } finally {
     await app.close();
   }
+});
+
+test('stall timeout aborts hung stream quickly and resumes via Range', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sp-dist-stall-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, 'release'), client = join(dir, 'client');
+  mkdirSync(join(dir, 'public/assets'), { recursive: true });
+  const payload = randomBytes(40000);
+  writeFileSync(join(dir, 'public/assets/stall.bin'), payload);
+  let reqCount = 0;
+  let heldRes = null;
+  const http = createServer((req, res) => {
+    const bytes = readFileSync(join(out, req.url.split('/').at(-1)));
+    reqCount++;
+    if (reqCount === 1) {
+      res.writeHead(200, { 'Content-Length': String(bytes.length) });
+      res.write(bytes.subarray(0, 8192));
+      heldRes = res;
+      req.on('close', () => { if (heldRes === res) heldRes = null; });
+      return;
+    }
+    if (req.headers.range) {
+      const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range);
+      const start = Number(m[1]);
+      const end = m[2] ? Number(m[2]) : bytes.length - 1;
+      res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${bytes.length}` });
+      return res.end(bytes.subarray(start, end + 1));
+    }
+    res.end(bytes);
+  });
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  t.after(() => { heldRes?.destroy(); http.close(); });
+  const base = 'http://127.0.0.1:' + http.address().port;
+  const doc = await buildDistribution(dir, {
+    version: 'stall-test',
+    sources: [base + '/'],
+    files: [{ group: 'ui', path: 'assets/stall.bin' }],
+  }, out);
+  const logs = [];
+  const startedAt = Date.now();
+  const res = await installDistribution(client, doc, {
+    selected: ['ui'],
+    stallTimeoutMs: 120,
+    progressIntervalMs: 0,
+    log: (line) => logs.push(line),
+  });
+  const elapsed = Date.now() - startedAt;
+  assert.deepEqual(res, { parts: 1, installed: 1 });
+  assert.ok(elapsed < 5000, `expected fast stall recovery, got ${elapsed}ms`);
+  assert.ok(logs.some((l) => l.includes('[retry]') && l.includes('Stall timeout')));
+  assert.ok(reqCount >= 2);
+  assert.deepEqual(readFileSync(join(client, 'public/assets/stall.bin')), payload);
+});
+
+test('chunked Range downloads run concurrently, resume from meta, clean up and emit parseable progress', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sp-dist-chunk-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, 'release'), client = join(dir, 'client');
+  mkdirSync(join(dir, 'public/assets'), { recursive: true });
+  const payload = randomBytes(300 * 1024);
+  writeFileSync(join(dir, 'public/assets/big.bin'), payload);
+  let active = 0, peak = 0;
+  let failAfterChunks = true;
+  const seenRanges = [];
+  const servedAfterFail = [];
+  const http = createServer((req, res) => {
+    const bytes = readFileSync(join(out, req.url.split('/').at(-1)));
+    const range = req.headers.range;
+    seenRanges.push(range || '');
+    if (!failAfterChunks) servedAfterFail.push(range || '');
+    const m = /^bytes=(\d+)-(\d+)$/.exec(range || '');
+    if (!m) return res.writeHead(200).end(bytes);
+    const start = Number(m[1]);
+    const end = Math.min(bytes.length - 1, Number(m[2]));
+    if (failAfterChunks && start >= 128 * 1024) {
+      return res.writeHead(503).end();
+    }
+    active++;
+    peak = Math.max(peak, active);
+    setTimeout(() => {
+      active--;
+      res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${bytes.length}` });
+      res.end(bytes.subarray(start, end + 1));
+    }, 35);
+  });
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  t.after(() => http.close());
+  const base = 'http://127.0.0.1:' + http.address().port;
+  const doc = await buildDistribution(dir, {
+    version: 'chunk-test',
+    sources: [base + '/'],
+    files: [{ group: 'ui', path: 'assets/big.bin' }],
+  }, out);
+  const logs = [];
+  await assert.rejects(() => installDistribution(client, doc, {
+    selected: ['ui'],
+    chunkBytes: 64 * 1024,
+    rangeConcurrency: 3,
+    stallTimeoutMs: 500,
+    progressIntervalMs: 50,
+    log: (line) => logs.push(line),
+  }));
+  const sha = doc.parts[0].sha256;
+  const metaPath = join(client, '.cache/distribution', sha + '.part.json');
+  const partPath = join(client, '.cache/distribution', sha + '.part');
+  assert.equal(existsSync(partPath), true);
+  assert.equal(existsSync(metaPath), true);
+  const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+  assert.ok(meta.done.includes(0) && meta.done.includes(1));
+  assert.ok(seenRanges.some((r) => /^bytes=0-\d+$/.test(r)));
+  const progressLines = logs.filter((l) => l.startsWith('[progress]'));
+  assert.ok(progressLines.length >= 1, 'expected at least one [progress] line');
+  const parsed = parseProgressLine(progressLines[0]);
+  assert.equal(parsed?.subTotal, 100);
+  assert.match(parsed?.subStep || '', /MiB\/s/);
+
+  failAfterChunks = false;
+  peak = 0;
+  const res = await installDistribution(client, doc, {
+    selected: ['ui'],
+    chunkBytes: 64 * 1024,
+    rangeConcurrency: 3,
+    stallTimeoutMs: 500,
+    progressIntervalMs: 50,
+    log: (line) => logs.push(line),
+  });
+  assert.deepEqual(res, { parts: 1, installed: 1 });
+  assert.ok(peak >= 2, `expected concurrent Range requests >= 2, got ${peak}`);
+  assert.equal(servedAfterFail.some((r) => /^bytes=0-/.test(r)), false, 'chunk 0 should not be re-downloaded');
+  assert.equal(existsSync(partPath), false);
+  assert.equal(existsSync(metaPath), false);
+  assert.deepEqual(readFileSync(join(client, 'public/assets/big.bin')), payload);
+});
+
+test('chunked download falls back smoothly to single 200 stream when server ignores Range', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sp-dist-norange-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, 'release'), client = join(dir, 'client');
+  mkdirSync(join(dir, 'public/assets'), { recursive: true });
+  const payload = randomBytes(200 * 1024);
+  writeFileSync(join(dir, 'public/assets/norange.bin'), payload);
+  let calls = 0;
+  const http = createServer((req, res) => {
+    calls++;
+    const bytes = readFileSync(join(out, req.url.split('/').at(-1)));
+    res.writeHead(200, { 'Content-Length': String(bytes.length) });
+    res.end(bytes);
+  });
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  t.after(() => http.close());
+  const base = 'http://127.0.0.1:' + http.address().port;
+  const doc = await buildDistribution(dir, {
+    version: 'norange-test',
+    sources: [base + '/'],
+    files: [{ group: 'ui', path: 'assets/norange.bin' }],
+  }, out);
+  const res = await installDistribution(client, doc, {
+    selected: ['ui'],
+    chunkBytes: 64 * 1024,
+    rangeConcurrency: 3,
+    progressIntervalMs: 0,
+    log() {},
+  });
+  assert.deepEqual(res, { parts: 1, installed: 1 });
+  assert.equal(calls, 1);
+  assert.deepEqual(readFileSync(join(client, 'public/assets/norange.bin')), payload);
+});
+
+test('candidateShardUrls fallbackProxies and updateDistributionSources keep non-GitHub direct and validate URLs', async t => {
+  const msUrl = 'https://www.modelscope.cn/datasets/owner/ds/resolve/master/assets-v1/';
+  const ghUrl = 'https://github.com/B0r1ng-del/ShPtol-Re-fork/releases/download/assets-v1/';
+  assert.deepEqual(
+    candidateShardUrls([msUrl, ghUrl], 'abc.gz', 'https://gh-proxy.com/', {
+      fallbackProxies: ['https://gh-proxy.com/', 'https://ghfast.top/', ''],
+    }),
+    [
+      msUrl + 'abc.gz',
+      'https://gh-proxy.com/' + ghUrl + 'abc.gz',
+      ghUrl + 'abc.gz',
+      'https://ghfast.top/' + ghUrl + 'abc.gz',
+    ],
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), 'sp-dist-sources-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const indexPath = join(dir, 'index.json');
+  writeFileSync(indexPath, JSON.stringify({
+    format: 1,
+    version: 'v1',
+    sources: [ghUrl],
+    parts: [{
+      group: 'ui',
+      sha256: 'a'.repeat(64),
+      bytes: 10,
+      files: [{ path: 'assets/a.png', bytes: 10, sha256: 'b'.repeat(64) }],
+    }],
+  }));
+  const updated = await updateDistributionSources(indexPath, [
+    'https://www.modelscope.cn/datasets/owner/ds/resolve/master/assets-v1',
+    ghUrl,
+    msUrl,
+  ]);
+  assert.deepEqual(updated.sources, [msUrl, ghUrl]);
+  assert.deepEqual(JSON.parse(readFileSync(indexPath, 'utf8')).sources, [msUrl, ghUrl]);
+  await assert.rejects(() => updateDistributionSources(indexPath, ['http://insecure.example.com/']), /HTTPS/);
+});
+
+test('probeAllMirrors in distribution mode disables jsDelivr and probes real shard URLs', async () => {
+  const primaryUrl = 'https://www.modelscope.cn/datasets/owner/ds/resolve/master/assets-v1/tiny.gz';
+  const githubUrl = 'https://github.com/B0r1ng-del/ShPtol-Re-fork/releases/download/assets-v1/tiny.gz';
+  const probedUrls = [];
+  const fetchImpl = async (url) => {
+    probedUrls.push(url);
+    return { ok: true, status: 200 };
+  };
+  const result = await probeAllMirrors({
+    distributionProbe: { primaryUrl, githubUrl },
+    fetchImpl,
+    timeoutMs: 2000,
+  });
+  const jsdelivr = result.mirrors.find((m) => m.id === 'jsdelivr');
+  assert.equal(jsdelivr.disabledForDistribution, true);
+  assert.equal(jsdelivr.ok, false);
+  assert.equal(jsdelivr.message, '不适用于版本分片');
+  assert.equal(probedUrls.includes(primaryUrl), true);
+  assert.equal(probedUrls.includes('https://gh-proxy.com/' + githubUrl), true);
+  assert.equal(probedUrls.includes('https://ghfast.top/' + githubUrl), true);
+  assert.equal(probedUrls.some((u) => u.includes('cdn.jsdelivr.net')), false);
+
+  const distCmd = buildDownloadCommands({
+    selected: ['ui'],
+    distribution: true,
+    extractLocal: false,
+    useMirror: true,
+    mirrorId: 'gh_proxy',
+  }).commands.find((c) => c.id === 'distribution');
+  assert.ok(distCmd.args.includes('--fallback-proxies=https://ghfast.top/'));
 });

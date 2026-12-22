@@ -234,13 +234,15 @@ function renderMirrors() {
 
   el.mirrorList.innerHTML = '';
   for (const m of state.mirrors) {
+    const disabled = !!(m.disabledForDistribution || (state.status?.distribution && m.supportsDistribution === false));
     const item = document.createElement('label');
-    item.className = `mirror-item${state.mirrorId === m.id ? ' selected' : ''}`;
+    item.className = `mirror-item${state.mirrorId === m.id && !disabled ? ' selected' : ''}`;
+    if (disabled) item.style.opacity = '0.55';
     const speedClass = m.status || 'idle';
     const recBadge = m.recommended ? '<span class="badge ready">推荐</span>' : '';
     const desc = m.proxyPrefix ? `${m.desc} · ${m.proxyPrefix}` : m.desc;
     item.innerHTML = `
-      <input type="radio" name="mirrorPick" value="${escapeHtml(m.id)}" ${state.mirrorId === m.id ? 'checked' : ''} />
+      <input type="radio" name="mirrorPick" value="${escapeHtml(m.id)}" ${state.mirrorId === m.id && !disabled ? 'checked' : ''} ${disabled ? 'disabled' : ''} />
       <div class="mirror-info">
         <div class="mirror-name">${escapeHtml(m.label)} ${recBadge}</div>
         <div class="mirror-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
@@ -249,6 +251,7 @@ function renderMirrors() {
     `;
     const radio = item.querySelector('input');
     radio.addEventListener('change', () => {
+      if (disabled) return;
       state.mirrorId = m.id;
       if (m.mode === 'mirror') state.useMirror = true;
       else if (m.mode === 'direct') state.useMirror = false;
@@ -416,9 +419,13 @@ async function runMirrorProbe({ autoSelect = false } = {}) {
     });
     state.mirrors = res.mirrors || [];
     if (autoSelect && res.recommendedId) {
-      state.mirrorId = res.recommendedId;
       const best = state.mirrors.find((m) => m.id === res.recommendedId);
-      if (best && best.mode === 'mirror') state.useMirror = true;
+      const disabled = !!(best && (best.disabledForDistribution || (state.status?.distribution && best.supportsDistribution === false)));
+      if (best && !disabled) {
+        state.mirrorId = res.recommendedId;
+        if (best.mode === 'mirror') state.useMirror = true;
+        else if (best.mode === 'direct') state.useMirror = false;
+      }
     }
     el.customProxyHint.textContent = customPrefix ? '已完成自定义源测速。' : '仅支持 https:// 开头的无鉴权代理前缀。';
     el.customProxyHint.className = 'hint-text';

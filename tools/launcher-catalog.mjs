@@ -147,24 +147,28 @@ const PROBE_PATH = 'yuanyan3060/ArknightsGameResource/main/avatar/char_002_amiya
  * 候选镜像源列表。
  * mode: 'direct' 走 GitHub/jsDelivr 原始链路；'mirror' 启用 proxyPrefix 代理前缀。
  */
+export const DEFAULT_FALLBACK_PROXIES = Object.freeze(['https://gh-proxy.com/', 'https://ghfast.top/']);
+
 export const MIRROR_CANDIDATES = Object.freeze([
   Object.freeze({
     id: 'direct',
     label: 'GitHub 官方直连',
-    desc: 'raw.githubusercontent.com（海外或直连环境通常最快）',
+    desc: '直连索引主源（如 ModelScope / GitHub Releases），不经代理前缀',
     mode: 'direct',
     proxyPrefix: '',
     probeUrl: GITHUB_PROBE,
     kind: 'official',
+    supportsDistribution: true,
   }),
   Object.freeze({
     id: 'jsdelivr',
     label: 'jsDelivr CDN',
-    desc: '全球 CDN 回源加速（不含超大语音分支，自动配合直连兜底）',
+    desc: '仅用于旧版逐文件下载，不代理版本分片（分片模式自动走索引主源/镜像）',
     mode: 'direct',
     proxyPrefix: '',
     probeUrl: `https://cdn.jsdelivr.net/gh/yuanyan3060/ArknightsGameResource@main/avatar/char_002_amiya.png`,
     kind: 'cdn',
+    supportsDistribution: false,
   }),
   Object.freeze({
     id: 'gh_proxy',
@@ -174,6 +178,7 @@ export const MIRROR_CANDIDATES = Object.freeze([
     proxyPrefix: 'https://gh-proxy.com/',
     probeUrl: `https://gh-proxy.com/${GITHUB_PROBE}`,
     kind: 'proxy',
+    supportsDistribution: true,
   }),
   Object.freeze({
     id: 'ghfast',
@@ -183,6 +188,7 @@ export const MIRROR_CANDIDATES = Object.freeze([
     proxyPrefix: 'https://ghfast.top/',
     probeUrl: `https://ghfast.top/${GITHUB_PROBE}`,
     kind: 'proxy',
+    supportsDistribution: true,
   }),
   Object.freeze({
     id: 'custom',
@@ -193,15 +199,29 @@ export const MIRROR_CANDIDATES = Object.freeze([
     probeUrl: '',
     kind: 'custom',
     requiresInput: true,
+    supportsDistribution: true,
   }),
 ]);
 
 export const MIRROR_MAP = new Map(MIRROR_CANDIDATES.map((m) => [m.id, m]));
 
 /** 探测单个镜像候选源：HEAD 小探针并计算 RTT 毫秒数。 */
-export async function probeMirrorCandidate(candidate, { customPrefix = '', timeoutMs = PROBE_TIMEOUT_MS, fetchImpl = fetch } = {}) {
+export async function probeMirrorCandidate(candidate, { customPrefix = '', distributionProbe = null, timeoutMs = PROBE_TIMEOUT_MS, fetchImpl = fetch } = {}) {
   let proxyPrefix = candidate.proxyPrefix || '';
   let probeUrl = candidate.probeUrl || '';
+
+  if (distributionProbe && candidate.supportsDistribution === false) {
+    return {
+      ...candidate,
+      proxyPrefix,
+      probeUrl: '',
+      ok: false,
+      latencyMs: null,
+      status: 'idle',
+      disabledForDistribution: true,
+      message: '不适用于版本分片',
+    };
+  }
 
   if (candidate.id === 'custom') {
     const raw = String(customPrefix || '').trim();
@@ -218,7 +238,7 @@ export async function probeMirrorCandidate(candidate, { customPrefix = '', timeo
     }
     try {
       proxyPrefix = normalizeProxyPrefix(raw);
-      probeUrl = `${proxyPrefix}https://raw.githubusercontent.com/${PROBE_PATH}`;
+      probeUrl = `${proxyPrefix}${distributionProbe?.githubUrl || `https://raw.githubusercontent.com/${PROBE_PATH}`}`;
     } catch (err) {
       return {
         ...candidate,
@@ -229,6 +249,12 @@ export async function probeMirrorCandidate(candidate, { customPrefix = '', timeo
         status: 'invalid',
         message: err.message,
       };
+    }
+  } else if (distributionProbe) {
+    if (candidate.id === 'direct') {
+      probeUrl = distributionProbe.primaryUrl || candidate.probeUrl;
+    } else if (candidate.mode === 'mirror') {
+      probeUrl = `${proxyPrefix}${distributionProbe.githubUrl || GITHUB_PROBE}`;
     }
   }
 
@@ -280,9 +306,9 @@ export async function probeMirrorCandidate(candidate, { customPrefix = '', timeo
 /**
  * 并行对所有候选镜像测速一次，按「可达优先 + 延迟升序」排序，并标出推荐项。
  */
-export async function probeAllMirrors({ customPrefix = '', timeoutMs = PROBE_TIMEOUT_MS, fetchImpl = fetch } = {}) {
+export async function probeAllMirrors({ customPrefix = '', distributionProbe = null, timeoutMs = PROBE_TIMEOUT_MS, fetchImpl = fetch } = {}) {
   const results = await Promise.all(
-    MIRROR_CANDIDATES.map((c) => probeMirrorCandidate(c, { customPrefix, timeoutMs, fetchImpl })),
+    MIRROR_CANDIDATES.map((c) => probeMirrorCandidate(c, { customPrefix, distributionProbe, timeoutMs, fetchImpl })),
   );
   const rank = (r) => {
     if (r.ok) return 0;
@@ -366,6 +392,10 @@ export function buildDownloadCommands({
     const args = ['tools/assets/distribution.mjs', 'install', validIds.join(',')];
     if (mirror.source === 'mirror' && mirror.proxyPrefix) {
       args.push(`--proxy-prefix=${mirror.proxyPrefix}`);
+    }
+    const fallbackProxies = DEFAULT_FALLBACK_PROXIES.filter((p) => p !== mirror.proxyPrefix);
+    if (fallbackProxies.length) {
+      args.push(`--fallback-proxies=${fallbackProxies.join(',')}`);
     }
     commands.push({ id: 'distribution', title: '校验并更新版本分片', cmd: nodeExec, args,
       displayCmd: 'node ' + args.join(' '), env, optional: true });

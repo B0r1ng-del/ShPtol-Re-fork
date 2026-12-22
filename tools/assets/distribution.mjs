@@ -31,6 +31,11 @@ const FULL_SCAN_DIRS = [
   'assets/ui',
   'assets/lobby',
 ];
+const MIN_STALL_MS = 50;
+const DEFAULT_STALL_MS = 15000;
+const DEFAULT_CHUNK_BYTES = 4 * MiB;
+const DEFAULT_RANGE_CONCURRENCY = 3;
+const DEFAULT_PROGRESS_INTERVAL_MS = 2000;
 function isAllowedAssetPath(name) {
   return typeof name === 'string' && /^(assets|fonts)\//.test(name) && allowed.test(name)
     && name.split('/').every(p => p && !/^[.]|[. ]$|[\\:%?#\x00-\x1f]|^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(p));
@@ -71,8 +76,17 @@ function normalizeProxy(prefix = '') {
 function isGithubHost(host) {
   return GITHUB_HOSTS.has(String(host || '').toLowerCase());
 }
-export function candidateShardUrls(sources, fileName, proxyPrefix = '') {
+export function candidateShardUrls(sources, fileName, proxyPrefix = '', { fallbackProxies = [] } = {}) {
   const proxy = normalizeProxy(proxyPrefix);
+  const fallbacks = [];
+  const seenProxy = new Set(proxy ? [proxy] : []);
+  for (const rawFb of fallbackProxies || []) {
+    const fb = normalizeProxy(rawFb);
+    if (fb && !seenProxy.has(fb)) {
+      seenProxy.add(fb);
+      fallbacks.push(fb);
+    }
+  }
   const out = [];
   const seen = new Set();
   const push = (href) => {
@@ -83,12 +97,39 @@ export function candidateShardUrls(sources, fileName, proxyPrefix = '') {
   };
   for (const src of sources) {
     const directUrl = new URL(fileName, sourceUrl(src));
-    if (proxy && directUrl.protocol === 'https:' && isGithubHost(directUrl.host)) {
-      push(proxy + directUrl.href);
+    if (directUrl.protocol === 'https:' && isGithubHost(directUrl.host)) {
+      if (proxy) push(proxy + directUrl.href);
+      push(directUrl.href);
+      for (const fb of fallbacks) push(fb + directUrl.href);
+    } else {
+      push(directUrl.href);
     }
-    push(directUrl.href);
   }
   return out;
+}
+
+export async function updateDistributionSources(indexPath, sources) {
+  check(Array.isArray(sources) && sources.length > 0, 'At least one source URL is required');
+  const normalized = [];
+  const seen = new Set();
+  for (const raw of sources) {
+    const href = sourceUrl(raw).href;
+    if (!seen.has(href)) {
+      seen.add(href);
+      normalized.push(href);
+    }
+  }
+  const doc = JSON.parse(await readFile(indexPath, 'utf8'));
+  doc.sources = normalized;
+  validateIndex(doc);
+  const tmp = indexPath + '.' + randomUUID() + '.tmp';
+  try {
+    await writeFile(tmp, JSON.stringify(doc, null, 2) + '\n', { flag: 'wx' });
+    await rename(tmp, indexPath);
+  } finally {
+    await unlink(tmp).catch(() => {});
+  }
+  return doc;
 }
 export function classifyDistributionPath(rel) {
   const p = String(rel || '');
@@ -327,48 +368,523 @@ export async function buildDistribution(root, plan, output) {
   return doc;
 }
 
-async function download(part, sources, cache, log, fetcher, proxyPrefix = '') {
-  const file = path.join(cache, part.sha256 + '.part');
-  const urls = candidateShardUrls(sources, part.sha256 + '.gz', proxyPrefix);
+function createHealthTracker(cooldownMs = 30000) {
+  const stats = new Map();
+  return {
+    order(urls) {
+      const now = Date.now();
+      return urls
+        .map((url, idx) => {
+          const st = stats.get(new URL(url).origin);
+          const cooling = st && st.fails > 0 && (now - st.lastFailAt) < cooldownMs;
+          return { url, idx, rank: cooling ? st.fails : 0 };
+        })
+        .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+        .map(item => item.url);
+    },
+    pick(urls, tried) {
+      const ordered = this.order(urls);
+      const next = ordered.find(u => !tried.has(u)) || ordered[0];
+      tried.add(next);
+      if (tried.size >= urls.length) tried.clear();
+      return next;
+    },
+    recordSuccess(url) {
+      stats.delete(new URL(url).origin);
+    },
+    recordFailure(url) {
+      const origin = new URL(url).origin;
+      const prev = stats.get(origin);
+      stats.set(origin, { fails: (prev?.fails || 0) + 1, lastFailAt: Date.now() });
+    },
+  };
+}
+
+function createProgressReporter({ totalBytes, totalShards, intervalMs, log }) {
+  let doneBytes = 0;
+  let activeStreams = 0;
+  let completedShards = 0;
+  let lastReportedBytes = -1;
+  const samples = [];
+  const startedAt = Date.now();
+  const trim = (now) => {
+    const cutoff = now - 5000;
+    while (samples.length && samples[0].t < cutoff) samples.shift();
+  };
+  const emit = () => {
+    if (activeStreams === 0 && doneBytes === lastReportedBytes) return;
+    lastReportedBytes = doneBytes;
+    const now = Date.now();
+    trim(now);
+    const winBytes = samples.reduce((sum, x) => sum + x.d, 0);
+    const winStart = samples.length ? Math.min(samples[0].t, now - 200) : startedAt;
+    const winSec = Math.max(0.2, (now - winStart) / 1000);
+    const speedMiB = (winBytes / MiB) / winSec;
+    const pct = totalBytes > 0 ? Math.min(100, (doneBytes / totalBytes) * 100) : 100;
+    log(`[progress] ${(doneBytes / MiB).toFixed(1)}/${(totalBytes / MiB).toFixed(1)} MiB (${pct.toFixed(1)}%) · ${speedMiB.toFixed(2)} MiB/s · 分片 ${completedShards}/${totalShards} · 并发流 ${activeStreams}`);
+  };
+  const timer = intervalMs > 0 ? setInterval(emit, intervalMs) : null;
+  timer?.unref?.();
+  return {
+    addResumed(delta) { if (delta > 0) doneBytes += delta; },
+    adjustBytes(delta) { doneBytes = Math.max(0, doneBytes + delta); },
+    addBytes(delta) {
+      if (delta <= 0) return;
+      doneBytes += delta;
+      const now = Date.now();
+      samples.push({ t: now, d: delta });
+      trim(now);
+    },
+    streamStart() { activeStreams++; },
+    streamEnd() { activeStreams = Math.max(0, activeStreams - 1); },
+    shardDone() { completedShards++; },
+    stop() { if (timer) clearInterval(timer); },
+  };
+}
+
+async function fetchWithStallTimeout(fetcher, url, opts, { stallTimeoutMs = DEFAULT_STALL_MS, totalTimeoutMs = 300000 } = {}) {
+  const ac = new AbortController();
+  const stallMs = Math.max(MIN_STALL_MS, Number(stallTimeoutMs) || DEFAULT_STALL_MS);
+  const totalMs = Math.max(stallMs, Number(totalTimeoutMs) || 300000);
+  let reason = null;
+  let stallTimer = null;
+  const totalTimer = setTimeout(() => {
+    const label = totalMs >= 1000 ? `${Math.round(totalMs / 1000)}s` : `${totalMs}ms`;
+    reason = new Error(`Total timeout (${label})`);
+    ac.abort(reason);
+  }, totalMs);
+  totalTimer.unref?.();
+  const reset = () => {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => {
+      const label = stallMs >= 1000 ? `${Math.round(stallMs / 1000)}s` : `${stallMs}ms`;
+      reason = new Error(`Stall timeout (${label})`);
+      ac.abort(reason);
+    }, stallMs);
+    stallTimer.unref?.();
+  };
+  const clear = () => {
+    if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+    clearTimeout(totalTimer);
+  };
+  reset();
+  try {
+    const res = await fetcher(url, { ...opts, signal: ac.signal });
+    reset();
+    return { res, reset, clear, getReason: () => reason };
+  } catch (err) {
+    clear();
+    throw reason || err;
+  }
+}
+
+async function streamBodyToFile(res, file, { offset, expectedBytes, guard, progress, onChunk }) {
+  let n = offset;
+  try {
+    await pipeline(res.body, async function* (chunks) {
+      for await (const chunk of chunks) {
+        if (chunk.length > 0) guard.reset();
+        n += chunk.length;
+        check(n <= expectedBytes, 'Oversized response');
+        if (onChunk) onChunk(chunk.length);
+        progress.addBytes(chunk.length);
+        yield chunk;
+      }
+    }, fs.createWriteStream(file, { flags: offset ? 'a' : 'w' }));
+    check(n === expectedBytes, 'Incomplete response');
+    return n;
+  } catch (err) {
+    throw guard.getReason() || err;
+  }
+}
+
+async function readChunkBody(res, expectedSize, guard, progress, onChunk) {
+  const parts = [];
+  let n = 0;
+  try {
+    for await (const chunk of res.body) {
+      if (chunk.length > 0) guard.reset();
+      n += chunk.length;
+      check(n <= expectedSize, 'Oversized chunk response');
+      parts.push(Buffer.from(chunk));
+      if (onChunk) onChunk(chunk.length);
+      progress.addBytes(chunk.length);
+    }
+    check(n === expectedSize, 'Incomplete chunk response');
+    return Buffer.concat(parts, n);
+  } catch (err) {
+    throw guard.getReason() || err;
+  }
+}
+
+async function downloadSingleStream(part, urls, file, metaFile, { log, fetcher, stallTimeoutMs, health, progress, initialCredited = 0 }) {
   const errors = [];
-  for (let i = 0; i < urls.length * 2; i++) {
+  const tried = new Set();
+  const maxNoProgress = Math.max(4, urls.length * 2);
+  const maxAttempts = Math.max(20, Math.ceil(part.bytes / (512 * 1024)));
+  let credited = initialCredited;
+  let consecutiveNoProgress = 0;
+  let attempts = 0;
+  while (consecutiveNoProgress < maxNoProgress && attempts < maxAttempts) {
+    attempts++;
     const info = await stat(file);
     check(!info || info.isFile(), 'Invalid cache entry');
     let offset = info?.size || 0;
-    if (offset === part.bytes && await hashFile(file) === part.sha256) return file;
-    if (offset >= part.bytes) { await unlink(file); offset = 0; }
-    const url = new URL(urls[i % urls.length]);
+    if (offset > credited) {
+      progress.addResumed(offset - credited);
+      credited = offset;
+    }
+    if (offset === part.bytes) {
+      if (await hashFile(file) === part.sha256) {
+        await unlink(metaFile).catch(() => {});
+        return file;
+      }
+      await unlink(file);
+      progress.adjustBytes(-credited);
+      credited = 0;
+      offset = 0;
+    } else if (offset > part.bytes) {
+      await unlink(file);
+      progress.adjustBytes(-credited);
+      credited = 0;
+      offset = 0;
+    }
+    const startOffset = offset;
+    const urlStr = health.pick(urls, tried);
+    const url = new URL(urlStr);
+    let guard = null;
+    let streamStarted = false;
+    let resStatus = 0;
+    let endBytes = offset;
     try {
       const headers = { 'Accept-Encoding': 'identity' };
       if (offset) headers.Range = 'bytes=' + offset + '-';
       log('[shard] ' + url.host + ' ' + part.group + ' ' + offset + '/' + part.bytes + ' bytes');
-      const res = await fetcher(url, { headers, signal: AbortSignal.timeout(600000) });
+      progress.streamStart();
+      streamStarted = true;
+      guard = await fetchWithStallTimeout(fetcher, url, { headers }, { stallTimeoutMs, totalTimeoutMs: 300000 });
+      const { res } = guard;
+      resStatus = res.status;
       const range = res.headers.get('content-range');
-      if (res.status === 200) offset = 0;
-      else if (res.status !== 206 || range !== 'bytes ' + offset + '-' + (part.bytes - 1) + '/' + part.bytes) {
+      if (res.status === 200) {
+        if (credited > 0) {
+          progress.adjustBytes(-credited);
+          credited = 0;
+        }
+        offset = 0;
+      } else if (res.status !== 206 || range !== 'bytes ' + offset + '-' + (part.bytes - 1) + '/' + part.bytes) {
         await res.body?.cancel();
         throw new Error('Invalid response ' + res.status);
       }
-      let n = offset;
-      await pipeline(res.body, async function* (chunks) {
-        for await (const chunk of chunks) {
-          n += chunk.length;
-          check(n <= part.bytes, 'Oversized response');
-          yield chunk;
-        }
-      }, fs.createWriteStream(file, { flags: offset ? 'a' : 'w' }));
-      check(n === part.bytes, 'Incomplete response');
+      endBytes = await streamBodyToFile(res, file, {
+        offset,
+        expectedBytes: part.bytes,
+        guard,
+        progress,
+        onChunk: (len) => { credited += len; },
+      });
       if (await hashFile(file) !== part.sha256) {
         await unlink(file);
+        progress.adjustBytes(-credited);
+        credited = 0;
         throw new Error('Checksum mismatch');
       }
+      health.recordSuccess(urlStr);
+      await unlink(metaFile).catch(() => {});
       return file;
     } catch (err) {
-      errors.push(url.host + ': ' + err.message);
+      const realErr = guard?.getReason?.() || err;
+      health.recordFailure(urlStr);
+      errors.push(url.host + ': ' + realErr.message);
       log('[retry] ' + errors.at(-1));
+      const latestSize = (await stat(file))?.size || endBytes;
+      if (resStatus === 206 && latestSize > startOffset) {
+        consecutiveNoProgress = 0;
+      } else {
+        consecutiveNoProgress++;
+      }
+    } finally {
+      guard?.clear();
+      if (streamStarted) progress.streamEnd();
     }
   }
   throw new Error(errors.join(', '));
+}
+
+async function readChunkMeta(metaFile, part, chunkBytes, totalChunks) {
+  try {
+    const raw = JSON.parse(await readFile(metaFile, 'utf8'));
+    if (raw?.format !== 1 || raw.sha256 !== part.sha256 || raw.bytes !== part.bytes
+      || raw.chunkBytes !== chunkBytes || !Array.isArray(raw.done)) {
+      return null;
+    }
+    const validDone = [...new Set(raw.done.filter(k => Number.isInteger(k) && k >= 0 && k < totalChunks))].sort((a, b) => a - b);
+    return { format: 1, sha256: part.sha256, bytes: part.bytes, chunkBytes, done: validDone };
+  } catch {
+    return null;
+  }
+}
+
+async function downloadChunked(part, urls, file, metaFile, {
+  log, fetcher, rangeConcurrency, chunkBytes, stallTimeoutMs, health, progress, rangeCapable,
+}) {
+  const totalChunks = Math.ceil(part.bytes / chunkBytes);
+  const chunkRange = (k) => {
+    const start = k * chunkBytes;
+    const end = Math.min(part.bytes - 1, start + chunkBytes - 1);
+    return { start, end, size: end - start + 1 };
+  };
+
+  let fileInfo = await stat(file);
+  check(!fileInfo || fileInfo.isFile(), 'Invalid cache entry');
+  let meta = await readChunkMeta(metaFile, part, chunkBytes, totalChunks);
+
+  if (fileInfo?.isFile() && fileInfo.size === part.bytes && (!meta || meta.done.length === totalChunks)) {
+    if (await hashFile(file) === part.sha256) {
+      await unlink(metaFile).catch(() => {});
+      return file;
+    }
+    await unlink(file).catch(() => {});
+    await unlink(metaFile).catch(() => {});
+    fileInfo = null;
+    meta = null;
+  }
+
+  const doneSet = new Set();
+  if (meta && fileInfo?.isFile() && fileInfo.size <= part.bytes) {
+    for (const k of meta.done) doneSet.add(k);
+  } else if (!meta && fileInfo?.isFile() && fileInfo.size > 0 && fileInfo.size < part.bytes) {
+    const fullPrefix = Math.floor(fileInfo.size / chunkBytes);
+    for (let k = 0; k < fullPrefix && k < totalChunks; k++) doneSet.add(k);
+  } else {
+    if (fileInfo) await unlink(file).catch(() => {});
+    if (meta) await unlink(metaFile).catch(() => {});
+    fileInfo = null;
+  }
+
+  let resumedBytes = 0;
+  for (const k of doneSet) resumedBytes += chunkRange(k).size;
+  progress.addResumed(resumedBytes);
+
+  const pendingChunks = [];
+  for (let k = 0; k < totalChunks; k++) {
+    if (!doneSet.has(k)) pendingChunks.push(k);
+  }
+  if (!pendingChunks.length) {
+    if (fileInfo?.size === part.bytes && await hashFile(file) === part.sha256) {
+      await unlink(metaFile).catch(() => {});
+      return file;
+    }
+    await unlink(file).catch(() => {});
+    await unlink(metaFile).catch(() => {});
+    progress.adjustBytes(-resumedBytes);
+    resumedBytes = 0;
+    doneSet.clear();
+    for (let k = 0; k < totalChunks; k++) pendingChunks.push(k);
+  }
+
+  let metaChain = Promise.resolve();
+  const persistMeta = () => {
+    const snapshot = JSON.stringify({
+      format: 1,
+      sha256: part.sha256,
+      bytes: part.bytes,
+      chunkBytes,
+      done: [...doneSet].sort((a, b) => a - b),
+    });
+    const run = async () => {
+      const tmp = metaFile + '.' + randomUUID() + '.tmp';
+      try {
+        await writeFile(tmp, snapshot, { flag: 'wx' });
+        await rename(tmp, metaFile);
+      } finally {
+        await unlink(tmp).catch(() => {});
+      }
+    };
+    metaChain = metaChain.then(run, run);
+    return metaChain;
+  };
+
+  const hasFile = !!(await stat(file))?.isFile();
+  let handle = await open(file, hasFile ? 'r+' : 'w+');
+  const maxChunkRetries = Math.max(6, urls.length * 3);
+  const chunkTotalMs = Math.max(60000, stallTimeoutMs * 4);
+  let fallbackSingle = false;
+  let fallbackCredited = resumedBytes;
+  let failedError = null;
+
+  const isContiguousPrefix = () => {
+    for (let k = 0; k < doneSet.size; k++) {
+      if (!doneSet.has(k)) return false;
+    }
+    return true;
+  };
+
+  const downloadOneChunk = async (k, { allowProbe200 = false } = {}) => {
+    const { start, end, size } = chunkRange(k);
+    const tried = new Set();
+    let lastErr = null;
+    for (let attempt = 0; attempt < maxChunkRetries; attempt++) {
+      if (failedError || fallbackSingle) return null;
+      const urlStr = health.pick(urls, tried);
+      const url = new URL(urlStr);
+      let guard = null;
+      let streamStarted = false;
+      let received = 0;
+      try {
+        const headers = { 'Accept-Encoding': 'identity', Range: `bytes=${start}-${end}` };
+        progress.streamStart();
+        streamStarted = true;
+        guard = await fetchWithStallTimeout(fetcher, url, { headers }, { stallTimeoutMs, totalTimeoutMs: chunkTotalMs });
+        const { res } = guard;
+        const range = res.headers.get('content-range');
+        if (res.status === 200) {
+          rangeCapable.set(url.origin, false);
+          if (allowProbe200 && start === 0 && doneSet.size === 0) {
+            if (handle) { await handle.close(); handle = null; }
+            log('[shard] ' + url.host + ' ' + part.group + ' 0/' + part.bytes + ' bytes');
+            try {
+              await streamBodyToFile(res, file, {
+                offset: 0,
+                expectedBytes: part.bytes,
+                guard,
+                progress,
+                onChunk: (len) => { received += len; },
+              });
+              if (await hashFile(file) !== part.sha256) {
+                await unlink(file).catch(() => {});
+                progress.adjustBytes(-received);
+                received = 0;
+                throw new Error('Checksum mismatch');
+              }
+              health.recordSuccess(urlStr);
+              await unlink(metaFile).catch(() => {});
+              return 'complete';
+            } catch (streamErr) {
+              const realErr = guard.getReason() || streamErr;
+              health.recordFailure(urlStr);
+              log('[retry] ' + url.host + ': ' + realErr.message);
+              fallbackCredited = received;
+              fallbackSingle = true;
+              return 'fallback';
+            }
+          }
+          await res.body?.cancel();
+          fallbackSingle = true;
+          return 'fallback';
+        }
+        if (res.status !== 206 || range !== `bytes ${start}-${end}/${part.bytes}`) {
+          await res.body?.cancel();
+          throw new Error('Invalid response ' + res.status);
+        }
+        rangeCapable.set(url.origin, true);
+        const buf = await readChunkBody(res, size, guard, progress, (len) => { received += len; });
+        await handle.write(buf, 0, buf.length, start);
+        doneSet.add(k);
+        await persistMeta();
+        health.recordSuccess(urlStr);
+        return 'chunk';
+      } catch (err) {
+        const realErr = guard?.getReason?.() || err;
+        if (received > 0) progress.adjustBytes(-received);
+        health.recordFailure(urlStr);
+        lastErr = realErr;
+        log(`[retry] ${url.host}: ${realErr.message} (chunk ${k + 1}/${totalChunks})`);
+      } finally {
+        guard?.clear();
+        if (streamStarted) progress.streamEnd();
+      }
+    }
+    throw lastErr || new Error(`Chunk ${k + 1}/${totalChunks} failed`);
+  };
+
+  try {
+    const firstOrigin = new URL(health.order(urls)[0]).origin;
+    if (rangeCapable.get(firstOrigin) !== true && pendingChunks.length > 0) {
+      const firstChunk = pendingChunks.shift();
+      log(`[shard] ${new URL(urls[0]).host} ${part.group} ${resumedBytes}/${part.bytes} bytes (${totalChunks} chunks)`);
+      const probeResult = await downloadOneChunk(firstChunk, { allowProbe200: true });
+      if (probeResult === 'complete') return file;
+      if (probeResult === 'fallback') {
+        await metaChain;
+        if (handle) { await handle.close(); handle = null; }
+        await unlink(metaFile).catch(() => {});
+        if (!isContiguousPrefix()) {
+          await unlink(file).catch(() => {});
+          progress.adjustBytes(-fallbackCredited);
+          fallbackCredited = 0;
+        }
+        return await downloadSingleStream(part, urls, file, metaFile, {
+          log, fetcher, stallTimeoutMs, health, progress, initialCredited: fallbackCredited,
+        });
+      }
+    } else if (pendingChunks.length > 0) {
+      log(`[shard] ${new URL(urls[0]).host} ${part.group} ${resumedBytes}/${part.bytes} bytes (${totalChunks} chunks)`);
+    }
+
+    const workerCount = Math.min(rangeConcurrency, pendingChunks.length);
+    const runWorker = async () => {
+      while (pendingChunks.length && !failedError && !fallbackSingle) {
+        const k = pendingChunks.shift();
+        try {
+          await downloadOneChunk(k, { allowProbe200: false });
+        } catch (err) {
+          if (!failedError) failedError = err;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: workerCount }, runWorker));
+    await metaChain;
+    if (handle) { await handle.close(); handle = null; }
+
+    if (fallbackSingle) {
+      await unlink(metaFile).catch(() => {});
+      if (!isContiguousPrefix()) {
+        await unlink(file).catch(() => {});
+        progress.adjustBytes(-resumedBytes);
+        fallbackCredited = 0;
+      }
+      return await downloadSingleStream(part, urls, file, metaFile, {
+        log, fetcher, stallTimeoutMs, health, progress, initialCredited: fallbackCredited,
+      });
+    }
+    if (failedError) throw failedError;
+
+    const finalInfo = await stat(file);
+    if (finalInfo?.size !== part.bytes || await hashFile(file) !== part.sha256) {
+      await unlink(file).catch(() => {});
+      await unlink(metaFile).catch(() => {});
+      throw new Error('Checksum mismatch');
+    }
+    await unlink(metaFile).catch(() => {});
+    return file;
+  } finally {
+    await metaChain.catch(() => {});
+    if (handle) { await handle.close().catch(() => {}); handle = null; }
+  }
+}
+
+async function download(part, sources, cache, log, fetcher, proxyPrefix = '', opts = {}) {
+  const file = path.join(cache, part.sha256 + '.part');
+  const metaFile = file + '.json';
+  const urls = candidateShardUrls(sources, part.sha256 + '.gz', proxyPrefix, { fallbackProxies: opts.fallbackProxies });
+  const chunkBytes = Math.max(64 * 1024, Math.min(32 * MiB, Number(opts.chunkBytes) || DEFAULT_CHUNK_BYTES));
+  const rangeConcurrency = Math.max(1, Math.min(6, Number(opts.rangeConcurrency) || DEFAULT_RANGE_CONCURRENCY));
+  const stallTimeoutMs = Math.max(MIN_STALL_MS, Number(opts.stallTimeoutMs) || DEFAULT_STALL_MS);
+  const health = opts.health || createHealthTracker();
+  const progress = opts.progress || createProgressReporter({ totalBytes: part.bytes, totalShards: 1, intervalMs: 0, log });
+  const rangeCapable = opts.rangeCapable || new Map();
+
+  const ordered = health.order(urls);
+  const firstOrigin = new URL(ordered[0]).origin;
+  if (part.bytes > chunkBytes && rangeConcurrency > 1 && rangeCapable.get(firstOrigin) !== false) {
+    return downloadChunked(part, urls, file, metaFile, {
+      log, fetcher, rangeConcurrency, chunkBytes, stallTimeoutMs, health, progress, rangeCapable,
+    });
+  }
+  return downloadSingleStream(part, urls, file, metaFile, {
+    log, fetcher, stallTimeoutMs, health, progress,
+  });
 }
 
 async function unpack(root, part, file, needed) {
@@ -413,8 +929,18 @@ async function unpack(root, part, file, needed) {
   }
 }
 
-export async function installDistribution(root, doc, { selected = groups, concurrency = 3,
-  proxyPrefix = '', fetcher = globalThis.fetch, log = console.log } = {}) {
+export async function installDistribution(root, doc, {
+  selected = groups,
+  concurrency = 3,
+  rangeConcurrency = DEFAULT_RANGE_CONCURRENCY,
+  chunkBytes = DEFAULT_CHUNK_BYTES,
+  stallTimeoutMs = DEFAULT_STALL_MS,
+  fallbackProxies = [],
+  progressIntervalMs = DEFAULT_PROGRESS_INTERVAL_MS,
+  proxyPrefix = '',
+  fetcher = globalThis.fetch,
+  log = console.log,
+} = {}) {
   validateIndex(doc);
   const proxy = normalizeProxy(proxyPrefix);
   const cache = path.join(root, '.cache', 'distribution');
@@ -444,26 +970,44 @@ export async function installDistribution(root, doc, { selected = groups, concur
   }
   const pending = [...jobs.values()];
   const total = pending.length;
+  const totalBytes = pending.reduce((sum, batch) => sum + batch[0].p.bytes, 0);
   log('[plan] 检查 ' + checked + ' 个文件，需更新 ' + total + ' 个分片');
   let completed = 0, installed = 0;
+  const health = createHealthTracker();
+  const rangeCapable = new Map();
+  const progress = createProgressReporter({ totalBytes, totalShards: total, intervalMs: progressIntervalMs, log });
   async function worker() {
     while (pending.length) {
       const batch = pending.shift();
       const { p } = batch[0];
       try {
-        const file = await download(p, doc.sources, cache, log, fetcher, proxy);
+        const file = await download(p, doc.sources, cache, log, fetcher, proxy, {
+          fallbackProxies,
+          chunkBytes,
+          rangeConcurrency,
+          stallTimeoutMs,
+          health,
+          progress,
+          rangeCapable,
+        });
         let count = 0;
         for (const job of batch) {
           await unpack(root, job.p, file, job.needed);
           count += job.needed.size;
         }
         installed += count;
-        await unlink(file);
+        await unlink(file).catch(() => {});
+        await unlink(file + '.json').catch(() => {});
+        progress.shardDone();
         log('[' + (++completed) + '/' + total + '] shard: ' + p.group + ' 更新 ' + count + ' 项');
       } catch (err) { failures.push(p.sha256 + ': ' + err.message); }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(total, Math.max(1, Math.min(6, Number(concurrency) || 3))) }, worker));
+  try {
+    await Promise.all(Array.from({ length: Math.min(total, Math.max(1, Math.min(6, Number(concurrency) || 3))) }, worker));
+  } finally {
+    progress.stop();
+  }
   if (failures.length) throw new Error(failures.join('\n'));
   return { parts: total, installed };
 }
@@ -511,13 +1055,42 @@ async function main() {
     const dir = path.resolve(rest[1] || '.cache/release-assets');
     const doc = await buildDistribution(ROOT, JSON.parse(await readFile(rest[0], 'utf8')), dir);
     console.log(doc.version, doc.parts.length, dir);
+  } else if (action === 'set-sources') {
+    let indexFile = INDEX;
+    const sources = [];
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i];
+      if (a === '--index') indexFile = rest[++i] || '';
+      else if (a.startsWith('--index=')) indexFile = a.slice('--index='.length);
+      else sources.push(a);
+    }
+    const targetIndex = path.resolve(ROOT, indexFile);
+    const doc = await updateDistributionSources(targetIndex, sources);
+    console.log(`已更新索引源：${doc.version}（${doc.parts.length} 分片）`);
+    for (const src of doc.sources) console.log(`  - ${src}`);
+    console.log(`索引文件：${targetIndex}`);
   } else if (action === 'install') {
     let groupArg = '';
     let proxyPrefix;
+    let fallbackProxies = [];
+    let concurrency;
+    let rangeConcurrency;
+    let chunkMiB;
+    let stallSec;
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i];
       if (a === '--proxy-prefix') proxyPrefix = rest[++i] ?? '';
       else if (a.startsWith('--proxy-prefix=')) proxyPrefix = a.slice('--proxy-prefix='.length);
+      else if (a === '--fallback-proxies') fallbackProxies = String(rest[++i] ?? '').split(',').map(s => s.trim()).filter(Boolean);
+      else if (a.startsWith('--fallback-proxies=')) fallbackProxies = a.slice('--fallback-proxies='.length).split(',').map(s => s.trim()).filter(Boolean);
+      else if (a === '--concurrency') concurrency = Number(rest[++i]);
+      else if (a.startsWith('--concurrency=')) concurrency = Number(a.slice('--concurrency='.length));
+      else if (a === '--range-concurrency') rangeConcurrency = Number(rest[++i]);
+      else if (a.startsWith('--range-concurrency=')) rangeConcurrency = Number(a.slice('--range-concurrency='.length));
+      else if (a === '--chunk-mib') chunkMiB = Number(rest[++i]);
+      else if (a.startsWith('--chunk-mib=')) chunkMiB = Number(a.slice('--chunk-mib='.length));
+      else if (a === '--stall-sec') stallSec = Number(rest[++i]);
+      else if (a.startsWith('--stall-sec=')) stallSec = Number(a.slice('--stall-sec='.length));
       else if (!groupArg) groupArg = a;
       else throw new Error('Unknown argument: ' + a);
     }
@@ -525,12 +1098,16 @@ async function main() {
       proxyPrefix = process.env.SP_GITHUB_PROXY || '';
     }
     const doc = JSON.parse(await readFile(path.join(ROOT, INDEX), 'utf8'));
-    const opts = { proxyPrefix: proxyPrefix || '' };
+    const opts = { proxyPrefix: proxyPrefix || '', fallbackProxies };
+    if (Number.isFinite(concurrency)) opts.concurrency = Math.max(1, Math.min(6, Math.round(concurrency)));
+    if (Number.isFinite(rangeConcurrency)) opts.rangeConcurrency = Math.max(1, Math.min(6, Math.round(rangeConcurrency)));
+    if (Number.isFinite(chunkMiB)) opts.chunkBytes = Math.max(64 * 1024, Math.min(32 * MiB, Math.round(chunkMiB * MiB)));
+    if (Number.isFinite(stallSec)) opts.stallTimeoutMs = Math.max(5, Math.min(120, stallSec)) * 1000;
     if (groupArg) opts.selected = groupArg.split(',').filter(Boolean);
     const result = await installDistribution(ROOT, doc, opts);
     console.log('资源版本', doc.version, '分片', result.parts, '已更新', result.installed);
   } else {
-    throw new Error('Usage: distribution.mjs plan --version <v> --source <url> [--scope public|full] [--part-mib <n>] [--out <file>] | build plan.json [output] | install [groups] [--proxy-prefix=<url>]');
+    throw new Error('Usage: distribution.mjs plan --version <v> --source <url> [--scope public|full] [--part-mib <n>] [--out <file>] | build plan.json [output] | set-sources <url1> [url2 ...] [--index <file>] | install [groups] [--proxy-prefix=<url>] [--fallback-proxies=<csv>] [--concurrency=<n>] [--range-concurrency=<n>] [--chunk-mib=<n>] [--stall-sec=<n>]');
   }
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
