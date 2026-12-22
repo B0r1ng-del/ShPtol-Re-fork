@@ -130,7 +130,7 @@ import { Underframe, underframeRect, TempRowNotice } from '../ui/underframe.js';
 import { StandInTags } from './game/standInTags.js';
 import { needsFacing, facingIntent, previewGrid, pieceDir, underframeActions, retreatSlot, itemDestroyable } from '../ui/facing.js';
 import { EquipReplaceDialog, replaceRequest, replaceIntent } from '../ui/equipReplace.js';
-import { pauseAvailable, isPaused, frozenNow } from '../ui/matchStatus.js';
+import { pauseAvailable, speedAvailable, pauseShortcutAvailable, voteStatus, isPaused, frozenNow } from '../ui/matchStatus.js';
 import { pieceTile } from '../render/drag.js';
 import { FOLD_CAMERA_MS } from '../render/app/tune.js';
 import {
@@ -423,6 +423,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   const [camKind, setCamKind] = useState('prep');        // kind of the last camera request (data-camera)
   const [replace, setReplace] = useState(null);          // equip-replace dialog: { request, resolve }
   const [pauseBusy, setPauseBusy] = useState(false);
+  const [speedBusy, setSpeedBusy] = useState(false);
   const [armedCard, setArmedCard] = useState(null);     // the shop bar's armed card { kind, id } (merge tile cue)
   const cc = isClientCombat(pub);
   const battleState = useStore((s) => s.match.battle, shallowEqual); // local battle runner (client-side combat)
@@ -1612,11 +1613,26 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   }, [replace, placeCtx, editable]);
   useEffect(() => () => { const cur = replaceRef.current; replaceRef.current = null; try { cur?.resolve(null); } catch { /* ignore */ } }, []);
 
-  // ---- solo pause (g.pause; m.public.paused) ---------------------------------------------------------------------------
-  const togglePause = useCallback(async (on) => {
+  // ---- pause & speed voting (g.pause / g.speed; m.public.paused / pauseVotes / speedVotes) ------------------------------
+  const pauseVote = voteStatus(pub, 'pauseVotes', myId);
+  const speedVote = voteStatus(pub, 'speedVotes', myId);
+  const togglePause = useCallback(async (explicitOn = undefined) => {
+    const L = live.current;
+    const isP = isPaused(L.pub);
+    const mine = L.pauseVote?.mine === true;
+    const want = typeof explicitOn === 'boolean' ? explicitOn : (mine ? isP : !isP);
     setPauseBusy(true);
-    await actions.pause(on);
+    await actions.pause(want);
     setPauseBusy(false);
+  }, []);
+  const toggleSpeed = useCallback(async () => {
+    const L = live.current;
+    const cur = L.pub?.gameSpeed === 1 ? 1 : 2;
+    const mine = L.speedVote?.mine === true;
+    const target = mine ? cur : (cur === 1 ? 2 : 1);
+    setSpeedBusy(true);
+    await actions.speed(target);
+    setSpeedBusy(false);
   }, []);
   const togglePauseRef = useRef(togglePause);
   useEffect(() => {
@@ -1933,11 +1949,11 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
         e.preventDefault();
         return;
       }
-      // the ready key (Space unless rebound) pauses / resumes a solo battle (Space: the official battle key)
-      if (act === 'ready' && (L.canPause || L.paused)) {
+      // the ready key (Space unless rebound) pauses / resumes during combat or while paused (PREP keeps it for Ready)
+      if (act === 'ready' && L.canPauseShortcut) {
         e.preventDefault();
         if (e.target instanceof HTMLElement && e.target.closest('button, [role="button"]')) e.target.blur();
-        togglePauseRef.current(!L.paused);
+        togglePauseRef.current();
         return;
       }
       if (L.pub?.phase !== PHASE.PREP || !L.priv) return;
@@ -1998,9 +2014,14 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   // (client-side combat: only in 各自行动 — 联防 observers just watch the 联防 field, research 09 §3.1)
   const myDone = combat && (cc ? phase === PHASE.COMBAT && (meP?.status === 'done' || localDone) : meP?.status === 'done');
   // (there is no `live.current.localDone` any more: watching a teammate mid-battle is allowed, so nothing reads it)
-  // the solo pause button: only while the own battle still runs (the server refuses it afterwards)
-  const canPause = pauseAvailable(pub, { solo, alive, done: meP?.status === 'done' || localDone });
+  // pause button stays visible in every active phase; speed button ONLY in combat & boss phases (never UNITE / PREP)
+  const canPause = pauseAvailable(pub, { alive, spectator });
+  const canSpeed = speedAvailable(pub, { alive, spectator });
+  const canPauseShortcut = pauseShortcutAvailable(pub, { alive, spectator });
   live.current.canPause = canPause;
+  live.current.canPauseShortcut = canPauseShortcut;
+  live.current.pauseVote = pauseVote;
+  live.current.speedVote = speedVote;
   // client-side combat: observing a teammate's battle (research 09 §3.1) and the 联防 / 最终攻势 camera halves
   // (an eliminated player auto-observes a teammate's normal field — research 09 "keep-watching" — without asking)
   const watchedFid = watchingOther ? watching : (cc && combat && !alive && battleState && battleState.watch && battleState.kind === 'normal' ? battleState.fieldId : null);
@@ -2231,8 +2252,8 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
         onExit=${() => setExitOpen(true)} onDrawer=${(t) => setDrawer((d) => (d ? null : t))} onReady=${toggleReady}
         readyBusy=${readyBusy} readyCount=${readyCount} playerCount=${solo ? 1 : aliveCount}
         pen=${pen} penAvail=${penAvail} onPen=${togglePen} onEnemyAnchor=${setEnemyAnchor} config=${gd.config} frozenAt=${frozenAt}
-        pause=${canPause || paused ? { show: canPause, paused, busy: pauseBusy, onToggle: () => togglePause(!paused) } : null}
-        onSpeed=${solo && alive && !spectator && (phase === PHASE.PREP || canPause || paused) ? actions.speed : null}
+        pause=${!spectator ? { show: true, enabled: canPause, paused, busy: pauseBusy, vote: pauseVote, onToggle: () => togglePause() } : null}
+        speed=${!spectator && canSpeed ? { value: pub?.gameSpeed === 1 ? 1 : 2, busy: speedBusy, vote: speedVote, onToggle: toggleSpeed } : null}
         live=${liveLpNow} spectator=${spectator}
         spectators=${specFacts.list} myId=${myId} isHost=${specFacts.isHost} onRemoveSpectator=${removeSpectator} room=${modRoom}
       crisis=${crisisSel}
@@ -2457,7 +2478,7 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
     ${facing && view ? html`<${FacingWheel} key=${`${facing.uid}:${facing.row},${facing.col}`} view=${view} row=${facing.row} col=${facing.col}
       grid=${facing.grid} radius=${researchRange(facing.piece)?.radius} name=${facing.name} onPreview=${previewFacing} onCommit=${commitFacing} onCancel=${cancelFacing} />` : null}
 
-    ${paused ? html`<${PausedOverlay} canResume=${solo} busy=${pauseBusy} onResume=${() => togglePause(false)} onExit=${() => setExitOpen(true)} />` : null}
+    ${paused ? html`<${PausedOverlay} canResume=${canPause} busy=${pauseBusy} vote=${pauseVote} onResume=${() => togglePause()} onExit=${() => setExitOpen(true)} />` : null}
 
     ${replace ? html`<${EquipReplaceDialog} request=${replace.request} getItem=${gd.item}
       onConfirm=${(uid) => closeReplace(uid)} onCancel=${() => closeReplace(null)} />` : null}

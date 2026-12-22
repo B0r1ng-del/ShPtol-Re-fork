@@ -10,7 +10,7 @@
    为什么取 .3rem：关掉本样式表实测（只剩 game.css）时 .gtop__right 右缘 = 1236.4，即
    视口内留白 19.6px = .3rem；这就是原版留白，用它才能与上游逐像素一致。
    三个视口实测（修后恒等于 .3rem）：1256×774 → 19.6px；1280×720 → 20px；1920×1080 → 30px。 */
-.gm .gtop__right{position:absolute!important;right:.3rem!important;top:.1rem!important;width:2.0rem!important;display:flex!important;flex-direction:column!important;align-items:flex-end!important;gap:.05rem!important;pointer-events:auto!important}
+.gm .gtop__right{position:absolute!important;right:.3rem!important;top:.1rem!important;width:auto!important;display:flex!important;flex-direction:column!important;align-items:flex-end!important;gap:.05rem!important;pointer-events:none!important}
 .gm .gtop__clock{display:flex!important;align-items:flex-start!important;gap:.1rem!important;flex-wrap:nowrap!important}
 .gm .gtop__clock .countdown{font-size:inherit!important}
 .gm .gtop__exit,.room-screen .topbar__left>.btn--danger{width:.76rem!important;height:.76rem!important;min-height:.76rem!important;flex:none!important;clip-path:none!important;border-radius:0!important;border:0!important;background:url('/assets/ui/native-autochess/btn_exit.png') center/100% 100% no-repeat!important;color:#eee!important;box-shadow:none!important}
@@ -70,26 +70,42 @@ button.native-ui-node:disabled{filter:none;opacity:1;cursor:inherit}
 .gm .gtop__left .gtop__tools { position:absolute; left:0; top:calc(100% + .08rem); pointer-events:auto; }
 .gm .gtop__left .gm__tools { position:relative; gap:.06rem; }
 .gm .gtop__left .combat-metrics { left:0; right:auto; }
-.gm .battle-clock-row { display:flex; align-items:flex-start; justify-content:flex-end; gap:.08rem; min-height:.75rem; }
-.gm .battle-controls { display:flex; align-items:flex-start; justify-content:flex-end; gap:0; margin-right:-.08rem; pointer-events:auto; }
+.gm .gtop__right-top { display:flex; flex-direction:row; align-items:flex-start; justify-content:flex-end; gap:.08rem; pointer-events:none; }
+.gm .gtop__right-top > * { pointer-events:auto; }
+.gm .battle-clock-row { display:flex; align-items:flex-start; justify-content:flex-end; gap:.08rem; min-height:0; pointer-events:none; }
+.gm .gtop__clock { pointer-events:auto; }
+.gm .battle-controls { display:flex; align-items:flex-start; justify-content:flex-end; gap:.06rem; margin-top:.08rem; margin-right:0; pointer-events:auto; }
+.gm .gtop__right-top:has(.readywrap) .battle-controls { margin-right:calc(.24rem + .08rem - 40px); }
+.gm .battle-ctl { display:flex; flex-direction:column; align-items:center; gap:3px; flex:none; }
+.gm .battle-ctl__dots { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:6px; pointer-events:none; }
+.gm .battle-ctl__dot {
+  display:block; width:5px; height:5px; border-radius:50%;
+  background:rgba(255,255,255,.24); border:1px solid rgba(255,255,255,.2);
+  transition:background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.gm .battle-ctl__dot.is-on {
+  background:#38f29e; border-color:#c2ffe4;
+  box-shadow:0 0 5px rgba(56,242,158,.95), 0 0 2px #38f29e;
+}
 .gm .gtop__right .readywrap { position:relative; right:calc(65px - .24rem); }
 .gm .gtop__right .readywrap__players { position:relative; left:calc(65px - .24rem); }
 .gm .gm__hud:has(.readywrap__players) .gm__effects { margin-top:max(.3rem,14px); }
 @media (max-height: 500px) {
   .gm .gtop__right .readywrap { right:calc(65px - .65rem); }
   .gm .gtop__right .readywrap__players { left:calc(65px - .65rem); }
+  .gm .gtop__right-top:has(.readywrap) .battle-controls { margin-right:calc(.65rem + .08rem - 40px); }
   .gm .battle-clock-row { gap:0; }
 }
 .gm .battle-controls :is(.pausebtn,.battle-rate) {
-  display:grid; place-items:center; width:clamp(46px,.89rem,104px); height:clamp(39px,.75rem,88px);
-  min-height:0; padding:0; border:0; border-radius:0; box-shadow:none; background:none; cursor:pointer;
+  display:grid; place-items:center; width:.76rem; height:.76rem; min-height:.76rem;
+  padding:0; border:0; border-radius:0; box-shadow:none; background:none; cursor:pointer;
 }
-.gm .battle-controls .pausebtn { width:clamp(50px,.97rem,113px); }
 .gm .battle-controls > * { flex:none; }
 .gm .battle-controls img { width:100%; height:100%; object-fit:contain; pointer-events:none; }
 .gm .battle-controls button:hover:not(:disabled) { filter:brightness(1.25); }
 .gm .battle-controls button:active:not(:disabled) { filter:brightness(.8); }
 .gm .battle-controls button:disabled { cursor:default; opacity:.68; }
+.gm .battle-controls :is(.pausebtn,.battle-rate).is-voted { filter:drop-shadow(0 0 4px rgba(56,242,158,.75)); }
 .gm .battle-controls .pausebtn.is-on {
   background:#263733; color:#fff; clip-path:polygon(9% 0,76% 0,91% 80%,21% 80%);
 }

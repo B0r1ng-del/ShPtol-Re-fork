@@ -802,8 +802,8 @@ export const C2S = {
   'g.watch': { fieldId: (v) => isStr(v, 32), playerId: isId, $optional: ['playerId'] },
   'g.peek': { open: isBool },
   'g.autoplay': { on: isBool },
-  // solo pause (official PauseUp / ResumeUp, DESIGN §14): freezes the running battle (field clock, deadlines, the
-  // browser's local runner) — solo matches only (co-op ⇒ WRONG_PHASE), only while a battle runs; m.public.paused
+  // pause & speed voting (g.pause / g.speed): unanimous consent across connected, alive human players
+  // (solo 1/1 applies immediately). Pause is available in all active phases; speed only in COMBAT / boss phases.
   'g.pause': { on: isBool },
   'g.speed': { speed: v => v === 1 || v === 2 },
   // the stats the own board's units start their next battle with (user playtest #4 item 7; prep phases): answered by

@@ -209,10 +209,12 @@ describe('client leftovers — mock harness', { skip: !ENABLED && 'set SP_E2E=1 
     assert.deepEqual(problems, []);
     await page.close();
 
-    for (const q of ['phase=COMBAT', 'phase=FINAL_ASSAULT', 'phase=PREP&variant=solo']) {
+    for (const q of ['phase=COMBAT', 'phase=FINAL_ASSAULT', 'phase=UNITE', 'phase=PREP&variant=solo']) {
       ({ page, problems } = await open(q));
-      assert.equal(await page.$('[data-testid="pause"]'), null, `${q}: no pause control`);
-      if (q !== 'phase=PREP&variant=solo') {
+      assert.ok(await page.$('[data-testid="pause"]'), `${q}: pause control always visible`);
+      const showSpeed = q === 'phase=COMBAT' || q === 'phase=FINAL_ASSAULT';
+      assert.equal(!!(await page.$('[data-testid="battle-speed"]')), showSpeed, `${q}: speed visibility`);
+      if (q === 'phase=UNITE' || q === 'phase=PREP&variant=solo') {
         await page.keyboard.press('Space');
         await sleep(300);
         assert.deepEqual(await mockReqs(page, 'g.pause'), [], `${q}: Space does not pause`);

@@ -140,8 +140,11 @@ export class MatchViews {
       spRound: this.gd.spRounds().includes(this.round),
       // DESIGN §14: 'client' = battles are simulated by the browsers (b.start specs), 'server' = legacy streaming
       combatMode: this.clientCombat ? 'client' : 'server',
-      // solo pause (g.pause, DESIGN §14): the battle, its field clock and every deadline are frozen while true
+      // pause & speed voting (g.pause / g.speed): unanimous across connected, alive human players
       paused: !!this.paused,
+      ...(this.paused && this._pausedAt ? { pausedAt: this._pausedAt } : {}),
+      ...(this.pauseVotes.size ? { pauseVotes: [...this.pauseVotes] } : {}),
+      ...(this.speedVotes.size ? { speedVotes: [...this.speedVotes] } : {}),
       gameSpeed: this.gameSpeed,
       players: this.order.map((ps) => ({
         playerId: ps.playerId,

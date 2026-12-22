@@ -19,6 +19,7 @@ export const BOT_PREP_RESERVE_MS = Object.freeze({
 
 export class MatchPrep {
   enterPrep() {
+    this._clearSpeedVotes();
     this.phase = PHASE.PREP;
     this.sp = null;
     // 危机合约 U1：休整开始时公开本回合的承压位（不连续两回合、每人最多 2 次）。
@@ -167,7 +168,7 @@ export class MatchPrep {
   }
 
   maybeEndPrep() {
-    if (this.phase !== PHASE.PREP || this._prepEndQueued) return;
+    if (this.paused || this.phase !== PHASE.PREP || this._prepEndQueued) return;
     const allReady = () => { const alive = this.alivePlayers(); return alive.length > 0 && alive.every((p) => p.ready); };
     if (!allReady()) return;
     const round = this.round;

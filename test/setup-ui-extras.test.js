@@ -90,7 +90,7 @@ function makeAssets() {
   for (let c = EXPECTED_UI_EXTRAS.numGlyphMin; c <= EXPECTED_UI_EXTRAS.numGlyphMax; c++) put(`ui/native-autochess/fonts/auto_chess_num_font-${c}.png`);
   const layouts = dict(EXPECTED_UI_EXTRAS.nativeAutochessLayoutsMin);
   for (const [id, children] of Object.entries({ home_page: ['home_state_engine'], panel_prep_ready: ['btn_ready'],
-    autochess_hud_panel: ['player_info_view'], round_start_dialog: ['container'],
+    autochess_hud_panel: ['player_info_view'], autochess_shop: ['main_view'], round_start_dialog: ['container'],
     round_result_dialog: ['panel_perfect', 'panel_miss'], help_battle_dialog: ['container'] })) {
     layouts[id] = { children: children.map(name => ({ name, children: [{}] })) };
   }
@@ -210,6 +210,19 @@ describe('assessUiExtras: extra UI trees from extract-all.py', () => {
       assert.ok(assessUiExtras(root).missing.includes('vehicle-avatar'));
       fs.writeFileSync(p, JSON.stringify(doc));
       assert.equal(assessUiExtras(root).ok, true);
+    } finally { rm(root); }
+  });
+
+  test('autochess_shop without main_view subtree fails assessUiExtras', () => {
+    const root = makeAssets();
+    try {
+      const p = path.join(root, 'ui', 'native-autochess', 'layouts.json');
+      const doc = JSON.parse(fs.readFileSync(p, 'utf8'));
+      doc.layouts.autochess_shop = { children: [{ name: 'main_view', children: [] }] };
+      fs.writeFileSync(p, JSON.stringify(doc));
+      const r = assessUiExtras(root);
+      assert.equal(r.ok, false);
+      assert.ok(r.missing.includes('layout/autochess_shop'));
     } finally { rm(root); }
   });
 });

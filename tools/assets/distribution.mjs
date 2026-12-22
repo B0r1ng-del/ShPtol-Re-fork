@@ -30,14 +30,24 @@ const FULL_SCAN_DIRS = [
   'assets/local',
   'assets/ui',
   'assets/lobby',
+  'assets/regulation-ui-20261110',
+  'assets/prof/class',
+  'assets/briefing',
+  'css/battle-shop-ui/20261030-r1/resources/assets',
+  'startup/login-rebuild-20261102',
+  'assets/audio/bgm',
+  'assets/audio/sfx',
+  'assets/char',
+  'assets/spine',
 ];
 const MIN_STALL_MS = 50;
 const DEFAULT_STALL_MS = 15000;
 const DEFAULT_CHUNK_BYTES = 4 * MiB;
 const DEFAULT_RANGE_CONCURRENCY = 3;
 const DEFAULT_PROGRESS_INTERVAL_MS = 2000;
+const ALLOWED_PATH_PREFIX = /^(?:assets\/|fonts\/|css\/battle-shop-ui\/20261030-r1\/resources\/assets\/|startup\/login-rebuild-20261102\/)/;
 function isAllowedAssetPath(name) {
-  return typeof name === 'string' && /^(assets|fonts)\//.test(name) && allowed.test(name)
+  return typeof name === 'string' && ALLOWED_PATH_PREFIX.test(name) && allowed.test(name)
     && name.split('/').every(p => p && !/^[.]|[. ]$|[\\:%?#\x00-\x1f]|^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(p));
 }
 function checkName(name, names) {
@@ -153,7 +163,9 @@ export function classifyDistributionPath(rel) {
   if (p.startsWith('assets/ui/') || p.startsWith('assets/fonts/') || p.startsWith('fonts/')
     || p.startsWith('assets/bond/') || p.startsWith('assets/item/') || p.startsWith('assets/band/')
     || p.startsWith('assets/skill/') || p.startsWith('assets/module/') || p.startsWith('assets/prof/')
-    || p.startsWith('assets/relics/') || p.startsWith('assets/local/ui/')
+    || p.startsWith('assets/relics/') || p.startsWith('assets/regulation-ui-20261110/')
+    || p.startsWith('assets/briefing/') || p.startsWith('css/battle-shop-ui/20261030-r1/resources/assets/')
+    || p.startsWith('startup/login-rebuild-20261102/') || p.startsWith('assets/local/ui/')
     || p.startsWith('assets/local/guide/') || p.startsWith('assets/local/emoticon/')
     || p.startsWith('assets/local/module/')) {
     return 'ui';

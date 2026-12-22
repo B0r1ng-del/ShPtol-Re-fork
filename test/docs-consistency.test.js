@@ -211,23 +211,34 @@ test('module type icons come from the local-client art, case-insensitively (code
   assert.match(DESIGN, /`ISW-α` → `isw-a`/);
 });
 
-test('solo pause: g.pause {on} is solo-only and m.public.paused follows (code) — documented everywhere', () => {
+test('pause & speed voting: g.pause {on} across active phases and g.speed {speed} in combat/boss only — documented everywhere', () => {
   assert.equal(validateC2S({ t: 'g.pause', on: true }), null, 'protocol knows g.pause {on}');
-  const co = makeMatch({ mode: 'coop', difficulty: 'FUNNY', humans: 1, bots: 1, seed: 7, fake: true });
+  assert.equal(validateC2S({ t: 'g.speed', speed: 1 }), null, 'protocol knows g.speed {speed}');
+  const co = makeMatch({ mode: 'coop', difficulty: 'FUNNY', humans: 2, seed: 7, fake: true });
   co.start();
-  assert.equal(co.m.handle('p_0', { t: 'g.pause', on: true }).error, ERR.WRONG_PHASE, 'co-op battles never pause');
-  assert.equal(co.m.publicView().paused, false);
+  assert.deepEqual(co.m.handle('p_0', { t: 'g.pause', on: true }), { ok: true }, 'first co-op voter records pause vote');
+  assert.equal(co.m.publicView().paused, false, 'pause waits for unanimous co-op consent');
+  assert.deepEqual(co.m.publicView().pauseVotes, ['p_0']);
+  assert.deepEqual(co.m.handle('p_1', { t: 'g.pause', on: true }), { ok: true }, 'second co-op voter completes pause vote');
+  assert.equal(co.m.publicView().paused, true, 'pause activates after all eligible humans vote');
+  assert.equal(co.m.publicView().pauseVotes, undefined, 'pauseVotes clears once activated');
+  assert.equal(co.m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE, 'speed is forbidden outside combat/boss phases');
   co.m.dispose();
   const solo = makeMatch({ mode: 'solo', difficulty: 'FUNNY', humans: 1, seed: 7, fake: true });
   solo.start();
-  assert.equal(solo.m.handle('p_0', { t: 'g.pause', on: true }).error, ERR.WRONG_PHASE, 'no battle running yet');
-  assert.deepEqual(solo.m.handle('p_0', { t: 'g.pause', on: false }), { ok: true }, 'on: false is always accepted');
+  assert.deepEqual(solo.m.handle('p_0', { t: 'g.pause', on: true }), { ok: true }, 'solo 1/1 pause applies immediately');
+  assert.equal(solo.m.publicView().paused, true);
+  assert.deepEqual(solo.m.handle('p_0', { t: 'g.pause', on: false }), { ok: true }, 'solo 1/1 resume applies immediately');
+  assert.equal(solo.m.publicView().paused, false);
+  assert.equal(solo.m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE, 'no combat running yet for speed');
   solo.m.dispose();
   assert.match(DESIGN, /`g\.pause \{on\}`/);
-  assert.match(DESIGN, /\*\*Solo pause/);
-  assert.match(META, /`m\.public\.paused`|`paused`\n?\(solo pause/);
-  assert.match(README, /暂停（独立模拟）/);
-  assert.match(PLAYING, /同盟模拟的作战不能暂停/);
+  assert.match(DESIGN, /`g\.speed \{speed\}`/);
+  assert.match(DESIGN, /\*\*Pause & speed voting/);
+  assert.match(META, /pauseVotes/);
+  assert.match(META, /speedVotes/);
+  assert.match(README, /暂停与倍速（全员投票）/);
+  assert.match(PLAYING, /全体在线且存活的玩家都同意后才生效/);
 });
 
 test('temp overflow (user playtest #3 item 3): kept through the round start, resolved at the deadline of the first prep its player can act in (code) — every doc says so', () => {

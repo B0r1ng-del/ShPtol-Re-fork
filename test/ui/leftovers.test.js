@@ -16,7 +16,7 @@ import { placementContext, dropIntent, equipMerges, phaseTotalSeconds, countdown
 import { underframeActions, itemDestroyable } from '../../public/js/ui/facing.js';
 import { replaceRequest, replaceIntent } from '../../public/js/ui/equipReplace.js';
 import {
-  overtimeState, bossLevelSeconds, overtimeDrainPerSec, pauseAvailable, pauseIntent, isPaused, frozenNow, remainAt, OVERTIME_WARN_BEFORE,
+  overtimeState, bossLevelSeconds, overtimeDrainPerSec, pauseAvailable, speedAvailable, pauseShortcutAvailable, voteVoters, voteStatus, pauseIntent, isPaused, frozenNow, remainAt, OVERTIME_WARN_BEFORE,
 } from '../../public/js/ui/matchStatus.js';
 import { sessionResetNotice, emptyMatch } from '../../public/js/store.js';
 import { confirmDialog, alertDialog, closeAllDialogs } from '../../public/js/ui/components.js';
@@ -253,17 +253,44 @@ describe('3. server session reset', () => {
   });
 });
 
-describe('4. solo pause', () => {
+describe('4. pause & speed voting', () => {
   const pub = (phase, extra = {}) => ({ phase, ...extra });
-  test('offered in solo battles only (hidden in co-op, in prep and for an eliminated player)', () => {
-    for (const ph of [PHASE.COMBAT, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE]) assert.equal(pauseAvailable(pub(ph), { solo: true }), true, ph);
-    for (const ph of [PHASE.PREP, PHASE.SP_DRAFT, PHASE.SETTLE, PHASE.RESULT, PHASE.INFO_CHECK]) assert.equal(pauseAvailable(pub(ph), { solo: true }), false, ph);
-    assert.equal(pauseAvailable(pub(PHASE.COMBAT), { solo: false }), false, 'co-op');
-    assert.equal(pauseAvailable(pub(PHASE.UNITE), { solo: false }), false);
-    assert.equal(pauseAvailable(pub(PHASE.COMBAT), { solo: true, alive: false }), false);
+  test('pause works in all active phases (solo & co-op); speed ONLY in combat & boss phases (never UNITE / PREP)', () => {
+    for (const ph of [PHASE.COMBAT, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE]) {
+      assert.equal(pauseAvailable(pub(ph), { solo: true }), true, ph);
+      assert.equal(pauseAvailable(pub(ph), { solo: false }), true, ph);
+      assert.equal(speedAvailable(pub(ph)), true, ph);
+      assert.equal(pauseShortcutAvailable(pub(ph)), true, ph);
+    }
+    for (const ph of [PHASE.PREP, PHASE.UNITE, PHASE.SP_DRAFT, PHASE.SETTLE, PHASE.INFO_CHECK]) {
+      assert.equal(pauseAvailable(pub(ph), { solo: true }), true, ph);
+      assert.equal(pauseAvailable(pub(ph), { solo: false }), true, ph);
+      assert.equal(speedAvailable(pub(ph)), false, `${ph}: speed hidden`);
+      assert.equal(pauseShortcutAvailable(pub(ph)), false, `${ph}: Space does not intercept while running`);
+      assert.equal(pauseShortcutAvailable(pub(ph, { paused: true })), true, `${ph}: Space resumes while paused`);
+    }
+    assert.equal(pauseAvailable(pub(PHASE.LOBBY)), false);
+    assert.equal(pauseAvailable(pub(PHASE.RESULT)), false);
+    assert.equal(pauseAvailable(pub(PHASE.COMBAT), { alive: false }), false);
+    assert.equal(pauseAvailable(pub(PHASE.COMBAT), { spectator: true }), false);
+    assert.equal(speedAvailable(pub(PHASE.COMBAT), { alive: false }), false);
+    assert.equal(speedAvailable(pub(PHASE.COMBAT), { spectator: true }), false);
     assert.equal(pauseAvailable(null, { solo: true }), false);
-    assert.equal(pauseAvailable(pub(PHASE.COMBAT), { solo: true, done: true }), false, 'the own battle is over: nothing to pause');
-    assert.equal(pauseAvailable(pub(PHASE.COMBAT, { paused: true }), { solo: true, done: true }), true, 'paused: still resumable');
+  });
+  test('voteVoters & voteStatus filter eligible human voters and count votes', () => {
+    const p = pub(PHASE.COMBAT, {
+      players: [
+        { playerId: 'p0', isBot: false, connected: true, alive: true, status: 'combat' },
+        { playerId: 'p1', isBot: false, connected: true, alive: true, status: 'combat' },
+        { playerId: 'p2', isBot: false, connected: false, alive: true, status: 'combat' },
+        { playerId: 'p3', isBot: true, connected: true, alive: true, status: 'combat' },
+        { playerId: 'p4', isBot: false, connected: true, alive: false, status: 'dead' },
+      ],
+      pauseVotes: ['p0', 'p2', 'p3'],
+    });
+    assert.deepEqual(voteVoters(p), ['p0', 'p1']);
+    assert.deepEqual(voteStatus(p, 'pauseVotes', 'p0'), { voters: ['p0', 'p1'], voted: ['p0'], count: 1, total: 2, mine: true });
+    assert.deepEqual(voteStatus(p, 'pauseVotes', 'p1'), { voters: ['p0', 'p1'], voted: ['p0'], count: 1, total: 2, mine: false });
   });
   test('g.pause {on} and the paused flag', () => {
     assert.deepEqual(pauseIntent(1), { t: 'g.pause', fields: { on: true } });

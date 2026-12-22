@@ -224,7 +224,7 @@ function buildState() {
   if (VARIANTS.has('dead')) { players[0].alive = false; players[0].status = 'dead'; players[0].lp = 0; priv.lp = 0; }
 
   const pub = {
-    phase: PHASE.PREP, round: 6, lastRound: 14, bossRound: 14, hiddenRound: 15, deadline: Date.now() + 74000, serverNow: Date.now(), modeId: 'mode_multi_hard', difficulty: 'HARD',
+    phase: PHASE.PREP, round: 6, lastRound: 14, bossRound: 14, hiddenRound: 15, deadline: Date.now() + 74000, serverNow: Date.now(), modeId: 'mode_multi_hard', difficulty: 'HARD', gameSpeed: 2, paused: false,
     stageId: STAGE_ID, factions: ['FLY', 'TIMES', 'SPECIAL'], disabledBonds: [...disabled], bannedChess: banned, bossId: 'boss_5',
     hiddenBossId: 'boss_8', teamLp: null, bossHp: null, draft: null, sp: null, players, fields: [],
     // 房间配置 (主机选项, m.public.hostConfig): 在线聊天 is ON by default since 2026-10-17 (需求方), so the mock renders the
@@ -698,23 +698,42 @@ async function mockRequest(t, f = {}) {
       refreshPrivate(); return {};
     }
     case 'g.speed': {
-      if (S.pub.players.length > 1 || ![1,2].includes(f.speed)) fail('WRONG_PHASE');
-      pub.gameSpeed = f.speed;
+      if (![PHASE.COMBAT, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE].includes(pub.phase) || ![1, 2].includes(f.speed)) fail('WRONG_PHASE');
+      const cur = pub.gameSpeed === 1 ? 1 : 2;
+      const voters = pub.players.filter((x) => !x.isBot && x.connected !== false && x.alive !== false && x.status !== 'left').map((x) => x.playerId);
+      const votes = new Set(Array.isArray(pub.speedVotes) ? pub.speedVotes.filter((id) => voters.includes(id)) : []);
+      if (f.speed === cur) votes.delete(ME);
+      else {
+        votes.add(ME);
+        if (voters.length && voters.every((id) => votes.has(id))) {
+          votes.clear();
+          pub.gameSpeed = f.speed;
+        }
+      }
+      if (votes.size) pub.speedVotes = [...votes]; else delete pub.speedVotes;
       pushPublic(); return {};
     }
     case 'g.pause': {
-      // solo battles only (server: g.pause {on} → m.public.paused)
-      if (S.pub.players.length > 1) fail('WRONG_PHASE');
-      if (![PHASE.COMBAT, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE].includes(pub.phase)) fail('WRONG_PHASE');
+      if (pub.phase === PHASE.LOBBY || pub.phase === PHASE.RESULT) fail('WRONG_PHASE');
       const now = Date.now();
-      if (f.on && !pub.paused) { pub.paused = true; pub.pausedAt = now; }
-      else if (!f.on && pub.paused) {
-        // the clocks resume where they stopped
-        const d = now - (pub.pausedAt || now);
-        if (pub.deadline) pub.deadline += d;
-        if (pub.overtimeAt) pub.overtimeAt += d;
-        pub.paused = false; delete pub.pausedAt;
+      const want = !!f.on;
+      const voters = pub.players.filter((x) => !x.isBot && x.connected !== false && x.alive !== false && x.status !== 'left').map((x) => x.playerId);
+      const votes = new Set(Array.isArray(pub.pauseVotes) ? pub.pauseVotes.filter((id) => voters.includes(id)) : []);
+      if (want === !!pub.paused) votes.delete(ME);
+      else {
+        votes.add(ME);
+        if (voters.length && voters.every((id) => votes.has(id))) {
+          votes.clear();
+          if (want && !pub.paused) { pub.paused = true; pub.pausedAt = now; }
+          else if (!want && pub.paused) {
+            const d = now - (pub.pausedAt || now);
+            if (pub.deadline) pub.deadline += d;
+            if (pub.overtimeAt) pub.overtimeAt += d;
+            pub.paused = false; delete pub.pausedAt;
+          }
+        }
       }
+      if (votes.size) pub.pauseVotes = [...votes]; else delete pub.pauseVotes;
       pushPublic(); return {};
     }
     case 'g.art': {

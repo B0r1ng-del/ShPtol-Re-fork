@@ -270,6 +270,7 @@ export class MatchCombat {
   }
 
   startCombat() {
+    this._clearSpeedVotes();
     if (this.clientCombat) { this._startCombatClient(); return; }
     this.phase = PHASE.COMBAT;
     const alive = this.alivePlayers();

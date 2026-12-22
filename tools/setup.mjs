@@ -419,6 +419,7 @@ export function assessUiExtras(assetsDir = path.join(ROOT, 'public', 'assets')) 
   if (nl?.layouts) {
     const required = {
       home_page: ['home_state_engine'], panel_prep_ready: ['btn_ready'], autochess_hud_panel: ['player_info_view'],
+      autochess_shop: ['main_view'],
       round_start_dialog: ['container'], round_result_dialog: ['panel_perfect', 'panel_miss'], help_battle_dialog: ['container'],
     };
     for (const [key, names] of Object.entries(required)) {

@@ -69,6 +69,8 @@ export class MatchInfra {
   setDeadline(seconds, fn, { silent = false } = {}) {
     this.cancel(this._phaseTimer);
     this._phaseTimer = null;
+    this._phaseTimerMeta = null;
+    this._pausedPhaseRemain = null;
     if (this.test === true) { this._testHeld = null; this._testArmed = null; }
     // Test matches can hold the callback (g.test timers off). A normal match never enters this branch:
     // scaling the delay to 0 would fire it at once, and cancelling it without keeping fn would stick
@@ -87,8 +89,23 @@ export class MatchInfra {
       return;
     }
     const ms = this.scaled(seconds * 1000);
-    this.deadline = silent ? 0 : this.sched.now() + ms;
-    this._phaseTimer = this.later(ms, () => { this._phaseTimer = null; if (this.test === true) { this._testArmed = null; this._testHeld = null; } fn(); });
+    if (this.paused) {
+      this.deadline = silent ? 0 : this._pausedAt + ms;
+      this._pausedPhaseRemain = ms;
+      this._phaseTimerMeta = { fn, dueAt: this._pausedAt + ms, silent: !!silent };
+      if (this.test === true) this._testArmed = { seconds, fn, silent: !!silent };
+      return;
+    }
+    const dueAt = this.sched.now() + ms;
+    this.deadline = silent ? 0 : dueAt;
+    this._phaseTimerMeta = { fn, dueAt, silent: !!silent };
+    this._phaseTimer = this.later(ms, () => {
+      this._phaseTimer = null;
+      this._phaseTimerMeta = null;
+      this._pausedPhaseRemain = null;
+      if (this.test === true) { this._testArmed = null; this._testHeld = null; }
+      fn();
+    });
     if (this.test === true) this._testArmed = { seconds, fn, silent: !!silent };
   }
 

@@ -290,8 +290,8 @@ export class MatchPlatform {
       if (this.relicsOn && ps.relicOffer) { autoSelectRelic(ps); this._completeRelicChoices(); }
       // A disconnected human's silence is never consent to a new setup.
       this.cancelSetupVote();
-      // a paused solo battle resumes (the server takes the field over; nobody is left to resume it)
-      this._resume();
+      // re-evaluate pause/speed votes; if no eligible humans remain, resume cleanly
+      this._onVotersChanged(playerId);
       if (this.clientCombat) this._authorityLost(ps, 'disconnect');
       // a rehearsal this host was running falls back to the server (DESIGN §14; a no-op without tasks)
       this._rehearsalHostChanged();
@@ -350,7 +350,7 @@ export class MatchPlatform {
       this.watchers.delete(playerId);
       this._peekForget(playerId);
       if (this.ended) return;
-      this._resume();
+      this._onVotersChanged(playerId);
       if (this.clientCombat) this._authorityLost(ps, 'left');
       // a rehearsal the departed seat was running falls back to the server (DESIGN §14; a no-op without tasks)
       this._rehearsalHostChanged();
@@ -387,6 +387,7 @@ export class MatchPlatform {
     }
     ps.lp = 0;
     ps.eliminate(passedRound);
+    this._onVotersChanged(ps.playerId);
     this.offersChanged();
     this.tickerText(msg('{name}博士中途退出了模拟', { name: ps.name }), FLOW_TICKER_PRIORITY);
     if (this.bossWaves && (phase === PHASE.ROUND_START || phase === PHASE.SP_DRAFT || phase === PHASE.PREP)) {

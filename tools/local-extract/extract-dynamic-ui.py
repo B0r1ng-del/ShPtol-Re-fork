@@ -273,6 +273,15 @@ def full_go_path(go_obj) -> str:
     return "/".join(reversed(parts))
 
 
+def _has_child_tree(node, child_name: str) -> bool:
+    if not isinstance(node, dict):
+        return False
+    children = node.get("children")
+    if not isinstance(children, list):
+        return False
+    return any(isinstance(c, dict) and c.get("name") == child_name and bool(c.get("children")) for c in children)
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser(description="Extract the dynamic autochess UI (layouts/animations/sprites) from the local client")
@@ -628,6 +637,9 @@ def main():
             if parsed and parsed.get("children") is not None:
                 if existing is not None and not parsed.get("children"):
                     continue
+                if root_name == "autochess_shop" and _has_child_tree(existing, "main_view") and not _has_child_tree(parsed, "main_view"):
+                    print("  = keep existing complete autochess_shop (skipping shell without main_view)")
+                    continue
                 parsed["name"] = parsed.get("name") or root_name
                 layouts_map[root_name] = parsed
                 if existing is None:
@@ -661,7 +673,7 @@ def main():
     # Upgrade runs keep the old layouts.json (bootstrapped is false): still fill root layouts the
     # client renamed/added, by exact prefab root name, without touching existing keys.
     if not bootstrapped:
-        for want in (*ROOT_LAYOUT_KEYS, "auto_chess_mode_choice_state"):
+        for want in (*ROOT_LAYOUT_KEYS, "auto_chess_mode_choice_state", "auto_chess_mode_choice_item_view", "auto_chess_mode_choice_pop_view"):
             if want in layouts_map:
                 continue
             for cpath, cobj in env.container.items():
@@ -861,7 +873,7 @@ def main():
     # Built whenever it is missing (bootstrap) from the layouts this run produced and the sprites they use.
     diff_path = OUT_DIR / "difficulty-layouts.json"
     if not diff_path.is_file():
-        diff_keys = [k for k in (*ROOT_LAYOUT_KEYS, "auto_chess_mode_choice_state") if k in layouts_map]
+        diff_keys = [k for k in (*ROOT_LAYOUT_KEYS, "auto_chess_mode_choice_state", "auto_chess_mode_choice_item_view", "auto_chess_mode_choice_pop_view") if k in layouts_map]
         used_sprites = set()
         def collect_sprites(n):
             img = n.get("image")

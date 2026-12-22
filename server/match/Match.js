@@ -541,9 +541,18 @@ export class Match {
     this.headlessSliceMs = Number.isFinite(opts.headlessSliceMs) && opts.headlessSliceMs > 0 ? opts.headlessSliceMs : this.sched.virtual ? Infinity : HEADLESS_SLICE_MS;
     this.verifyStats = { checked: 0, mismatches: 0, rejected: 0, takeovers: 0 };
     this._battleSeq = 0;
-    /** solo pause (g.pause, DESIGN §14): the field clocks / deadlines are frozen while true (m.public.paused) */
+    /** pause & speed votes (g.pause / g.speed): unanimous across connected, alive human players */
     this.paused = false;
     this._pausedAt = 0;
+    this.pauseVotes = new Set();
+    this.speedVotes = new Set();
+    this._phaseTimerMeta = null;
+    this._pausedPhaseRemain = null;
+    this._turnTimerMeta = null;
+    this._pausedTurnRemain = null;
+    this._uniteLeadTimer = null;
+    this._uniteLeadMeta = null;
+    this._pausedUniteLeadRemain = null;
     /** real ms spent paused this match (diagnostics) */
     this.pausedMs = 0;
     /** boss rounds (client-side combat): the throttled m.public refresh (_bossPublic) */

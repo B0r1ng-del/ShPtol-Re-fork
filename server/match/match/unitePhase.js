@@ -14,6 +14,7 @@ import { onStartUnite } from '../botEmotes.js';
 
 export class MatchUnite {
   startUnite(plan) {
+    this._clearSpeedVotes();
     if (this.clientCombat) { this._startUniteClient(plan); return; }
     this.phase = PHASE.UNITE;
     this.unitePlan = plan;
@@ -107,13 +108,21 @@ export class MatchUnite {
     this.markPublic();
     // Only the field itself waits for the banner: _launch gives it its authority and startAt, and _sendStart hands
     // the spec to each viewer — that is what makes units land. Everything above is bookkeeping.
-    this.later(UNITE_BANNER_LEAD_MS, () => {
+    if (this._uniteLeadTimer) { this.cancel(this._uniteLeadTimer); this._uniteLeadTimer = null; }
+    this._uniteLeadMeta = null;
+    this._pausedUniteLeadRemain = null;
+    const launchUnite = () => {
+      this._uniteLeadTimer = null;
+      this._uniteLeadMeta = null;
+      this._pausedUniteLeadRemain = null;
       if (this.phase !== PHASE.UNITE || this.disposed) return;
       this._launch([f]);
       // helpers and everyone else (as observers, spectator seats included) simulate the same 联防 spec locally
       for (const ps of this._viewers()) this._sendStart(ps.playerId, f, { watch: !f.players.includes(ps.playerId) });
       this.markPublic();
-    });
+    };
+    this._uniteLeadMeta = { fn: launchUnite, dueAt: this.sched.now() + UNITE_BANNER_LEAD_MS };
+    this._uniteLeadTimer = this.later(UNITE_BANNER_LEAD_MS, launchUnite);
     this.tickerText(msg('联防阶段：{names} 迎战突破防线的敌人', { names: plan.helpers.map((p) => p.name) }), FLOW_TICKER_PRIORITY);
   }
 

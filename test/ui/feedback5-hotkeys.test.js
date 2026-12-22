@@ -303,7 +303,7 @@ describe('prep shortcuts stay idle while spectating, eliminated, watching, or on
     const gate = key.indexOf('prepShortcutsSuspended');
     assert.ok(gate > 0, 'onKey calls prepShortcutsSuspended');
     assert.ok(gate < key.indexOf("act === 'buy'"), 'the gate is before a hovered buy');
-    assert.ok(gate < key.indexOf('L.canPause || L.paused'), 'the gate is before solo pause');
+    assert.ok(gate < key.indexOf('L.canPauseShortcut'), 'the gate is before pause shortcut');
   });
 });
 

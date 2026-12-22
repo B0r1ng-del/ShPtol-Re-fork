@@ -552,16 +552,34 @@ export function OvertimeWarning({ ot }) {
   </div>`;
 }
 
+/** Tiny green voting dots rendered under the speed and pause controls. */
+function VoteDots({ count = 0, total = 0, testid = null }) {
+  if (!(total > 0)) return null;
+  const lit = Math.max(0, Math.min(total, count | 0));
+  return html`<span class="battle-ctl__dots" data-testid=${testid} aria-hidden="true">
+    ${Array.from({ length: total }, (_, i) => html`<i key=${i} class=${cx('battle-ctl__dot', i < lit && 'is-on')}></i>`)}
+  </span>`;
+}
+
 /**
- * Solo pause / resume control (g.pause): pressed while paused.
- * @param {{ paused: boolean, busy?: boolean, onToggle: () => void }} props
+ * Pause / resume vote control (g.pause): always visible for non-spectators; unanimous in co-op.
+ * @param {{ paused: boolean, enabled?: boolean, busy?: boolean, vote?: { count: number, total: number, mine: boolean } | null, onToggle: () => void }} props
  */
-export function PauseButton({ paused, busy = false, onToggle }) {
-  const label = paused ? t('继续作战') : t('暂停');
-  const key = hotkeyLabelOf('ready'); // the ready key pauses a solo battle (Space unless rebound: 设置 → 快捷键)
-  return html`<${Tooltip} text=${paused ? t('继续作战（{key}）', { key }) : t('暂停作战（{key}）', { key })} placement="bottom">
-    <button type="button" class=${cx('pausebtn', 'tapx', paused && 'is-on', busy && 'is-busy')} aria-pressed=${paused ? 'true' : 'false'}
-        aria-label=${label} disabled=${busy} data-testid="pause" onClick=${() => onToggle?.()}>
+export function PauseButton({ paused, enabled = true, busy = false, vote = null, onToggle }) {
+  const isMulti = !!(vote && vote.total > 1);
+  const voted = !!vote?.mine;
+  const label = !enabled ? t('暂停')
+    : isMulti
+      ? (paused
+        ? (voted ? t('取消继续投票 ({count}/{total})', { count: vote.count, total: vote.total }) : t('投票继续 ({count}/{total})', { count: vote.count, total: vote.total }))
+        : (voted ? t('取消暂停投票 ({count}/{total})', { count: vote.count, total: vote.total }) : t('投票暂停 ({count}/{total})', { count: vote.count, total: vote.total })))
+      : (paused ? t('继续作战') : t('暂停'));
+  const key = hotkeyLabelOf('ready');
+  const tip = !enabled ? t('当前状态不可暂停')
+    : isMulti ? label : (paused ? t('继续作战（{key}）', { key }) : t('暂停作战（{key}）', { key }));
+  return html`<${Tooltip} text=${tip} placement="bottom">
+    <button type="button" class=${cx('pausebtn', 'tapx', paused && 'is-on', voted && 'is-voted', busy && 'is-busy')} aria-pressed=${(paused || voted) ? 'true' : 'false'}
+        aria-label=${label} disabled=${!enabled || busy} data-testid="pause" onClick=${() => onToggle?.()}>
       ${paused ? html`<${Icon} name="play" class="pausebtn__glyph" />` : html`<img src="/assets/ui/battleUi/btn_pause.png" alt="" draggable="false" />`}
     </button>
   <//>`;
@@ -621,7 +639,7 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
   //   面板在 screens/game.js 里渲染（那层才有 pub/priv 与 setDetail），这里只负责把矩形量出来交上去。
   //   量的是 offsetTop/Left/Width + getBoundingClientRect().bottom，不读任何样式常量 ⇒ 换分辨率不用改代码。
   onEnemyAnchor = () => {},
-  config = null, frozenAt = null, pause = null, onSpeed = null, live = null, spectator = false,
+  config = null, frozenAt = null, pause = null, speed = null, onSpeed = null, live = null, spectator = false,
   spectators = null, myId = null, isHost = false, tools = null, onRemoveSpectator = null, room = null, held = false,
   crisis = null }) {
   const phase = pub?.phase;
@@ -853,25 +871,52 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
 
     <div class="gtop__right">
       ${/* 「本局词条」入口已移到左侧放大镜左边（需求方 2026-11-13），这里不再放。 */''}
-      <div class="battle-clock-row">
-      <div class="gtop__clock">
-        ${frozenSecs != null
-          ? html`<${Countdown} seconds=${frozenSecs} total=${total ?? undefined} size="md" label="PAUSED" />`
-          : html`<${Countdown} deadline=${pub?.deadline} total=${total ?? undefined} size="md" />`}
+      <div class="gtop__right-top">
+        ${!spectator ? (() => {
+          const speedCtl = speed || (onSpeed && (phase === PHASE.COMBAT || isBossPhase(phase))
+            ? { value: pub?.gameSpeed === 1 ? 1 : 2, busy: false, vote: null, onToggle: () => onSpeed(pub?.gameSpeed === 1 ? 2 : 1) }
+            : null);
+          const showSpeed = !!speedCtl;
+          const speedMulti = !!(speedCtl?.vote && speedCtl.vote.total > 1);
+          const speedVoted = !!speedCtl?.vote?.mine;
+          const speedLabel = speedCtl
+            ? (speedMulti
+              ? (speedVoted
+                ? t('取消倍速投票 ({count}/{total})', { count: speedCtl.vote.count, total: speedCtl.vote.total })
+                : (speedCtl.value === 1
+                  ? t('投票切换至二倍速 ({count}/{total})', { count: speedCtl.vote.count, total: speedCtl.vote.total })
+                  : t('投票切换至一倍速 ({count}/{total})', { count: speedCtl.vote.count, total: speedCtl.vote.total })))
+              : (speedCtl.value === 1 ? t('切换至二倍速') : t('切换至一倍速')))
+            : '';
+          return html`<div class="battle-controls">
+            ${showSpeed ? html`<div class="battle-ctl" data-testid="speed-ctl">
+              <${Tooltip} text=${speedLabel} placement="bottom">
+                <button type="button" class=${cx('battle-rate', 'tapx', speedVoted && 'is-voted', speedCtl.busy && 'is-busy')}
+                  data-testid="battle-speed" disabled=${!!speedCtl.busy}
+                  aria-pressed=${speedVoted ? 'true' : 'false'} aria-label=${speedLabel}
+                  onClick=${() => speedCtl.onToggle?.()}>
+                  <img src=${speedCtl.value === 1 ? '/assets/ui/battleUi/btn_speed_1x.png' : '/assets/ui/battleUi/btn_speed_2x.png'} alt="" draggable="false" />
+                </button>
+              <//>
+              <${VoteDots} count=${speedCtl.vote?.count || 0} total=${speedCtl.vote?.total || 0} testid="speed-vote-dots" />
+            </div>` : null}
+            <div class="battle-ctl" data-testid="pause-ctl">
+              <${PauseButton} paused=${!!pause?.paused} enabled=${pause ? pause.enabled !== false : false}
+                busy=${!!pause?.busy} vote=${pause?.vote || null} onToggle=${pause?.onToggle} />
+              <${VoteDots} count=${pause?.vote?.count || 0} total=${pause?.vote?.total || 0} testid="pause-vote-dots" />
+            </div>
+          </div>`;
+        })() : null}
+        ${showReady ? html`<${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${playerCount} />` : null}
       </div>
-      ${!spectator ? html`<div class="battle-controls">
-        <button type="button" class="battle-rate" data-testid="battle-speed" disabled=${!onSpeed}
-          aria-label=${pub?.gameSpeed === 1 ? t('切换至二倍速') : t('切换至一倍速')}
-          title=${onSpeed ? (pub?.gameSpeed === 1 ? '1× → 2×' : '2× → 1×') : t('仅独立模拟可调速')}
-          onClick=${() => onSpeed?.(pub?.gameSpeed === 1 ? 2 : 1)}>
-          <img src=${pub?.gameSpeed === 1 ? '/assets/ui/battleUi/btn_speed_1x.png' : '/assets/ui/battleUi/btn_speed_2x.png'} alt="" draggable="false" />
-        </button>
-        ${pause && (pause.show || pause.paused) ? html`<${PauseButton} paused=${!!pause.paused} busy=${pause.busy} onToggle=${pause.onToggle} />`
-          : html`<button type="button" class="pausebtn" disabled aria-label=${t('暂停')} title=${t('仅独立模拟作战中可暂停')}><img src="/assets/ui/battleUi/btn_pause.png" alt="" draggable="false" /></button>`}
-      </div>` : null}
+      <div class="battle-clock-row">
+        <div class="gtop__clock">
+          ${frozenSecs != null
+            ? html`<${Countdown} seconds=${frozenSecs} total=${total ?? undefined} size="md" label="PAUSED" />`
+            : html`<${Countdown} deadline=${pub?.deadline} total=${total ?? undefined} size="md" />`}
+        </div>
       </div>
       <${OvertimeWarning} ot=${ot} />
-      ${showReady ? html`<${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${playerCount} />` : null}
     </div>
     ${html`<div class="modslot" data-mod-slot="screen.game.hud"></div>`}
   </header>`;

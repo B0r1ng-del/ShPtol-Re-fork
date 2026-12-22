@@ -200,13 +200,8 @@ A `choice:<effectId>` registry handler overrides the default application (§2.4)
   When no human is left at all the match ends immediately (`reason: 'abandoned'`); when only eliminated spectators are
   left it ends as `'eliminated'`.
 
-### 1.3a Solo pause
-`g.pause { on }` (`Match.setPause`, DESIGN §14 Solo pause): solo matches only (co-op → `WRONG_PHASE`), `on: true` only
-while a battle runs (COMBAT / 最终攻势 / 隐秘核心 with a live field, not while the Final Assault is ending); `on: false`
-always. While paused (`m.public.paused`) the field clocks, the authority deadlines / release timers, the boss clock
-(overtime drain, silence watchdog) and the server pacers stand still; `_resume()` shifts `deadline`, `overtimeAt`, the
-fields' `startAt` / `lastProgressAt` and the boss start by the paused time and re-arms the timers. A disconnect or
-`onLeave` resumes; the battle phase ending clears it (`pausedMs` totals the paused time).
+### 1.3a Pause & speed voting
+`g.pause { on }` (`Match.setPause`, DESIGN §14) works in both solo and co-op matches across all active phases (`LOBBY` / `RESULT` / disposed / ended / final-ending → `WRONG_PHASE`), requiring unanimous consent from all connected, alive human players (solo 1/1 applies immediately; sending the current state withdraws the caller's vote). While paused (`m.public.paused`), phase/draft/unite-lead timers, field clocks, authority deadlines / release timers, the boss clock (overtime drain, silence watchdog) and server pacers stand still; `_resume()` shifts `deadline`, `overtimeAt`, draft/sp deadlines, fields' `startAt` / `lastProgressAt`, and boss start by the paused time and re-arms timers. When no eligible human voters remain, votes clear and a paused match resumes automatically; phase or match end clears pause/votes (`pausedMs` totals paused time). `g.speed { speed }` (`1` | `2`, `Match.setBattleSpeed`) uses the same unanimous vote only during `COMBAT` / `FINAL_ASSAULT` / `HIDDEN_CORE` with a live field (never `PREP` or `UNITE` → `WRONG_PHASE`).
 
 ### 1.4 Watching fields
 Client-side combat (the default, DESIGN §14 Spectating; `Match._watchClient`): `g.watch` answers with the field's
@@ -935,8 +930,7 @@ The client's stored loadout and `m.private.loadout` / `ops` must agree after a s
 
 `m.public` (throttled ≤ 10/s, only sent when it changed) carries the DESIGN fields plus: `drawnDisabledBonds` (the 3+4
 drawn set; `disabledBonds` = drawn ∪ the mode's static list), `hiddenBossId`, `bossRound`, `hiddenRound`, `spRound`,
-`combatMode` (`'client'` | `'server'`), `fields[].progress { killed, total, done }` (teammates' progress UI), `paused`
-(solo pause, §1.3a),
+`combatMode` (`'client'` | `'server'`), `fields[].progress { killed, total, done }` (teammates' progress UI), `paused`, `gameSpeed`, `pauseVotes`, `speedVotes` (pause & speed voting, §1.3a),
 `players[].autoplay`, `players[].uniteLeft` (UNITE, leakers only: their enemies still standing, uncapped — §4),
 `players[].bonds` = `ps.alive ? bondList(gd, ps.bondsView(), { off: offBondCounts(gd, ps) }) : []` — every bond with a member on the field or an active tier
 (and, last, every bond the mode never activates that the player has members of: `{ bondId, count, active: false, tier: 0, layers, off: true }`,

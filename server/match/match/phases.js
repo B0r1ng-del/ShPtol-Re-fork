@@ -175,6 +175,8 @@ export class MatchPhases {
     const d = this.draft;
     this.cancel(this._turnTimer);
     this._turnTimer = null;
+    this._turnTimerMeta = null;
+    this._pausedTurnRemain = null;
     if (this.test) this.setDeadline(0);
     while (d.idx < d.order.length && d.picks[d.order[d.idx]]) d.idx++; // loop-cap: draft order
     if (d.idx >= d.order.length) {
@@ -195,7 +197,15 @@ export class MatchPhases {
         if (pid) this._applyBand(this.players.get(pid), this.timeoutBand(pid));
       };
       if (this.test) { this.setDeadline(ms / 1000 / (this.timerScale || 1), expire); d.turnDeadline = this.deadline; }
-      else this._turnTimer = this.later(ms, expire);
+      else {
+        this._turnTimerMeta = { fn: expire, dueAt: d.turnDeadline };
+        this._turnTimer = this.later(ms, () => {
+          this._turnTimer = null;
+          this._turnTimerMeta = null;
+          this._pausedTurnRemain = null;
+          expire();
+        });
+      }
     } else {
       d.turnDeadline = 0;
       this.deadline = 0;

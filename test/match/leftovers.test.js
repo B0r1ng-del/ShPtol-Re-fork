@@ -146,22 +146,89 @@ test('protocol: g.pause { on } and g.equip replaceUid (optional)', () => {
   assert.notEqual(validateC2S({ t: 'g.equip', itemUid: 1, targetUid: 2, replaceUid: 0 }), null);
 });
 
-test('solo pause: co-op never pauses; solo only while a battle runs; m.public.paused', () => {
+test('pause & speed voting: co-op requires unanimity; speed only in combat/boss; pause works across active phases', () => {
   const co = makeMatch({ mode: 'coop', difficulty: 'NORMAL', humans: 2, seed: 5150, fake: true, clientCombat: true, clients: false, instant: false }).start();
-  assert.ok(co.drive(() => co.m.phase === PHASE.COMBAT));
-  assert.equal(co.m.handle('p_0', { t: 'g.pause', on: true }).error, ERR.WRONG_PHASE);
-  assert.equal(co.m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE);
-  assert.equal(pub(co).paused, false);
-  co.m.dispose();
+  try {
+    assert.ok(co.drive(() => co.m.phase === PHASE.PREP, { ready: false }));
+    // PREP: speed forbidden, pause allowed via unanimous vote (freezes phaseTimer & blocks g.ready/g.buy)
+    assert.equal(co.m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE);
+    const prepDl = co.m.deadline;
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.pause', on: true }), { ok: true });
+    assert.equal(co.m.paused, false, '1/2 pause vote does not pause yet');
+    assert.deepEqual(pub(co).pauseVotes, ['p_0']);
+    // withdraw vote
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.pause', on: false }), { ok: true });
+    assert.equal(pub(co).pauseVotes, undefined);
+    // both vote to pause
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.pause', on: true }), { ok: true });
+    assert.deepEqual(co.m.handle('p_1', { t: 'g.pause', on: true }), { ok: true });
+    assert.equal(co.m.paused, true, '2/2 pause vote pauses PREP');
+    assert.equal(pub(co).pauseVotes, undefined);
+    assert.equal(co.m.handle('p_0', { t: 'g.ready', ready: true }).error, ERR.WRONG_PHASE, 'blocked while paused');
+    const PAUSE_PREP = 60 * 1000;
+    co.sched.advance(PAUSE_PREP);
+    assert.equal(co.m.phase, PHASE.PREP, 'PREP timer frozen while paused');
+    // resume requires unanimity too
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.pause', on: false }), { ok: true });
+    assert.equal(co.m.paused, true, '1/2 resume vote stays paused');
+    assert.deepEqual(pub(co).pauseVotes, ['p_0']);
+    assert.deepEqual(co.m.handle('p_1', { t: 'g.pause', on: false }), { ok: true });
+    assert.equal(co.m.paused, false, '2/2 resume vote resumes');
+    if (prepDl > 0) assert.equal(co.m.deadline, prepDl + PAUSE_PREP, 'PREP deadline shifted by pause');
+
+    // COMBAT: speed vote requires unanimity and retimes deadline
+    assert.ok(co.drive(() => co.m.phase === PHASE.COMBAT));
+    assert.equal(co.m.gameSpeed, 2);
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: 1 }), { ok: true });
+    assert.equal(co.m.gameSpeed, 2, '1/2 speed vote does not flip speed');
+    assert.deepEqual(pub(co).speedVotes, ['p_0']);
+    // withdraw speed vote
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: 2 }), { ok: true });
+    assert.equal(pub(co).speedVotes, undefined);
+    // unanimous speed vote
+    const now0 = co.sched.now();
+    const end0 = co.m.deadline;
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: 1 }), { ok: true });
+    assert.deepEqual(co.m.handle('p_1', { t: 'g.speed', speed: 1 }), { ok: true });
+    assert.equal(co.m.gameSpeed, 1, '2/2 speed vote switches speed');
+    assert.equal(pub(co).speedVotes, undefined);
+    assert.equal(co.m.deadline, Math.round(now0 + (end0 - now0) * 2));
+
+    // disconnect re-evaluates quorum: p_0 votes to pause, p_1 disconnects -> 1/1 pauses immediately
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.pause', on: true }), { ok: true });
+    assert.equal(co.m.paused, false);
+    co.m.onDisconnect('p_1');
+    assert.equal(co.m.paused, true, 'remaining connected voter completes pause quorum');
+    // last voter disconnects -> auto-resumes cleanly
+    co.m.onDisconnect('p_0');
+    assert.equal(co.m.paused, false, 'no voters left resumes cleanly');
+  } finally { co.m.dispose(); }
+
+  // UNITE explicitly rejects speed change, still allows pause vote
+  const co2 = makeMatch({ mode: 'coop', difficulty: 'NORMAL', humans: 2, seed: 5159, fake: true, clientCombat: true, clients: false, instant: false,
+    script: (b) => (b.kind === 'normal' ? { duration: 1, leaks: { p_0: 1 } } : { duration: 10 }) }).start();
+  try {
+    assert.ok(co2.drive(() => co2.m.phase === PHASE.UNITE));
+    assert.equal(co2.m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE, 'UNITE forbids speed');
+    assert.deepEqual(co2.m.handle('p_0', { t: 'g.pause', on: true }), { ok: true });
+    assert.deepEqual(co2.m.handle('p_1', { t: 'g.pause', on: true }), { ok: true });
+    assert.equal(co2.m.paused, true, 'UNITE allows pause vote');
+    assert.deepEqual(co2.m.handle('p_0', { t: 'g.pause', on: false }), { ok: true });
+    assert.deepEqual(co2.m.handle('p_1', { t: 'g.pause', on: false }), { ok: true });
+    assert.equal(co2.m.paused, false);
+  } finally { co2.m.dispose(); }
 
   const h = makeMatch({ mode: 'solo', difficulty: 'FUNNY', humans: 1, seed: 5151, fake: true, clientCombat: true, clients: false, instant: false }).start();
-  const m = h.m;
-  assert.equal(pub(h).paused, false, 'always present');
-  assert.ok(h.drive(() => m.phase === PHASE.PREP, { ready: false }));
-  assert.equal(m.handle('p_0', { t: 'g.pause', on: true }).error, ERR.WRONG_PHASE, 'prep is untimed in solo: nothing to pause');
-  assert.deepEqual(m.handle('p_0', { t: 'g.pause', on: false }), { ok: true });
-  assert.equal(m.paused, false);
-  m.dispose();
+  try {
+    const m = h.m;
+    assert.equal(pub(h).paused, false, 'always present');
+    assert.ok(h.drive(() => m.phase === PHASE.PREP, { ready: false }));
+    assert.equal(m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE, 'solo PREP forbids speed');
+    assert.deepEqual(m.handle('p_0', { t: 'g.pause', on: true }), { ok: true }, 'solo PREP allows pause');
+    assert.equal(m.paused, true);
+    assert.deepEqual(m.handle('p_0', { t: 'g.pause', on: false }), { ok: true });
+    assert.equal(m.paused, false);
+  } finally { h.m.dispose(); }
 });
 
 test('solo battle speed preserves elapsed time across live and paused changes', () => {
@@ -170,9 +237,10 @@ test('solo battle speed preserves elapsed time across live and paused changes', 
   try {
     const speed = speed => m.handle('p_0', { t: 'g.speed', speed });
     assert.ok(h.drive(() => m.phase === PHASE.PREP));
+    assert.equal(speed(1).error, ERR.WRONG_PHASE, 'speed not allowed in PREP');
+    assert.ok(h.drive(() => m.phase === PHASE.COMBAT));
     assert.ok(speed(1).ok);
     assert.equal(m.publicView().gameSpeed, 1);
-    assert.ok(h.drive(() => m.phase === PHASE.COMBAT));
     const f = m.fields[0];
     h.sched.advance(1000);
     assert.equal(m._fieldElapsed(f), 1);
@@ -257,7 +325,9 @@ test('solo pause: a disconnect resumes (the server takes the field over); the ba
   assert.equal(m2.paused, false);
   assert.equal(pub(h2).paused, false);
   h2.run(() => m2.phase === PHASE.PREP && m2.round === 2);
-  assert.equal(m2.handle('p_0', { t: 'g.pause', on: true }).error, ERR.WRONG_PHASE);
+  assert.deepEqual(m2.handle('p_0', { t: 'g.pause', on: true }), { ok: true }, 'pause works in PREP too');
+  assert.equal(m2.paused, true);
+  assert.deepEqual(m2.handle('p_0', { t: 'g.pause', on: false }), { ok: true });
   assert.equal(m2.errorCount, 0);
   m2.dispose();
 });

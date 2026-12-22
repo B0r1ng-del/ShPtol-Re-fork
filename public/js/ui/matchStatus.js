@@ -5,16 +5,16 @@
 //     and m.public.overtimeAt is when the overtime drain starts (bossTurnHpReduceTime, 150 real s): from then on the
 //     merged team LP loses config.bossOvertimeDrainPerSec (1) per whole real second (server gamedata.js
 //     bossOvertimeDue: the first point at overtimeAt + 1 s). `overtimeState` says what the red DOT warning shows.
-//   * Solo pause (official 独立模拟 battles): C2S g.pause {on}; the server says so in m.public.paused (optionally
-//     m.public.pausedAt, ms epoch). Only solo battles offer it (`pauseAvailable`); while paused every HUD clock is
-//     frozen at the pause moment (`frozenNow`).
+//   * Pause & speed voting (g.pause / g.speed): unanimous consent across connected, alive human players (solo 1/1
+//     applies immediately). Pause works in every active match phase; speed works ONLY in combat & boss phases (never
+//     PREP / UNITE / SETTLE). While paused every HUD clock is frozen at the pause moment (`frozenNow`).
 
 import { PHASE } from '../../../shared/constants.js';
 
 const isObj = (v) => !!v && typeof v === 'object';
 const BOSS_PHASES = new Set([PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE]);
-/** Battle phases a solo player may pause (a solo run has no 联防). */
-const PAUSE_PHASES = new Set([PHASE.COMBAT, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE]);
+/** Phases where battle speed (1× / 2×) is shown and accepted (explicitly excludes UNITE, PREP, SETTLE, etc.). */
+export const SPEED_PHASES = new Set([PHASE.COMBAT, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE]);
 
 /** Level time of a boss round when the config does not say (research 01 §3: maxPlayTime 120 s). */
 export const BOSS_LEVEL_SECONDS = 120;
@@ -66,15 +66,58 @@ export function overtimeState(pub, now, { perSec = 1, warnBefore = OVERTIME_WARN
 }
 
 /**
- * Whether the solo pause control is offered: solo runs only (hidden in co-op), while the player's own battle runs
- * (server Match.setPause: WRONG_PHASE once no battle is live). While paused the control stays (to resume).
+ * Whether the speed toggle (1× / 2×) is offered: ONLY during combat & boss phases (never PREP, UNITE, SETTLE, etc.),
+ * for connected/alive non-spectator players.
  * @param {any} pub m.public
- * @param {{ solo?: boolean, alive?: boolean, done?: boolean }} [o] done: the own battle is over
+ * @param {{ alive?: boolean, spectator?: boolean }} [o]
  */
-export function pauseAvailable(pub, { solo = false, alive = true, done = false } = {}) {
-  if (!solo || !isObj(pub) || alive === false) return false;
-  if (done && !pub.paused) return false;
-  return PAUSE_PHASES.has(pub.phase);
+export function speedAvailable(pub, { alive = true, spectator = false } = {}) {
+  if (!isObj(pub) || spectator || alive === false) return false;
+  return SPEED_PHASES.has(pub.phase);
+}
+
+/**
+ * Whether the pause control can be clicked: solo and co-op alike, across all active match phases (except LOBBY/RESULT).
+ * @param {any} pub m.public
+ * @param {{ solo?: boolean, alive?: boolean, done?: boolean, spectator?: boolean }} [o]
+ */
+export function pauseAvailable(pub, { alive = true, spectator = false } = {}) {
+  if (!isObj(pub) || spectator || alive === false) return false;
+  return !!pub.phase && pub.phase !== PHASE.LOBBY && pub.phase !== PHASE.RESULT;
+}
+
+/** Whether the ready hotkey triggers pause/resume instead of Ready (never intercepts PREP unless already paused). */
+export function pauseShortcutAvailable(pub, opts = {}) {
+  if (!pauseAvailable(pub, opts)) return false;
+  return isPaused(pub) || speedAvailable(pub, opts);
+}
+
+/** Eligible human voter IDs in `m.public.players` (connected, alive, non-bot, non-left). */
+export function voteVoters(pub) {
+  const list = Array.isArray(pub?.players) ? pub.players : [];
+  return list
+    .filter((p) => p && typeof p.playerId === 'string' && !p.isBot && p.connected !== false && p.alive !== false && p.status !== 'left')
+    .map((p) => p.playerId);
+}
+
+/**
+ * Voting progress for `m.public.pauseVotes` or `m.public.speedVotes`.
+ * @param {any} pub m.public
+ * @param {'pauseVotes'|'speedVotes'} field
+ * @param {string|null|undefined} myId
+ */
+export function voteStatus(pub, field, myId = null) {
+  const voters = voteVoters(pub);
+  const eligible = new Set(voters);
+  const raw = Array.isArray(pub?.[field]) ? pub[field] : [];
+  const voted = [...new Set(raw.filter((id) => typeof id === 'string' && eligible.has(id)))];
+  return {
+    voters,
+    voted,
+    count: voted.length,
+    total: voters.length,
+    mine: typeof myId === 'string' && voted.includes(myId),
+  };
 }
 
 /** Whether m.public says the (solo) match is paused. */

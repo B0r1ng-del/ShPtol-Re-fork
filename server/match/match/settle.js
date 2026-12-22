@@ -159,6 +159,7 @@ export class MatchSettle {
     this.externalAI?.close();
     if (this.runner) { try { this.runner.stop(); } catch { /* ignore */ } this.runner = null; }
     this._stopClientCombat();
+    this._clearPause();
     this.cancel(this._phaseTimer);
     this.cancel(this._turnTimer);
     for (const h of this._timers) { try { this.sched.clearTimeout(h); } catch { /* ignore */ } }

@@ -12,6 +12,12 @@ import { OK, fail } from './common.js';
 import { bossLayerGainsEnabled } from '../finalAssault.js';
 import { onHumanEmote } from '../botEmotes.js';
 
+const PAUSE_ALLOWED_INTENTS = new Set([
+  'g.pause', 'g.speed', 'g.chat', 'g.emote', 'g.emoteBurst', 'g.watch', 'g.peek',
+  'g.leave', 'g.autoplay', 'g.unitStats', 'g.test',
+  'b.progress', 'b.result', 'b.rehearsalResult',
+]);
+
 export class MatchIntents {
   /**
    * 危机合约 H5 / J6 的配额检查 —— 在意图真正执行**之前**拦。
@@ -109,6 +115,7 @@ export class MatchIntents {
   }
 
   _route(ps, msg) {
+    if (this.paused && !PAUSE_ALLOWED_INTENTS.has(msg.t)) return fail(ERR.WRONG_PHASE, 'paused');
     switch (msg.t) {
       case 'g.infoReady':
         if (this.phase !== PHASE.INFO_CHECK) return fail(ERR.WRONG_PHASE);

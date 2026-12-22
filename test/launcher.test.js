@@ -189,6 +189,16 @@ test('distribution proxy routing and plan generation enforce scope, allowlist an
   put('public/assets/local/fx/hit.png', 'fx');
   put('public/assets/ui/native-autochess/layout.json', '{}');
   put('public/assets/lobby/catalog.json', '{}');
+  put('public/assets/regulation-ui-20261110/battle-themes/ac_n_initial.json', '{}');
+  put('public/assets/prof/class/guard.png', 'png');
+  put('public/assets/briefing/bg.png', 'png');
+  put('public/css/battle-shop-ui/20261030-r1/resources/assets/shop.webp', 'webp');
+  put('public/css/battle-shop-ui/20261030-r1/resources/assets/evil.css', 'css');
+  put('public/startup/login-rebuild-20261102/bg.png', 'png');
+  put('public/startup/login-rebuild-20261102/evil.js', 'js');
+  put('public/assets/audio/bgm/faction_a.ogg', 'bgm');
+  put('public/assets/char/a.webp', 'char');
+  put('public/assets/spine/a.skel', 'skel');
   put('public/assets/skins/skip.png', 'skin');
 
   const pub = await generateDistributionPlan(dir, { version: 'v1', sources: [ghUrl], scope: 'public' });
@@ -205,14 +215,22 @@ test('distribution proxy routing and plan generation enforce scope, allowlist an
 
   const full = await generateDistributionPlan(dir, { version: 'v1', sources: [ghUrl], scope: 'full' });
   assert.equal(full.summary.scope, 'full');
-  assert.equal(full.summary.totalFiles, 11);
+  assert.equal(full.summary.totalFiles, 19);
   assert.equal(full.summary.estimatedParts, 7);
   assert.ok(full.plan.files.some((f) => f.group === 'maps' && f.path === 'assets/local/scene/m01/scene.bin'));
   assert.ok(full.plan.files.some((f) => f.group === 'maps' && f.path === 'assets/local/scene/m01/lm0.png'));
   assert.ok(full.plan.files.some((f) => f.group === 'local_fx_lobby' && f.path === 'assets/local/fx/hit.png'));
   assert.ok(full.plan.files.some((f) => f.group === 'local_fx_lobby' && f.path === 'assets/lobby/catalog.json'));
   assert.ok(full.plan.files.some((f) => f.group === 'ui' && f.path === 'assets/ui/native-autochess/layout.json'));
-  assert.equal(full.plan.files.some((f) => f.path.includes('skins/')), false);
+  assert.ok(full.plan.files.some((f) => f.group === 'ui' && f.path === 'assets/regulation-ui-20261110/battle-themes/ac_n_initial.json'));
+  assert.ok(full.plan.files.some((f) => f.group === 'ui' && f.path === 'assets/prof/class/guard.png'));
+  assert.ok(full.plan.files.some((f) => f.group === 'ui' && f.path === 'assets/briefing/bg.png'));
+  assert.ok(full.plan.files.some((f) => f.group === 'ui' && f.path === 'css/battle-shop-ui/20261030-r1/resources/assets/shop.webp'));
+  assert.ok(full.plan.files.some((f) => f.group === 'ui' && f.path === 'startup/login-rebuild-20261102/bg.png'));
+  assert.ok(full.plan.files.some((f) => f.group === 'sfx_bgm' && f.path === 'assets/audio/bgm/faction_a.ogg'));
+  assert.ok(full.plan.files.some((f) => f.group === 'chibis' && f.path === 'assets/char/a.webp'));
+  assert.ok(full.plan.files.some((f) => f.group === 'chibis' && f.path === 'assets/spine/a.skel'));
+  assert.equal(full.plan.files.some((f) => f.path.includes('evil.') || f.path.includes('skins/')), false);
 });
 
 test('missing report distinguishes planned, locally routed and absent jobs', () => {

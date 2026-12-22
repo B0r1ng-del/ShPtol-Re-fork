@@ -4552,5 +4552,15 @@
   "省内存": "Low Memory",
   "均衡": "Balanced",
   "高清": "High Quality",
-  "控制看板助理贴图精度、缓存上限与后台清理力度；「省内存」适合浏览器长时间游玩或低配设备。": "Controls assistant texture resolution, cache limits, and background cleanup. Low Memory suits long browser sessions or low-spec devices."
+  "控制看板助理贴图精度、缓存上限与后台清理力度；「省内存」适合浏览器长时间游玩或低配设备。": "Controls assistant texture resolution, cache limits, and background cleanup. Low Memory suits long browser sessions or low-spec devices.",
+  "取消继续投票 ({count}/{total})": "Cancel resume vote ({count}/{total})",
+  "投票继续": "Vote to resume",
+  "继续投票 {count}/{total}": "Resume votes {count}/{total}",
+  "投票继续 ({count}/{total})": "Vote to resume ({count}/{total})",
+  "取消暂停投票 ({count}/{total})": "Cancel pause vote ({count}/{total})",
+  "投票暂停 ({count}/{total})": "Vote to pause ({count}/{total})",
+  "当前状态不可暂停": "Cannot pause right now",
+  "取消倍速投票 ({count}/{total})": "Cancel speed vote ({count}/{total})",
+  "投票切换至二倍速 ({count}/{total})": "Vote for 2× speed ({count}/{total})",
+  "投票切换至一倍速 ({count}/{total})": "Vote for 1× speed ({count}/{total})"
 }

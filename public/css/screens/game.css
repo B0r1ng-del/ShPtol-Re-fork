@@ -1390,6 +1390,10 @@
 .pauseov__micro { font-family: var(--font-num); font-size: calc(.16 * var(--t)); letter-spacing: .5em; color: var(--mint-400); }
 .pauseov__plate h2 { font-size: calc(.5 * var(--t)); font-weight: 900; letter-spacing: .3em; color: #fff; text-shadow: 0 0 .2rem rgba(0, 0, 0, .8); }
 .pauseov__note { font-size: calc(.17 * var(--t)); color: var(--text-md); text-shadow: 0 1px 2px #000; }
+.pauseov__vote { display: inline-flex; align-items: center; gap: .08rem; font-size: calc(.15 * var(--t)); color: var(--mint-400); text-shadow: 0 1px 2px #000; }
+.pauseov__vote .battle-ctl__dots { display: inline-flex; align-items: center; gap: 4px; }
+.pauseov__vote .battle-ctl__dot { display: block; width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, .24); border: 1px solid rgba(255, 255, 255, .2); }
+.pauseov__vote .battle-ctl__dot.is-on { background: #38f29e; border-color: #c2ffe4; box-shadow: 0 0 5px rgba(56, 242, 158, .95); }
 .pauseov__btns { display: flex; gap: .2rem; }
 
 /* 协议已失效 (ui/downedPlate.js) —— 第 184 轮批次 1。
