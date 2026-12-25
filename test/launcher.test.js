@@ -124,8 +124,19 @@ test('version packs: resume, failover, incremental repair and atomic validation'
   const invalid = structuredClone(doc);
   invalid.parts[0].files[0].path = 'assets/../index.html';
   assert.throws(() => validateIndex(invalid), /Invalid asset path/);
+  for (const badDataPath of ['data/assets.json', 'data/other.json', 'data/../package.json']) {
+    const bad = structuredClone(doc);
+    bad.parts[0].files[0].path = badDataPath;
+    assert.throws(() => validateIndex(bad), /Invalid asset path/);
+  }
   assert.deepEqual(buildDownloadCommands({ selected:['ui'], distribution:true, extractLocal:false }).commands.map(c=>c.id),
-    ['distribution','fetch-assets','verify']);
+    ['distribution','verify']);
+  assert.deepEqual(buildDownloadCommands({ selected:['ui'], sourceMode:'modelscope', distribution:true, extractLocal:true, hasClient:true }).commands.map(c=>c.id),
+    ['distribution','verify']);
+  assert.deepEqual(buildDownloadCommands({ selected:['maps','ui'], sourceMode:'local_github', distribution:true, extractLocal:true, hasClient:true }).commands.map(c=>c.id),
+    ['fetch-assets','extract-local','verify']);
+  assert.deepEqual(buildDownloadCommands({ selected:['maps','skins'], sourceMode:'local_github', distribution:true, extractLocal:true, hasClient:true }).commands.map(c=>c.id),
+    ['distribution','fetch-assets','extract-local','verify']);
   calls.length = 0;
   const freshVoice = join(dir, 'fresh-voice');
   const voiceResult = await installDistribution(freshVoice, shared, { selected: ['voice_all'], log() {} });
@@ -148,7 +159,8 @@ test('distribution proxy routing and plan generation enforce scope, allowlist an
   assert.throws(() => candidateShardUrls([ghUrl], 'abc.gz', 'http://insecure.example.com/'));
 
   const distWithLocal = buildDownloadCommands({
-    selected: ['maps', 'ui'],
+    selected: ['maps', 'ui', 'skins'],
+    sourceMode: 'local_github',
     distribution: true,
     hasClient: true,
     extractLocal: true,
@@ -157,9 +169,23 @@ test('distribution proxy routing and plan generation enforce scope, allowlist an
   });
   const distStep = distWithLocal.commands.find((c) => c.id === 'distribution');
   const localStep = distWithLocal.commands.find((c) => c.id === 'extract-local');
+  assert.equal(distStep.args[2], 'skins');
   assert.ok(distStep.args.includes('--proxy-prefix=https://gh-proxy.com/'));
   assert.equal(distStep.env.SP_ASSET_SOURCE, 'mirror');
   assert.ok(localStep.args.includes('--skip-public-fetch'));
+
+  const msPlan = buildDownloadCommands({
+    selected: ['maps', 'chibis', 'ui', 'sfx_bgm', 'voice_cn', 'local_fx_lobby'],
+    sourceMode: 'modelscope',
+    distribution: true,
+    hasClient: true,
+    extractLocal: true,
+    useMirror: true,
+    mirrorId: 'gh_proxy',
+  });
+  assert.equal(msPlan.sourceMode, 'modelscope');
+  assert.deepEqual(msPlan.commands.map((c) => c.id), ['distribution', 'verify']);
+  assert.ok(msPlan.commands[0].args.includes('--proxy-prefix=https://gh-proxy.com/'));
 
   const dir = mkdtempSync(join(tmpdir(), 'sp-dist-plan-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -211,12 +237,15 @@ test('distribution proxy routing and plan generation enforce scope, allowlist an
     { path: 'assets/misc/unknown.png', reason: 'unmapped' },
   ]);
   assert.deepEqual(pub.summary.missing, [{ path: 'assets/ui/missing.png', reason: 'missing' }]);
-  assert.equal(pub.plan.files.some((f) => f.path.includes('local/') || f.path.includes('skins/')), false);
+  assert.equal(pub.plan.files.some((f) => f.path.includes('local/') || f.path.includes('skins/') || f.path.startsWith('data/')), false);
 
   const full = await generateDistributionPlan(dir, { version: 'v1', sources: [ghUrl], scope: 'full' });
   assert.equal(full.summary.scope, 'full');
-  assert.equal(full.summary.totalFiles, 19);
-  assert.equal(full.summary.estimatedParts, 7);
+  assert.equal(full.summary.totalFiles, 22);
+  assert.equal(full.summary.estimatedParts, 8);
+  assert.ok(full.plan.files.some((f) => f.group === 'maps' && f.path === 'data/local-assets.json'));
+  assert.ok(full.plan.files.some((f) => f.group === 'local_fx_lobby' && f.path === 'data/local-fx.json'));
+  assert.ok(full.plan.files.some((f) => f.group === 'skins' && f.path === 'assets/skins/skip.png'));
   assert.ok(full.plan.files.some((f) => f.group === 'maps' && f.path === 'assets/local/scene/m01/scene.bin'));
   assert.ok(full.plan.files.some((f) => f.group === 'maps' && f.path === 'assets/local/scene/m01/lm0.png'));
   assert.ok(full.plan.files.some((f) => f.group === 'local_fx_lobby' && f.path === 'assets/local/fx/hit.png'));
@@ -230,7 +259,75 @@ test('distribution proxy routing and plan generation enforce scope, allowlist an
   assert.ok(full.plan.files.some((f) => f.group === 'sfx_bgm' && f.path === 'assets/audio/bgm/faction_a.ogg'));
   assert.ok(full.plan.files.some((f) => f.group === 'chibis' && f.path === 'assets/char/a.webp'));
   assert.ok(full.plan.files.some((f) => f.group === 'chibis' && f.path === 'assets/spine/a.skel'));
-  assert.equal(full.plan.files.some((f) => f.path.includes('evil.') || f.path.includes('skins/')), false);
+  assert.equal(full.plan.files.some((f) => f.path.includes('evil.')), false);
+});
+
+test('distribution builds and installs root local manifests and skins group end-to-end', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sp-dist-rootdata-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const src = join(dir, 'src'), out = join(dir, 'release'), client = join(dir, 'client');
+  mkdirSync(join(src, 'data'), { recursive: true });
+  mkdirSync(join(src, 'public/assets/skins/char_a'), { recursive: true });
+  mkdirSync(join(src, 'public/assets/audio/voice/jp'), { recursive: true });
+  writeFileSync(join(src, 'data/local-assets.json'), JSON.stringify({ groups: { g1: ['/assets/a.png'] } }));
+  writeFileSync(join(src, 'data/local-fx.json'), JSON.stringify({ count: 1, effects: { e1: {} } }));
+  writeFileSync(join(src, 'public/assets/skins/char_a/i.png'), 'skin-bytes');
+  writeFileSync(join(src, 'public/assets/audio/voice/jp/v.ogg'), 'jp-bytes');
+  const http = createServer((req, res) => {
+    const file = join(out, req.url.split('/').at(-1));
+    if (!existsSync(file)) return res.writeHead(404).end();
+    res.end(readFileSync(file));
+  });
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  t.after(() => http.close());
+  const base = 'http://127.0.0.1:' + http.address().port;
+  const doc = await buildDistribution(src, {
+    version: 'v-rootdata',
+    sources: [base + '/'],
+    files: [
+      { group: 'maps', path: 'data/local-assets.json' },
+      { group: 'local_fx_lobby', path: 'data/local-fx.json' },
+      { group: 'skins', path: 'assets/skins/char_a/i.png' },
+      { group: 'voice_jp', path: 'assets/audio/voice/jp/v.ogg' },
+    ],
+  }, out);
+  const res = await installDistribution(client, doc, { selected: ['maps', 'local_fx_lobby', 'skins'], log() {} });
+  assert.deepEqual(res, { parts: 3, installed: 3 });
+  assert.deepEqual(JSON.parse(readFileSync(join(client, 'data/local-assets.json'), 'utf8')), { groups: { g1: ['/assets/a.png'] } });
+  assert.deepEqual(JSON.parse(readFileSync(join(client, 'data/local-fx.json'), 'utf8')), { count: 1, effects: { e1: {} } });
+  assert.equal(readFileSync(join(client, 'public/assets/skins/char_a/i.png'), 'utf8'), 'skin-bytes');
+  assert.equal(existsSync(join(client, 'public/assets/audio/voice/jp/v.ogg')), false);
+
+  // Verify launcher marks modelscope mode complete when selected 6 groups are ready even if voice_jp is unselected.
+  for (const sub of ['data', 'tools/assets', 'distribution']) mkdirSync(join(client, sub), { recursive: true });
+  copyFileSync(new URL('../tools/assets/distribution.mjs', import.meta.url), join(client, 'tools/assets/distribution.mjs'));
+  writeFileSync(join(client, 'distribution/index.json'), JSON.stringify(doc));
+  writeFileSync(join(client, 'data/assets.json'), JSON.stringify({
+    stats: { files: 1 },
+    audio: ['/assets/audio/voice/jp/v.ogg'],
+  }));
+  const app = createLauncherServer({ root: client });
+  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  try {
+    const startRes = await fetch('http://127.0.0.1:' + app.server.address().port + '/api/download/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceMode: 'modelscope', selected: ['maps', 'local_fx_lobby', 'skins'] }),
+    });
+    assert.equal(startRes.status, 202);
+    const startBody = await startRes.json();
+    assert.equal(startBody.plan.sourceMode, 'modelscope');
+    assert.equal(startBody.plan.commands.length, 2);
+    const until = Date.now() + 15000;
+    while (app.inspectStatus().task.running && Date.now() < until) await new Promise(r => setTimeout(r, 50));
+    const st = app.inspectStatus();
+    assert.equal(st.task.exitCode, 0);
+    assert.equal(st.task.partial, false);
+    assert.equal(st.groupStatus.skins, 'ready');
+    assert.equal(st.assets.missing, 1);
+  } finally {
+    await app.close();
+  }
 });
 
 test('missing report distinguishes planned, locally routed and absent jobs', () => {
@@ -242,9 +339,12 @@ test('missing report distinguishes planned, locally routed and absent jobs', () 
   });
 });
 
-test('launcher catalog marks maps, chibis and ui as critical', () => {
+test('launcher catalog marks maps, chibis and ui as critical and defaults to 6 groups plus optional skins', () => {
   const criticalIds = RESOURCE_GROUPS.filter((g) => g.importance === 'critical').map((g) => g.id).sort();
   assert.deepEqual(criticalIds, ['chibis', 'maps', 'ui']);
+  const defaultIds = RESOURCE_GROUPS.filter((g) => g.defaultSelected).map((g) => g.id).sort();
+  assert.deepEqual(defaultIds, ['chibis', 'local_fx_lobby', 'maps', 'sfx_bgm', 'ui', 'voice_cn']);
+  assert.ok(RESOURCE_GROUPS.some((g) => g.id === 'skins' && g.defaultSelected === false));
   assert.ok(MIRROR_CANDIDATES.some((m) => m.id === 'direct'));
   assert.ok(MIRROR_CANDIDATES.some((m) => m.id === 'gh_proxy'));
   assert.ok(MIRROR_CANDIDATES.some((m) => m.id === 'custom' && m.requiresInput));
@@ -680,4 +780,17 @@ test('probeAllMirrors in distribution mode disables jsDelivr and probes real sha
     mirrorId: 'gh_proxy',
   }).commands.find((c) => c.id === 'distribution');
   assert.ok(distCmd.args.includes('--fallback-proxies=https://ghfast.top/'));
+
+  probedUrls.length = 0;
+  const primaryRes = await probeAllMirrors({
+    distributionProbe: { primaryUrl, githubUrl },
+    primaryOnly: true,
+    fetchImpl,
+    timeoutMs: 2000,
+  });
+  assert.equal(primaryRes.primaryOnly, true);
+  assert.deepEqual(probedUrls, [primaryUrl]);
+  assert.equal(primaryRes.mirrors.find((m) => m.id === 'direct').ok, true);
+  assert.equal(primaryRes.mirrors.find((m) => m.id === 'gh_proxy').message, '展开后测速');
+  assert.equal(primaryRes.mirrors.find((m) => m.id === 'jsdelivr').disabledForDistribution, true);
 });

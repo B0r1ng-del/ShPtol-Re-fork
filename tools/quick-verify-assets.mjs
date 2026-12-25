@@ -49,6 +49,44 @@ function statusOf(bucket, extraReady = true) {
   return 'partial';
 }
 
+function hasAnyNonEmptyFile(dir) {
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return false; }
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) {
+      if (hasAnyNonEmptyFile(full)) return true;
+    } else if (e.isFile()) {
+      try { if (fs.statSync(full).size > 0) return true; } catch { /* ignore */ }
+    }
+  }
+  return false;
+}
+
+function checkSkinsStatus(root, publicDir) {
+  const distIndex = readJsonSafe(path.join(root, 'distribution', 'index.json'));
+  const skinParts = Array.isArray(distIndex?.parts) ? distIndex.parts.filter((p) => p?.group === 'skins') : [];
+  if (skinParts.length) {
+    let skinTotal = 0;
+    let skinPresent = 0;
+    for (const p of skinParts) {
+      for (const f of (p.files || [])) {
+        if (!f?.path || typeof f.path !== 'string') continue;
+        skinTotal++;
+        const segs = f.path.split('/');
+        if (segs.every((s) => s && s !== '.' && s !== '..' && !/[\\:]/.test(s))) {
+          const st = fs.statSync(path.join(publicDir, ...segs), { throwIfNoEntry: false });
+          if (st?.isFile() && st.size > 0) skinPresent++;
+        }
+      }
+    }
+    if (skinTotal === 0) return 'missing';
+    if (skinPresent === 0) return 'missing';
+    return skinPresent === skinTotal ? 'ready' : 'partial';
+  }
+  return hasAnyNonEmptyFile(path.join(publicDir, 'assets', 'skins')) ? 'ready' : 'missing';
+}
+
 /**
  * 快速校验仓库下的公共资源清单与本地提取清单。
  * 只检查常规文件及非零大小，不读取文件内容。
@@ -121,6 +159,7 @@ export function quickVerifyAssets(root = DEFAULT_ROOT, { includeMissing = false 
     voice_cn: !hasAssetsManifest ? 'missing' : statusOf(bucketStats.voice_cn, true),
     voice_jp: !hasAssetsManifest ? 'missing' : statusOf(bucketStats.voice_jp, true),
     local_fx_lobby: hasFxManifest && hasLobbyCatalog ? 'ready' : (hasFxManifest || hasLobbyCatalog) ? 'partial' : 'missing',
+    skins: checkSkinsStatus(root, publicDir),
     voice_all: 'optional',
   };
 

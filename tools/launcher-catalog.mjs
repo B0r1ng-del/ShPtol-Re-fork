@@ -11,25 +11,27 @@ export const RESOURCE_GROUPS = Object.freeze([
   Object.freeze({
     id: 'maps',
     title: '局内地图与战场场景',
-    subtitle: '21 张 act1 / act2 / act3 战场场景、地块贴图与网格资源',
+    subtitle: '21 张 act1 / act2 / act3 战场场景、地块贴图、网格资源与场景清单',
     importance: 'critical',
     importanceLabel: '重要',
     defaultSelected: true,
     sourceType: 'hybrid',
     sourceLabel: '下载 + 本机提取',
-    estimatedSize: '约 250 MB',
+    distSourceLabel: '魔搭高速分片',
+    estimatedSize: '约 141 MB',
     tags: ['场景', '地块', '必选推荐'],
   }),
   Object.freeze({
     id: 'chibis',
     title: '干员 / 敌人 / 召唤物小人',
-    subtitle: 'Spine 骨骼模型、动作与图集（含缺失的本地客户端专属小人）',
+    subtitle: 'Spine 骨骼模型、动作与图集（含本地客户端专属小人）',
     importance: 'critical',
     importanceLabel: '重要',
     defaultSelected: true,
     sourceType: 'hybrid',
     sourceLabel: '下载 + 本机提取',
-    estimatedSize: '约 480 MB',
+    distSourceLabel: '魔搭高速分片',
+    estimatedSize: '约 501 MB',
     tags: ['Spine', '战斗角色', '必选推荐'],
   }),
   Object.freeze({
@@ -41,19 +43,21 @@ export const RESOURCE_GROUPS = Object.freeze([
     defaultSelected: true,
     sourceType: 'hybrid',
     sourceLabel: '下载 + 本机提取',
-    estimatedSize: '约 120 MB',
+    distSourceLabel: '魔搭高速分片',
+    estimatedSize: '约 228 MB',
     tags: ['界面', '字体', '必选推荐'],
   }),
   Object.freeze({
     id: 'sfx_bgm',
     title: '战斗音效与背景音乐',
-    subtitle: '攻击 / 命中 / 技能 / 登场音效（SFX）及局内 BGM',
+    subtitle: '攻击 / 命中 / 技能 / 登场音效（SFX）及全部局内 BGM',
     importance: 'recommended',
     importanceLabel: '推荐',
     defaultSelected: true,
     sourceType: 'network',
     sourceLabel: '在线下载',
-    estimatedSize: '约 180 MB',
+    distSourceLabel: '魔搭高速分片',
+    estimatedSize: '约 422 MB',
     tags: ['音效', 'BGM'],
   }),
   Object.freeze({
@@ -65,8 +69,22 @@ export const RESOURCE_GROUPS = Object.freeze([
     defaultSelected: true,
     sourceType: 'network',
     sourceLabel: '在线下载',
-    estimatedSize: '约 310 MB',
+    distSourceLabel: '魔搭高速分片',
+    estimatedSize: '约 81 MB',
     tags: ['语音', '中文'],
+  }),
+  Object.freeze({
+    id: 'local_fx_lobby',
+    title: '大厅动态立绘 / 背景与特效',
+    subtitle: '3D 官方特效、动态助理立绘、大厅索引与特效清单',
+    importance: 'recommended',
+    importanceLabel: '推荐',
+    defaultSelected: true,
+    sourceType: 'local',
+    sourceLabel: '需本机客户端',
+    distSourceLabel: '魔搭高速分片',
+    estimatedSize: '约 1.21 GB',
+    tags: ['特效', '动态立绘', '推荐'],
   }),
   Object.freeze({
     id: 'voice_jp',
@@ -77,20 +95,22 @@ export const RESOURCE_GROUPS = Object.freeze([
     defaultSelected: false,
     sourceType: 'network',
     sourceLabel: '在线下载',
-    estimatedSize: '约 410 MB',
+    distSourceLabel: '魔搭高速分片',
+    estimatedSize: '约 103 MB',
     tags: ['语音', '日语'],
   }),
   Object.freeze({
-    id: 'local_fx_lobby',
-    title: '大厅动态立绘 / 背景与特效',
-    subtitle: '本机客户端提取的动态助理、半尺寸 VFX 特效与大厅索引',
+    id: 'skins',
+    title: '干员时装与皮肤立绘',
+    subtitle: '302 张干员时装高清立绘（按需勾选，体积较大）',
     importance: 'optional',
     importanceLabel: '可选',
     defaultSelected: false,
-    sourceType: 'local',
-    sourceLabel: '需本机客户端',
-    estimatedSize: '约 1.2 GB',
-    tags: ['特效', '动态立绘', '客户端'],
+    sourceType: 'distribution',
+    sourceLabel: '仅魔搭分片',
+    distSourceLabel: '魔搭高速分片',
+    estimatedSize: '约 1.26 GB',
+    tags: ['皮肤', '立绘', '可选'],
   }),
   Object.freeze({
     id: 'voice_all',
@@ -101,6 +121,7 @@ export const RESOURCE_GROUPS = Object.freeze([
     defaultSelected: false,
     sourceType: 'network',
     sourceLabel: '在线下载',
+    distSourceLabel: '魔搭高速分片',
     estimatedSize: '额外约 20 MB',
     tags: ['扩展语音'],
   }),
@@ -305,8 +326,45 @@ export async function probeMirrorCandidate(candidate, { customPrefix = '', distr
 
 /**
  * 并行对所有候选镜像测速一次，按「可达优先 + 延迟升序」排序，并标出推荐项。
+ * primaryOnly=true 时仅探测分片主源（不访问 GitHub 代理/raw 域名）。
  */
-export async function probeAllMirrors({ customPrefix = '', distributionProbe = null, timeoutMs = PROBE_TIMEOUT_MS, fetchImpl = fetch } = {}) {
+export async function probeAllMirrors({ customPrefix = '', distributionProbe = null, primaryOnly = false, timeoutMs = PROBE_TIMEOUT_MS, fetchImpl = fetch } = {}) {
+  if (primaryOnly && distributionProbe?.primaryUrl) {
+    const directCandidate = MIRROR_MAP.get('direct');
+    const directResult = await probeMirrorCandidate(directCandidate, { customPrefix, distributionProbe, timeoutMs, fetchImpl });
+    const mirrors = MIRROR_CANDIDATES.map((c) => {
+      if (c.id === 'direct') return { ...directResult, recommended: directResult.ok };
+      if (c.supportsDistribution === false) {
+        return {
+          ...c,
+          proxyPrefix: '',
+          probeUrl: '',
+          ok: false,
+          latencyMs: null,
+          status: 'idle',
+          disabledForDistribution: true,
+          recommended: false,
+          message: '不适用于版本分片',
+        };
+      }
+      return {
+        ...c,
+        proxyPrefix: c.proxyPrefix || '',
+        probeUrl: '',
+        ok: false,
+        latencyMs: null,
+        status: 'idle',
+        recommended: false,
+        message: '展开后测速',
+      };
+    });
+    return {
+      testedAt: new Date().toISOString(),
+      primaryOnly: true,
+      recommendedId: 'direct',
+      mirrors,
+    };
+  }
   const results = await Promise.all(
     MIRROR_CANDIDATES.map((c) => probeMirrorCandidate(c, { customPrefix, distributionProbe, timeoutMs, fetchImpl })),
   );
@@ -364,6 +422,7 @@ export function buildDownloadCommands({
   extractLocal = true,
   skipNetwork = false,
   distribution = false,
+  sourceMode,
   concurrency = 16,
   nodeExec = process.execPath,
 } = {}) {
@@ -371,6 +430,9 @@ export function buildDownloadCommands({
   if (!validIds.length) {
     throw new Error('请至少勾选一项要下载或提取的资源');
   }
+  const resolvedMode = sourceMode === 'local_github'
+    ? 'local_github'
+    : (sourceMode === 'modelscope' ? 'modelscope' : (distribution ? 'modelscope' : 'local_github'));
   const mirror = resolveMirrorSelection({ useMirror, mirrorId, customPrefix });
   const env = {
     SP_ASSET_SOURCE: mirror.source,
@@ -383,12 +445,13 @@ export function buildDownloadCommands({
   });
   const wantLocalCore = validIds.some((id) => ['maps', 'chibis', 'ui'].includes(id));
   const wantLocalExtras = validIds.includes('local_fx_lobby');
+  const wantSkins = validIds.includes('skins');
   const wantVoiceJp = validIds.includes('voice_jp');
   const wantVoiceAll = validIds.includes('voice_all');
   const safeConcurrency = Math.max(1, Math.min(64, Number(concurrency) || 16));
 
   const commands = [];
-  if (distribution) {
+  if (resolvedMode === 'modelscope' && distribution) {
     const args = ['tools/assets/distribution.mjs', 'install', validIds.join(',')];
     if (mirror.source === 'mirror' && mirror.proxyPrefix) {
       args.push(`--proxy-prefix=${mirror.proxyPrefix}`);
@@ -397,8 +460,46 @@ export function buildDownloadCommands({
     if (fallbackProxies.length) {
       args.push(`--fallback-proxies=${fallbackProxies.join(',')}`);
     }
-    commands.push({ id: 'distribution', title: '校验并更新版本分片', cmd: nodeExec, args,
-      displayCmd: 'node ' + args.join(' '), env, optional: true });
+    commands.push({
+      id: 'distribution',
+      title: '从魔搭高速分片校验并下载资源',
+      cmd: nodeExec,
+      args,
+      displayCmd: 'node ' + args.join(' '),
+      env,
+      optional: true,
+    });
+    commands.push({
+      id: 'verify',
+      title: '校验资源完整性',
+      cmd: nodeExec,
+      args: ['tools/verify-local-assets.mjs'],
+      displayCmd: 'node tools/verify-local-assets.mjs',
+      env: {},
+      optional: true,
+    });
+    return { sourceMode: resolvedMode, mirror, selected: validIds, commands };
+  }
+
+  const hasDistSkins = wantSkins && distribution;
+  if (hasDistSkins) {
+    const args = ['tools/assets/distribution.mjs', 'install', 'skins'];
+    if (mirror.source === 'mirror' && mirror.proxyPrefix) {
+      args.push(`--proxy-prefix=${mirror.proxyPrefix}`);
+    }
+    const fallbackProxies = DEFAULT_FALLBACK_PROXIES.filter((p) => p !== mirror.proxyPrefix);
+    if (fallbackProxies.length) {
+      args.push(`--fallback-proxies=${fallbackProxies.join(',')}`);
+    }
+    commands.push({
+      id: 'distribution',
+      title: '补齐魔搭皮肤分片',
+      cmd: nodeExec,
+      args,
+      displayCmd: 'node ' + args.join(' '),
+      env,
+      optional: true,
+    });
   }
 
   if (wantNetwork && !skipNetwork) {
@@ -427,7 +528,7 @@ export function buildDownloadCommands({
     if (hasClient || String(gameDir || '').trim()) {
       const setupArgs = ['tools/setup.mjs', '--local', '--yes'];
       // Do not launch a second full network pass after the explicit network step.
-      if (distribution || wantNetwork || skipNetwork) setupArgs.push('--skip-public-fetch');
+      if (hasDistSkins || wantNetwork || skipNetwork) setupArgs.push('--skip-public-fetch');
       if (String(gameDir || '').trim()) {
         setupArgs.push('--game', String(gameDir).trim());
       }
@@ -452,5 +553,5 @@ export function buildDownloadCommands({
     optional: true,
   });
 
-  return { mirror, selected: validIds, commands };
+  return { sourceMode: resolvedMode, mirror, selected: validIds, commands };
 }

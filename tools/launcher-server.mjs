@@ -88,18 +88,40 @@ export function isValidClientDir(dir) {
   }
 }
 
+function inspectDistributionMeta(root) {
+  const doc = readJsonSafe(path.join(root, DISTRIBUTION_INDEX));
+  if (!doc || !Array.isArray(doc.sources) || !doc.sources.length) return null;
+  const primarySourceUrl = String(doc.sources[0] || '');
+  let primarySourceHost;
+  try { primarySourceHost = new URL(primarySourceUrl).host; } catch { primarySourceHost = ''; }
+  const hasModelScope = doc.sources.some((s) => {
+    try { return /(?:^|\.)modelscope\.cn$/i.test(new URL(s).host); } catch { return false; }
+  });
+  const primaryIsModelScope = /(?:^|\.)modelscope\.cn$/i.test(primarySourceHost);
+  return {
+    version: doc.version || null,
+    primarySourceUrl,
+    primarySourceHost,
+    primarySourceLabel: primaryIsModelScope ? '魔搭高速分片 (ModelScope)' : (primarySourceHost || '分片主源'),
+    partCount: Array.isArray(doc.parts) ? doc.parts.length : 0,
+    hasModelScope,
+  };
+}
+
 /** 采集当前资源就绪度（供启动器首次界面与状态徽章展示，复用快速存在性校验）。 */
 export function inspectStatus(root = DEFAULT_ROOT, { gamePort = 3000, gameRunning = false, taskState = null } = {}) {
   const pkg = readJsonSafe(path.join(root, 'package.json')) || {};
   const v = quickVerifyAssets(root);
   const client = detectArknightsClient(root);
+  const distributionMeta = inspectDistributionMeta(root);
 
   const firstRun = !v.hasAssetsManifest || (v.total > 0 && v.present === 0);
   return {
     version: pkg.version || '0.0.0',
     root,
     firstRun,
-    distribution: readJsonSafe(path.join(root, DISTRIBUTION_INDEX))?.version || null,
+    distribution: distributionMeta?.version || null,
+    distributionMeta,
     // Art and audio are optional. The server and UI entry points are not.
     readyToPlay: ['server/index.js', 'public/index.html', 'public/js/main.js'].every(rel => fs.existsSync(path.join(root, rel))),
     gamePort,
@@ -488,11 +510,43 @@ export function createLauncherServer({
     taskStartMs = 0;
     const status = inspectStatus(root, { gamePort, gameRunning: !!gameProc, taskState });
     const a = status.assets;
-    const partial = !stopRequested && (!a.allPresent || distributionFailed);
-    const summary = !a.manifest ? '资源清单未生成' : a.missing ? '仍缺 ' + a.missing + ' 项' : '分片校验未通过';
-    if (partial) {
-      pushLog('warn', '公开资源' + summary + '，可以先启动游戏。');
-      if (a.missing && a.missing >= initialMissing) pushLog('warn', '缺失数量没有减少，请导出缺失清单并核对下载报告，避免反复重试。');
+    let partial;
+    let summary;
+    if (plan.sourceMode === 'modelscope') {
+      const checkIds = new Set();
+      for (const id of plan.selected) {
+        if (id === 'voice_all') {
+          checkIds.add('voice_cn');
+          checkIds.add('voice_jp');
+        } else {
+          checkIds.add(id);
+        }
+      }
+      const incomplete = [...checkIds].filter((id) => {
+        if (id === 'maps') return (a.buckets?.maps?.missing || 0) > 0 || !status.local?.manifest;
+        if (id === 'local_fx_lobby') return !status.local?.fx;
+        if (id === 'skins') return status.groupStatus?.skins !== 'ready';
+        if (['chibis', 'ui', 'sfx_bgm', 'voice_cn', 'voice_jp'].includes(id)) {
+          return (a.buckets?.[id]?.missing || 0) > 0;
+        }
+        return false;
+      });
+      partial = !stopRequested && (distributionFailed || incomplete.length > 0);
+      summary = distributionFailed
+        ? '分片校验未通过'
+        : incomplete.length
+          ? `已选分组仍有 ${incomplete.length} 项未就绪`
+          : '';
+      if (partial) {
+        pushLog('warn', `魔搭分片${summary}，可以先启动游戏。`);
+      }
+    } else {
+      partial = !stopRequested && (!a.allPresent || distributionFailed);
+      summary = !a.manifest ? '资源清单未生成' : a.missing ? '仍缺 ' + a.missing + ' 项' : '分片校验未通过';
+      if (partial) {
+        pushLog('warn', '公开资源' + summary + '，可以先启动游戏。');
+        if (a.missing && a.missing >= initialMissing) pushLog('warn', '缺失数量没有减少，请导出缺失清单并核对下载报告，避免反复重试。');
+      }
     }
     updateTask({
       running: false, partial,
@@ -603,14 +657,23 @@ export function createLauncherServer({
 
       if (req.method === 'POST' && pathname === '/api/mirrors/probe') {
         const body = await readBody(req);
+        const primaryOnly = body.primaryOnly === true;
         const customPrefix = String(body.customPrefix || '').trim();
         if (customPrefix) {
           normalizeProxyPrefix(customPrefix);
         }
-        const probe = await probeAllMirrors({ customPrefix, distributionProbe: getDistributionProbe(root), fetchImpl });
-        lastProbe = probe;
+        const probe = await probeAllMirrors({ customPrefix, distributionProbe: getDistributionProbe(root), primaryOnly, fetchImpl });
+        if (!primaryOnly || !lastProbe || lastProbe.primaryOnly) {
+          lastProbe = probe;
+        }
         const best = probe.mirrors.find((m) => m.id === probe.recommendedId);
-        pushLog('system', `[测速] 完成 ${probe.mirrors.length} 个源探测，推荐：${best ? `${best.label} (${best.message})` : '无可用响应'}`);
+        if (primaryOnly) {
+          const distMeta = inspectDistributionMeta(root);
+          const label = distMeta?.primarySourceLabel || best?.label || '主源';
+          pushLog('system', `[测速] 主源连通性：${best ? `${label} (${best.message})` : '无可用响应'}`);
+        } else {
+          pushLog('system', `[测速] 完成 ${probe.mirrors.length} 个源探测，推荐：${best ? `${best.label} (${best.message})` : '无可用响应'}`);
+        }
         emit('probe', probe);
         return sendJson(res, 200, probe);
       }
@@ -671,21 +734,30 @@ export function createLauncherServer({
           return sendJson(res, 409, { error: '已有下载/提取任务正在运行' });
         }
         const body = await readBody(req);
+        const hasDist = fs.existsSync(path.join(root, DISTRIBUTION_INDEX));
+        const sourceMode = body.sourceMode === 'local_github' ? 'local_github' : (hasDist ? 'modelscope' : 'local_github');
         const client = detectArknightsClient(root);
         const gameDir = String(body.gameDir || '').trim();
-        const extractLocal = body.extractLocal !== false;
         const verify = quickVerifyAssets(root);
-        const skipNetwork = verify.allPublicPresent;
-        if (skipNetwork) {
-          pushLog('system', `[快速校验] 公开资源已完整就绪（${verify.present}/${verify.total}，耗时 ${verify.elapsedMs}ms），自动跳过在线下载，避免重复下载。`);
-        } else if (verify.hasAssetsManifest) {
-          pushLog('system', `[快速校验] 已存在 ${verify.present}/${verify.total}，缺失 ${verify.missing} 项（耗时 ${verify.elapsedMs}ms），将使用 --add-only 仅补齐缺失文件。`);
-        }
-        if (!extractLocal) {
-          pushLog('system', '[模式] 仅在线下载（已跳过本机客户端提取，直接从 GitHub 解包仓库拉取资源）。');
+        let extractLocal = false;
+        let skipNetwork = false;
+        if (sourceMode === 'modelscope') {
+          pushLog('system', '[模式] 首选魔搭高速分片下载（免本机客户端提取，不走 GitHub 逐文件拉取）。');
+        } else {
+          extractLocal = body.extractLocal !== false;
+          skipNetwork = verify.allPublicPresent;
+          if (skipNetwork) {
+            pushLog('system', `[快速校验] 公开资源已完整就绪（${verify.present}/${verify.total}，耗时 ${verify.elapsedMs}ms），自动跳过在线下载，避免重复下载。`);
+          } else if (verify.hasAssetsManifest) {
+            pushLog('system', `[快速校验] 已存在 ${verify.present}/${verify.total}，缺失 ${verify.missing} 项（耗时 ${verify.elapsedMs}ms），将使用 --add-only 仅补齐缺失文件。`);
+          }
+          if (!extractLocal) {
+            pushLog('system', '[模式] 仅在线下载（已跳过本机客户端提取，直接从 GitHub 解包仓库拉取资源）。');
+          }
         }
         const plan = buildDownloadCommands({
-          distribution: fs.existsSync(path.join(root, DISTRIBUTION_INDEX)),
+          distribution: hasDist,
+          sourceMode,
           selected: Array.isArray(body.selected) ? body.selected : [],
           useMirror: !!body.useMirror,
           mirrorId: String(body.mirrorId || 'direct'),
@@ -697,7 +769,7 @@ export function createLauncherServer({
           concurrency: body.concurrency,
         });
         void runQueue(plan, verify.missing);
-        return sendJson(res, 202, { ok: true, plan: { mirror: plan.mirror, selected: plan.selected, extractLocal, skippedNetwork: skipNetwork, commands: plan.commands.map((c) => c.displayCmd) } });
+        return sendJson(res, 202, { ok: true, plan: { sourceMode: plan.sourceMode, mirror: plan.mirror, selected: plan.selected, extractLocal, skippedNetwork: skipNetwork, commands: plan.commands.map((c) => c.displayCmd) } });
       }
 
       if (req.method === 'POST' && pathname === '/api/download/stop') {
@@ -723,6 +795,11 @@ export function createLauncherServer({
       }
 
       // 静态前端托管
+      if (req.method === 'GET' && pathname === '/favicon.ico') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
       if (req.method === 'GET' && !pathname.startsWith('/api/')) {
         const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
         const safePath = path.normalize(path.join(uiDir, rel));

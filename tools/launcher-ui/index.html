@@ -21,7 +21,7 @@
         <div class="status-chips">
           <span class="chip" id="assetsChip">资源检测中…</span>
           <a id="missingReport" class="chip warn" href="/api/assets/missing" download="missing-assets.json" hidden>导出缺失清单</a>
-          <span class="chip" id="clientChip">客户端检测中…</span>
+          <span class="chip" id="clientChip" hidden>客户端检测中…</span>
         </div>
       </header>
 
@@ -41,66 +41,105 @@
           <div class="quick-actions">
             <button type="button" class="btn-secondary" id="quickVerifyBtn">快速校验</button>
             <button type="button" class="btn-ghost" data-preset="critical">仅选重要</button>
-            <button type="button" class="btn-ghost" data-preset="recommended">推荐组合</button>
+            <button type="button" class="btn-ghost" data-preset="recommended">推荐 6 项</button>
             <button type="button" class="btn-ghost" data-preset="all">全选</button>
             <button type="button" class="btn-ghost" data-preset="none">清空</button>
           </div>
         </div>
 
         <div class="resource-grid" id="resourceGrid" aria-live="polite">
-          <!-- 动态渲染 2x4 资源卡片 -->
-        </div>
-
-        <div class="client-bar" id="clientBar">
-          <label class="extract-toggle" title="仅 3D 战场场景、原生布局动画、动态助理与特效需要从本机客户端提取；不勾选则只从上方 GitHub 解包仓库在线下载">
-            <input type="checkbox" id="extractLocalCheckbox" />
-            <span>本机提取</span>
-          </label>
-          <input type="text" id="gameDirInput" placeholder="可选：H:\Arknights\Arknights_Data\StreamingAssets\AB\Windows" autocomplete="off" />
-          <button type="button" class="btn-secondary" id="checkClientBtn">校验</button>
-          <span class="client-hint" id="clientHint"></span>
-        </div>
-        <div class="upstream-note" id="upstreamNote">
-          <span class="upstream-label">在线解包源</span>
-          <span class="upstream-links" id="upstreamLinks">ArknightsGameResource · ArknightsResource · Ark-Models · ArknightsAssets2</span>
+          <!-- 动态渲染资源卡片 -->
         </div>
       </section>
 
-      <!-- 02 镜像源与测速（默认收起，浮层展开不挤占单屏） -->
-      <section class="panel panel-mirrors brackets">
-        <div class="mirror-bar">
-          <div class="mirror-bar-left">
+      <!-- 02 下载方式（默认魔搭高速分片首选；可向下展开选择「本机提取 + GitHub 补全」） -->
+      <section class="panel panel-source brackets" id="sourcePanel">
+        <div class="source-bar">
+          <div class="source-bar-left">
             <span class="step-idx">02</span>
-            <label class="switch-label">
-              <input type="checkbox" id="useMirrorCheckbox" />
-              <span class="switch-ui" aria-hidden="true"></span>
-              <span>使用镜像源</span>
-            </label>
-            <span class="mirror-divider" aria-hidden="true"></span>
-            <div class="mirror-summary" id="mirrorSummary">正在自动测速…</div>
+            <span class="source-mode-label" id="sourceModeLabel">首选：魔搭高速分片下载</span>
+            <span class="badge ready" id="primarySpeedBadge">测速中…</span>
+            <span class="source-mode-hint" id="sourceModeHint">免本机提取 · 免 GitHub</span>
           </div>
-          <div class="mirror-bar-actions">
-            <button type="button" class="btn-secondary" id="reprobeBtn">重新测速</button>
-            <button type="button" class="btn-ghost btn-toggle-mirror" id="toggleMirrorListBtn" aria-expanded="false" aria-controls="mirrorPopover">展开列表 ▾</button>
+          <div class="source-bar-actions">
+            <button type="button" class="btn-ghost btn-toggle-source" id="toggleSourceMenuBtn" aria-expanded="false" aria-controls="sourceDropdown">其他方式：本机提取 + GitHub 补全 ▾</button>
           </div>
         </div>
 
-        <!-- 浮层展开面板：所有镜像源节点 + 自定义 HTTPS 前缀 -->
-        <div class="mirror-popover brackets" id="mirrorPopover" hidden>
-          <div class="mirror-popover-head">
-            <span>选择下载节点（已按测速延迟排序）</span>
-            <button type="button" class="btn-term" id="closeMirrorListBtn" aria-label="收起镜像列表">收起 ▴</button>
+        <div class="source-dropdown" id="sourceDropdown" hidden>
+          <div class="source-options" role="radiogroup" aria-label="下载方式选择">
+            <label class="source-option selected" id="sourceOptModelScope">
+              <input type="radio" name="sourceModePick" value="modelscope" checked />
+              <div class="source-option-info">
+                <div class="source-option-title">魔搭高速分片下载 <span class="badge ready">首选推荐</span></div>
+                <div class="source-option-desc">国内高速直连，自动补齐含 3D 特效与清单在内的全部选中资源，无需本机客户端与 GitHub</div>
+              </div>
+            </label>
+            <label class="source-option" id="sourceOptLegacy">
+              <input type="radio" name="sourceModePick" value="local_github" />
+              <div class="source-option-info">
+                <div class="source-option-title">本机提取 + GitHub 补全</div>
+                <div class="source-option-desc">使用本机明日方舟客户端提取素材，并搭配 GitHub 解包仓库与镜像代理补全</div>
+              </div>
+            </label>
           </div>
-          <div class="mirror-list" id="mirrorList" role="radiogroup" aria-label="镜像源节点列表">
-            <!-- 动态渲染镜像源列表 -->
-          </div>
-          <div class="custom-proxy-row" id="customProxyRow" hidden>
-            <label for="customPrefixInput">自定义 HTTPS 代理前缀</label>
-            <div class="custom-input-row">
-              <input type="url" id="customPrefixInput" placeholder="https://your-mirror.example.com/" autocomplete="off" />
-              <button type="button" class="btn-secondary" id="probeCustomBtn">测速</button>
+
+          <!-- 仅在选择「本机提取 + GitHub 补全」后展开显示 -->
+          <div class="legacy-options" id="legacyOptionsPanel" hidden>
+            <div class="legacy-block">
+              <div class="legacy-block-title">本机客户端路径检测</div>
+              <div class="client-bar" id="clientBar">
+                <label class="extract-toggle" title="仅 3D 战场场景、原生布局动画、动态助理与特效需要从本机客户端提取；不勾选则只从上方 GitHub 解包仓库在线下载">
+                  <input type="checkbox" id="extractLocalCheckbox" />
+                  <span>本机提取</span>
+                </label>
+                <input type="text" id="gameDirInput" placeholder="可选：H:\Arknights\Arknights_Data\StreamingAssets\AB\Windows" autocomplete="off" />
+                <button type="button" class="btn-secondary" id="checkClientBtn">校验</button>
+                <span class="client-hint" id="clientHint"></span>
+              </div>
             </div>
-            <p class="hint-text" id="customProxyHint">仅支持 https:// 开头的无鉴权代理前缀。</p>
+
+            <div class="legacy-block">
+              <div class="legacy-block-title">GitHub 镜像源与测速</div>
+              <div class="mirror-bar">
+                <div class="mirror-bar-left">
+                  <label class="switch-label">
+                    <input type="checkbox" id="useMirrorCheckbox" />
+                    <span class="switch-ui" aria-hidden="true"></span>
+                    <span>使用镜像源</span>
+                  </label>
+                  <span class="mirror-divider" aria-hidden="true"></span>
+                  <div class="mirror-summary" id="mirrorSummary">展开后自动测速…</div>
+                </div>
+                <div class="mirror-bar-actions">
+                  <button type="button" class="btn-secondary" id="reprobeBtn">重新测速</button>
+                  <button type="button" class="btn-ghost btn-toggle-mirror" id="toggleMirrorListBtn" aria-expanded="false" aria-controls="mirrorPopover">展开节点 ▾</button>
+                </div>
+              </div>
+
+              <div class="mirror-inline-panel" id="mirrorPopover" hidden>
+                <div class="mirror-popover-head">
+                  <span>选择下载节点（已按测速延迟排序）</span>
+                  <button type="button" class="btn-term" id="closeMirrorListBtn" aria-label="收起镜像列表">收起 ▴</button>
+                </div>
+                <div class="mirror-list" id="mirrorList" role="radiogroup" aria-label="镜像源节点列表">
+                  <!-- 动态渲染镜像源列表 -->
+                </div>
+                <div class="custom-proxy-row" id="customProxyRow" hidden>
+                  <label for="customPrefixInput">自定义 HTTPS 代理前缀</label>
+                  <div class="custom-input-row">
+                    <input type="url" id="customPrefixInput" placeholder="https://your-mirror.example.com/" autocomplete="off" />
+                    <button type="button" class="btn-secondary" id="probeCustomBtn">测速</button>
+                  </div>
+                  <p class="hint-text" id="customProxyHint">仅支持 https:// 开头的无鉴权代理前缀。</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="upstream-note" id="upstreamNote">
+              <span class="upstream-label">在线解包源</span>
+              <span class="upstream-links" id="upstreamLinks">ArknightsGameResource · ArknightsResource · Ark-Models · ArknightsAssets2</span>
+            </div>
           </div>
         </div>
       </section>
@@ -116,7 +155,7 @@
         </div>
         <div class="action-buttons">
           <button type="button" class="btn-danger" id="stopDownloadBtn" hidden>停止任务</button>
-          <button type="button" class="btn-primary" id="startDownloadBtn">开始下载 / 提取</button>
+          <button type="button" class="btn-primary" id="startDownloadBtn">从魔搭高速下载</button>
           <button type="button" class="btn-launch" id="launchGameBtn" disabled>启动游戏</button>
         </div>
       </footer>

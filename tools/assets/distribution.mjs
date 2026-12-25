@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const INDEX = 'distribution/index.json';
 const MiB = 1024 * 1024;
-const groups = ['ui', 'maps', 'chibis', 'sfx_bgm', 'local_fx_lobby', 'voice_cn', 'voice_jp', 'voice_all'];
+const groups = ['ui', 'maps', 'chibis', 'sfx_bgm', 'local_fx_lobby', 'voice_cn', 'voice_jp', 'voice_all', 'skins'];
 const sha = () => createHash('sha256');
 const digest = /^[a-f0-9]{64}$/;
 const allowed = /\.(?:png|webp|jpg|jpeg|ogg|mp3|m4a|wav|woff2?|ttf|otf|atlas|skel|json|obj|bin|webm|mp4)$/i;
@@ -39,7 +39,9 @@ const FULL_SCAN_DIRS = [
   'assets/audio/sfx',
   'assets/char',
   'assets/spine',
+  'assets/skins',
 ];
+const ALLOWED_ROOT_DATA_FILES = new Set(['data/local-assets.json', 'data/local-fx.json']);
 const MIN_STALL_MS = 50;
 const DEFAULT_STALL_MS = 15000;
 const DEFAULT_CHUNK_BYTES = 4 * MiB;
@@ -47,6 +49,7 @@ const DEFAULT_RANGE_CONCURRENCY = 3;
 const DEFAULT_PROGRESS_INTERVAL_MS = 2000;
 const ALLOWED_PATH_PREFIX = /^(?:assets\/|fonts\/|css\/battle-shop-ui\/20261030-r1\/resources\/assets\/|startup\/login-rebuild-20261102\/)/;
 function isAllowedAssetPath(name) {
+  if (typeof name === 'string' && ALLOWED_ROOT_DATA_FILES.has(name)) return true;
   return typeof name === 'string' && ALLOWED_PATH_PREFIX.test(name) && allowed.test(name)
     && name.split('/').every(p => p && !/^[.]|[. ]$|[\\:%?#\x00-\x1f]|^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(p));
 }
@@ -57,13 +60,15 @@ function checkName(name, names) {
   names.add(id);
 }
 async function target(root, name) {
-  let dir = path.join(root, 'public');
+  const isRootData = ALLOWED_ROOT_DATA_FILES.has(name);
+  const base = isRootData ? root : path.join(root, 'public');
+  let dir = base;
   for (const segment of ['.', ...name.split('/').slice(0, -1)]) {
     dir = path.join(dir, segment);
     const info = await stat(dir);
     check(!info || info.isDirectory(), 'Unsafe asset directory: ' + dir);
   }
-  const dest = path.join(root, 'public', name);
+  const dest = path.join(base, name);
   const info = await stat(dest);
   check(!info || info.isFile(), 'Unsafe asset destination: ' + name);
   return { dest, info };
@@ -143,6 +148,9 @@ export async function updateDistributionSources(indexPath, sources) {
 }
 export function classifyDistributionPath(rel) {
   const p = String(rel || '');
+  if (p === 'data/local-assets.json') return 'maps';
+  if (p === 'data/local-fx.json') return 'local_fx_lobby';
+  if (p.startsWith('assets/skins/')) return 'skins';
   if (p.startsWith('assets/audio/voice/cn/')) return 'voice_cn';
   if (p.startsWith('assets/audio/voice/jp/')) return 'voice_jp';
   if (p.startsWith('assets/audio/')) return 'sfx_bgm';
@@ -223,6 +231,7 @@ export async function generateDistributionPlan(root, { version, sources, scope =
       const extraPath = path.join(root, 'data', extraManifest);
       const info = await stat(extraPath);
       if (info?.isFile()) {
+        rawEntries.push({ value: 'data/' + extraManifest, decode: false });
         const extraUrls = [];
         collectManifestUrls(JSON.parse(await readFile(extraPath, 'utf8')), extraUrls);
         for (const url of extraUrls) rawEntries.push({ value: url, decode: true });
@@ -359,7 +368,8 @@ export async function buildDistribution(root, plan, output) {
       for (const f of files) {
         const h = sha();
         let n = 0;
-        for await (const buf of fs.createReadStream(path.join(root, 'public', f.path))) {
+        const { dest } = await target(root, f.path);
+        for await (const buf of fs.createReadStream(dest)) {
           h.update(buf); n += buf.length; yield buf;
         }
         check(n === f.bytes, 'Source changed: ' + f.path);

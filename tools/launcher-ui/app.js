@@ -7,6 +7,9 @@ const state = {
   catalog: { resources: [], mirrors: [] },
   status: null,
   selected: new Set(),
+  sourceMode: 'modelscope',
+  sourceMenuExpanded: false,
+  mirrorsProbedFull: false,
   extractLocal: false,
   useMirror: false,
   mirrorId: 'direct',
@@ -27,6 +30,14 @@ const el = {
   firstRunBanner: document.getElementById('firstRunBanner'),
   resourceGrid: document.getElementById('resourceGrid'),
   quickVerifyBtn: document.getElementById('quickVerifyBtn'),
+  sourceModeLabel: document.getElementById('sourceModeLabel'),
+  primarySpeedBadge: document.getElementById('primarySpeedBadge'),
+  sourceModeHint: document.getElementById('sourceModeHint'),
+  toggleSourceMenuBtn: document.getElementById('toggleSourceMenuBtn'),
+  sourceDropdown: document.getElementById('sourceDropdown'),
+  sourceOptModelScope: document.getElementById('sourceOptModelScope'),
+  sourceOptLegacy: document.getElementById('sourceOptLegacy'),
+  legacyOptionsPanel: document.getElementById('legacyOptionsPanel'),
   extractLocalCheckbox: document.getElementById('extractLocalCheckbox'),
   upstreamLinks: document.getElementById('upstreamLinks'),
   gameDirInput: document.getElementById('gameDirInput'),
@@ -107,6 +118,99 @@ function syncExtractLocalUi() {
   if (el.checkClientBtn) el.checkClientBtn.disabled = !state.extractLocal;
 }
 
+function renderSourceMode() {
+  const hasDist = !!state.status?.distribution;
+  const isModelScope = state.sourceMode === 'modelscope' && hasDist;
+  if (!hasDist && state.sourceMode === 'modelscope') state.sourceMode = 'local_github';
+
+  if (el.clientChip) el.clientChip.hidden = isModelScope;
+  if (el.sourceDropdown) el.sourceDropdown.hidden = !state.sourceMenuExpanded;
+  if (el.legacyOptionsPanel) el.legacyOptionsPanel.hidden = isModelScope;
+  if (el.toggleSourceMenuBtn) {
+    el.toggleSourceMenuBtn.setAttribute('aria-expanded', String(state.sourceMenuExpanded));
+    el.toggleSourceMenuBtn.textContent = state.sourceMenuExpanded
+      ? '收起方式菜单 ▴'
+      : (isModelScope ? '其他方式：本机提取 + GitHub 补全 ▾' : '切换下载方式 ▾');
+  }
+
+  const msLabel = state.status?.distributionMeta?.primarySourceLabel || '魔搭高速分片 (ModelScope)';
+  if (el.sourceModeLabel) {
+    el.sourceModeLabel.textContent = isModelScope ? `首选：${msLabel}` : '当前：本机提取 + GitHub 补全';
+  }
+  if (el.sourceModeHint) {
+    el.sourceModeHint.textContent = isModelScope ? '免本机提取 · 免 GitHub' : '按需配置本机路径与镜像源';
+  }
+
+  const directMirror = state.mirrors.find((m) => m.id === 'direct');
+  if (el.primarySpeedBadge) {
+    if (!hasDist) {
+      el.primarySpeedBadge.hidden = true;
+    } else {
+      el.primarySpeedBadge.hidden = false;
+      if (!isModelScope) {
+        el.primarySpeedBadge.className = 'badge optional';
+        el.primarySpeedBadge.textContent = '回退模式';
+      } else if (state.probing) {
+        el.primarySpeedBadge.className = 'badge optional';
+        el.primarySpeedBadge.textContent = '测速中…';
+      } else if (directMirror?.ok) {
+        el.primarySpeedBadge.className = 'badge ready';
+        el.primarySpeedBadge.textContent = `连通 ${directMirror.message}`;
+      } else if (directMirror?.status === 'fail') {
+        el.primarySpeedBadge.className = 'badge partial';
+        el.primarySpeedBadge.textContent = `兜底可用 · ${directMirror.message}`;
+      } else {
+        el.primarySpeedBadge.className = 'badge ready';
+        el.primarySpeedBadge.textContent = '国内直连';
+      }
+    }
+  }
+
+  const msRadio = el.sourceOptModelScope?.querySelector('input');
+  const legacyRadio = el.sourceOptLegacy?.querySelector('input');
+  if (msRadio) {
+    msRadio.disabled = !hasDist;
+    msRadio.checked = isModelScope;
+  }
+  if (legacyRadio) legacyRadio.checked = !isModelScope;
+  el.sourceOptModelScope?.classList.toggle('selected', isModelScope);
+  el.sourceOptModelScope?.classList.toggle('disabled', !hasDist);
+  el.sourceOptLegacy?.classList.toggle('selected', !isModelScope);
+
+  if (el.startDownloadBtn) {
+    el.startDownloadBtn.textContent = isModelScope ? '从魔搭高速下载' : '开始提取 / GitHub 补全';
+  }
+  syncExtractLocalUi();
+}
+
+function setSourceMode(mode) {
+  const hasDist = !!state.status?.distribution;
+  const next = mode === 'modelscope' && hasDist ? 'modelscope' : 'local_github';
+  if (state.sourceMode === next) {
+    renderSourceMode();
+    return;
+  }
+  state.sourceMode = next;
+  if (next === 'local_github') {
+    if (state.status?.local?.client?.found && !state.extractLocal) {
+      state.extractLocal = true;
+    }
+    renderSourceMode();
+    renderResources();
+    window.requestAnimationFrame(() => {
+      el.legacyOptionsPanel?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    });
+    if (!state.mirrorsProbedFull && !state.probing) {
+      void runMirrorProbe({ autoSelect: true, primaryOnly: false });
+    }
+  } else {
+    state.mirrorListExpanded = false;
+    renderSourceMode();
+    renderResources();
+    renderMirrors();
+  }
+}
+
 function renderUpstreamRepos() {
   if (!el.upstreamLinks) return;
   const repos = state.catalog.upstreamRepos || [];
@@ -152,6 +256,7 @@ function renderStatus() {
   el.launchGameBtn.textContent = s.gameRunning ? '打开游戏' : !s.readyToPlay ? '缺少游戏程序' : s.assets.allPresent ? '启动游戏' : '先启动游戏';
   el.launchGameBtn.title = !s.readyToPlay ? '请检查游戏入口文件' : s.assets.allPresent ? '' : '无需等待素材下载完毕';
   el.launchGameBtn.disabled = !s.readyToPlay && !s.gameRunning;
+  renderSourceMode();
   renderResources();
 }
 
@@ -164,9 +269,11 @@ function statusBadge(st) {
 
 function renderResources() {
   const gStatus = state.status?.groupStatus || {};
+  const isModelScope = state.sourceMode === 'modelscope' && !!state.status?.distribution;
   el.resourceGrid.innerHTML = '';
   for (const r of state.catalog.resources) {
     const selected = state.selected.has(r.id);
+    const sourceLabel = isModelScope ? (r.distSourceLabel || '魔搭高速分片') : r.sourceLabel;
     const label = document.createElement('label');
     label.className = `res-card ${r.importance}${selected ? ' selected' : ''}`;
     label.innerHTML = `
@@ -179,7 +286,7 @@ function renderResources() {
         </div>
         <div class="res-sub" title="${escapeHtml(r.subtitle)}">${escapeHtml(r.subtitle)}</div>
         <div class="res-meta">
-          <span>${escapeHtml(r.sourceLabel)}</span>
+          <span>${escapeHtml(sourceLabel)}</span>
           <span>·</span>
           <span>${escapeHtml(r.estimatedSize)}</span>
         </div>
@@ -189,7 +296,7 @@ function renderResources() {
     input.addEventListener('change', () => {
       if (input.checked) {
         state.selected.add(r.id);
-        if (r.id === 'local_fx_lobby' && !state.extractLocal) {
+        if (!isModelScope && r.id === 'local_fx_lobby' && !state.extractLocal) {
           state.extractLocal = true;
           syncExtractLocalUi();
         }
@@ -217,7 +324,7 @@ function renderMirrors() {
   el.mirrorPopover.hidden = !state.mirrorListExpanded;
   el.mirrorList.hidden = false;
   el.toggleMirrorListBtn.setAttribute('aria-expanded', String(state.mirrorListExpanded));
-  el.toggleMirrorListBtn.textContent = state.mirrorListExpanded ? '收起列表 ▴' : '展开列表 ▾';
+  el.toggleMirrorListBtn.textContent = state.mirrorListExpanded ? '收起节点 ▴' : '展开节点 ▾';
   el.customProxyRow.hidden = !(state.mirrorId === 'custom');
 
   const current = state.mirrors.find((m) => m.id === state.mirrorId);
@@ -407,17 +514,19 @@ function rebuildLogs() {
   el.termLineCount.textContent = `${state.logs.length} 行输出`;
 }
 
-async function runMirrorProbe({ autoSelect = false } = {}) {
+async function runMirrorProbe({ autoSelect = false, primaryOnly = false } = {}) {
   state.probing = true;
   el.reprobeBtn.disabled = true;
+  renderSourceMode();
   renderMirrors();
   try {
     const customPrefix = el.customPrefixInput.value.trim();
     const res = await api('/api/mirrors/probe', {
       method: 'POST',
-      body: JSON.stringify({ customPrefix }),
+      body: JSON.stringify({ customPrefix, primaryOnly }),
     });
     state.mirrors = res.mirrors || [];
+    if (!primaryOnly) state.mirrorsProbedFull = true;
     if (autoSelect && res.recommendedId) {
       const best = state.mirrors.find((m) => m.id === res.recommendedId);
       const disabled = !!(best && (best.disabledForDistribution || (state.status?.distribution && best.supportsDistribution === false)));
@@ -435,6 +544,7 @@ async function runMirrorProbe({ autoSelect = false } = {}) {
   } finally {
     state.probing = false;
     el.reprobeBtn.disabled = false;
+    renderSourceMode();
     renderMirrors();
   }
 }
@@ -471,6 +581,8 @@ function connectEvents() {
   es.addEventListener('probe', (e) => {
     const res = JSON.parse(e.data);
     state.mirrors = res.mirrors || [];
+    if (!res.primaryOnly) state.mirrorsProbedFull = true;
+    renderSourceMode();
     renderMirrors();
   });
   es.addEventListener('game', (e) => {
@@ -498,6 +610,22 @@ function bindEvents() {
     });
   });
 
+  el.toggleSourceMenuBtn?.addEventListener('click', () => {
+    state.sourceMenuExpanded = !state.sourceMenuExpanded;
+    renderSourceMode();
+    if (state.sourceMenuExpanded) {
+      window.requestAnimationFrame(() => {
+        el.sourceDropdown?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      });
+    }
+  });
+
+  document.querySelectorAll('input[name="sourceModePick"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      if (radio.checked) setSourceMode(radio.value);
+    });
+  });
+
   el.useMirrorCheckbox.addEventListener('change', () => {
     state.useMirror = el.useMirrorCheckbox.checked;
     if (state.useMirror) {
@@ -521,13 +649,6 @@ function bindEvents() {
     renderMirrors();
   });
 
-  document.addEventListener('click', (e) => {
-    if (!state.mirrorListExpanded) return;
-    if (el.mirrorPopover.contains(e.target) || el.toggleMirrorListBtn.contains(e.target)) return;
-    state.mirrorListExpanded = false;
-    renderMirrors();
-  });
-
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && state.mirrorListExpanded) {
       state.mirrorListExpanded = false;
@@ -535,11 +656,11 @@ function bindEvents() {
     }
   });
 
-  el.reprobeBtn.addEventListener('click', () => runMirrorProbe({ autoSelect: false }));
+  el.reprobeBtn.addEventListener('click', () => runMirrorProbe({ autoSelect: false, primaryOnly: false }));
   el.probeCustomBtn.addEventListener('click', () => {
     state.mirrorId = 'custom';
     state.useMirror = true;
-    runMirrorProbe({ autoSelect: false });
+    runMirrorProbe({ autoSelect: false, primaryOnly: false });
   });
 
   el.quickVerifyBtn?.addEventListener('click', async () => {
@@ -582,12 +703,13 @@ function bindEvents() {
       await api('/api/download/start', {
         method: 'POST',
         body: JSON.stringify({
+          sourceMode: state.sourceMode,
           selected: [...state.selected],
-          useMirror: state.useMirror,
-          mirrorId: state.mirrorId,
-          customPrefix: el.customPrefixInput.value.trim(),
-          gameDir: el.gameDirInput.value.trim(),
-          extractLocal: state.extractLocal,
+          useMirror: state.sourceMode === 'local_github' ? state.useMirror : false,
+          mirrorId: state.sourceMode === 'local_github' ? state.mirrorId : 'direct',
+          customPrefix: state.sourceMode === 'local_github' ? el.customPrefixInput.value.trim() : '',
+          gameDir: state.sourceMode === 'local_github' ? el.gameDirInput.value.trim() : '',
+          extractLocal: state.sourceMode === 'local_github' ? state.extractLocal : false,
         }),
       });
     } catch (err) {
@@ -647,13 +769,24 @@ async function init() {
   for (const r of catalog.resources) {
     if (r.defaultSelected) state.selected.add(r.id);
   }
+  const hasDist = !!status?.distribution;
+  state.sourceMode = hasDist ? 'modelscope' : 'local_github';
+  state.sourceMenuExpanded = !hasDist;
+  state.mirrorsProbedFull = false;
+  if (!hasDist && status?.local?.client?.found) {
+    state.extractLocal = true;
+  }
   renderStatus();
   renderUpstreamRepos();
   syncExtractLocalUi();
   renderMirrors();
   renderTask();
-  // 进入页面自动测速一次
-  await runMirrorProbe({ autoSelect: true });
+  // 有分片索引时仅测主源（魔搭），不触碰 GitHub；无分片索引时回退全量镜像测速
+  if (hasDist) {
+    await runMirrorProbe({ autoSelect: false, primaryOnly: true });
+  } else {
+    await runMirrorProbe({ autoSelect: true, primaryOnly: false });
+  }
 }
 
 init().catch((err) => {
