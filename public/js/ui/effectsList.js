@@ -54,9 +54,9 @@ export function effectDesc(e) {
   return desc;
 }
 
-/** @param {{ effects: any[], command?: any }} props */
-export function EffectsList({ effects, command = null }) {
-  const list = (Array.isArray(effects) ? effects : []).filter((e) => e && (e.name || e.desc));
+/** @param {{ effects: any[], command?: any, hideBand?: boolean }} props */
+export function EffectsList({ effects, command = null, hideBand = false }) {
+  const list = (Array.isArray(effects) ? effects : []).filter((e) => e && (e.name || e.desc) && (!hideBand || e.iconKind !== 'band'));
   if (!list.length) return null;
   const m = data.get('assets');
   return html`<div class="effects" aria-label=${t('生效中的效果')}>

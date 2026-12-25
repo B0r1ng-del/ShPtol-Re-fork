@@ -350,23 +350,31 @@ test('FxSystem Plan A & DOM fallbackFloat follow official Novecento Wide crit/he
     const fx = new FxSystem(ctx);
 
     fx.damage(v, 180, 'phys', null, null);
+    fx.damage(v, 21, 'burn', null, null);
     fx.damage(v, 520, 'phys', null, 'r');
     fx.heal(v, 240);
     fx.simFx('dodge', 0, 0, { id: v.id, num: 'm' });
 
     const fonts = fx.nums.map((n) => n.font);
-    assert.ok(fonts.includes('sp-off-dmg-phys'));
+    assert.ok(!fonts.includes('sp-off-dmg-phys'), 'official HUD suppresses ordinary damage numbers');
+    assert.ok(!fonts.includes('sp-off-dmg-elem'), 'official HUD suppresses element gauge fill numbers');
     assert.ok(fonts.includes('sp-off-dmg-crit'));
     assert.ok(fonts.includes('sp-off-dmg-heal'));
     assert.ok(fonts.includes('sp-off-dmg-miss'));
     assert.equal(fx.nums.every((n) => n.end === 0.5 && n.officialHud === true), true);
 
-    // Crit peaks upward at ~30% progress and fades cleanly at 0.5s
+    // Crit peaks upward via OutExpo at 0.25s (scale 1.0 -> 1.5), then returns via InExpo at 0.50s (scale 1.5 -> 0.0)
     const critItem = fx.nums.find((n) => n.style === 'crit');
     const y0 = critItem._y;
-    fx.update(0.15, cam);
-    assert.ok(critItem._y < y0, 'crit bounces upward');
-    fx.update(0.4, cam);
+    const sc0 = critItem._sc;
+    fx.update(0.25, cam);
+    const yPeak = critItem._y;
+    assert.ok(yPeak < y0, 'crit bounces upward');
+    assert.ok(critItem._sc > sc0 * 1.45, 'crit scales up toward 1.5x at 0.25s');
+    assert.equal(critItem.text.alpha, 1, 'crit stays opaque and scales out');
+    fx.update(0.20, cam);
+    assert.ok(critItem._y > yPeak, 'crit descends during second half');
+    fx.update(0.10, cam);
     assert.equal(fx.nums.length, 0, 'all official popups finish by 0.50s');
 
     // Toggle officialDamageNumbers: true -> only crit and MISS appear
@@ -380,7 +388,9 @@ test('FxSystem Plan A & DOM fallbackFloat follow official Novecento Wide crit/he
     // DOM fallbackFloat
     assert.deepEqual(fallbackFloat(['fx', 'dodge', 1, 2, { id: 7, num: 'm' }], { damageNumbers: true, battleHudStyle: 'official' }), { id: 7, text: 'MISS', type: 'miss' });
     assert.deepEqual(fallbackFloat(['dmg', 5, 300, 'phys', 'r'], { damageNumbers: true, battleHudStyle: 'official' }), { id: 5, text: '300', type: 'crit' });
-    assert.deepEqual(fallbackFloat(['dmg', 5, 88, 'arts'], { damageNumbers: true, battleHudStyle: 'official' }), { id: 5, text: '88', type: 'arts' });
+    assert.equal(fallbackFloat(['dmg', 5, 88, 'arts'], { damageNumbers: true, battleHudStyle: 'official' }), null);
+    assert.equal(fallbackFloat(['dmg', 5, 25, 'burn'], { damageNumbers: true, battleHudStyle: 'official' }), null);
+    assert.deepEqual(fallbackFloat(['heal', 5, 42], { damageNumbers: true, battleHudStyle: 'official' }), { id: 5, text: '+42', type: 'heal' });
 
     fx.destroy();
   } finally {

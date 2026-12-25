@@ -202,12 +202,12 @@ test('8: 对局选项 opens the 房间配置 dialog, above the switch rows', () 
   assert.match(read('public/css/screens/room.css'), /\.hostcfg > \.ebuff:first-child \{ padding-top: 0; border-top: 0; \}/);
 });
 
-test('9: 上下并列 — the corner 交流 wheel clears the folded chat window', () => {
+test('9: 横向并排 — the corner 交流 wheel sits immediately to the right of the folded chat button', () => {
   assert.match(GAME, /class=\$\{`gm__corner\$\{chatOn && !chatOpen \? ' is-chat-folded' : ''\}`\}/,
     'the corner flags the folded state the wheel is rendered in');
   const chat = read('public/css/chat.css');
-  assert.match(chat, /\.gm__corner\.is-chat-folded \{ bottom: calc\(\.24rem \+ max\(\.34rem, 34px\) \+ \.06rem\); \}/);
-  assert.match(chat, /\.gm__corner\.is-chat-folded \{ bottom: calc\(\.2rem \+ max\(\.34rem, 34px\) \+ \.06rem\); \}/);
+  assert.doesNotMatch(chat, /@media not all and \(any-pointer: coarse\)/, 'chat toggle stays visible on desktop');
+  assert.match(chat, /\.gm__corner\.is-chat-folded \{ bottom: var\(--chat-dock-bottom\); left: calc\(var\(--chat-dock-left\) \+ var\(--chat-toggle-w\) \+ var\(--chat-dock-gap\)\); \}/);
 });
 
 test('10: 盟约居中 — the box is the only flex item, so what gets centred IS the strip', () => {

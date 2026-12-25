@@ -83,14 +83,10 @@ export class FxNumbers {
     // 干员一侧（ally，含其召唤物/装置）受击时不再画任何伤害数字（普通/暴击/0 伤害都不画），受击闪粒、斩击与 onHit 保留。
     // 治疗走 heal()，不经过这里。
       if (this.ctx.settings?.damageNumbers === false) return;
-    // Official mode (设置「官方伤害数字」): only a sim-marked red integer. Sparks and the slash stay.
-    if (this.ctx.settings?.officialDamageNumbers) {
+    // Official mode (设置「官方伤害数字」or 默认「原版样式」HUD):
+    // Arknights only pops red crit numbers (never ordinary hits or element gauge fills). Sparks and the slash stay.
+    if (this.ctx.settings?.officialDamageNumbers || this.ctx.settings?.battleHudStyle === 'official') {
       if (mark === 'r') this.officialNumber(view, amount, 'crit');
-      return;
-    }
-    if (this.ctx.settings?.battleHudStyle === 'official') {
-      if (mark === 'r') this.officialNumber(view, amount, 'crit');
-      else this.officialNumber(view, amount, style, { big });
       return;
     }
     this.number(view, amount, style, big);
@@ -157,21 +153,24 @@ export class FxNumbers {
       const P = OFFICIAL_HUD.popup;
       const ox = (Math.random() - 0.5) * 2 * P.jitterXRef * u;
       let oy = -P.anchorUpRef * u + (Math.random() - 0.5) * 2 * P.jitterYRef * u;
-      for (let pass = 0; pass < 4; pass++) {
-        let nudged = false;
-        for (const o of this.nums) {
-          if (o.unit === view && o.officialHud && !o.fading && Math.abs((feet.x + ox) - o._x) < 42 * u && Math.abs((feet.y + oy) - o._y) < 18 * u) {
-            oy -= 18 * u;
-            nudged = true;
+      if (style !== 'crit') {
+        for (let pass = 0; pass < 4; pass++) {
+          let nudged = false;
+          for (const o of this.nums) {
+            if (o.unit === view && o.officialHud && !o.fading && Math.abs((feet.x + ox) - o._x) < 42 * u && Math.abs((feet.y + oy) - o._y) < 18 * u) {
+              oy -= 18 * u;
+              nudged = true;
+            }
           }
+          if (!nudged) break;
         }
-        if (!nudged) break;
       }
       const sc = numScale(s, !!(opts && opts.big), style) * (style === 'crit' ? 1.15 : 1);
       const w = numChars(n, style) * NUM_DIGIT_EM * 24 * sc + NUM_GAP_PX;
       const h = 24 * NUM_LINE_EM * sc;
+      const lifeEnd = style === 'crit' ? (P.critLifeTime ?? P.lifeTime) : P.lifeTime;
       Object.assign(t, {
-        unit: view, style, value: n, life: 0, end: P.lifeTime, born: now, lastHit: now, pop: 0, big: !!(opts && opts.big),
+        unit: view, style, value: n, life: 0, end: lifeEnd, born: now, lastHit: now, pop: 0, big: !!(opts && opts.big),
         fading: false, official: true, officialHud: true,
         ox, oy, x0: view.x, y0: view.y, z0: (view.z || 0) + (view.hover || 0),
         risePx: 0, _x: feet.x + ox, _y: feet.y + oy, _w: w, _h: h, _sc: sc, _s: s,
@@ -351,17 +350,18 @@ export class FxNumbers {
         let dy = 0;
         let scMul = 1;
         if (t.style === 'crit') {
-          if (f < 0.30) {
-            const q = easeOut(f / 0.30);
-            dy = -P.critUpRef * ku * q;
-            scMul = P.critScale - (P.critScale - P.critRestScale) * q;
-          } else if (f < 0.65) {
-            dy = -P.critUpRef * ku;
-            scMul = P.critRestScale;
+          const half = Math.max(0.01, t.end * 0.5);
+          const peak = P.critPeakScale ?? 1.5;
+          if (t.life <= half) {
+            const u = clamp(t.life / half, 0, 1);
+            const e = u >= 1 ? 1 : 1 - Math.pow(2, -10 * u); // OutExpo
+            dy = -P.critUpRef * ku * e;
+            scMul = 1 + (peak - 1) * e;
           } else {
-            const q = (f - 0.65) / 0.35;
-            dy = -P.critUpRef * ku + P.critDownRef * ku * q * q;
-            scMul = P.critRestScale;
+            const u = clamp((t.life - half) / half, 0, 1);
+            const e = u <= 0 ? 0 : Math.pow(2, 10 * (u - 1)); // InExpo
+            dy = -P.critUpRef * ku + P.critDownRef * ku * e;
+            scMul = peak * (1 - e);
           }
         } else if (t.style === 'heal') {
           dy = -P.healUpRef * ku * easeOut(f);
@@ -463,10 +463,16 @@ export class FxNumbers {
     for (const t of L) {
       const tx = t.text;
       if (t.officialHud) {
-        tx.scale.set(t._sc);
-        tx.position.set(t._x, t._y);
-        const f = clamp(t.life / Math.max(0.01, t.end), 0, 1);
-        tx.alpha = f > 0.65 ? Math.max(0, 1 - (f - 0.65) / 0.35) : 1;
+        if (t.style === 'crit') {
+          tx.scale.set(Math.max(0.001, t._sc));
+          tx.position.set(t._x, t._y);
+          tx.alpha = 1;
+        } else {
+          tx.scale.set(t._sc);
+          tx.position.set(t._x, t._y);
+          const f = clamp(t.life / Math.max(0.01, t.end), 0, 1);
+          tx.alpha = f > 0.65 ? Math.max(0, 1 - (f - 0.65) / 0.35) : 1;
+        }
       } else {
         tx.scale.set(t._sc * (1 + t.pop * (NUM_POP - 1)));
         tx.position.set(t._x, t._y);

@@ -27,9 +27,10 @@
 .gm .shopbar .scard__body { gap:3px; }.gm .shopbar .scard__left { font-size:max(9px,calc(9 * var(--shop-unit))); }
 .gm .shopbar .toolbtn { height:36px;min-width:105px;font-size:16px;padding:3px 9px;gap:6px; }.gm .shopbar .toolbtn__img { width:24px;height:24px; }.gm .shopbar__remain { font-size:13px; }.gm .shopbar__remain b { font-size:17px; }
 .gm .gm__corner,.gm.has-shopbar .gm__corner { left:16px;bottom:14px;padding:0;background:none;border:0;box-shadow:none;align-items:center;gap:7px; }
+.gm .gm__corner.is-chat-folded,.gm.has-shopbar .gm__corner.is-chat-folded { left:calc(var(--chat-dock-left, 16px) + var(--chat-toggle-w, 68px) + var(--chat-dock-gap, 6px));bottom:var(--chat-dock-bottom, 14px); }
 .gm { --corner-size:clamp(44px,3vw,64px);--corner-icon:clamp(26px,1.8vw,38px); }
 .gm .gm__corner .gm__gear { width:var(--corner-size);height:var(--corner-size); }.gm .gm__aux-tools { left:16px;bottom:calc(var(--corner-size) + 30px);padding:4px;background:#112224b3;border:1px solid #8da59b40; }
-@media(max-width:1000px) { .gm .shopbar { right:8px;bottom:8px;max-width:calc(100% - 16px);--shop-unit:min(.07vw,.23vh); }.gm .shopbar .toolbtn { height:28px;min-width:78px;font-size:12px; }.gm .shopbar .toolbtn__img { width:18px;height:18px; }.gm .shopbar__remain { font-size:10px; }.gm .shopbar__remain b { font-size:13px; }.gm .gm__corner,.gm.has-shopbar .gm__corner { left:8px;bottom:8px;padding:0; }.gm .gm__aux-tools { bottom:calc(var(--corner-size) + 24px);left:8px; } }
+@media(max-width:1000px) { .gm .shopbar { right:8px;bottom:8px;max-width:calc(100% - 16px);--shop-unit:min(.07vw,.23vh); }.gm .shopbar .toolbtn { height:28px;min-width:78px;font-size:12px; }.gm .shopbar .toolbtn__img { width:18px;height:18px; }.gm .shopbar__remain { font-size:10px; }.gm .shopbar__remain b { font-size:13px; }.gm .gm__corner,.gm.has-shopbar .gm__corner { left:8px;bottom:8px;padding:0; }.gm .gm__corner.is-chat-folded,.gm.has-shopbar .gm__corner.is-chat-folded { left:calc(max(8px, env(safe-area-inset-left)) + var(--chat-toggle-w, 60px) + var(--chat-dock-gap, 6px));bottom:max(8px, env(safe-area-inset-bottom)); }.gm .gm__aux-tools { bottom:calc(var(--corner-size) + 24px);left:8px; } }
 
 .gm { --battle-shop-height:calc(175 * min(.0625vw,.111111vh)); }
 @media(max-width:1000px) { .gm { --battle-shop-height:calc(175 * min(.07vw,.23vh)); } }

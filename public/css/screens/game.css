@@ -1354,10 +1354,10 @@
 .ff.is-official-hud .ff-float--arts { color: #ffb020; }
 .ff.is-official-hud .ff-float--true { color: #ffb020; }
 .ff.is-official-hud .ff-float--heal { color: #00ff95; }
-.ff.is-official-hud .ff-float--crit { color: #ff2020; animation: float-crit-off 500ms ease-out forwards; }
+.ff.is-official-hud .ff-float--crit { color: #ff3a00; animation: float-crit-off 500ms linear forwards; }
 .ff.is-official-hud .ff-float--miss { color: #ffa500; }
 @keyframes float-up-off { 0% { opacity: 1; } 65% { opacity: 1; } 100% { transform: translate(-50%, -.32rem); opacity: 0; } }
-@keyframes float-crit-off { 0% { transform: translate(-50%, 0) scale(1.65); opacity: 1; } 30% { transform: translate(-50%, -.24rem) scale(1.1); opacity: 1; } 65% { transform: translate(-50%, -.24rem) scale(1.1); opacity: 1; } 100% { transform: translate(-50%, 0) scale(1.1); opacity: 0; } }
+@keyframes float-crit-off { 0% { transform: translate(-50%, 0) scale(1); opacity: 1; } 12% { transform: translate(-50%, -.17rem) scale(1.28); opacity: 1; } 50% { transform: translate(-50%, -.3rem) scale(1.5); opacity: 1; } 88% { transform: translate(-50%, -.17rem) scale(0.85); opacity: 1; } 100% { transform: translate(-50%, 0) scale(0); opacity: 1; } }
 
 /* ---- small screens (1280×720 → root ≈ 66px) ------------------------------------------------------------------------ */
 /* (the old `@media (max-aspect-ratio: 16/10) { .gm__bonds { right: 4.6rem } }` is gone: it narrowed the strip's box on

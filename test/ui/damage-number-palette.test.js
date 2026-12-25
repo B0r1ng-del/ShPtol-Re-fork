@@ -28,7 +28,7 @@ const makeFx = (views, settings) => new FX.FxSystem({
   screenSize: () => ({ width: 1600, height: 900 }), fieldTop: () => 120,
 });
 
-test('palette: normal damage is orange-yellow #ffb020, crit is red #ff2020, heal/miss untouched', () => {
+test('palette: normal damage is orange-yellow #ffb020, web crit is #ff2020, official crit is #ff3a00, heal/miss untouched', () => {
   assert.deepEqual({ ...DMG_PALETTE }, { normal: '#ffb020', crit: '#ff2020' });
   for (const k of ['phys', 'arts', 'true', 'elem']) {
     assert.equal(OFFICIAL_DMG_STYLE[k].fill, DMG_PALETTE.normal, `official ${k} is orange-yellow`);
@@ -36,7 +36,7 @@ test('palette: normal damage is orange-yellow #ffb020, crit is red #ff2020, heal
     assert.equal(DMG_STYLE[k].font, `sp-dmg-${k}`, 'font name unchanged (font pool untouched)');
     assert.equal(OFFICIAL_DMG_STYLE[k].font, `sp-off-dmg-${k}`, 'official font name unchanged');
   }
-  assert.equal(OFFICIAL_DMG_STYLE.crit.fill, '#ff2020');
+  assert.equal(OFFICIAL_DMG_STYLE.crit.fill, '#ff3a00');
   assert.equal(DMG_STYLE.crit.fill.at(-1), '#ff2020');
   assert.equal(OFFICIAL_DMG_STYLE.heal.fill, '#00ff95');
   assert.equal(OFFICIAL_DMG_STYLE.miss.fill, '#ffa500');
@@ -61,7 +61,7 @@ test('fonts.js bakes fills from the style tables and numbers.js draws with the s
   assert.ok(nums.indexOf("side === 'ally') return;") < nums.indexOf('officialDamageNumbers'), 'the ally gate precedes every number path (web/official/off-by-crit)');
 });
 
-test('official HUD gives orange-yellow for normal hits and pure red for crits, both rendered via the baked fonts', () => {
+test('official HUD only pops red crits (#ff3a00) and filters normal hits and element gauge fills', () => {
   const enemy = unit(31, 'enemy');
   const settings = { quality: 'high', damageNumbers: true, officialDamageNumbers: false, battleHudStyle: 'official' };
   const fx = makeFx([enemy], settings);
@@ -69,8 +69,8 @@ test('official HUD gives orange-yellow for normal hits and pure red for crits, b
   fx.damage(enemy, 31, 'arts');
   fx.damage(enemy, 21, 'burn');
   fx.damage(enemy, 500, 'phys', null, 'r');
-  assert.deepEqual(fx.nums.map((n) => n.style), ['phys', 'arts', 'elem', 'crit']);
-  assert.deepEqual(fx.nums.map((n) => n.text.text), ['88', '31', '21', '500']);
+  assert.deepEqual(fx.nums.map((n) => n.style), ['crit']);
+  assert.deepEqual(fx.nums.map((n) => n.text.text), ['500']);
   assert.ok(fx.nums.every((n) => n.official === true));
 });
 
@@ -95,7 +95,7 @@ test('ally-side views never produce digits in any HUD mode while enemy-side view
       // crit-only 模式：官方暴击 + 黄色 MISS 仍显示（既有规则），普通伤害不显示；干员侧 MISS 已被上面拦掉。
       assert.deepEqual(styles, ['crit', 'miss'], 'crit-only mode: enemy crit + MISS show, normal does not');
     } else if (settings.battleHudStyle === 'official') {
-      assert.deepEqual(styles, ['phys', 'crit', 'miss'], 'official Plan A: enemy normal/crit/MISS all render');
+      assert.deepEqual(styles, ['crit', 'miss'], 'official HUD: only enemy crit + MISS render (no normal/element dupes)');
     } else {
       // 网页 HUD 原本不区分暴击：damage() 只传伤害类型，同类型命中合并累计（100+200=300），暴击标记不产生 crit 样式。
       assert.deepEqual(styles, ['phys'], 'web mode: enemy hits merge per damage type (crit mark is not a separate style there)');
@@ -159,7 +159,7 @@ test('CSS: ready button sits +20px right, shopbar tools shift -10px, fallback fl
     assert.equal(off[1].toLowerCase(), '#ffb020', `${sel} official is orange-yellow`);
   }
   assert.equal(game.match(/\n\.ff-float--crit \{ color: (#[0-9a-fA-F]+); \}/)[1].toLowerCase(), '#ff2020');
-  assert.equal(game.match(/\n\.ff\.is-official-hud \.ff-float--crit \{ color: (#[0-9a-fA-F]+);/)[1].toLowerCase(), '#ff2020');
+  assert.equal(game.match(/\n\.ff\.is-official-hud \.ff-float--crit \{ color: (#[0-9a-fA-F]+);/)[1].toLowerCase(), '#ff3a00');
   assert.match(game, /\n\.ff-float--heal \{ color: #6dff9c; \}/, 'heal base untouched');
   assert.match(game, /\n\.ff-float--miss \{ color: #ff9000; \}/, 'miss base untouched');
   assert.match(game, /\.ff\.is-official-hud \.ff-float--heal \{ color: #00ff95; \}/, 'official heal untouched');

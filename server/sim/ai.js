@@ -426,12 +426,12 @@ export function resolveHit(b, u, prof, target, info, x, y) {
     if (attachedFunnel && info.index === 0) {
       const bodyHits = Math.min(PLUGIN_TIMES_MAX, Math.max(1, prof.funnelBodyHits > 0 ? prof.funnelBodyHits : 1));
       for (let h = 0; h < bodyHits && target.alive; h++) { // loop-cap: funnelBodyHits ≤ PLUGIN_TIMES_MAX
-        dealtMain += b.dealDamage(u, target, { amount: atk * scale * mulT, type: baseType,
+        dealtMain += b.dealDamage(u, target, { amount: atk * scale * mulT, originAmount: atk, type: baseType,
           isAttack: true, isSkill: info.isSkill, tags: prof.tags || [], attackId });
       }
     }
     for (let h = 0; h < hits && target.alive; h++) { // loop-cap: hits ≤ PLUGIN_TIMES_MAX
-      const d = { amount: atk * scale * mulT * (attachedFunnel ? funnelMul : 1), type: baseType,
+      const d = { amount: atk * scale * mulT * (attachedFunnel ? funnelMul : 1), originAmount: atk, type: baseType,
         isAttack: !attachedFunnel, isSkill: info.isSkill, tags: attachedFunnel ? [...(prof.tags || []), 'addition', 'funnel'] : (prof.tags || []), attackId };
       if (split != null) { d.mul = split; if (h > 0) d.noSp = true; }
       dealtMain += b.dealDamage(u, target, d);
@@ -450,7 +450,7 @@ export function resolveHit(b, u, prof, target, info, x, y) {
       if (prof.groundOnly && e.isFlying) continue;
       if (!prof.canHitFly && e.isFlying && !prof.splashHitsFly) continue;
       if (e.s.flags.untargetable) continue;
-      const d = b.dealDamage(u, e, { amount: atk * scale * sc * skillMul, type: baseType, isAttack: true, isSplash: true, isSkill: info.isSkill, attackId });
+      const d = b.dealDamage(u, e, { amount: atk * scale * sc * skillMul, originAmount: atk, type: baseType, isAttack: true, isSplash: true, isSkill: info.isSkill, attackId });
       dealtTotal += d;
       if (each) each(e, d, 'splash');
     }
@@ -470,7 +470,7 @@ export function resolveHit(b, u, prof, target, info, x, y) {
       if (!best) break;
       hit.add(best.id);
       b._ev(['atk', prev.id, best.id, 'chain']);
-      const d = b.dealDamage(u, best, { amount: atk * scale * skillMul * powi(1 - (prof.chain.falloff ?? 0.15), k), type: baseType, isAttack: true, isSkill: info.isSkill, tags: ['chain'], attackId });
+      const d = b.dealDamage(u, best, { amount: atk * scale * skillMul * powi(1 - (prof.chain.falloff ?? 0.15), k), originAmount: atk, type: baseType, isAttack: true, isSkill: info.isSkill, tags: ['chain'], attackId });
       dealtTotal += d;
       if (prof.chain.sluggish && best.alive) b.applyStatus(best, 'sluggish', { duration: prof.chain.sluggish, source: u });
       if (each) each(best, d, 'chain');
@@ -1059,7 +1059,7 @@ function enemyAttack(b, e, prevCd) {
     // 固定为01"): what only 近战途径 damage triggers skips it (薇薇安娜's 散华 护盾, kits/ops/op-vvana.js)
     const hit = (tt, isProjectile = false) => {
       if (!tt || !tt.alive || !e.alive && !rangedShot) return;
-      b.dealDamage(e, tt, { amount: e.s.atk * (e.profile?.atkScale ?? 1), type, isAttack: true, attackId, isProjectile });
+      b.dealDamage(e, tt, { amount: e.s.atk * (e.profile?.atkScale ?? 1), originAmount: e.s.atk, type, isAttack: true, attackId, isProjectile });
     };
     if (rangedShot && hypot(t.x - e.x, t.y - e.y) > 0.75) {
       b.addProjectile({ from: e, target: t, speed: PROJECTILE_SPEEDS.enemy, visual: 'enemy', source: e, onHit: (c) => hit(c.target, true) });

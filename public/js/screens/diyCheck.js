@@ -12,6 +12,8 @@ import { MatchInfoDialog, matchInfoModel } from '../ui/matchInfo.js';
 import { actions } from '../ui/gameActions.js';
 import { sortedPlayers, phaseTotalSeconds, pregameStepCount, pregameStepIndex } from '../ui/gameLogic.js';
 import { useStore } from '../store.js';
+import { cardStore } from '../ui/seatArt.js';
+import { NameCardLayer, namecardOf } from '../ui/namecards.js';
 import { data } from '../data.js';
 import { slotRecord } from '../ui/diyModel.js';
 import { diyBringCap } from '../../../shared/diyBring.js';
@@ -46,6 +48,8 @@ export function DiyCheckScreen() {
   const pub = useStore((s) => s.match.public);
   const priv = useStore((s) => s.match.private);
   const myId = useStore((s) => s.me.playerId);
+  const myBg = useStore((s) => s.bg, Object.is, cardStore);
+  const myBgY = useStore((s) => s.bgY, Object.is, cardStore);
   const solo = useStore((s) => s.room?.mode === 'solo') || String(pub?.modeId || '').includes('single');
   const gd = useGameData();
   const [exit, setExit] = useState(false);
@@ -152,7 +156,11 @@ export function DiyCheckScreen() {
             ${players.map((p) => {
               const pDone = Array.isArray(picks?.[p.playerId]);
               const isMe = p.playerId === myId;
-              return html`<div key=${p.playerId} class=${cx('prep-pcard', pDone && 'is-done', isMe && 'is-self')}>
+              const cardBg = isMe ? (myBg || p.card?.bg) : p.card?.bg;
+              const cardBgY = isMe ? (myBg ? myBgY : p.card?.bgY) : p.card?.bgY;
+              const hasNc = !!namecardOf(cardBg);
+              return html`<div key=${p.playerId} class=${cx('prep-pcard', hasNc && 'has-nc', pDone && 'is-done', isMe && 'is-self')}>
+                ${hasNc ? html`<${NameCardLayer} card=${cardBg} y=${cardBgY} />` : null}
                 ${isMe && selfCardSp ? html`<${NineSliceBg} sp=${selfCardSp} scale=${0.48} className="prep-pcard__selfbg" />` : null}
                 ${isMe ? html`<i class="prep-pcard__arrow" aria-hidden="true"></i>` : null}
                 <div class="prep-pcard__body">

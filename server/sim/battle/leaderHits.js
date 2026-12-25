@@ -3,6 +3,7 @@
 // Installed on Battle.prototype by server/sim/Battle.js (a method container: never instantiated; `this` is the battle).
 
 const ID_RE = /^[A-Za-z0-9_\-.:]+$/;
+const SKIN_RE = /^[A-Za-z0-9_\-.:@#]+$/;
 // shared/protocol.js isUid tops out at 2^31 inclusive. No `**` here: the sim forbids it.
 const UID_MAX = 2147483648;
 
@@ -10,12 +11,16 @@ function okId(v) {
   return typeof v === 'string' && v.length >= 1 && v.length <= 64 && ID_RE.test(v);
 }
 
+function okSkin(v) {
+  return typeof v === 'string' && v.length >= 1 && v.length <= 64 && SKIN_RE.test(v);
+}
+
 /**
  * The operator a hit is ranked under. [ASSUMED] a token's damage counts for the operator that summoned it
  * (walk `ownerUnit` at most four steps). Devices, unowned hits and a token with no operator are not ranked;
  * the player's pool total still includes them, so the ranked shares can sum to less than that player's share.
  * @param {object|null|undefined} credit
- * @returns {{ pid: string, uid: number, chess: string, tier: number }|null}
+ * @returns {{ pid: string, uid: number, chess: string, tier: number, golden: boolean, skin: string|null }|null}
  */
 function rankedOp(credit) {
   let u = credit;
@@ -27,7 +32,9 @@ function rankedOp(credit) {
   let tier = u.def && Number.isInteger(u.def.tier) ? u.def.tier : 0;
   if (tier < 0) tier = 0;
   if (tier > 10) tier = 10;
-  return { pid: u.ownerId, uid, chess: u.defId, tier };
+  const golden = !!(u.def && u.def.golden);
+  const skin = typeof u.skin === 'string' && okSkin(u.skin) ? u.skin : null;
+  return { pid: u.ownerId, uid, chess: u.defId, tier, golden, skin };
 }
 
 export class BattleLeaderHits {
@@ -46,11 +53,13 @@ export class BattleLeaderHits {
     const key = `${op.pid}\0${op.uid}`;
     let row = this._leaderHits.get(key);
     if (!row) {
-      row = { pid: op.pid, uid: op.uid, chess: op.chess, tier: op.tier, dmg: 0 };
+      row = { pid: op.pid, uid: op.uid, chess: op.chess, tier: op.tier, golden: op.golden, skin: op.skin, dmg: 0 };
       this._leaderHits.set(key, row);
     } else {
       row.chess = op.chess;
       row.tier = op.tier;
+      row.golden = op.golden;
+      if (op.skin) row.skin = op.skin;
     }
     row.dmg += dealt;
   }
@@ -60,7 +69,11 @@ export class BattleLeaderHits {
     if (!this._leaderHits) return [];
     const out = [];
     for (const row of this._leaderHits.values()) {
-      out.push({ pid: row.pid, uid: row.uid, chess: row.chess, tier: row.tier, dmg: row.dmg });
+      out.push({
+        pid: row.pid, uid: row.uid, chess: row.chess, tier: row.tier, dmg: row.dmg,
+        ...(row.golden ? { golden: true } : {}),
+        ...(row.skin ? { skin: row.skin } : {}),
+      });
     }
     return out;
   }

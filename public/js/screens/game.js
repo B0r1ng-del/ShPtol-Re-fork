@@ -116,7 +116,9 @@ import { ChatWindow, ChatBarrage } from '../ui/chat.js';
 import { appendNotice, showRoundNotices } from '../ui/matchNotices.js';
 import { hotkeyLabel } from '../ui/gameLogic/shortcuts.js';
 import { EffectsList } from '../ui/effectsList.js';
-import { BandCommand, CommandDraft } from '../ui/bandCommand.js';
+import { CommandDraft } from '../ui/bandCommand.js';
+import { NativeBandSkill } from '../ui/nativeBandSkill.js';
+import { NativeBossDamageRank } from '../ui/nativeBossDamageRank.js';
 import { RelicCollection, RelicChoice, ownerRelics, revivalTargets } from '../ui/relicPanel.js';
 import { CombatHud } from '../ui/combatHud.js';
 import { CombatMetricsPanel } from '../ui/combatMetrics.js';
@@ -2324,7 +2326,20 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
           revival=${strip.ownerId === myId ? { phase, alive, targets: revivalTargets(pub, myId), onRevive: actions.relicRevive } : null}
           queuedChess=${strip.ownerId === myId ? priv?.relicChessQueue?.length || 0 : 0} />
         <${EffectsList} effects=${watchingOther && field ? (field.effects ?? null) : priv?.effects}
-          command=${!watchingOther && phase === PHASE.PREP && priv?.command && !spectator ? html`<${BandCommand} command=${priv.command} priv=${priv} view=${view} editable=${editable} />` : null} /></div>
+          hideBand=${!watchingOther && !!priv?.bandId && !spectator} /></div>
+
+      ${!watchingOther && priv?.bandId && !spectator ? html`<${NativeBandSkill}
+        bandId=${priv.bandId}
+        command=${priv?.command || null}
+        priv=${priv}
+        view=${view}
+        phase=${phase}
+        editable=${editable}
+        isCombat=${combat}
+        bossPhase=${isBossPhase(phase)} />` : null}
+
+      ${isBossPhase(phase) ? html`<${HudConsumer} feed=${hudFeed} eq=${hudEqual} render=${(hud) => html`<${NativeBossDamageRank}
+        pub=${pub} myId=${myId} runner=${battleRunner} bossHp=${hud?.boss || pub?.bossHp || null} />`} />` : null}
 
       ${watchingOther && !combat ? html`<div class="gm__watching" role="status">
         <${GIcon} name="eye" /><span>${tParts('正在查看 {name} 的阵地（只读）', { name: html`<b>${watchedName}</b>` })}</span>

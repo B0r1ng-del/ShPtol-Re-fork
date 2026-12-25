@@ -11,6 +11,7 @@ import { isModDigest, isModId, MOD_LIMITS } from './modIdentity.js';
 import { isTestCommand } from './testMode.js';
 import { isCrisisSeed } from './crisis.js';
 import { PLUGIN_OFFER_SLOTS } from './plugins/limits.js';
+import { LEADER_OPS_MAX } from './leaderOps.js';
 
 // The mod-identity shapes are declared in `shared/modIdentity.js` (inside the typecheck slice; this file is excluded
 // by jsconfig.json) and re-exported here, because THIS file is the normative protocol contract — one implementation,
@@ -828,7 +829,10 @@ export const C2S = {
     by: (v) => isMap(v, RESULT_LIMITS.players, isId, (x) => isNum(x, 0, BIG)), done: isBool,
     left: (v) => isMap(v, RESULT_LIMITS.players, isId, (x) => isInt(x, 0, 1e5)),
     leaksBy: (v) => isMap(v, RESULT_LIMITS.players, isId, (x) => isNum(x, 0, 1e6)),
-    $optional: ['resolved', 'leaks', 'bossDmg', 'by', 'done', 'left', 'leaksBy'],
+    ops: (v) => isList(v, LEADER_OPS_MAX, (r) => isPlain(r) && isUid(r.uid) && isId(r.pid) && isId(r.chess)
+      && isInt(r.tier, 0, 10) && isNum(r.dmg, 0, BIG)
+      && optional(isBool)(r.golden) && optional((s) => isStr(s, 64) && /^[A-Za-z0-9_\-.:@#]+$/.test(s))(r.skin)),
+    $optional: ['resolved', 'leaks', 'bossDmg', 'by', 'done', 'left', 'leaksBy', 'ops'],
   },
   // `cs` (DESIGN §32, optional): the content hash the reporting browser ran the battle on — its spec's `cs`. In a room
   // with gameplay plugins (P1c, DESIGN §32.6) the match refuses a result without it or with another one (and runs the

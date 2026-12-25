@@ -34,7 +34,13 @@ export function clientPartsForField(ops, players, capOf) {
     if (!row || !allowed.has(row.pid)) continue;
     const key = rowKey(row.pid, row.uid);
     const prev = best.get(key);
-    if (!prev || row.dmg > prev.dmg) best.set(key, { pid: row.pid, uid: row.uid, chess: row.chess, tier: row.tier, dmg: row.dmg });
+    if (!prev || row.dmg > prev.dmg) {
+      best.set(key, {
+        pid: row.pid, uid: row.uid, chess: row.chess, tier: row.tier, dmg: row.dmg,
+        ...(row.golden ? { golden: true } : {}),
+        ...(typeof row.skin === 'string' && row.skin ? { skin: row.skin } : {}),
+      });
+    }
   }
   /** @type {Map<string, Array<{ pid: string, uid: number, chess: string, tier: number, dmg: number }>>} */
   const byPid = new Map();
@@ -51,7 +57,15 @@ export function clientPartsForField(ops, players, capOf) {
     for (const r of list) sum += r.dmg;
     if (!(sum > DUST) || !(cap > DUST)) continue;
     if (sum <= cap) {
-      for (const r of list) if (r.dmg > DUST) out.push({ pid: r.pid, uid: r.uid, chess: r.chess, tier: r.tier, dmg: r.dmg });
+      for (const r of list) {
+        if (r.dmg > DUST) {
+          out.push({
+            pid: r.pid, uid: r.uid, chess: r.chess, tier: r.tier, dmg: r.dmg,
+            ...(r.golden ? { golden: true } : {}),
+            ...(r.skin ? { skin: r.skin } : {}),
+          });
+        }
+      }
       continue;
     }
     let used = 0;
@@ -59,7 +73,13 @@ export function clientPartsForField(ops, players, capOf) {
       const r = list[i];
       const d = i === list.length - 1 ? Math.max(0, cap - used) : (r.dmg / sum) * cap;
       used += d;
-      if (d > DUST) out.push({ pid: r.pid, uid: r.uid, chess: r.chess, tier: r.tier, dmg: d });
+      if (d > DUST) {
+        out.push({
+          pid: r.pid, uid: r.uid, chess: r.chess, tier: r.tier, dmg: d,
+          ...(r.golden ? { golden: true } : {}),
+          ...(r.skin ? { skin: r.skin } : {}),
+        });
+      }
     }
   }
   return out;
@@ -67,7 +87,12 @@ export function clientPartsForField(ops, players, capOf) {
 
 function blankRow(hit) {
   const tier = Number.isInteger(hit.tier) ? Math.max(0, Math.min(10, hit.tier)) : 0;
-  return { pid: hit.pid, uid: hit.uid, chess: hit.chess, tier, dmg: 0, client: new Map(), server: 0 };
+  return {
+    pid: hit.pid, uid: hit.uid, chess: hit.chess, tier,
+    golden: !!hit.golden,
+    skin: typeof hit.skin === 'string' && hit.skin ? hit.skin : null,
+    dmg: 0, client: new Map(), server: 0,
+  };
 }
 
 /**
@@ -98,6 +123,8 @@ export function syncFieldLeaderOps(pool, f) {
     }
     row.chess = part.chess;
     row.tier = part.tier;
+    if (part.golden) row.golden = true;
+    if (part.skin) row.skin = part.skin;
     row.client.set(fieldId, part.dmg);
     row.dmg += part.dmg;
   }
@@ -137,11 +164,13 @@ export function foldServerLeaderHits(pool, f) {
     seen.set(key, dmg);
     let row = pool.ops.get(key);
     if (!row) {
-      row = blankRow({ pid: hit.pid, uid, chess: hit.chess, tier: hit.tier });
+      row = blankRow({ pid: hit.pid, uid, chess: hit.chess, tier: hit.tier, golden: hit.golden, skin: hit.skin });
       pool.ops.set(key, row);
     } else {
       row.chess = hit.chess;
       if (Number.isInteger(hit.tier)) row.tier = Math.max(0, Math.min(10, hit.tier));
+      if (hit.golden) row.golden = true;
+      if (typeof hit.skin === 'string' && hit.skin) row.skin = hit.skin;
     }
     row.server += add;
     row.dmg += add;
@@ -172,5 +201,7 @@ export function leaderTopRows(pool, seatOf) {
     chess: r.chess,
     tier: r.tier,
     dmg: Math.max(1, Math.round(r.dmg)),
+    ...(r.golden ? { golden: true } : {}),
+    ...(r.skin ? { skin: r.skin } : {}),
   }));
 }

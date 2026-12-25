@@ -88,11 +88,13 @@ export function fallbackFloat(e, settings, sideOf) {
   }
   if (settings.battleHudStyle === 'official') {
     if (e[0] === 'fx' && e[1] === 'dodge' && e[4] && e[4].num === 'm') return allySide(e[4].id) ? null : { id: e[4].id, text: 'MISS', type: 'miss' };
-    if (e[0] === 'dmg' && e[4] === 'r' && !allySide(e[1])) {
+    if (e[0] === 'dmg') {
+      if (e[4] !== 'r' || allySide(e[1])) return null;
       const amount = Math.round(Number(e[2]) || 0);
       if (!Number.isFinite(amount) || amount < 0) return null;
       return { id: e[1], text: String(amount), type: 'crit' };
     }
+    if (e[0] !== 'heal') return null;
   }
   if (e[0] !== 'dmg' && e[0] !== 'heal') return null;
   if (e[0] === 'dmg' && allySide(e[1])) return null;

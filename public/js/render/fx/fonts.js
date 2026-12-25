@@ -7,11 +7,15 @@ let officialReloadScheduled = false;
 
 function buildOfficialFonts(P) {
   for (const st of Object.values(OFFICIAL_DMG_STYLE)) {
+    const isCrit = st.font === 'sp-off-dmg-crit';
     try {
       P.BitmapFont.from(st.font, {
         fontFamily: ['Novecento Wide', 'Bender', 'Arial Black', 'sans-serif'], fontSize: 44, fontWeight: '400',
         fill: st.fill, strokeThickness: 0,
-        dropShadow: true, dropShadowColor: '#000000', dropShadowAlpha: 0.5, dropShadowDistance: 1.5, dropShadowAngle: Math.PI / 4, dropShadowBlur: 0,
+        dropShadow: true, dropShadowColor: '#000000', dropShadowAlpha: 0.5,
+        dropShadowDistance: isCrit ? Math.SQRT2 : 1.5,
+        dropShadowAngle: isCrit ? -Math.PI / 4 : Math.PI / 4,
+        dropShadowBlur: 0,
       }, { chars: st.font === 'sp-off-dmg-miss' ? [['0', '9'], '+-×!', 'MISS'] : [['0', '9'], '+-×!'], resolution: 2, padding: 6 });
     } catch (err) { console.warn('[fx] official bitmap font', st.font, err?.message || err); }
   }

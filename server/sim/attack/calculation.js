@@ -36,13 +36,12 @@ export function attackInput(amount, type, targetStats) {
  * Expected damage for the red-number test. Same mitigation as the hit, without DEF/RES penetration and without
  * the multipliers applied after mitigation (source dmgDealtMul / phys/artsDealtMul, target dmgTakenMul and the
  * type-taken multipliers, shields, hpDamage rewrites, hit-count replacement).
- * [ASSUMED] `dmg.amount` is already the attack's stated ATK × 攻击倍率 — callers bake `atkScaleMul` in, and this
- * does not divide it back out. `dmg.mul` stays on both sides (the instance's own scale, including a skill-hit
- * fraction). Cached-ATK expected damage (raw ATK only), forced red, blue numbers and yellow BLOCK have no
- * DamageInfo flag here and are not applied.
+ * Uses `dmg.originAmount` (raw source ATK × 1.0 before atkScale/atkScaleMul) when provided by attack callers so
+ * Arknights' BattleUtil.CalculateDamageBySource crit baseline is matched; falls back to `dmg.amount` for direct calls.
  */
 export function officialExpectedAmount(dmg, type, ts, target) {
-  const base = mitigate(dmg.amount, type, ts, {
+  const raw = Number.isFinite(dmg.originAmount) ? dmg.originAmount : dmg.amount;
+  const base = mitigate(raw, type, ts, {
     defIgnorePct: 0, defIgnoreFlat: 0, resIgnorePct: 0, resIgnoreFlat: 0,
     elementalRes: type === 'elemental' ? (target.def?.epDamageResistance ?? 0) : 0,
   });

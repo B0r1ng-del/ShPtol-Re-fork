@@ -182,3 +182,13 @@ test('an uncancellable dodge attempt does not display a MISS for damage that lan
   assert.equal(hit.result, 1000);
   assert.equal(hit.ev.find(ev => ev[1] === 'dodge')[4].num, undefined);
 });
+
+test('originAmount sets the crit baseline to raw ATK x 1.0 (1.6x atkScale crits, 1.4x does not)', () => {
+  const h = field(), e = h.enemy('enemy_dummy'), op = h.unit('t_a');
+  const below = added(h, 'dmg', () => h.b.dealDamage(op, e, { amount: 1400, originAmount: 1000, type: 'true' }));
+  assert.equal(below.result, 1400);
+  assert.equal(below.ev[0].length, 4, '1.4x originAmount is below 1.5x crit threshold');
+  const above = added(h, 'dmg', () => h.b.dealDamage(op, e, { amount: 1600, originAmount: 1000, type: 'true' }));
+  assert.equal(above.result, 1600);
+  assert.deepEqual(above.ev[0], ['dmg', e.id, 1600, 'true', 'r'], '1.6x originAmount triggers red crit');
+});

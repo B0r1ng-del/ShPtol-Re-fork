@@ -59,7 +59,7 @@ test('窗口展开时按钮只在聊天窗里（不会同屏出现两个）', ()
   assert.match(corner, /!chatOn\s*\|\|\s*!chatOpen/, 'the corner copy is suppressed exactly while the window is open and expanded');
 });
 
-test('左侧收起态仍给折叠的聊天窗让位（.is-chat-folded 那条样式约定没被删）', () => {
+test('左侧收起态与折叠的聊天按钮横向并排（.is-chat-folded 约定保留）', () => {
   assert.match(SRC, /gm__corner\$\{chatOn && !chatOpen \? ' is-chat-folded' : ''\}/,
-    'the folded window still lifts the corner row above itself');
+    'the folded window still aligns the corner wheel immediately to the right of the chat button');
 });

@@ -2828,6 +2828,26 @@
   border-color: rgba(3, 251, 185, 0.72);
   box-shadow: 0 0 calc(18 * var(--pu)) rgba(3, 251, 185, 0.22), inset 0 0 calc(14 * var(--pu)) rgba(3, 251, 185, 0.12);
 }
+.prep-pcard.has-nc {
+  isolation: isolate;
+  --nc-shade: linear-gradient(90deg, rgba(8, 14, 16, 0.82) 0%, rgba(8, 14, 16, 0.48) 54%, rgba(8, 14, 16, 0.16) 100%);
+  background: #0c1211;
+}
+.prep-pcard.has-nc .nc-layer {
+  z-index: 0;
+}
+.prep-pcard.has-nc .prep-pcard__selfbg {
+  z-index: 1;
+  opacity: 0.55;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.prep-pcard.has-nc .prep-pcard__body {
+  z-index: 2;
+}
+.prep-pcard.has-nc .prep-pcard__arrow {
+  z-index: 3;
+}
 .prep-pcard__arrow {
   border-top-width: calc(8 * var(--pu));
   border-bottom-width: calc(8 * var(--pu));
@@ -4529,12 +4549,77 @@
   cursor: not-allowed;
 }
 
-/* -- C1. 4/4 Battle Ready Expanded Spine Host Bounds So Giant Bosses Never Clip (Fig 5) -- */
-.prep-ready__spine-host {
-  left: calc(-24 * var(--pu));
-  right: calc(-24 * var(--pu));
-  bottom: calc(8 * var(--pu));
+/* -- C1. 4/4 Battle Ready Exact 1280x720 Design Canvas & Vertical Spawn Beams -- */
+.prep-ready__design-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(1280 * var(--pu));
+  height: calc(720 * var(--pu));
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 2;
+}
+.prep-ready__design-canvas .prep-ready__spine-host {
+  position: absolute;
+  inset: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+.prep-ready__beams {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.prep-ready__beam {
+  position: absolute;
+  bottom: calc(80 * var(--pu));
+  width: calc(100 * var(--pu));
+  height: calc(500 * var(--pu));
+  transform: translateX(-50%);
+  opacity: 0;
+  animation: prep-beam-flash 0.56s ease-out var(--beam-delay, 0s) both;
+}
+.prep-ready__beam-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: calc(140 * var(--pu));
+  height: calc(460 * var(--pu));
+  transform: translateX(-50%);
+  object-fit: fill;
+  mix-blend-mode: screen;
+}
+.prep-ready__beam-line {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: calc(24 * var(--pu));
   height: calc(480 * var(--pu));
+  transform: translateX(-50%);
+  object-fit: fill;
+  mix-blend-mode: screen;
+}
+.prep-ready__beam--ally .prep-ready__beam-glow,
+.prep-ready__beam--ally .prep-ready__beam-line {
+  filter: sepia(1) saturate(4.5) hue-rotate(115deg) brightness(1.1);
+}
+.prep-ready__beam--enemy .prep-ready__beam-glow,
+.prep-ready__beam--enemy .prep-ready__beam-line {
+  filter: sepia(1) saturate(5) hue-rotate(-32deg) brightness(1.08);
+}
+@keyframes prep-beam-flash {
+  0% { opacity: 0; transform: translateX(-50%) scaleY(0.15); }
+  22% { opacity: 0.92; transform: translateX(-50%) scaleY(1); }
+  100% { opacity: 0; transform: translateX(-50%) scaleY(1.08); }
+}
+.prep-ready-overlay.spine-failed .prep-ready__lineup {
+  opacity: 1;
 }
 
 /* ==== Round M9: Hide Briefing Loadout Button + 9-per-row Banned Units + Exact Native Enemy Icon + Info/Skip Polish ==== */

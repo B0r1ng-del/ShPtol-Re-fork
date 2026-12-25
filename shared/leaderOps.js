@@ -4,11 +4,16 @@
 export const LEADER_OPS_MAX = 48;
 
 const ID_RE = /^[A-Za-z0-9_\-.:]+$/;
+const SKIN_RE = /^[A-Za-z0-9_\-.:@#]+$/;
 const UID_MAX = 2 ** 31;
 const BIG = 1e13;
 
 function okId(v) {
   return typeof v === 'string' && v.length >= 1 && v.length <= 64 && ID_RE.test(v);
+}
+
+function okSkin(v) {
+  return typeof v === 'string' && v.length >= 1 && v.length <= 64 && SKIN_RE.test(v);
 }
 
 /**
@@ -28,7 +33,10 @@ export function leaderOpsRows(ops) {
     if (!okId(row.pid) || !okId(row.chess)) continue;
     if (!Number.isFinite(dmg) || dmg < 0 || dmg > BIG) continue;
     const tier = Number.isInteger(row.tier) ? Math.max(0, Math.min(10, row.tier)) : 0;
-    rows.push({ uid, pid: row.pid, chess: row.chess, tier, dmg });
+    const out = { uid, pid: row.pid, chess: row.chess, tier, dmg };
+    if (row.golden === true) out.golden = true;
+    if (typeof row.skin === 'string' && okSkin(row.skin)) out.skin = row.skin;
+    rows.push(out);
   }
   if (!rows.length) return null;
   rows.sort((a, b) => (b.dmg - a.dmg) || (a.uid - b.uid));

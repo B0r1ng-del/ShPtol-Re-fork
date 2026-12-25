@@ -108,6 +108,9 @@ SUBTREE_TARGETS = {
     "sell_equip_view_root": (("ui/autochess", "[uc]autochessbattle"), [
         ("dyn/ui/autochess/[uc]autochessbattle/shop/autochess_shop.prefab", "/autochess_shop/sell_equip_view_root"),
     ]),
+    "autochess_skill_view": (("ui/autochess", "[uc]autochessbattle"), [
+        ("dyn/ui/autochess/[uc]autochessbattle/hud/autochess_hud_panel.prefab", "/autochess_hud_panel/panel_skill/skill_slot/skill_view"),
+    ]),
 }
 # Legacy keys whose exact source prefab no longer exists in this client release. They are runtime-dead
 # (no public/js reader) and are reported, never fabricated from a different hierarchy.
@@ -157,6 +160,30 @@ EXTRA_SPRITE_EXACT = {
     "team_check_icon",
     "char_avatar_frame",
     "char_avatar_gold_gradient",
+    # Strategy skill HUD (autochess_skill_view + unlock/activate FX)
+    "bg_skill_band",
+    "bg_skill_bottom",
+    "bg_skill_counter",
+    "dc_skill_band_active",
+    "dc_skill_band_locked",
+    "dc_skill_band_passive",
+    "ic_skill_cooldown",
+    "ic_skill_detail",
+    "ic_skill_lock",
+    "icon_band_skill",
+    "refresh_arrow",
+    "refresh_circle",
+    "refresh_cover_back",
+    "img_fx_glow_trangle_blur",
+}
+
+# Standalone Texture2D assets used directly by ParticleSystem / Material (not wrapped in a Sprite)
+EXTRA_TEXTURE2D_EXACT = {
+    "bg_stripe_repeat",
+    "fx_glow",
+    "fx_line",
+    "soft_glow",
+    "glow_triangle",
 }
 
 
@@ -801,6 +828,54 @@ def main():
             if ensure_sprite(obj):
                 extra_count += 1
     print(f"Ensured {extra_count} extra runtime sprites.")
+
+    # Extra standalone Texture2Ds (for Material / ParticleSystem effects)
+    tex_dir = OUT_DIR / "textures"
+    tex_meta = layouts_doc.setdefault("textures", {})
+    extra_tex_count = 0
+    seen_tex_names = set()
+    for obj in env.objects:
+        if obj.type.name != "Texture2D":
+            continue
+        try:
+            tex = obj.read()
+            tname = getattr(tex, "m_Name", "")
+        except Exception:
+            continue
+        if tname not in EXTRA_TEXTURE2D_EXACT:
+            continue
+        if tname in seen_tex_names:
+            continue
+        tex_dir.mkdir(parents=True, exist_ok=True)
+        out_name = f"{safe_filename(tname)}.png"
+        out_path = tex_dir / out_name
+        if out_path.exists() and out_path.stat().st_size > 0:
+            if tname not in tex_meta:
+                sha = hashlib.sha256(out_path.read_bytes()).hexdigest()
+                tex_meta[tname] = {
+                    "url": f"/assets/ui/native-autochess/textures/{out_name}",
+                    "sha256": sha,
+                }
+            seen_tex_names.add(tname)
+            extra_tex_count += 1
+            continue
+        try:
+            img = tex.image
+        except Exception:
+            continue
+        if img is None:
+            continue
+        img.save(out_path, format="PNG")
+        exported_files += 1
+        sha = hashlib.sha256(out_path.read_bytes()).hexdigest()
+        tex_meta[tname] = {
+            "url": f"/assets/ui/native-autochess/textures/{out_name}",
+            "size": [img.width, img.height],
+            "sha256": sha,
+        }
+        seen_tex_names.add(tname)
+        extra_tex_count += 1
+    print(f"Ensured {extra_tex_count} extra standalone textures.")
 
     # native-selection document (fresh clones): built from this run's layouts, keeping only real nodes
     # (panel_character_menu is the re-rooted underframe_panel). Existing selection output is preserved.

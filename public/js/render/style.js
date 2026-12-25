@@ -135,7 +135,7 @@ export const DMG_STYLE = Object.freeze({
 
 /** Official Arknights solid-fill Novecento Wide styles used when 设置「战斗 HUD 样式」=== 'official'. */
 export const OFFICIAL_DMG_STYLE = Object.freeze({
-  crit: { font: 'sp-off-dmg-crit', fill: DMG_PALETTE.crit },
+  crit: { font: 'sp-off-dmg-crit', fill: '#ff3a00' },
   miss: { font: 'sp-off-dmg-miss', fill: '#ffa500' },
   heal: { font: 'sp-off-dmg-heal', fill: '#00ff95' },
   phys: { font: 'sp-off-dmg-phys', fill: DMG_PALETTE.normal },

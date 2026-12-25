@@ -1,6 +1,12 @@
 /* In-match feed. The collapsed log must never block deployment or shop clicks. */
+.gm {
+  --chat-dock-left: max(.18rem, 14px);
+  --chat-dock-bottom: max(.18rem, 14px);
+  --chat-toggle-w: max(.88rem, 68px);
+  --chat-dock-gap: max(.08rem, 6px);
+}
 .gm .chat {
-  position: absolute; left: .24rem; bottom: .24rem; z-index: 9;
+  position: absolute; left: var(--chat-dock-left); bottom: var(--chat-dock-bottom); z-index: 9;
   width: min(5.5rem, 46vw); max-width: calc(100vw - .48rem);
   overflow: visible;
   font: 600 clamp(14px, .16rem, 19px)/1.5 Arial, "Microsoft YaHei", sans-serif;
@@ -21,7 +27,7 @@
 .chat__line.boss, .chat__line.boss .chat__channel { color: #ffda74; }
 .chat__line.say { color: #dcecff; }
 .gm .chat.is-folded .chat__log {
-  position: absolute; bottom: max(1.08rem, 86px); width: 100%; height: auto; max-height: 30vh;
+  position: absolute; bottom: calc(var(--corner-size, 44px) + .12rem); width: 100%; height: auto; max-height: 30vh;
   display: flex; flex-direction: column; justify-content: flex-end;
   overflow: hidden; background: none;
 }
@@ -30,8 +36,8 @@
 @keyframes chat-fade { 0%, 82% { opacity: 1; } 100% { opacity: 0; } }
 .gm .chat__toggle {
   pointer-events: auto; display: flex; align-items: center; justify-content: center; gap: .06rem;
-  height: max(.34rem,34px); padding: 0 .12rem; background: #0808088c; color: #fff;
-  border: 0; cursor: pointer;
+  min-width: var(--chat-toggle-w); height: var(--corner-size, max(.34rem, 34px)); min-height: var(--corner-size, max(.34rem, 34px)); padding: 0 .12rem; background: #0808088c; color: #fff;
+  border: 0; cursor: pointer; box-sizing: border-box;
 }
 .chat__toggle svg { width: 1.1em; height: 1.1em; }
 .chat__toggle kbd { font: inherit; }
@@ -47,18 +53,14 @@
 .gm .chat__send:hover:not(:disabled) { background: #ffffff20; }
 .gm .chat__body .ewheel { position: absolute; left: 0; bottom: calc(100% + 5px); padding: 0; }
 .chat__body .ewheel__panel { left: 0; }
-.gm__corner.is-chat-folded { bottom: calc(.24rem + max(.34rem, 34px) + .06rem); }
-@media not all and (any-pointer: coarse) {
-  .gm .chat__toggle { display: none; }
-  .gm .gm__corner.is-chat-folded { bottom: .24rem; }
-  .gm .chat.is-folded .chat__log { bottom: max(.54rem, 46px); }
-}
+.gm__corner.is-chat-folded { bottom: var(--chat-dock-bottom); left: calc(var(--chat-dock-left) + var(--chat-toggle-w) + var(--chat-dock-gap)); }
 @media (max-width: 767px), (pointer: coarse) {
-  .gm .chat { bottom: .2rem; width: min(84vw, 510px); }
+  .gm { --chat-dock-bottom: max(.16rem, 12px); --chat-toggle-w: max(.76rem, 60px); --chat-dock-gap: max(.06rem, 6px); }
+  .gm .chat { bottom: var(--chat-dock-bottom); width: min(84vw, 510px); }
   .gm .chat__log { height: min(33vh, 12em); }
   .gm .chat__input { font-size: 16px; }
-  .gm__corner.is-chat-folded { bottom: calc(.2rem + max(.34rem, 34px) + .06rem); }
-  .gm .chat.is-folded .chat__log { bottom: max(.96rem,86px); }
+  .gm__corner.is-chat-folded { bottom: var(--chat-dock-bottom); left: calc(var(--chat-dock-left) + var(--chat-toggle-w) + var(--chat-dock-gap)); }
+  .gm .chat.is-folded .chat__log { bottom: calc(var(--corner-size, 44px) + .12rem); }
 }
 /* ---- 聊天弹幕 (设置「聊天弹幕」) — the room's lines cross the screen --------------------------------------------- */
 /* A flat layer under the HUD chrome (below the corner window at z 6 and the emote barrage at z 40 is fine: this one is

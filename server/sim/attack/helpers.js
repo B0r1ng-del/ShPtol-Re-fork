@@ -83,6 +83,7 @@ export function makeDamageInfo(d = {}) {
     // 全部被当成普通伤害。null = 这次伤害不属于任何大炮。
     kazdelCannonOwnerId: d.kazdelCannonOwnerId ?? null,
     ...(d.origin != null ? { origin: d.origin } : {}),
+    ...(Number.isFinite(d.originAmount) ? { originAmount: d.originAmount } : {}),
     ...(d.dodgeMode != null ? { dodgeMode: d.dodgeMode } : {}),
     ...(d.calculation != null ? { calculation: d.calculation } : {}),
     ...(d.ignoreCancelReasons != null ? { ignoreCancelReasons: [...d.ignoreCancelReasons] } : {}),

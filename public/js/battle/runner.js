@@ -87,6 +87,7 @@ import { net as appNet } from '../net.js';
 import { store as appStore } from '../store.js';
 import { contentFor as appContentFor, simContent as appSimContent, contentSet as appContentSet } from '../content.js';
 import { fxForm } from '../../../shared/protocol.js';
+import { leaderOpsFromBattle } from '../../../shared/leaderOps.js';
 import { spectateEffects } from './observe.js';
 import { recordError, setBattleSource } from '../diag.js';
 import { loadBrowserSim } from './simLoader.js';
@@ -695,6 +696,8 @@ export function createBattleRunner(deps) {
         for (const pid of Object.keys(pool.byPlayer).slice(0, 4)) by[pid] = pool.byPlayer[pid];
         msg.by = by;
       }
+      const ops = leaderOpsFromBattle(e.battle);
+      if (ops) msg.ops = ops;
     } else {
       msg.leaks = Math.min(1e6, p.leaks);
       // 联防: the leakers' enemies still standing (shared/protocol.js b.progress `left`, ≤ 4 players)
@@ -1320,6 +1323,12 @@ export function createBattleRunner(deps) {
       const e = cur;
       if (!e || typeof ownerId !== 'string' || !ownerId || (fieldId != null && e.fieldId !== fieldId)) return [];
       return e.host.ownerOps(ownerId);
+    },
+    /** Per-operator damage tally of the active leader battle (for the live right-side leaderboard). */
+    leaderHits() {
+      const e = cur;
+      if (!e || !bossLike(e)) return [];
+      return leaderOpsFromBattle(e.battle) || [];
     },
     /** Re-show the current battle (the game screen remounted). */
     reshow() { if (cur) show(cur); },

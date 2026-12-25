@@ -234,7 +234,6 @@ export function BandDraftScreen({ held = null } = {}) {
   // 第 160 轮批注 ④：决策顺序里自己那一行垫上名片底图（复用 room/lobby 同一条 cardStore 链路）
   const myBg = useStore((s) => s.bg, Object.is, cardStore);
   const myBgY = useStore((s) => s.bgY, Object.is, cardStore);
-  const myHasCard = !!namecardOf(myBg);
   const roomSolo = useStore((s) => s.room?.mode === 'solo');
   const gd = useGameData();
   const [sel, setSel] = useState(null);
@@ -494,12 +493,15 @@ export function BandDraftScreen({ held = null } = {}) {
               const picked = draft.picks.get(p.playerId) || (p.playerId === myId ? myPick : p.bandId) || null;
               const cur = !picked && (solo || draft.turnPid === p.playerId);
               const isSelf = p.playerId === myId;
+              const cardBg = isSelf ? (myBg || p.card?.bg) : p.card?.bg;
+              const cardBgY = isSelf ? (myBg ? myBgY : p.card?.bgY) : p.card?.bgY;
+              const hasNc = !!namecardOf(cardBg);
               const pband = picked ? gd.band(picked) : null;
               return html`<div key=${p.playerId}
-                class=${cx('prep-pcard', myHasCard && isSelf && 'has-nc', cur && 'is-cur', picked && 'is-done', isSelf && 'is-self')}>
+                class=${cx('prep-pcard', hasNc && 'has-nc', cur && 'is-cur', picked && 'is-done', isSelf && 'is-self')}>
+                ${hasNc ? html`<${NameCardLayer} card=${cardBg} y=${cardBgY} />` : null}
                 ${(cur || isSelf) && selfCardSp ? html`<${NineSliceBg} sp=${selfCardSp} scale=${0.48} className="prep-pcard__selfbg" />` : null}
                 ${(cur || isSelf) ? html`<i class="prep-pcard__arrow" aria-hidden="true"></i>` : null}
-                ${myHasCard && isSelf ? html`<${NameCardLayer} card=${myBg} y=${myBgY} />` : null}
                 <div class="prep-pcard__body">
                   <div class="prep-pcard__main">
                     <${PlayerAvatar} player=${p} self=${isSelf} size="sm" />
