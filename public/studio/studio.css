@@ -246,3 +246,24 @@ body.studio { overflow: auto; height: auto; min-height: 100%; -webkit-user-selec
 .st-skin-tile img { width: 100%; aspect-ratio: 1 / 2; object-fit: cover; object-position: top; }
 .st-skin-tile:focus-visible { outline: 2px solid var(--mint-500); outline-offset: 2px; }
 .st-authoring .lo-skin-preview img { display: block; max-width: 100%; max-height: 72vh; object-fit: contain; }
+/* 减弱动效（本页局部降级；studio 页面自身无主动画/过渡，仅内嵌 .dpanel 显式 animation:none。
+   studio 加载的 theme.css 末尾已有全局 reduce 兜底，这里再就地声明一次，不依赖外部样式表加载顺序，
+   并把共享组件里会持续播放的旋转/扫动条直接停掉，保留静态图标与进度色条。 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  .spinner svg,
+  .spinner__arc,
+  .spcard__busy::after,
+  .btn__busy::before,
+  .fwheel__dia,
+  .uframe__dia {
+    animation: none !important;
+  }
+}

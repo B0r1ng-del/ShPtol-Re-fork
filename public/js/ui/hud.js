@@ -29,7 +29,7 @@
 // (user playtest #3 item 3; the row's own label is ui/underframe.js TempRowNotice).
 
 import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
-import { PHASE, GEO } from '../../../shared/constants.js';
+import { PHASE, GEO, BATTLE_SPEED_NORMAL, BATTLE_SPEED_FAST } from '../../../shared/constants.js';
 import { html, Button, Icon, PingPill, Countdown, Tooltip, MicroLabel, DifficultyTag, Modal, useTicker } from './components.js';
 import { CrisisTagStrip } from './crisisTags.js';
 import { Sprite, LpTower, GIcon, LocalSprite } from './gameComponents.js';
@@ -870,52 +870,61 @@ function TopBarImpl({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onR
     </div>`}
 
     <div class="gtop__right">
-      ${/* 「本局词条」入口已移到左侧放大镜左边（需求方 2026-11-13），这里不再放。 */''}
-      <div class="gtop__right-top">
-        ${!spectator ? (() => {
-          const speedCtl = speed || (onSpeed && (phase === PHASE.COMBAT || isBossPhase(phase))
-            ? { value: pub?.gameSpeed === 1 ? 1 : 2, busy: false, vote: null, onToggle: () => onSpeed(pub?.gameSpeed === 1 ? 2 : 1) }
-            : null);
-          const showSpeed = !!speedCtl;
-          const speedMulti = !!(speedCtl?.vote && speedCtl.vote.total > 1);
-          const speedVoted = !!speedCtl?.vote?.mine;
-          const speedLabel = speedCtl
-            ? (speedMulti
-              ? (speedVoted
-                ? t('取消倍速投票 ({count}/{total})', { count: speedCtl.vote.count, total: speedCtl.vote.total })
-                : (speedCtl.value === 1
-                  ? t('投票切换至二倍速 ({count}/{total})', { count: speedCtl.vote.count, total: speedCtl.vote.total })
-                  : t('投票切换至一倍速 ({count}/{total})', { count: speedCtl.vote.count, total: speedCtl.vote.total })))
-              : (speedCtl.value === 1 ? t('切换至二倍速') : t('切换至一倍速')))
-            : '';
-          return html`<div class="battle-controls">
-            ${showSpeed ? html`<div class="battle-ctl" data-testid="speed-ctl">
-              <${Tooltip} text=${speedLabel} placement="bottom">
-                <button type="button" class=${cx('battle-rate', 'tapx', speedVoted && 'is-voted', speedCtl.busy && 'is-busy')}
-                  data-testid="battle-speed" disabled=${!!speedCtl.busy}
-                  aria-pressed=${speedVoted ? 'true' : 'false'} aria-label=${speedLabel}
-                  onClick=${() => speedCtl.onToggle?.()}>
-                  <img src=${speedCtl.value === 1 ? '/assets/ui/battleUi/btn_speed_1x.png' : '/assets/ui/battleUi/btn_speed_2x.png'} alt="" draggable="false" />
-                </button>
-              <//>
-              <${VoteDots} count=${speedCtl.vote?.count || 0} total=${speedCtl.vote?.total || 0} testid="speed-vote-dots" />
-            </div>` : null}
-            <div class="battle-ctl" data-testid="pause-ctl">
-              <${PauseButton} paused=${!!pause?.paused} enabled=${pause ? pause.enabled !== false : false}
-                busy=${!!pause?.busy} vote=${pause?.vote || null} onToggle=${pause?.onToggle} />
-              <${VoteDots} count=${pause?.vote?.count || 0} total=${pause?.vote?.total || 0} testid="pause-vote-dots" />
-            </div>
-          </div>`;
-        })() : null}
-        ${showReady ? html`<${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${playerCount} />` : null}
-      </div>
-      <div class="battle-clock-row">
-        <div class="gtop__clock">
+      ${(() => {
+        const speedCtl = !spectator
+          ? (speed || (onSpeed && (phase === PHASE.COMBAT || isBossPhase(phase))
+            ? { value: pub?.gameSpeed === BATTLE_SPEED_FAST ? BATTLE_SPEED_FAST : BATTLE_SPEED_NORMAL, busy: false, vote: null, onToggle: () => onSpeed(pub?.gameSpeed === BATTLE_SPEED_FAST ? BATTLE_SPEED_NORMAL : BATTLE_SPEED_FAST) }
+            : null))
+          : null;
+        const showSpeed = !!speedCtl;
+        const showPause = !spectator && !!(pause && pause.show !== false && (phase !== PHASE.PREP || pause.paused));
+        const isFast = speedCtl?.value === BATTLE_SPEED_FAST;
+        const speedMulti = !!(speedCtl?.vote && speedCtl.vote.total > 1);
+        const speedVoted = !!speedCtl?.vote?.mine;
+        const speedLabel = speedCtl
+          ? (speedMulti
+            ? (speedVoted
+              ? t('取消倍速投票 ({count}/{total})', { count: speedCtl.vote.count, total: speedCtl.vote.total })
+              : (!isFast
+                ? t('投票切换至二倍速 ({count}/{total})', { count: speedCtl.vote.count, total: speedCtl.vote.total })
+                : t('投票切换至一倍速 ({count}/{total})', { count: speedCtl.vote.count, total: speedCtl.vote.total })))
+            : (!isFast ? t('切换至二倍速') : t('切换至一倍速')))
+          : '';
+        const controlsNode = (showSpeed || showPause) ? html`<div class="battle-controls">
+          ${showSpeed ? html`<div class="battle-ctl" data-testid="speed-ctl">
+            <${Tooltip} text=${speedLabel} placement="bottom">
+              <button type="button" class=${cx('battle-rate', 'tapx', speedVoted && 'is-voted', speedCtl.busy && 'is-busy')}
+                data-testid="battle-speed" disabled=${!!speedCtl.busy}
+                aria-pressed=${speedVoted ? 'true' : 'false'} aria-label=${speedLabel}
+                onClick=${() => speedCtl.onToggle?.()}>
+                <img src=${!isFast ? '/assets/ui/battleUi/btn_speed_1x.png' : '/assets/ui/battleUi/btn_speed_2x.png'} alt="" draggable="false" />
+              </button>
+            <//>
+            <${VoteDots} count=${speedCtl.vote?.count || 0} total=${speedCtl.vote?.total || 0} testid="speed-vote-dots" />
+          </div>` : null}
+          ${showPause ? html`<div class="battle-ctl" data-testid="pause-ctl">
+            <${PauseButton} paused=${!!pause?.paused} enabled=${pause ? pause.enabled !== false : false}
+              busy=${!!pause?.busy} vote=${pause?.vote || null} onToggle=${pause?.onToggle} />
+            <${VoteDots} count=${pause?.vote?.count || 0} total=${pause?.vote?.total || 0} testid="pause-vote-dots" />
+          </div>` : null}
+        </div>` : null;
+        const clockNode = html`<div class="gtop__clock">
           ${frozenSecs != null
             ? html`<${Countdown} seconds=${frozenSecs} total=${total ?? undefined} size="md" label="PAUSED" />`
             : html`<${Countdown} deadline=${pub?.deadline} total=${total ?? undefined} size="md" />`}
-        </div>
-      </div>
+        </div>`;
+        if (showReady) {
+          return html`<div class="gtop__right-top has-readywrap">
+            ${controlsNode}
+            <${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${playerCount} />
+          </div>
+          <div class="battle-clock-row">${clockNode}</div>`;
+        }
+        return html`<div class="gtop__right-top is-inline-clock">
+          ${controlsNode}
+          ${clockNode}
+        </div>`;
+      })()}
       <${OvertimeWarning} ot=${ot} />
     </div>
     ${html`<div class="modslot" data-mod-slot="screen.game.hud"></div>`}

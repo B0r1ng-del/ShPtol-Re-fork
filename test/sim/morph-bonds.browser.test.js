@@ -68,7 +68,7 @@ describe('converted bonds in the actual browser battle', { skip: !enabled }, () 
     assert.equal(out.yanyou, 2); assert.deepEqual(out.errors, []);
   });
   test('all 36 normal/advanced conversion item pairings retain battle membership', async () => {
-    const grants = Object.values(raw.items).filter(r => r.giveBondId);
+    const grants = Object.values(raw.items).filter(r => r.giveBondId && gd.bond(r.giveBondId));
     assert.equal(grants.length, 36);
     for (const it of grants) {
       const id = it.giveBondId;

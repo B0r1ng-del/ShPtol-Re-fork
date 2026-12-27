@@ -438,6 +438,10 @@ export const GEO = Object.freeze({
   PARTNER_COL_OFFSET: 8,
 });
 
+/** Battle simulation speeds (UI 1× = 2× sim; UI 2× = 1.3× of UI 1× = 2.6× sim). */
+export const BATTLE_SPEED_NORMAL = 2;
+export const BATTLE_SPEED_FAST = 2.6;
+
 export const AREA = Object.freeze({ BOARD: 'board', HAND: 'hand', TEMP: 'temp', OUTSIDE: 'outside' });
 
 export const PIECE_KIND = Object.freeze({ CHESS: 'chess', ITEM: 'item', TOKEN: 'token' });

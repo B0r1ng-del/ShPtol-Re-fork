@@ -131,5 +131,6 @@ test('the room screen: the strip between the 观战席 and the footer, the versi
   assert.match(src, /t\('\{name\}邀请你加入卫戍协议：盟约·\{version\}【\{difficulty\}】'/);
   assert.match(src, /net\.request\('room\.proposeVersion', \{ version \}\)/);
   const game = readFileSync(path.join(ROOT, 'public/js/screens/game.js'), 'utf8');
-  assert.match(game, /voteRoom && \(hasResult \|\| mode === 'result'\) \? html`<\$\{VersionVote\} room=\$\{voteRoom\} class="vervote--float" \/>`/, 'the settlement screen shows the vote');
+  assert.match(game, /const showResult = !waitingData && \(hasResult \|\| mode === 'result'\);/, 'showResult includes hasResult and result mode');
+  assert.match(game, /voteRoom && showResult \? html`<\$\{VersionVote\} room=\$\{voteRoom\} class="vervote--float" \/>`/, 'the settlement screen shows the vote');
 });

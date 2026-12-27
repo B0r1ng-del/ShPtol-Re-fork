@@ -40,6 +40,7 @@ import { ProcurementAssistant } from './shopPresentation.js';
 import { ShopSellZone } from './dynamicUi/ShopSellZone.js';
 import { portraitUrlOf, currentAppearanceLookup } from './portraitChain.js';
 import { hotkeyLabelOf } from './settings.js';
+import { itemText } from './showTags.js';
 import { t } from '../../../shared/i18n.js';
 import { modComponent } from './modComponents.js';
 
@@ -112,10 +113,11 @@ function ChessCardImpl({ slot, idx, priv, frozen = false, reason = null, free = 
   const artUrl = c ? portraitUrlOf(m, c, { lookup: currentAppearanceLookup() }) : null;
   const disabled = !!reason;
   const lo = si ? standInLoadout(si, LOOKUPS.getChess, data.get('backups')) : c ? chessLoadout(c, priv?.loadout, dr ? diyGetter(LOOKUPS.getChess, priv, diyData) : LOOKUPS.getChess, { ops: priv?.ops ?? null, effects: data.get('effects') }) : null;
+  const hasCustomSkill = !!(lo?.skill && !lo.defaultSkill && !si);
   const tap = () => { if (onTap) onTap(idx); else if (!disabled) onBuy(idx); else onDetail(slot.id, 'chess', hint); };
   const name = `${c?.name || t('干员')}${si ? t('（{note}）', { note: standInForText(c0.name) }) : ''}`;
   const frameLv = tier >= 6 ? 3 : (tier === 5 || c?.isGolden) ? 2 : 1;
-  const card = html`<button type="button" class=${cx('scard', `scard--t${tier}`, frozen && 'is-frozen', disabled && 'is-disabled', willMerge && 'is-merge', armed && 'is-armed', si && 'is-standin')}
+  const card = html`<button type="button" class=${cx('scard', `scard--t${tier}`, frozen && 'is-frozen', disabled && 'is-disabled', willMerge && 'is-merge', armed && 'is-armed', si && 'is-standin', hasCustomSkill && 'has-custom-skill')}
       style=${{'--native-card-frame': artwork(`/assets/ui/shopCard/frame_lv${frameLv}.png`)}} data-shop-tier=${tier}
       data-shop-slot=${free ? undefined : idx} aria-keyshortcuts=${free ? undefined : hotkeyLabelOf('buy')}
       title=${free || reason ? undefined : t('购买鼠标指向的商品 · {key}', { key: hotkeyLabelOf('buy') })}
@@ -254,7 +256,7 @@ export function ItemCard({ slot, idx, frozen = false, reason = null, free = fals
     <span class="scard__itemart"><${Img} src=${itemIconUrl(m, it)} fallback=${html`<${GIcon} name="bolt" />`} /></span>
     <span class="scard__body">
       <span class="scard__name">${it?.name || slot.id}</span>
-      <span class="scard__idesc"><${RichText} text=${it?.descRaw || it?.desc || ''} /></span>
+      <span class="scard__idesc"><${RichText} text=${itemText(it)} /></span>
     </span>
     ${frozen ? html`<span class="scard__ice" aria-hidden="true"><${Icon} name="snow" /></span>` : null}
     ${armed ? html`<${ArmedTag} reason=${reason} free=${free} />` : null}
@@ -590,12 +592,12 @@ export function ShopBar({ priv, editable, collapsed, forceCollapsed = false, ref
     return undefined;
   }, [funds]);
   return html`<section class=${cx('shopbar', frozen && 'is-frozen', 'shopbar--live-port', barFolded && 'is-collapsed', !editable && 'is-locked', showReward && 'has-reward', armed && 'has-armed', sellActive && 'has-sell-zone', mergeCount > 1 && 'is-multi-merge', rhine && rhineOpen && 'has-rhine')} ref=${barRef} aria-label=${t('调度中心')}>
-    <div class="shopbar__tools" inert=${barFolded} aria-hidden=${barFolded ? 'true' : undefined}>
+    <div class=${cx('shopbar__tools', rhine && 'has-rhine-btn')} inert=${barFolded} aria-hidden=${barFolded ? 'true' : undefined}>
       <span class="shopbar__remain"><${NativeBottomTipsBg} /><span>${t('剩余可放置角色：')}<b class=${cx('num', remaining === 0 && 't-orange')}>${remaining}</b></span></span>
-      ${rhine ? html`<button type="button" class=${cx('toolbtn', 'toolbtn--rhine', rhineOpen && 'is-on')} onClick=${() => onRhineToggle?.(!rhineOpen)}
+      ${rhine ? html`<button type="button" class=${cx('toolbtn', 'toolbtn--rhine', rhineOpen && 'is-on')} style=${{'--native-tool': artwork(rhineOpen ? '/icons/rhine-btn-bg-active.png' : '/icons/rhine-btn-bg.png')}} onClick=${() => onRhineToggle?.(!rhineOpen)}
         aria-pressed=${rhineOpen ? 'true' : 'false'} data-testid="rhine-toggle"
         title=${rhineOpen ? t('返回商店干员表') : t('查看莱茵生命科研装置')}>
-        <${Icon} name="chart" /><span>${t('莱茵科技')}</span>
+        <${Img} src="/icons/rhine-btn-icon.png" class="toolbtn__img" fallback=${html`<${Icon} name="chart" />`} /><span>${t('莱茵科技')}</span>
       </button>` : null}
       <button type="button" class=${cx('toolbtn', 'toolbtn--ice', frozen && 'is-on')} style=${{'--native-tool': artwork(uiUrl(data.get('assets'), frozen ? 'shopPanel/frozen_bg_unselect' : 'shopPanel/frozen_bg_normal'))}} disabled=${!!frzReason} onClick=${onFreeze}
         title=${frzReason || (frozen ? t('解冻商店 · {key}', { key: hk.freeze }) : t('冻结商店（下回合保留） · {key}', { key: hk.freeze }))}>

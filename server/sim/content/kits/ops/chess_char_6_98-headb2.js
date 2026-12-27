@@ -54,6 +54,11 @@ const GROUND = Object.freeze({ canHitFly: false });
 /** 干员自身效果（勇冠三军）：附带真伤占自身生命上限的比例（普通/精锐）。 */
 const RIDER_TAG = 'headb2Rider';
 const RIDER_OF_MAXHP = (golden) => (golden ? 1.5 : 0.75);
+const hasPackGar = (unit, chess, n) => {
+  const gids = unit?.def?.raw?.garrisonIds ?? unit?.def?.garrisonIds ?? chess?.garrisonIds;
+  if (Array.isArray(gids)) return gids.some((id) => id === `garrison_${n}_a` || id === `garrison_${n}_b` || id === `pack_garrison_${n}_a` || id === `pack_garrison_${n}_b`);
+  return /^chess_char_\d+_9\d_[ab]$/.test(unit?.def?.id ?? chess?.chessId ?? '');
+};
 
 const bbOf = (chess, id) => skillRec(chess, id)?.bb ?? {};
 const tagged = (d, tag) => !!d && Array.isArray(d.tags) && d.tags.includes(tag);
@@ -230,23 +235,18 @@ export default {
       // 汹涌怒火's 高台 round after each attack, centred on its target
       trait: { afterHit: (battle, unit, target, hctx) => { if (unit.alive && unit.deployed) highlandRound(battle, unit, hctx.x, hctx.y); } },
       install(battle, unit) {
-        // ---- 干员自身效果：勇冠三军（无条件安装，先于模组分支）----
-        // 造成伤害时额外附带自身生命上限 4%（普通）/ 8%（精锐）的物理伤害。附加段自带 tag 并在钩子里跳过自己
-        // （否则 dealDamage 再触发 'damaged' 无限递归，hookDepth>32 报错——同 op-poca 附加段的写法）。
-        const rider = unit.s.maxHp * RIDER_OF_MAXHP(chess?.isGolden);
-        battle.on('damaged', (c) => {
-          if (c.source !== unit || !c.target || c.target.side !== 'enemy') return;
-          const d = c.dmg;
-          // ★ Skip another addition, and skip anything carrying our own tag: two addition effects on one operator
-          //   (an item's rider such as 伊比利亚骨刺刀's arts proc + this rider) would otherwise feed each other
-          //   forever — each sees the other's damage as a fresh non-proc hit. Measured on roster-019 of 规程·序列Ⅱ:
-          //   hookDepth tripped 136 times in one round. AttackType is how the engine distinguishes an addition
-          //   (see items/battle.js:801, the bone blade's own guard).
-          if (!d || d.type === 'element' || d.cancel || isHpLoss(d) || damageAttackType(d) === 'ADDITION'
-            || d.tags?.includes(RIDER_TAG) || !hasHp(c.target)) return;
-          if (!(rider > 0)) return;
-          battle.dealDamage(unit, c.target, { amount: rider, type: 'phys', attackType: 'ADDITION', tags: [RIDER_TAG] });
-        }, { owner: unit });
+        // ---- 干员自身效果：勇冠三军（仅携带 garrison_980 时安装，防止原版 V3.1.1 回落泄漏）----
+        if (hasPackGar(unit, chess, 980)) {
+          const rider = unit.s.maxHp * RIDER_OF_MAXHP(chess?.isGolden);
+          battle.on('damaged', (c) => {
+            if (c.source !== unit || !c.target || c.target.side !== 'enemy') return;
+            const d = c.dmg;
+            if (!d || d.type === 'element' || d.cancel || isHpLoss(d) || damageAttackType(d) === 'ADDITION'
+              || d.tags?.includes(RIDER_TAG) || !hasHp(c.target)) return;
+            if (!(rider > 0)) return;
+            battle.dealDamage(unit, c.target, { amount: rider, type: 'phys', attackType: 'ADDITION', tags: [RIDER_TAG] });
+          }, { owner: unit });
+        }
 
         // S2: the cast count of a deployment [ASSUMED per deployment]
         battle.on('deploy', (c) => { if (c.unit === unit) unit.mem.headb2S2Casts = 0; }, { owner: unit });

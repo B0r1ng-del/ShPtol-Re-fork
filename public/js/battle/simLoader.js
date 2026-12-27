@@ -1,4 +1,5 @@
 // Browser/Worker engine loader. Workers receive data and never fetch it (DESIGN §32.11).
+import { filterRawData } from '../../../shared/packData.js';
 // ★ 危机合约 #4「弧光作战」的两张契约表必须一起取：它的专属战场（custom_cc4_focus）在 stages-crisis.json、
 //   契约敌人在 enemies-crisis.json，两张都与赛季表**分开**存放（见 data.js getStage / enemies 的拆分理由）。
 //   漏掉它们时浏览器这一半的 sim 拿不到战场 —— 所有格都成了禁区，于是「干员拦不住敌人」且「部署不受限制」，
@@ -33,7 +34,7 @@ function deepFreeze(root) {
 let loadedScripts = false, loadedTraits = false, traitInstaller = null;
 export async function loadBrowserSim({ base = '/sim/', dataBase = '/data/', fetchFn = (...a) => globalThis.fetch(...a), data = null, cs = null, bounds = null,
   scripts = [], hashInput = null, nativeVerified = false, deferScripts = false, traitRuntimeVerified = null, reuse = null,
-  reuseOwner = null } = {}) {
+  reuseOwner = null, dataPacks = undefined } = {}) {
   // The page's store holds the original content only while `reuseOwner()` returns null: a room's content set may
   // already be in it when a vanilla simulation starts, or be adopted while this load is in flight (content.js).
   // `original()` is checked around every retrieval, so either case falls back to fetching — the behaviour before reuse.
@@ -69,7 +70,12 @@ export async function loadBrowserSim({ base = '/sim/', dataBase = '/data/', fetc
   const missing = SIM_DATA_FILES.filter((n, i) => !OPTIONAL_SIM_DATA_FILES.has(n) && (!files[i] || typeof files[i] !== 'object'));
   if (missing.length) throw new Error(`simulation data unavailable: ${missing.join(', ')}`);
   const raw = {};
-  SIM_DATA_FILES.forEach((n, i) => { if (files[i] && typeof files[i] === 'object') raw[n] = deepFreeze(files[i]); });
+  SIM_DATA_FILES.forEach((n, i) => { if (files[i] && typeof files[i] === 'object') raw[n] = files[i]; });
+  if (dataPacks !== undefined && dataPacks !== null) {
+    const filtered = filterRawData(dataPacks, raw);
+    for (const n of SIM_DATA_FILES) if (filtered[n] && typeof filtered[n] === 'object') raw[n] = filtered[n];
+  }
+  for (const n of Object.keys(raw)) raw[n] = deepFreeze(raw[n]);
   // another official version's set (versions M1, DESIGN §35.23): its version marker, so the content modules find kits
   // and item behaviour by charId / effectId (support isVersionData reads config.version) like the version host does.
   // The default data and plugin sets carry no config.version: their raw stays without `config`, as before.

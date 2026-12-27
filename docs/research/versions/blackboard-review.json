@@ -14,6 +14,22 @@
      "reason": "东国/乌萨斯内容包的盟约效果键；该版本数据早于内容包，属预期缺口。"
     },
     {
+     "key": "act2autochess_equip_9_01_global_buff",
+     "reason": "乌萨斯内容包新增的全局装备效果键；V2_1 早于内容包，属预期缺口。"
+    },
+    {
+     "key": "act2autochess_equip_9_02_global_buff",
+     "reason": "乌萨斯内容包新增的全局装备效果键；V2_1 早于内容包，属预期缺口。"
+    },
+    {
+     "key": "act2autochess_equip_9_03_global_buff",
+     "reason": "乌萨斯内容包新增的全局装备效果键；V2_1 早于内容包，属预期缺口。"
+    },
+    {
+     "key": "act2autochess_equip_9_04_global_buff",
+     "reason": "乌萨斯内容包新增的全局装备效果键；V2_1 早于内容包，属预期缺口。"
+    },
+    {
      "key": "act2autochess_gar_eff_982_a",
      "reason": "东国内容包「东国鬼面/残心一闪」的棋子效果键；该版本数据早于内容包，属预期缺口。"
     },

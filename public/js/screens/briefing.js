@@ -4,8 +4,8 @@
 // Isolated from legacy .brief/.brief--split CSS while preserving BriefingMap export,
 // Crisis Contract, SetupReroll, LoadoutButton, and narrow-screen responsive fallback.
 
-import { useEffect, useState } from '../../vendor/hooks.module.js';
-import { html, Icon, Modal, Tooltip } from '../ui/components.js';
+import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
+import { html, Icon, Tooltip } from '../ui/components.js';
 import { useGameData, Img, RichText, UnitThumb } from '../ui/gameComponents.js';
 import { ExitModal } from '../ui/matchChrome.js';
 import { groupBannedByBond, matchInfoModel } from '../ui/matchInfo.js';
@@ -28,9 +28,15 @@ import {
   NativeConfirmButton,
   NineSliceBg,
   usePrepareNativeUi,
+  usePrepareShellActive,
   prepareSprite,
   enemyTypeSpriteName,
 } from '../ui/nativePrepareShell.js';
+import {
+  NativeNode,
+  useNativeUi,
+  useNativeViewport,
+} from '../ui/nativeAutocheUi.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -67,13 +73,20 @@ function StageGrid({ grid, full = false }) {
   </div>`;
 }
 
+function formatStageCode(stage) {
+  const raw = String(stage?.code || stage?.enName || stage?.id || stage?.name || 'BATTLEFIELD').trim();
+  return `//${raw.replace(/^act\d+autochess_/i, '').replace(/[_\s]+/g, '-').toUpperCase()}`;
+}
+
 /**
  * The battlefield plate (a click-to-zoom map: static plate -> cached 3D board thumb -> single-player tile grid).
  * Exported for ui/enemyDrawer.js MatchInfoScreen.
  */
 export function BriefingMap({ stage, pool }) {
   const [open, setOpen] = useState(false);
+  const previewRef = useRef(null);
   const [thumb, setThumb] = useState(null);
+  const [hiThumb, setHiThumb] = useState(null);
   const nativeUi = usePrepareNativeUi();
   const bgMapSp = prepareSprite(nativeUi, 'bg_map');
   const zoomSp = prepareSprite(nativeUi, 'img_check');
@@ -81,6 +94,7 @@ export function BriefingMap({ stage, pool }) {
   const stageId = stage?.id || '';
   useEffect(() => {
     setThumb(null);
+    setHiThumb(null);
     if (plate || !stageId || typeof document === 'undefined') return undefined;
     let alive = true;
     const size = stagePreviewSize('medium', typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1);
@@ -89,9 +103,41 @@ export function BriefingMap({ stage, pool }) {
     });
     return () => { alive = false; };
   }, [plate, stageId]);
+  useEffect(() => {
+    if (!open || plate || hiThumb || !stageId || typeof document === 'undefined') return undefined;
+    let alive = true;
+    const size = stagePreviewSize('large', typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1);
+    loadStageThumb(stageId, { stage, size }).then((shot) => {
+      if (alive && shot?.url) setHiThumb(shot.url);
+    });
+    return () => { alive = false; };
+  }, [open, plate, hiThumb, stageId]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const el = previewRef.current;
+    const origParent = el?.parentNode || null;
+    if (el && typeof document !== 'undefined' && el.parentNode !== document.body) {
+      document.body.appendChild(el);
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      try {
+        if (el && origParent && el.parentNode === document.body) origParent.appendChild(el);
+      } catch { /* ignore */ }
+    };
+  }, [open]);
   const art = plate || thumb;
+  const fullArt = plate || hiThumb || thumb;
   const grid = !art ? stageGridCells(stage) : null;
   const known = !!(art || grid);
+  const stageCode = formatStageCode(stage);
   return html`<section class="prep-si-map" aria-label=${t('战场')}>
     <button type="button" class="prep-si-map__frame" data-stage=${stageId} disabled=${!known}
       onClick=${known ? () => setOpen(true) : undefined}
@@ -106,10 +152,15 @@ export function BriefingMap({ stage, pool }) {
         ${zoomSp ? html`<img src=${zoomSp.url} alt="" draggable=${false} />` : html`<${Icon} name="search" />`}
       </span>` : null}
     </button>
-    ${known ? html`<${Modal} open=${open} onClose=${() => setOpen(false)} title=${stage?.name || t('战场')} micro="BATTLEFIELD" class="brief-map-dialog">
-      ${art ? html`<img class="prep-si-map__full" src=${art} alt=${stage?.name || t('战场')} draggable=${false} decoding="sync" />`
-        : html`<${StageGrid} grid=${grid} full=${true} />`}
-    <//>` : null}
+    ${known && open ? html`<div ref=${previewRef} class="prep-map-preview" role="dialog" aria-modal="true" aria-label=${stage?.name || t('战场')}
+      data-testid="map-preview-modal" onClick=${() => setOpen(false)}>
+      <div class="prep-map-preview__frame" onClick=${(e) => e.stopPropagation()}>
+        ${fullArt ? html`<img class="prep-map-preview__img" src=${fullArt} alt=${stage?.name || t('战场')} draggable=${false} decoding="sync" />`
+          : html`<${StageGrid} grid=${grid} full=${true} />`}
+        <span class="prep-map-preview__tele" aria-hidden="true">//-109/-//-/////.///</span>
+        <span class="prep-map-preview__code">${stageCode}</span>
+      </div>
+    </div>` : null}
   </section>`;
 }
 
@@ -278,14 +329,121 @@ export function NativeStageEnemies({ pub, gd, nativeUi }) {
   </div>`;
 }
 
+/** Solo-mode dual selectable core bond groups (`auto_chess_single_mode_bond_group`, video 00:00.5). */
+function NativeSingleModeBondGroup({ pub, gd, model, disabled, onPick }) {
+  const m = useNativeUi();
+  const vp = useNativeViewport();
+  const choice = pub?.bondChoice;
+  if (!choice || !Array.isArray(choice.groups) || choice.groups.length !== 2) return null;
+  const source = m?.layouts?.auto_chess_single_mode_bond_group;
+  const picked = choice.picked === 1 ? 1 : 0;
+  const assetsM = data.get('assets');
+  const nativeUi = usePrepareNativeUi();
+  const bondOnSp = prepareSprite(nativeUi, 'img_bond_bkg');
+  const bondOffSp = prepareSprite(nativeUi, 'img_bond_banned_bkg');
+  const banBadgeSp = prepareSprite(nativeUi, 'img_bond_banned');
+
+  const renderBondDiscs = (bondIds, active) => {
+    const items = bondIds.map((id) => gd.bond(id)).filter(Boolean);
+    return html`<div class="prep-si-sgroup__discs">
+      ${items.map((b) => {
+        const discBg = active ? bondOnSp : bondOffSp;
+        const bannedN = model.perBond.get(b.bondId) || 0;
+        return html`<${Tooltip} key=${b.bondId} text=${briefingBondTip(b.name, active ? null : 'drawn', bannedN)}>
+          <div class=${cx('prep-si-bond prep-si-sgroup__disc', active ? 'is-on' : 'is-off')} data-bond=${b.bondId}>
+            <div class="prep-si-bond__disc">
+              ${discBg ? html`<img class="prep-si-bond__orb" src=${discBg.url} alt="" draggable=${false} />` : null}
+              <${Img} src=${bondIconUrl(assetsM, b.bondId)} class="prep-si-bond__glyph" alt=${b.name} />
+              ${!active && banBadgeSp ? html`<img class="prep-si-bond__ban" src=${banBadgeSp.url} alt="" draggable=${false} />` : null}
+            </div>
+            <span class="prep-si-bond__name">${b.name}</span>
+          </div>
+        <//>`;
+      })}
+    </div>`;
+  };
+
+  if (source && !vp.portrait) {
+    const bind = (n) => {
+      if (n.name === 'text_tips') {
+        return {
+          text: t('请选择本局要激活的核心盟约组合（点击整组切换，另一组本局禁用）'),
+          style: { color: '#b7c8c4', fontSize: '15px', justifyContent: 'center' },
+        };
+      }
+      const gMatch = /^panel_bond_group_([12])$/.exec(n.name);
+      if (gMatch) {
+        const idx = Number(gMatch[1]) - 1;
+        const isActive = picked === idx;
+        return {
+          class: cx('prep-si-sgroup__panel', isActive ? 'is-active' : 'is-inactive'),
+          style: { cursor: disabled ? 'default' : 'pointer' },
+        };
+      }
+      if (n.name === 'Image_select_text') {
+        const idx = n.path.includes('panel_bond_group_2') ? 1 : 0;
+        return { show: picked === idx, style: { pointerEvents: 'none' } };
+      }
+      if (n.name === 'group_bond_item_top') {
+        const idx = n.path.includes('panel_bond_group_2') ? 1 : 0;
+        const ids = (choice.groups[idx] || []).slice(0, 3);
+        return {
+          style: { top: '8px', height: '120px', display: 'flex', justifyContent: 'center', alignItems: 'center', pointerEvents: 'none' },
+          content: renderBondDiscs(ids, picked === idx),
+        };
+      }
+      if (n.name === 'group_bond_item_bottom') {
+        const idx = n.path.includes('panel_bond_group_2') ? 1 : 0;
+        const ids = (choice.groups[idx] || []).slice(3);
+        return {
+          style: { top: '120px', height: '120px', display: 'flex', justifyContent: 'center', alignItems: 'center', pointerEvents: 'none' },
+          content: renderBondDiscs(ids, picked === idx),
+        };
+      }
+      if (n.name === 'hotspot') {
+        const idx = n.path.includes('panel_bond_group_2') ? 1 : 0;
+        const isActive = picked === idx;
+        return {
+          onClick: disabled ? undefined : () => onPick?.(idx),
+          disabled,
+          role: 'radio',
+          selected: isActive,
+          testid: `bond-group-${idx}`,
+          label: `${t('核心盟约组')} ${idx + 1}`,
+          style: { background: 'transparent', border: 0, cursor: disabled ? 'default' : 'pointer', zIndex: 6 },
+        };
+      }
+      return null;
+    };
+    return html`<div class="prep-si-sgroup-wrap" data-testid="single-mode-bond-group">
+      <div class="prep-si-sgroup-stage">
+        <${NativeNode} node=${source} m=${m} bind=${bind} root=${true} />
+      </div>
+    </div>`;
+  }
+
+  return html`<div class="prep-si-sgroup-fb" data-testid="single-mode-bond-group" role="radiogroup">
+    ${choice.groups.map((ids, idx) => html`<button key=${idx} type="button"
+      role="radio" aria-checked=${picked === idx ? 'true' : 'false'}
+      data-testid=${`bond-group-${idx}`}
+      disabled=${disabled}
+      class=${cx('prep-si-sgroup-fb__card', picked === idx ? 'is-active' : 'is-inactive')}
+      onClick=${() => onPick?.(idx)}>
+      ${renderBondDiscs(ids, picked === idx)}
+      <span class="prep-si-sgroup-fb__tag">${picked === idx ? 'ACTIVATED' : t('点击启用')}</span>
+    </button>`)}
+  </div>`;
+}
+
 /** INFO_CHECK screen (1/3 确认本局信息). */
-export function BriefingScreen() {
+export function BriefingScreen({ held = false } = {}) {
   const pub = useStore((s) => s.match.public);
   const priv = useStore((s) => s.match.private);
   const myId = useStore((s) => s.me.playerId);
   const solo = useStore((s) => s.room?.mode === 'solo') || String(pub?.modeId || '').includes('single');
   const room = useStore((s) => s.room);
   const gd = useGameData();
+  const inShell = usePrepareShellActive();
   const [exit, setExit] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!pub) return null;
@@ -297,19 +455,36 @@ export function BriefingScreen() {
   const poolN = Array.isArray(mode?.stages) ? mode.stages.length : 0;
   const pool = poolN > 1 ? t('战场随机（共{poolN}张）', { poolN }) : poolN === 1 ? t('战场固定') : '';
   const info = matchInfoModel(pub, { bonds: gd.list('bonds'), chess: gd.chess, mode, priv, diyData: { chess: data.get('chess'), backups: data.get('backups') } });
+  const hasBondChoice = !!(pub.bondChoice && Array.isArray(pub.bondChoice.groups) && pub.bondChoice.groups.length === 2);
 
   const nativeUi = usePrepareNativeUi();
   const footBgSp = prepareSprite(nativeUi, 'img_confirm_btn_bkg');
 
-  const ready = async () => {
-    if (busy || me?.ready) return;
+  const pickBondGroup = async (idx) => {
+    if (busy || me?.ready || held || !hasBondChoice) return;
+    if (pub.bondChoice.picked === idx) return;
     setBusy(true);
-    await actions.infoReady(pub.setupRevision ?? 0);
+    await actions.bondGroup(idx, pub.setupRevision ?? 0);
     setBusy(false);
   };
 
-  return html`<div class=${cx('screen prep-native prep-stageinfo', me?.ready && 'is-confirmed')}>
-    <${NativePrepareBackground} manifest=${nativeUi} />
+  const toggleReady = async () => {
+    if (busy || held || !me) return;
+    setBusy(true);
+    if (me.ready && !solo) {
+      await actions.infoReady(pub.setupRevision ?? 0, false);
+    } else if (!me.ready) {
+      await actions.infoReady(pub.setupRevision ?? 0, true);
+    }
+    setBusy(false);
+  };
+
+  const isLocked = !!me?.ready || held;
+  const canUnready = !!me?.ready && !solo && !held;
+  const btnLabel = canUnready ? t('取消准备') : (isLocked ? t('已就绪') : me ? t('准备就绪') : t('观战中'));
+
+  return html`<div class=${cx('screen prep-native prep-stageinfo', isLocked && 'is-confirmed', inShell && 'in-shell')}>
+    ${inShell ? null : html`<${NativePrepareBackground} manifest=${nativeUi} />`}
     <${NativePrepareTopBar}
       step=${pregameStepIndex(gd.config, 'INFO_CHECK')}
       of=${pregameStepCount(gd.config)}
@@ -323,7 +498,20 @@ export function BriefingScreen() {
     <main class="prep-si-main">
       <div class="prep-si-cols">
         <section class="prep-si-left">
-          <${NativeBondSection} title=${t('核心盟约')} iconName="img_title_icon_perm_bond" bonds=${info.core} model=${info} nativeUi=${nativeUi} />
+          ${hasBondChoice ? html`<section class="prep-si-sec prep-si-sec--choice">
+            <header class="prep-si-sec__head">
+              <${NineSliceBg} sp=${prepareSprite(nativeUi, 'img_group_title')} scale=${1} className="prep-si-sec__head-bg" />
+              <div class="prep-si-sec__left">
+                ${prepareSprite(nativeUi, 'img_title_icon_perm_bond') ? html`<img class="prep-si-sec__ico" src=${prepareSprite(nativeUi, 'img_title_icon_perm_bond').url} alt="" draggable=${false} />` : null}
+                <h2 class="prep-si-sec__title">${t('核心盟约')}</h2>
+                <span class="prep-si-sec__tip">
+                  <${NineSliceBg} sp=${prepareSprite(nativeUi, 'img_bond_title_tip_bkg')} scale=${1} className="prep-si-sec__tip-bg" />
+                  <span class="prep-si-sec__tip-txt">${t('选择本局激活的核心盟约组')}</span>
+                </span>
+              </div>
+            </header>
+            <${NativeSingleModeBondGroup} pub=${pub} gd=${gd} model=${info} disabled=${isLocked || busy || !!pub.rerollVote} onPick=${pickBondGroup} />
+          </section>` : html`<${NativeBondSection} title=${t('核心盟约')} iconName="img_title_icon_perm_bond" bonds=${info.core} model=${info} nativeUi=${nativeUi} />`}
           <${NativeBondSection} title=${t('附加盟约')} iconName="img_title_icon_temp_bond" bonds=${info.addon} model=${info} nativeUi=${nativeUi} />
           <${NativeBannedSection} model=${info} nativeUi=${nativeUi} />
         </section>
@@ -345,12 +533,12 @@ export function BriefingScreen() {
         <div class="prep-si-foot__inner">
           <${NativeReadyCounter} readyN=${readyN} totalN=${players.length} players=${players} myId=${myId} manifest=${nativeUi} />
           <${NativeConfirmButton}
-            label=${me?.ready ? t('已就绪') : me ? t('准备就绪') : t('观战中')}
+            label=${btnLabel}
             variant="confirm"
-            isReady=${!!me?.ready}
-            disabled=${!!me?.ready || !me || !!pub.rerollVote}
+            isReady=${isLocked}
+            disabled=${(!canUnready && isLocked) || !me || !!pub.rerollVote}
             loading=${busy}
-            onClick=${ready}
+            onClick=${toggleReady}
             testId="briefing-ready"
             manifest=${nativeUi} />
         </div>

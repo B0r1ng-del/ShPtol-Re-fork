@@ -151,8 +151,9 @@ export function officialKitKey(def, data, { kits = KITS, kitCharIds = KIT_CHAR_I
   if (!def) return null;
   if (isOtherBody(def)) return Object.hasOwn(kits, def.charId) ? def.charId : null;
   const origId = def.raw?.origChessId;
+  const origBase = typeof origId === 'string' ? origId.replace(/_[ab]$/, '_a') : null;
   const bare = String(def.baseId ?? def.id ?? '').replace(/_[ab]$/, '');
-  const byId = [def.baseId, def.id, bare, origId, typeof origId === 'string' ? origId.replace(/_[ab]$/, '') : null]
+  const byId = [def.baseId, def.id, bare, origId, origBase, typeof origId === 'string' ? origId.replace(/_[ab]$/, '') : null]
     .find((k) => k != null && Object.hasOwn(kits, k) && kits[k]) ?? null;
   if (!isVersionData(data)) return byId;
   const real = typeof def.charId === 'string' && def.charId.startsWith('char_') && !def.charId.startsWith('char_x_') ? def.charId : null;

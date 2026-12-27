@@ -421,3 +421,26 @@ test('battle/screen cleanup stops playing pools and invalidates delays and decod
   assert.equal(f.sources.length, 1);
   assert.equal(f.a.poolLoads.size, 0);
 });
+
+test('2× battle speed scales pool delay, playbackRate, and safety timer; live switch updates active pool source', async (t) => {
+  const f = fixture(t);
+  f.a.setBattleSpeed(2.6, true);
+  // base pitch 1.0, delay 1.3 s → at 1.3× audio rate: delay 1.0 s, playbackRate 1.3, duration 2.0/1.3 s
+  await f.play(pool('speed', { sounds: { [PATH]: { minPitch: 1, maxPitch: 1, delay: 1.3 } } }));
+  assert.equal(f.sources.length, 0);
+  f.advance(999);
+  assert.equal(f.sources.length, 0, 'not yet due before scaled delay');
+  f.advance(1);
+  assert.equal(f.sources.length, 1, 'fires at delay / 1.3');
+  assert.ok(Math.abs(f.sources[0].at - 11.0) < 1e-9);
+  assert.ok(Math.abs(f.sources[0].playbackRate.value - 1.3) < 1e-9);
+
+  // Live switch 2× → 1× after 0.65 s (0.65 * 1.3 = 0.845 s of buffer consumed; 1.155 s left at 1.0× + 250 ms margin = 1405 ms)
+  f.advance(650);
+  f.a.setBattleSpeed(2, true);
+  assert.ok(Math.abs(f.sources[0].playbackRate.value - 1.0) < 1e-9, 'active pool source slowed to 1.0');
+  f.advance(1400);
+  assert.equal(f.a.limiter.active, 1, 'safety timer extended so audio is not cut early');
+  t.mock.timers.tick(10);
+  assert.equal(f.a.limiter.active, 0, 'cleaned up after rescheduled safety timer');
+});

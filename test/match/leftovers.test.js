@@ -4,7 +4,7 @@
 // (g.pause, g.equip replaceUid).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PHASE, ERR } from '../../shared/constants.js';
+import { PHASE, ERR, BATTLE_SPEED_NORMAL, BATTLE_SPEED_FAST } from '../../shared/constants.js';
 import { validateC2S } from '../../shared/protocol.js';
 import { createBattleFromSpec, compactResult } from '../../server/sim/spec.js';
 import { RESULT_GRACE_MS, BOSS_SILENCE_MS } from '../../server/match/fields.js';
@@ -151,7 +151,7 @@ test('pause & speed voting: co-op requires unanimity; speed only in combat/boss;
   try {
     assert.ok(co.drive(() => co.m.phase === PHASE.PREP, { ready: false }));
     // PREP: speed forbidden, pause allowed via unanimous vote (freezes phaseTimer & blocks g.ready/g.buy)
-    assert.equal(co.m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE);
+    assert.equal(co.m.handle('p_0', { t: 'g.speed', speed: BATTLE_SPEED_FAST }).error, ERR.WRONG_PHASE);
     const prepDl = co.m.deadline;
     assert.deepEqual(co.m.handle('p_0', { t: 'g.pause', on: true }), { ok: true });
     assert.equal(co.m.paused, false, '1/2 pause vote does not pause yet');
@@ -178,21 +178,26 @@ test('pause & speed voting: co-op requires unanimity; speed only in combat/boss;
 
     // COMBAT: speed vote requires unanimity and retimes deadline
     assert.ok(co.drive(() => co.m.phase === PHASE.COMBAT));
-    assert.equal(co.m.gameSpeed, 2);
-    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: 1 }), { ok: true });
-    assert.equal(co.m.gameSpeed, 2, '1/2 speed vote does not flip speed');
+    assert.equal(co.m.gameSpeed, BATTLE_SPEED_NORMAL);
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: 1 }), { error: ERR.BAD_MSG });
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: 3 }), { error: ERR.BAD_MSG });
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: 4 }), { error: ERR.BAD_MSG });
+    assert.equal(co.m.gameSpeed, BATTLE_SPEED_NORMAL, 'invalid speed rejected without change');
+    assert.equal(pub(co).speedVotes, undefined, 'invalid speed is not counted as a vote');
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: BATTLE_SPEED_FAST }), { ok: true });
+    assert.equal(co.m.gameSpeed, BATTLE_SPEED_NORMAL, '1/2 speed vote does not flip speed');
     assert.deepEqual(pub(co).speedVotes, ['p_0']);
     // withdraw speed vote
-    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: 2 }), { ok: true });
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: BATTLE_SPEED_NORMAL }), { ok: true });
     assert.equal(pub(co).speedVotes, undefined);
     // unanimous speed vote
     const now0 = co.sched.now();
     const end0 = co.m.deadline;
-    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: 1 }), { ok: true });
-    assert.deepEqual(co.m.handle('p_1', { t: 'g.speed', speed: 1 }), { ok: true });
-    assert.equal(co.m.gameSpeed, 1, '2/2 speed vote switches speed');
+    assert.deepEqual(co.m.handle('p_0', { t: 'g.speed', speed: BATTLE_SPEED_FAST }), { ok: true });
+    assert.deepEqual(co.m.handle('p_1', { t: 'g.speed', speed: BATTLE_SPEED_FAST }), { ok: true });
+    assert.equal(co.m.gameSpeed, BATTLE_SPEED_FAST, '2/2 speed vote switches speed');
     assert.equal(pub(co).speedVotes, undefined);
-    assert.equal(co.m.deadline, Math.round(now0 + (end0 - now0) * 2));
+    assert.equal(co.m.deadline, Math.round(now0 + (end0 - now0) * (BATTLE_SPEED_NORMAL / BATTLE_SPEED_FAST)));
 
     // disconnect re-evaluates quorum: p_0 votes to pause, p_1 disconnects -> 1/1 pauses immediately
     assert.deepEqual(co.m.handle('p_0', { t: 'g.pause', on: true }), { ok: true });
@@ -209,7 +214,7 @@ test('pause & speed voting: co-op requires unanimity; speed only in combat/boss;
     script: (b) => (b.kind === 'normal' ? { duration: 1, leaks: { p_0: 1 } } : { duration: 10 }) }).start();
   try {
     assert.ok(co2.drive(() => co2.m.phase === PHASE.UNITE));
-    assert.equal(co2.m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE, 'UNITE forbids speed');
+    assert.equal(co2.m.handle('p_0', { t: 'g.speed', speed: BATTLE_SPEED_FAST }).error, ERR.WRONG_PHASE, 'UNITE forbids speed');
     assert.deepEqual(co2.m.handle('p_0', { t: 'g.pause', on: true }), { ok: true });
     assert.deepEqual(co2.m.handle('p_1', { t: 'g.pause', on: true }), { ok: true });
     assert.equal(co2.m.paused, true, 'UNITE allows pause vote');
@@ -223,7 +228,7 @@ test('pause & speed voting: co-op requires unanimity; speed only in combat/boss;
     const m = h.m;
     assert.equal(pub(h).paused, false, 'always present');
     assert.ok(h.drive(() => m.phase === PHASE.PREP, { ready: false }));
-    assert.equal(m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE, 'solo PREP forbids speed');
+    assert.equal(m.handle('p_0', { t: 'g.speed', speed: BATTLE_SPEED_FAST }).error, ERR.WRONG_PHASE, 'solo PREP forbids speed');
     assert.deepEqual(m.handle('p_0', { t: 'g.pause', on: true }), { ok: true }, 'solo PREP allows pause');
     assert.equal(m.paused, true);
     assert.deepEqual(m.handle('p_0', { t: 'g.pause', on: false }), { ok: true });
@@ -237,31 +242,37 @@ test('solo battle speed preserves elapsed time across live and paused changes', 
   try {
     const speed = speed => m.handle('p_0', { t: 'g.speed', speed });
     assert.ok(h.drive(() => m.phase === PHASE.PREP));
-    assert.equal(speed(1).error, ERR.WRONG_PHASE, 'speed not allowed in PREP');
+    assert.equal(speed(BATTLE_SPEED_FAST).error, ERR.WRONG_PHASE, 'speed not allowed in PREP');
     assert.ok(h.drive(() => m.phase === PHASE.COMBAT));
-    assert.ok(speed(1).ok);
-    assert.equal(m.publicView().gameSpeed, 1);
+    assert.equal(m.publicView().gameSpeed, BATTLE_SPEED_NORMAL);
     const f = m.fields[0];
     h.sched.advance(1000);
-    assert.equal(m._fieldElapsed(f), 1);
+    assert.ok(Math.abs(m._fieldElapsed(f) - 2) < 1e-9);
     const now = m.sched.now();
     const end = m.deadline;
     const elapsed = m._fieldElapsed(f);
-    assert.ok(speed(2).ok);
-    assert.equal(m._fieldElapsed(f), elapsed);
-    assert.equal(m.deadline, Math.round(now + (end - now) / 2));
+    assert.ok(speed(BATTLE_SPEED_FAST).ok);
+    assert.equal(m.publicView().gameSpeed, BATTLE_SPEED_FAST);
+    assert.ok(Math.abs(m._fieldElapsed(f) - elapsed) < 1e-6);
+    assert.equal(m.deadline, Math.round(now + (end - now) * (BATTLE_SPEED_NORMAL / BATTLE_SPEED_FAST)));
     h.sched.advance(1000);
-    assert.equal(m._fieldElapsed(f), 3);
+    assert.ok(Math.abs(m._fieldElapsed(f) - 4.6) < 1e-6);
     assert.ok(m.handle('p_0', { t: 'g.pause', on: true }).ok);
     h.sched.advance(1000);
-    assert.ok(speed(1).ok);
+    assert.ok(speed(BATTLE_SPEED_NORMAL).ok);
     assert.ok(m.paused);
-    assert.equal(m._fieldElapsed(f), 3);
+    assert.ok(Math.abs(m._fieldElapsed(f) - 4.6) < 1e-6);
     assert.ok(m.handle('p_0', { t: 'g.pause', on: false }).ok);
     h.sched.advance(1000);
-    assert.equal(m._fieldElapsed(f), 4);
+    assert.ok(Math.abs(m._fieldElapsed(f) - 6.6) < 1e-6);
     assert.ok(f.deadlineTimer);
-    assert.ok(validateC2S({ t: 'g.speed', speed: 3 }));
+    assert.equal(validateC2S({ t: 'g.speed', speed: BATTLE_SPEED_NORMAL }), null);
+    assert.equal(validateC2S({ t: 'g.speed', speed: BATTLE_SPEED_FAST }), null);
+    assert.notEqual(validateC2S({ t: 'g.speed', speed: 1 }), null);
+    assert.notEqual(validateC2S({ t: 'g.speed', speed: 3 }), null);
+    assert.notEqual(validateC2S({ t: 'g.speed', speed: 4 }), null);
+    assert.notEqual(validateC2S({ t: 'g.speed', speed: 0 }), null);
+    assert.notEqual(validateC2S({ t: 'g.speed', speed: '2.6' }), null);
   } finally { m.dispose(); }
 });
 

@@ -73,6 +73,10 @@ for (const delayed of [false, true]) test(`closing and reopening a real match re
     await send('g.infoReady', { setupRevision: 0 });
     await page.waitForFunction(() => window.__SP__.store.get().match.public?.phase === 'BAND_DRAFT');
     await send('g.band', { bandId: 'band_bldsk' });
+    await page.waitForFunction(() => ['CUSTOM_CHECK', 'PREP'].includes(window.__SP__.store.get().match.public?.phase));
+    if (await page.evaluate(() => window.__SP__.store.get().match.public?.phase === 'CUSTOM_CHECK')) {
+      await send('g.diyBring', { slots: [] });
+    }
     await page.waitForFunction(() => window.__SP__.store.get().match.public?.phase === 'PREP');
     await send('g.buy', { slot: 0 });
     await page.waitForFunction(rendered, { timeout: 60000 });

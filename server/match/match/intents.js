@@ -121,12 +121,18 @@ export class MatchIntents {
         if (this.phase !== PHASE.INFO_CHECK) return fail(ERR.WRONG_PHASE);
         if (this.setupVote) return fail(ERR.WRONG_PHASE, 'setup reroll vote in progress');
         if ((msg.setupRevision ?? 0) !== this.setupRevision) return fail(ERR.BAD_TARGET, 'setup changed; confirm the current revision');
+        if (msg.ready === false) {
+          if (this._infoAdvanceTimer) return fail(ERR.WRONG_PHASE, 'info check advancing');
+          if (ps.infoReady) { ps.infoReady = false; this.markPublic(); }
+          return OK;
+        }
         if (!ps.infoReady) { ps.infoReady = true; this.markPublic(); this.maybeEndInfo(); }
         return OK;
-      case 'g.bondGroup': return this.pickBondGroup(ps, msg.idx, msg.setupRevision);
+      case 'g.bondGroup': return this.pickBondGroup(ps, msg.idx, msg.setupRevision ?? this.setupRevision);
       case 'g.rerollVote': return this.voteSetupReroll(ps, msg.voteId, msg.agree);
       case 'g.band': return this.pickBand(ps, msg.bandId);
       case 'g.diyBring': return this.confirmDiyBring(ps, msg.slots);
+      case 'g.diyUnready': return this.unreadyDiyBring(ps);
       case 'g.bandSkip': return this.skipBand(ps);
       // the strategy highlighted in the draft screen (what a timed-out turn takes, timeoutBand)
       case 'g.bandFocus': return this.bandFocus(ps, msg.bandId ?? null);

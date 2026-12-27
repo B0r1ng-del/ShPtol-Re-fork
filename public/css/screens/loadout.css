@@ -1052,34 +1052,6 @@
 }
 @media (prefers-reduced-motion: reduce) { .lo-drawer, .lo-op__quick, .lo-pop { animation: none; } .lo-op__card { transition: none; } }
 
-/* ---- 转场 (PR #643 / PR #811, like the hub's screens) — the card view only (maintainer's decision, 2026-10-21): the
-   default list keeps its 200 ms lo-in above, and its ≤1000 px roster / detail toggle (display: none) replays nothing.
-   On opening the card view the backdrop, the top bar, the tier groups one after another (from the right) and the bottom
-   bar come up; 干员持有 / 自选编队 come up when opened from the deck. Timings and order [ASSUMED] (no official source);
-   opacity / transform only. The drawer's slide is with .lo-drawer above. ---- */
-.lo--deck { --tr-ease: cubic-bezier(.16, .84, .3, 1); }
-@keyframes lo-tr-fade { from { opacity: 0; } }
-@keyframes lo-tr-right { from { opacity: 0; transform: translateX(.36rem); } }
-@keyframes lo-tr-rise { from { opacity: 0; transform: translateY(.22rem); } }
-.lo--deck .lo__bg { animation: lo-tr-fade 340ms ease-out 140ms backwards; }
-.lo--deck .lo-top { animation: lo-tr-fade 260ms ease-out 170ms backwards; }
-.lo--deck .lo-top__center { animation: lo-tr-right 400ms var(--tr-ease) 200ms backwards; }
-.lo--deck .lo-top__right { animation: lo-tr-right 420ms var(--tr-ease) 250ms backwards; }
-.lo--deck .lo-note { animation: lo-tr-fade 300ms ease-out 230ms backwards; }
-.lo--deck .lo-tgroup { animation: lo-tr-right 440ms var(--tr-ease) backwards; animation-delay: calc(240ms + var(--g, 0) * 70ms); }
-.lo--deck .lo-tgroup:nth-child(2) { --g: 1; }
-.lo--deck .lo-tgroup:nth-child(3) { --g: 2; }
-.lo--deck .lo-tgroup:nth-child(4) { --g: 3; }
-.lo--deck .lo-tgroup:nth-child(5) { --g: 4; }
-.lo--deck .lo-tgroup:nth-child(6) { --g: 5; }
-.lo--deck .lo-tgroup:nth-child(n+7) { --g: 6; }
-.lo--deck .lo-bbar { animation: lo-tr-rise 420ms var(--tr-ease) 380ms backwards; }
-.lo--deck .own, .lo--deck .diy { animation: lo-tr-fade 300ms ease-out 150ms backwards; }
-@media (prefers-reduced-motion: reduce) {
-  .lo--deck .lo__bg, .lo--deck .lo-top, .lo--deck .lo-top__center, .lo--deck .lo-top__right, .lo--deck .lo-note, .lo--deck .lo-tgroup,
-  .lo--deck .lo-bbar, .lo--deck .own, .lo--deck .diy { animation: none; }
-}
-
 /* ---- 移植自上游：物资调配处官方干员信息面板 (.lo-ddetail) + 个性化分区 ---- */
 .lo-ddetail { --text-hi: #141414; --text-md: #2b2b2b; --text-lo: #4f4f4f; --text-dim: #707070; --line: rgba(0, 0, 0, .1); --line-2: rgba(0, 0, 0, .18); --line-3: rgba(0, 0, 0, .3);
   --mint-400: #0d8e78; --mint-500: #11a88e; --mint-700: #0b6b5b; --mint-800: #0a5a4c; --text-on-mint: #fff; --gold-2: #a87400; --amber: #b36200; --ice: #1d6fb8;

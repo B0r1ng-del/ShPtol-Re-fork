@@ -69,6 +69,12 @@ EFFECT_GLOBS = ('battle/prefabs/effects/*.ab', 'pkgrps/btl_pfb_fx_*.ab')
 CAB_DIRS = ('refs/fx', 'shaders', 'anon', 'arts/effects', 'battle/prefabs/effects', 'pkgrps')
 CAB_FILES = ('[uc]shaders.ab', '[uc]uishaders.ab', 'arts/maps/effect.ab')
 PROJECTILES = 'battle/prefabs/[uc]projectiles.ab'
+COMMON_BATTLE = 'battle/[pack]common.ab'
+FX_EXTRA_PREFAB_BUNDLES = {
+    'walkpreviewcursor': COMMON_BATTLE,
+    'flypreviewcursor': COMMON_BATTLE,
+}
+FX_LOSSLESS_TEXTURES = frozenset({'mapeff_079_01', 'mapeff_079_02'})
 # projectile behaviours whose _mainEffect is a line, not the projectile's flying effect (`main`): a chain lightning's
 # (drawn between the chain's targets as the shot reaches them) or a harpoon's rope (from the shooter to the head) —
 # index.json `link`; the runtime tells them apart by `behaviours` (render/vfx/flight.js projectileParts)
@@ -134,11 +140,12 @@ FX_GENERIC = {
                 'anger': 'common_maniadamage_hit'},
     'map': {'duelGrass': 'mapeff_079_dikuai_01', 'stealthGrass': 'common_079_stealth_01',
             'mire': 'mapeff_mud_ground_01', 'smog': 'tile_smog', 'infection': 'map_promote_01',
-            'speedup': 'common_speedup_01', 'wind': 'tile_wind_01', 'windBuff': 'wind_buff_02',
+            'wind': 'tile_wind_01', 'windBuff': 'wind_buff_02',
             'desertUp': 'map_desert_03_up', 'desertDown': 'map_desert_03_down',
             'desertLeft': 'map_desert_03_left', 'desertRight': 'map_desert_03_right',
             'screenDesertUp': 'screen_desert_down_to_up_empty', 'screenDesertDown': 'screen_desert_up_to_down_empty',
             'screenDesertLeft': 'screen_desert_right_to_left_empty', 'screenDesertRight': 'screen_desert_left_to_right_empty'},
+    'route': {'walk': 'walkpreviewcursor', 'fly': 'flypreviewcursor'},
     'device': {'cannonIdle': 'trap_cnnon_idle', 'cannonStart': 'trap_cnnon_start',
                'cannonShot': 'trap_cnnon_attack_start', 'cannonTrail': 'trap_cnnon_trail_1',
                'cannonExplode': 'trap_cnnon_explode_1', 'cannonHit': 'trap_cnnon_explode_hit',
@@ -945,11 +952,19 @@ class Exporter:
         meta.update({'wrapU': ['repeat', 'clamp', 'mirror', 'mirrorOnce'][min(3, ts.get('m_WrapU', 0))],
                      'wrapV': ['repeat', 'clamp', 'mirror', 'mirrorOnce'][min(3, ts.get('m_WrapV', 0))],
                      'filter': ['point', 'bilinear', 'trilinear'][min(2, ts.get('m_FilterMode', 1))], 'aniso': ts.get('m_Aniso', 0)})
-        save_texture(img, full, suffix)
+        lossless = (t.m_Name or '') in FX_LOSSLESS_TEXTURES
+        save_texture(img, full, suffix, lossless=lossless)
         if t.m_Width >= HALF_MIN and t.m_Height >= HALF_MIN:
             size = (max(1, t.m_Width // 2), max(1, t.m_Height // 2))
-            small = img.convert('RGBa').resize(size, Image.LANCZOS).convert('RGBA') if has_alpha else img.resize(size, Image.LANCZOS)
-            save_texture(small, half, suffix)
+            if has_alpha:
+                # Bleed RGB before Lanczos so transparent borders never pull ringing fringes to black, then again after.
+                bled = alpha_bleed(img)
+                rgb = bled.convert('RGB').resize(size, Image.LANCZOS)
+                alpha = img.getchannel('A').resize(size, Image.LANCZOS)
+                small = alpha_bleed(Image.merge('RGBA', (*rgb.split(), alpha)))
+            else:
+                small = img.resize(size, Image.LANCZOS)
+            save_texture(small, half, suffix, lossless=lossless)
             meta['half'] = f'tex/half/{key}.{suffix}'
         self.textures[key] = meta
         return key
@@ -1442,11 +1457,45 @@ def check_texture_format(encoding):
         Image.new('RGBA', (1, 1)).save(io.BytesIO(), 'WEBP', quality=WEBP_QUALITY, method=WEBP_METHOD)
 
 
-def save_texture(img, path, encoding='webp'):
+def alpha_bleed(img):
+    """Flood RGB from opaque/translucent pixels into a == 0 pixels so bilinear/mipmap filtering never bleeds black."""
+    from collections import deque
+    rgba = img.convert('RGBA')
+    w, h = rgba.size
+    px = rgba.load()
+    seen = bytearray(w * h)
+    q = deque()
+    for y in range(h):
+        row = y * w
+        for x in range(w):
+            if px[x, y][3] > 0:
+                seen[row + x] = 1
+                q.append((x, y))
+    if not q or len(q) == w * h:
+        return rgba
+    dirs = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1))
+    while q:
+        x, y = q.popleft()
+        r, g, b, _ = px[x, y]
+        for dx, dy in dirs:
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < w and 0 <= ny < h:
+                idx = ny * w + nx
+                if not seen[idx]:
+                    seen[idx] = 1
+                    px[nx, ny] = (r, g, b, 0)
+                    q.append((nx, ny))
+    return rgba
+
+
+def save_texture(img, path, encoding='webp', lossless=False):
     import io
     buf = io.BytesIO()
     if encoding == 'webp':
-        img.save(buf, 'WEBP', quality=WEBP_QUALITY, method=WEBP_METHOD)
+        if lossless:
+            img.save(buf, 'WEBP', lossless=True, exact=True, quality=100, method=WEBP_METHOD)
+        else:
+            img.save(buf, 'WEBP', quality=WEBP_QUALITY, method=WEBP_METHOD)
     elif encoding == 'png':
         img.save(buf, 'PNG')
     else:
@@ -3281,6 +3330,10 @@ def export_fx(ab_root, out_root, manifest, log, selection='sample', keys=None, j
     t0 = time.time()
     cabs = scan_cabs(ab_root)
     eff = container_index(ab_root, EFFECT_GLOBS, root / '.cache/fx/effects.json', jobs, log)
+    for extra_key, extra_rel in FX_EXTRA_PREFAB_BUNDLES.items():
+        hit = resolve_bundle_path(ab_root, extra_rel)
+        if hit is not None:
+            eff.setdefault(extra_key, hit.relative_to(ab_root).as_posix())
     timings['index'] = time.time() - t0
     log(f'fx: {len(eff)} effect prefabs in the client ({client_version(ab_root)}), {len(cabs)} bundle CABs scanned')
 

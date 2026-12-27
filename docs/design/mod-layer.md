@@ -4260,7 +4260,7 @@ supervisor 拉起；**缺省路径的行为与字节零变化**，且任何异�
 
 **判据与证据**：`test/modPackLane.test.js`（闭枚举逐字取值、形状层每条拒绝码逐条走、以及「纯的那半」——
 认领 / 撞车 / 限额 / 处理器还没就位时 503 / 处理器就位后转发并多带 `ctx.lane`）、
-`test/mod-hot-reload.test.mjs`（防抖合并、精确 diff、坏包不炸、`restart` 只在 `mode=restart` 时调用）、
+`test/mod-hot-reload.test.js`（防抖合并、精确 diff、坏包不炸、`restart` 只在 `mode=restart` 时调用）、
 `test/wsLanes.test.js`（§36.44 那份语法判据没被改）、`test/modSurface.test.js` 的锚点。
 
 **⚠️ 来源分支的四处错标（合并时抓到，记在这里免得再踩）**：成员树的 `shared/workshop.js` 有**四处**把 lane 的

@@ -47,7 +47,6 @@ button.native-ui-node:disabled{filter:none;opacity:1;cursor:inherit}
 .native-phase-modal{position:fixed;inset:0;z-index:50;pointer-events:none}
 .native-phase-canvas{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform-origin:50% 50%;pointer-events:none}
 .native-phase-modal.is-leaving{animation:none}
-@keyframes native-phase-hide{to{opacity:0}}
 @media(prefers-reduced-motion:reduce){.native-phase-modal.is-leaving{animation:none;opacity:0}}
 @font-face{font-family:'SourceHanSansCN-Heavy';font-style:normal;font-weight:900;font-display:swap;src:url('/assets/ui/native-autochess/fonts/SourceHanSansCN-Heavy.ttf')}
 @font-face{font-family:'NotoSansHans-Medium';font-style:normal;font-weight:500;font-display:swap;src:url('/assets/ui/native-autochess/fonts/NotoSansHans-Medium.ttf')}
@@ -72,10 +71,12 @@ button.native-ui-node:disabled{filter:none;opacity:1;cursor:inherit}
 .gm .gtop__left .combat-metrics { left:0; right:auto; }
 .gm .gtop__right-top { display:flex; flex-direction:row; align-items:flex-start; justify-content:flex-end; gap:.08rem; pointer-events:none; }
 .gm .gtop__right-top > * { pointer-events:auto; }
+.gm .gtop__right-top.is-inline-clock { align-items:flex-start; gap:.12rem; }
 .gm .battle-clock-row { display:flex; align-items:flex-start; justify-content:flex-end; gap:.08rem; min-height:0; pointer-events:none; }
 .gm .gtop__clock { pointer-events:auto; }
 .gm .battle-controls { display:flex; align-items:flex-start; justify-content:flex-end; gap:.06rem; margin-top:.08rem; margin-right:0; pointer-events:auto; }
-.gm .gtop__right-top:has(.readywrap) .battle-controls { margin-right:calc(.24rem + .08rem - 40px); }
+.gm .gtop__right-top.is-inline-clock .battle-controls { margin-top:.06rem; }
+.gm .gtop__right-top.has-readywrap .battle-controls { margin-right:calc(.24rem + .08rem - 40px); }
 .gm .battle-ctl { display:flex; flex-direction:column; align-items:center; gap:3px; flex:none; }
 .gm .battle-ctl__dots { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:6px; pointer-events:none; }
 .gm .battle-ctl__dot {
@@ -89,11 +90,11 @@ button.native-ui-node:disabled{filter:none;opacity:1;cursor:inherit}
 }
 .gm .gtop__right .readywrap { position:relative; right:calc(65px - .24rem); }
 .gm .gtop__right .readywrap__players { position:relative; left:calc(65px - .24rem); }
-.gm .gm__hud:has(.readywrap__players) .gm__effects { margin-top:max(.3rem,14px); }
+.gm .gm__hud.has-ready-players .gm__effects { margin-top:max(.3rem,calc(14px * var(--sp-ui, 1))); }
 @media (max-height: 500px) {
   .gm .gtop__right .readywrap { right:calc(65px - .65rem); }
   .gm .gtop__right .readywrap__players { left:calc(65px - .65rem); }
-  .gm .gtop__right-top:has(.readywrap) .battle-controls { margin-right:calc(.65rem + .08rem - 40px); }
+  .gm .gtop__right-top.has-readywrap .battle-controls { margin-right:calc(.65rem + .08rem - 40px); }
   .gm .battle-clock-row { gap:0; }
 }
 .gm .battle-controls :is(.pausebtn,.battle-rate) {
@@ -111,7 +112,8 @@ button.native-ui-node:disabled{filter:none;opacity:1;cursor:inherit}
 }
 .gm .battle-controls .pausebtn.is-on .pausebtn__glyph { margin-top:-15%; width:38%; height:38%; }
 @media (max-width: 900px) {
-  .gm .battle-clock-row .countdown { transform:scale(.8); transform-origin:top right; }
+  .gm .battle-clock-row .countdown,
+  .gm .gtop__right-top.is-inline-clock .countdown { transform:scale(.8); transform-origin:top right; }
   .gm .gtop__left .gm__tools { gap:1px; }
 }
 .native-bond-disc{position:relative;appearance:none;display:block;border:0;margin:0;padding:0;background:none;border-radius:0;box-shadow:none;flex:none;cursor:inherit}
@@ -317,7 +319,6 @@ button.native-bond-disc:hover,button.native-bond-disc:active{background:none;box
    触发：renderNode 给这两个组挂 nth-capfx--rest / --battle，
         且 key 带 fxSeq ⇒ 切换时重新挂载，动画从头播放（复用节点的 key 机制，不加 JS 计时器）。
    ══════════════════════════════════════════════════════════════════════════════ */
-.nth-capfx{will-change:transform,opacity}
 .nth-capfx--rest,
 .nth-capfx--battle{
   animation:nth-capfx-in 220ms cubic-bezier(0.05,0.7,0.1,1) both;
@@ -547,7 +548,6 @@ button.native-bond-disc:hover,button.native-bond-disc:active{background:none;box
 .gm .nth-node[data-nid="btn_check_enemy"]{
   transform-origin: 50% 50%;
   transition: transform 90ms ease-out, filter 120ms ease-out;
-  will-change: transform;
 }
 /* ① 按下 */
 .gm .nth-node[data-nid="btn_check_player"]:active,

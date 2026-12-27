@@ -83,7 +83,7 @@ import { AiTakeoverPanel } from '../ui/aiTakeover.js';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
 import { bannerBlocking, onBannerBlocking } from '../ui/dynamicUi/bannerLock.js';
-import { PHASE, GEO, ITEM_SELL_PRICE } from '../../../shared/constants.js';
+import { PHASE, GEO, ITEM_SELL_PRICE, BATTLE_SPEED_NORMAL, BATTLE_SPEED_FAST } from '../../../shared/constants.js';
 import { ruleOption } from '../../../shared/plugins/rules.js';
 import { html, Spinner, Icon, Button, confirmDialog, closeAllDialogs, useTicker, useLeaving } from '../ui/components.js';
 import { useGameData, GIcon } from '../ui/gameComponents.js';
@@ -153,7 +153,8 @@ import { BriefingScreen } from './briefing.js';
 import { BandDraftScreen } from './bandDraft.js';
 import { DiyCheckScreen } from './diyCheck.js';
 import { NativeBattleReadyOverlay } from '../ui/nativeBattleReady.js';
-import { preloadPrepareNativeUi } from '../ui/nativePrepareShell.js';
+import { NativePrepareShell, preloadPrepareNativeUi } from '../ui/nativePrepareShell.js';
+import { preloadNativeAutocheUi, loadNativeClips } from '../ui/nativeAutocheUi.js';
 import { ResultScreen } from './settle.js';
 import { net } from '../net.js';
 import { store, useStore, shallowEqual, serverNow, isSpectating } from '../store.js';
@@ -195,6 +196,7 @@ if (battleRunner) {
  *   protocolBoot.js 只保留素材预载 / ready 钩子（请选择策略的 turnBanner 依赖它们）。
  */
 export const DRAFT_HOLD_MS = 700;
+export const DIY_HOLD_MS = 950;
 
 /** Subscribes to high-frequency battle HUD snapshots so GameScreen never re-renders on DP / kill / boss ticks. */
 function HudConsumer({ feed, eq = hudEqual, render }) {
@@ -227,17 +229,41 @@ export function GameScreen() {
   const liveMode = pub ? phaseMode(pub.phase) : null;
   const lastDraft = useRef(null);
   const hold = useRef(null);                             // { until, pub } while the draft screen is held
+  const lastDiy = useRef(null);
+  const diyHold = useRef(null);                          // { until } while solo 3/3 plays its confirm morph
   const [, endHold] = useState(0);
   const prevPregame = useRef(false);
   const [battleReadyOpen, setBattleReadyOpen] = useState(false);
-  useEffect(() => { preloadPrepareNativeUi().catch(() => {}); }, []);
+  const [showWaitSpinner, setShowWaitSpinner] = useState(false);
+  useEffect(() => {
+    preloadPrepareNativeUi().catch(() => {});
+    preloadNativeAutocheUi().catch(() => {});
+    loadNativeClips().catch(() => {});
+  }, []);
+  const waitingData = !pub || !gd.ready || !versionReady;
+  useEffect(() => {
+    if (!waitingData) { setShowWaitSpinner(false); return undefined; }
+    if (versionState === 'failed' && version) { setShowWaitSpinner(true); return undefined; }
+    const id = setTimeout(() => setShowWaitSpinner(true), 250);
+    return () => clearTimeout(id);
+  }, [waitingData, versionState, version]);
   if (liveMode === 'draft' && pub?.draft) { lastDraft.current = pub; hold.current = null; }
   else if (lastDraft.current && pub) {
     if (liveMode !== 'result' && !reducedMotion()) hold.current = { until: Date.now() + DRAFT_HOLD_MS, pub: heldDraftPub(lastDraft.current, pub) };
     lastDraft.current = null;
   }
   const held = hold.current && hold.current.until > Date.now() && liveMode !== 'result' ? hold.current.pub : null;
-  const inPregame = liveMode === 'briefing' || liveMode === 'draft' || liveMode === 'diyCheck' || !!held;
+
+  if (liveMode === 'diyCheck' && !held) { lastDiy.current = pub; diyHold.current = null; }
+  else if (lastDiy.current && pub && !held) {
+    if (liveMode !== 'result' && liveMode !== 'briefing' && liveMode !== 'draft' && !reducedMotion()) {
+      diyHold.current = { until: Date.now() + DIY_HOLD_MS };
+    }
+    lastDiy.current = null;
+  }
+  const heldDiy = !!(diyHold.current && diyHold.current.until > Date.now() && liveMode !== 'result');
+
+  const inPregame = liveMode === 'briefing' || liveMode === 'draft' || liveMode === 'diyCheck' || !!held || heldDiy;
   const startingReady = !inPregame && prevPregame.current && !!liveMode && liveMode !== 'result' && !reducedMotion();
   useEffect(() => {
     if (inPregame) {
@@ -253,25 +279,38 @@ export function GameScreen() {
     const id = setTimeout(() => { hold.current = null; endHold((n) => n + 1); }, Math.max(0, hold.current.until - Date.now()));
     return () => clearTimeout(id);
   }, [held]);
-  if (!pub || !gd.ready || !versionReady) {
-    return html`<div class="screen gload">
-      <${Spinner} size="lg" label=${pub ? 'LOADING DATA' : 'ENTERING SIMULATION'} />
-      <p class="t-lo">${versionState === 'failed' && version ? t('版本数据未能通过校验，请刷新页面重试') : pub ? t('正在载入模拟数据…') : t('正在进入模拟…')}</p>
-    </div>`;
+  useEffect(() => {
+    if (!heldDiy) return undefined;
+    const id = setTimeout(() => { diyHold.current = null; endHold((n) => n + 1); }, Math.max(0, diyHold.current.until - Date.now()));
+    return () => clearTimeout(id);
+  }, [heldDiy]);
+  const mode = pub ? phaseMode(pub.phase) : null;
+  const showResult = !waitingData && (hasResult || mode === 'result');
+  let pregameBody = null;
+  if (!waitingData && !showResult) {
+    if (mode === 'briefing') pregameBody = html`<${BriefingScreen} />`;
+    else if (mode === 'draft' || held) pregameBody = html`<${BandDraftScreen} held=${held} />`;
+    else if (mode === 'diyCheck' || heldDiy) pregameBody = html`<${DiyCheckScreen} held=${heldDiy} />`;
   }
-  const mode = phaseMode(pub.phase);
-  let body;
-  if (hasResult || mode === 'result') body = html`<${ResultScreen} />`;
-  else if (mode === 'briefing') body = html`<${BriefingScreen} />`;
-  else if (mode === 'draft' || held) body = html`<${BandDraftScreen} held=${held} />`;
-  else if (mode === 'diyCheck') body = html`<${DiyCheckScreen} />`;
-  else body = html`<${MatchScreen} readyOverlayOpen=${battleReadyOpen || startingReady} />`;
-  return html`${body}
-    ${battleReadyOpen && !hasResult && mode !== 'result' && !inPregame ? html`<${NativeBattleReadyOverlay} pub=${pub} gd=${gd} onDone=${() => setBattleReadyOpen(false)} />` : null}
-    ${voteRoom && (hasResult || mode === 'result') ? html`<${VersionVote} room=${voteRoom} class="vervote--float" />` : null}
-    ${(away || autoplay) && !hasResult && mode !== 'result' && !ended ? html`<${AwayOverlay} />` : null}
-    ${ended && !hasResult && mode !== 'result' ? html`<${MatchEnded} />` : null}
-    ${!hasResult && mode !== 'result' ? html`<${TestConsole} />` : null}`;
+  const showReadyOverlay = !waitingData && (battleReadyOpen || startingReady) && !showResult && !inPregame;
+  const showMatch = !waitingData && !showResult && !pregameBody;
+  const shellOpen = waitingData || !!pregameBody || showReadyOverlay;
+  const showSpinner = showWaitSpinner || (versionState === 'failed' && !!version);
+  return html`
+    ${showResult ? html`<${ResultScreen} />` : null}
+    ${showMatch ? html`<${MatchScreen} readyOverlayOpen=${showReadyOverlay} />` : null}
+    ${shellOpen ? html`<${NativePrepareShell} key="prep-shell" animated=${!showReadyOverlay} className=${showReadyOverlay ? 'is-ready-overlay' : ''}>
+      ${waitingData ? html`<div class=${`screen gload prep-gload${showSpinner ? ' is-visible' : ''}`}>
+        ${showSpinner ? html`<${Spinner} size="lg" label=${pub ? 'LOADING DATA' : 'ENTERING SIMULATION'} />
+          <p class="t-lo">${versionState === 'failed' && version ? t('版本数据未能通过校验，请刷新页面重试') : pub ? t('正在载入模拟数据…') : t('正在进入模拟…')}</p>` : null}
+      </div>` : null}
+      ${pregameBody}
+      ${showReadyOverlay ? html`<${NativeBattleReadyOverlay} pub=${pub} gd=${gd} onDone=${() => setBattleReadyOpen(false)} />` : null}
+    <//>` : null}
+    ${voteRoom && showResult ? html`<${VersionVote} room=${voteRoom} class="vervote--float" />` : null}
+    ${(away || autoplay) && !waitingData && !showResult && !ended ? html`<${AwayOverlay} />` : null}
+    ${ended && !waitingData && !showResult ? html`<${MatchEnded} />` : null}
+    ${!waitingData && !showResult ? html`<${TestConsole} />` : null}`;
 }
 
 // ---- match screen ----------------------------------------------------------------------------------------
@@ -1629,9 +1668,9 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
   }, []);
   const toggleSpeed = useCallback(async () => {
     const L = live.current;
-    const cur = L.pub?.gameSpeed === 1 ? 1 : 2;
+    const cur = L.pub?.gameSpeed === BATTLE_SPEED_FAST ? BATTLE_SPEED_FAST : BATTLE_SPEED_NORMAL;
     const mine = L.speedVote?.mine === true;
-    const target = mine ? cur : (cur === 1 ? 2 : 1);
+    const target = mine ? cur : (cur === BATTLE_SPEED_FAST ? BATTLE_SPEED_NORMAL : BATTLE_SPEED_FAST);
     setSpeedBusy(true);
     await actions.speed(target);
     setSpeedBusy(false);
@@ -2249,13 +2288,13 @@ function MatchScreen({ readyOverlayOpen = false } = {}) {
       ready=${phase === PHASE.PREP && !!priv?.ready} />` : null}
     ${showPrep && view && viewKind !== 'loading' && priv && !pen ? html`<${StandInTags} view=${view} priv=${priv} getChess=${gd.chess} backups=${gd.backups} />` : null}
 
-    <div class=${cx('gm__hud', hudIn && `is-${hudIn}`)} ref=${hudElRef}>
+    <div class=${cx('gm__hud', hudIn && `is-${hudIn}`, (phase === PHASE.PREP && !spectator && priv?.alive !== false && !solo && aliveCount > 1) && 'has-ready-players')} ref=${hudElRef}>
       <${HudConsumer} feed=${hudFeed} eq=${topBarHudEqual} render=${(hud) => html`<${TopBar} pub=${pub} priv=${priv} conn=${conn} hud=${hud} total=${total} drawer=${drawer}
         onExit=${() => setExitOpen(true)} onDrawer=${(t) => setDrawer((d) => (d ? null : t))} onReady=${toggleReady}
         readyBusy=${readyBusy} readyCount=${readyCount} playerCount=${solo ? 1 : aliveCount}
         pen=${pen} penAvail=${penAvail} onPen=${togglePen} onEnemyAnchor=${setEnemyAnchor} config=${gd.config} frozenAt=${frozenAt}
-        pause=${!spectator ? { show: true, enabled: canPause, paused, busy: pauseBusy, vote: pauseVote, onToggle: () => togglePause() } : null}
-        speed=${!spectator && canSpeed ? { value: pub?.gameSpeed === 1 ? 1 : 2, busy: speedBusy, vote: speedVote, onToggle: toggleSpeed } : null}
+        pause=${!spectator ? { show: phase !== PHASE.PREP || paused, enabled: canPause, paused, busy: pauseBusy, vote: pauseVote, onToggle: () => togglePause() } : null}
+        speed=${!spectator && canSpeed ? { value: pub?.gameSpeed === BATTLE_SPEED_FAST ? BATTLE_SPEED_FAST : BATTLE_SPEED_NORMAL, busy: speedBusy, vote: speedVote, onToggle: toggleSpeed } : null}
         live=${liveLpNow} spectator=${spectator}
         spectators=${specFacts.list} myId=${myId} isHost=${specFacts.isHost} onRemoveSpectator=${removeSpectator} room=${modRoom}
       crisis=${crisisSel}

@@ -33,21 +33,36 @@
 .ewheel__btn .icon { width: .242rem; height: .242rem; color: var(--mint-500); }
 .ewheel__btn:hover:not(:disabled), .ewheel__btn.is-on { color: var(--mint-400); border-color: var(--mint-700); }
 .ewheel__btn:disabled { opacity: .5; cursor: not-allowed; }
-/* emoji_btn 151×55: plate x 3–147, y 0–45 (a shadow below); the robot face + '<' chevron span x 22–79. The label gets
-   its own box right of the chevron (x ≥ 57 %), so a font clamped up by a browser minimum font size (CJK Chrome: 12 px)
-   or a small root can never run into the icon; the button never shrinks below 83 px (110 px on touch screens). */
+/* Shared rounded plate + drop shadow matching .chat__toggle-plate (css/chat.css) so left 对话 and right 交流
+   buttons share identical height, corner radius, gradient and shadow. */
 .ewheel__btn.has-sprite {
   --ewb-w: max(1.51rem, 32px, calc(72px * var(--sp-ui, 1)));
-  width: var(--ewb-w); height: calc(var(--ewb-w) * 55 / 151); min-width: 0; padding: 0; display: block;
-  background: var(--ewheel-btn) left bottom / 100% 100% no-repeat; border: 0; border-radius: 0; color: #f2f2f2;
+  --ewb-h: calc(var(--ewb-w) * 55 / 151);
+  width: var(--ewb-w); height: var(--ewb-h); min-width: 0; padding: 0; display: block;
+  background: none; border: 0; border-radius: 0; overflow: visible; color: #f2f2f2;
+}
+.ewheel__plate {
+  position: absolute; left: 2%; right: 2%; top: 10.91%; height: 70.91%;
+  border-radius: calc(var(--ewb-h) * 4 / 55);
+  background: linear-gradient(180deg, rgb(113, 113, 113) 0%, rgb(98, 98, 98) 16%, rgb(98, 98, 98) 84%, rgb(114, 114, 114) 100%);
+  box-shadow: 0 calc(var(--ewb-h) * 5 / 55) calc(var(--ewb-h) * 6 / 55) rgba(0, 0, 0, .42);
+  pointer-events: none;
+}
+.ewheel__icon {
+  position: absolute; left: 13.5%; top: 3.6%; height: 64%; width: auto; max-width: 42%;
+  object-fit: contain; pointer-events: none; z-index: 1; user-select: none; -webkit-user-drag: none;
 }
 .ewheel__btn.has-sprite .ewheel__label {
-  position: absolute; left: 57%; right: 3%; top: 0; height: 82%;
+  position: absolute; left: 56%; right: 4%; top: 10.91%; height: 70.91%;
   display: flex; align-items: center; justify-content: center; overflow: hidden;
-  font-size: calc(var(--ewb-w) * 18 / 151); letter-spacing: .06em; line-height: 1;
+  font-size: calc(var(--ewb-w) * 18 / 151); letter-spacing: .06em; line-height: 1; z-index: 1;
 }
 .ewheel__btn.has-sprite:hover:not(:disabled), .ewheel__btn.has-sprite.is-on { color: #fff; filter: brightness(1.18); border: 0; }
 .ewheel__btn.has-sprite:disabled { opacity: 1; color: rgba(242, 242, 242, .45); }
+.ewheel__btn.has-sprite:disabled .ewheel__plate {
+  background: linear-gradient(180deg, rgb(78, 78, 78) 0%, rgb(66, 66, 66) 16%, rgb(66, 66, 66) 84%, rgb(80, 80, 80) 100%);
+}
+.ewheel__btn.has-sprite:disabled .ewheel__icon { opacity: .45; }
 .ewheel__btn.is-cooling { cursor: default; }
 .ewheel__label { white-space: nowrap; }
 

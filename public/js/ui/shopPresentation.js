@@ -59,7 +59,21 @@ export function ProcurementAssistant() {
       const asset = await loadAssistantSpine(P, `${BASE}reference-ui/procurement/trap_1096_acshopup.json`, () => alive);
       if (!alive) return;
       const sp = createAssistantSpine(P, asset.spineData || asset);
-      app = new P.Application({ width: 1, height: 1, backgroundAlpha: 0, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true });
+      const seenTex = new Set();
+      const tuneTex = (bt) => {
+        if (!bt || seenTex.has(bt)) return;
+        seenTex.add(bt);
+        if (P.MIPMAP_MODES) bt.mipmap = P.MIPMAP_MODES.OFF;
+        if (P.SCALE_MODES) bt.scaleMode = P.SCALE_MODES.LINEAR;
+        bt.update?.();
+      };
+      for (const page of asset.spineAtlas?.pages || []) tuneTex(page?.baseTexture?.baseTexture || page?.baseTexture);
+      for (const skin of sp.spineData?.skins || []) {
+        for (const slotMap of skin?.attachments || []) {
+          for (const att of Object.values(slotMap || {})) tuneTex(att?.region?.texture?.baseTexture || att?.region?.page?.baseTexture?.baseTexture);
+        }
+      }
+      app = new P.Application({ width: 1, height: 1, backgroundAlpha: 0, antialias: true, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true });
       el.appendChild(app.view);
       app.stage.addChild(sp);
       sp.autoUpdate = false;

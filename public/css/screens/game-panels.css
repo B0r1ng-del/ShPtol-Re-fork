@@ -666,7 +666,12 @@ button.bpop__harmony:hover { border-style: solid; color: #fff; }
 .spcard__cbox .icon { width: .16rem; height: .16rem; }
 .spcard__confirm b { font-size: .2rem; font-weight: 900; letter-spacing: .22em; padding-left: .22em; }
 .spcard__confirm small { font-size: .12rem; letter-spacing: .1em; opacity: .6; }
-.spov__confirm { animation: pulse-gold 1.2s var(--ease-in-out) infinite; }
+/* pulse-gold (keyframes in game-shop.css) now lives on a pseudo-layer so only opacity animates; the layer rests
+   at opacity 1 when no animation runs. position: relative gives the absolute layer the button's own box. */
+.spov__confirm { position: relative; }
+.spov__confirm::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  box-shadow: 0 0 .24rem rgba(255, 198, 0, .5); opacity: 1;
+  animation: pulse-gold 1.2s var(--ease-in-out) infinite; }
 /* Short landscape phones (height < 10.8rem: the root size is clamped at 40 px, theme.css, so the page is only ≈ 9rem
    tall): a tighter header (smaller margins) gives the grid ≈ .65rem more, and a smaller icon
    and tighter spacing leave a 3×2 card room for 7 lines of text (≈ 4 – 5.4 × 2.9rem: 162 × 116 px at 640×360, the

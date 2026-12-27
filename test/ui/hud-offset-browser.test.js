@@ -98,7 +98,7 @@ test('准备就绪按钮右移 20px、冻结刷新与剩余可放置整组上移
   assert.equal(r.after.toolsDisplay, 'grid', '.shopbar__tools keeps its grid layout');
 });
 
-test('DOM 回退 HUD 的伤害飘字：普通橙黄 #ffb020、暴击纯红 #ff2020，治疗与 MISS 不变', { skip, timeout: 90000 }, async (t) => {
+test('DOM 回退 HUD 的伤害飘字：普通橙黄 #ffb020、web 暴击 #ff2020、official 暴击 #ff3a00，治疗与 MISS 不变', { skip, timeout: 90000 }, async (t) => {
   const { startServer } = await import('../../server/index.js');
   const { default: puppeteer } = await import('puppeteer-core');
   const server = await startServer({ host: '127.0.0.1', port: 0, quiet: true });
@@ -132,12 +132,14 @@ test('DOM 回退 HUD 的伤害飘字：普通橙黄 #ffb020、暴击纯红 #ff20
   })()`);
 
   const ORANGE = 'rgb(255, 176, 32)';   // #ffb020
-  const RED = 'rgb(255, 32, 32)';       // #ff2020
+  const WEB_RED = 'rgb(255, 32, 32)';   // #ff2020
+  const OFF_CRIT = 'rgb(255, 58, 0)';   // #ff3a00
   for (const variant of ['web', 'official']) {
     for (const kind of ['phys', 'arts', 'true']) {
       assert.equal(r2[variant + '_' + kind], ORANGE, `${variant}/${kind}: normal damage is orange-yellow`);
     }
-    assert.equal(r2[variant + '_crit'], RED, `${variant}: crit damage is pure red`);
+    const crit = variant === 'official' ? OFF_CRIT : WEB_RED;
+    assert.equal(r2[variant + '_crit'], crit, `${variant}: crit damage matches palette`);
     // 治疗与 MISS 不属于本次需求，必须保持各自环境的原值（两套 HUD 本来就是不同色，本次都没动）
     // —— 这一条防止「顺手统一配色」。
     const heal = variant === 'official' ? 'rgb(0, 255, 149)' : 'rgb(109, 255, 156)';   // #00ff95 / #6dff9c

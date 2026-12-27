@@ -70,6 +70,7 @@ describe('阵法术师 group attack in headless Chrome (community report E3)', {
       await page.waitForFunction('window.__demo && (window.__demo.ready || window.__demo.error)', { timeout: 30000 });
       await page.evaluate((meta) => {
         const v = window.__demo.view;
+        v.setSettings?.({ battleHudStyle: 'web', officialDamageNumbers: false });
         v.enterBattle(meta);
         v.setCamera('normal', { rect: meta.rect, side: 'L', instant: true });
         v.setLocalFeed({ on: true, speed: 2 });

@@ -44,6 +44,7 @@ import { isContentHash } from '../../shared/plugins/identity.js';
 import { isModList } from '../../shared/modIdentity.js';
 import { BOSS_POOL_MIN_HP } from './constants.js';
 import { DEFAULT_VERSION, versionById, versionOfData } from '../../shared/versions.js';
+import { DATA_PACK_KEYS, hasDataPacksOn } from '../../shared/packData.js';
 
 export const SPEC_VERSION = 1;
 
@@ -67,6 +68,10 @@ export function buildBattleSpec(o = {}) {
   if (o.version != null && !versionById(o.version)) throw new RangeError(`Unknown battle version ${o.version}`);
   const bossLike = o.kind === 'boss' || o.kind === 'hidden';
   const tl = Number(o.timeLimit);
+  const activeDataPacks = {};
+  if (o.dataPacks && typeof o.dataPacks === 'object') {
+    for (const k of DATA_PACK_KEYS) if (o.dataPacks[k] === true) activeDataPacks[k] = true;
+  }
   const spec = {
     v: SPEC_VERSION,
     battleId: o.battleId ?? null,
@@ -117,6 +122,7 @@ export function buildBattleSpec(o = {}) {
     // 它是「这一局跑的是哪份内容」的**声明**，不是玩法输入。它在这里还因为 spec 是两条执行路径（服务端复算 /
     // 浏览器模拟）唯一共享的对象 —— 用**另一份**内容集算出来的结果必须能被区分。
     mods: isModList(o.mods?.packs) ? JSON.parse(JSON.stringify(o.mods)) : null,
+    ...(hasDataPacksOn(activeDataPacks) ? { dataPacks: activeDataPacks } : {}),
     ...(o.version && o.version !== DEFAULT_VERSION ? { version: o.version } : {}),
     // morphPairing plus only. An official spec grows no key (identity and extra-field tests).
     ...(o.morphPairing === 'plus' ? { morphPairing: 'plus' } : {}),

@@ -112,7 +112,7 @@ const EXPECT = Object.freeze({
     // This fork's 12 preset kits (chess_char_3_96 … 6_99) and its expansion chess raise `own`; its 18 extra items raise
     // `battleEffect`; `kitted` drops because the 自选 pool is pinned by the expansions' own pools (shared/diy.js).
     kits: { own: 164, tier: 0, op: 0, pending: 0 }, diy: { kitted: 70, generic: 6, pending: 0 }, standIns: { kitted: 82, generic: 28 },
-    items: 54, handlers: 27, battleEffect: 100,
+    items: 54, handlers: 27, battleEffect: 102,
     hammers: ['chess_item_4_09_e', 'chess_item_3_09_e', 'chess_item_3_10_e', 'chess_item_2_03_e'], meta: DEFAULT_META,
     cells: ['chess_item_5_08_e_a'],
   },

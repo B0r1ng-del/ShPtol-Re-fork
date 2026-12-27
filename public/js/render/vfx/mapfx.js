@@ -8,7 +8,6 @@ const SANDSTORM_DIR_KEY = Object.freeze({ UP: 'desertUp', DOWN: 'desertDown', LE
 
 const SPECIAL_TILE_FX = Object.freeze({
   w: 'duelGrass',
-  z: 'speedup',
   m: 'mire',
   g: 'smog',
   i: 'infection',
@@ -116,7 +115,8 @@ export class MapFx {
         if (t.playable) { sumX += c; sumY += r; playCount++; }
         const slot = SPECIAL_TILE_FX[t.glyph];
         if (slot && mapIdx[slot]) {
-          this._spawn(ofx, mapIdx[slot], c, r, (t.h || 0) + 0.015, 0);
+          const z = t.glyph === 'w' ? (t.h || 0) : (t.h || 0) + 0.015;
+          this._spawn(ofx, mapIdx[slot], c, r, z, 0);
         }
       }
     }

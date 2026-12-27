@@ -11,7 +11,7 @@
   top: calc(252px * var(--nbs-s));
 }
 .native-band-skill.is-battle {
-  bottom: calc(180px * var(--nbs-s));
+  bottom: calc(18.5% + 68px + 20px * var(--nbs-s));
 }
 .native-band-skill.is-battle.is-boss {
   bottom: calc(14px * var(--nbs-s));
@@ -19,18 +19,23 @@
 
 .nbs-view {
   position: relative;
-  width: calc(186px * var(--nbs-s));
+  z-index: 3;
+  width: calc(160px * var(--nbs-s));
   height: calc(100px * var(--nbs-s));
+  pointer-events: none;
+}
+.native-band-skill.is-dragging .nbs-counter {
+  opacity: 0;
   pointer-events: none;
 }
 
 .nbs-bottom {
   position: absolute;
-  right: calc(-8px * var(--nbs-s));
-  top: 50%;
-  width: calc(192px * var(--nbs-s));
+  right: calc(-12px * var(--nbs-s));
+  top: calc(50% + 5px * var(--nbs-s));
+  width: calc(168px * var(--nbs-s));
   height: calc(60px * var(--nbs-s));
-  transform: translateY(calc(-50% + 5px * var(--nbs-s)));
+  transform: translateY(-50%);
   pointer-events: auto;
   cursor: pointer;
   z-index: 1;
@@ -40,39 +45,40 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: fill;
   pointer-events: none;
 }
 .nbs-bottom__ico {
   position: absolute;
-  right: calc(146px * var(--nbs-s));
-  top: calc(12px * var(--nbs-s));
-  width: calc(16px * var(--nbs-s));
-  height: calc(16px * var(--nbs-s));
+  right: calc(126.5px * var(--nbs-s));
+  top: calc(50% - 15px * var(--nbs-s));
+  width: calc(15px * var(--nbs-s));
+  height: calc(15px * var(--nbs-s));
+  transform: translateY(-50%);
   object-fit: contain;
   pointer-events: none;
 }
 .nbs-bottom__label {
   position: absolute;
-  right: calc(114px * var(--nbs-s));
-  top: calc(28px * var(--nbs-s));
-  width: calc(52px * var(--nbs-s));
-  height: calc(22px * var(--nbs-s));
+  right: calc(111px * var(--nbs-s));
+  top: calc(50% + 4px * var(--nbs-s));
+  width: calc(44px * var(--nbs-s));
+  height: calc(21px * var(--nbs-s));
+  transform: translateY(-50%);
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  color: #f0f0f0;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.58);
   font-size: calc(15px * var(--nbs-s));
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.04em;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
   pointer-events: none;
   white-space: nowrap;
 }
 
 .nbs-band {
   position: absolute;
-  right: calc(4px * var(--nbs-s));
+  right: 0;
   top: 50%;
   width: calc(100px * var(--nbs-s));
   height: calc(100px * var(--nbs-s));
@@ -101,33 +107,35 @@
   width: calc(79px * var(--nbs-s));
   height: calc(79px * var(--nbs-s));
   transform: translate(-50%, -50%);
+  border-radius: 50%;
+  overflow: hidden;
+  background: #2f2f2f;
   display: flex;
   align-items: center;
   justify-content: center;
-}
-.nbs-band__bg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
 }
 .nbs-band__icon {
   position: relative;
   z-index: 1;
-  width: calc(64px * var(--nbs-s));
-  height: calc(64px * var(--nbs-s));
+  width: calc(85px * var(--nbs-s));
+  height: calc(85px * var(--nbs-s));
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  overflow: hidden;
   pointer-events: none;
 }
 .nbs-band__icon .bandicon {
   width: 100%;
   height: 100%;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.nbs-band__icon .bandicon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .native-band-skill.variant-invalid .nbs-band__icon {
   filter: grayscale(0.75) brightness(0.6);
@@ -155,41 +163,37 @@
   filter: brightness(1.18) drop-shadow(0 0 8px rgba(3, 251, 185, 0.55));
 }
 
-/* Cost badge (`group_cost` at y=-15 from top) */
+/* Cost badge (`group_cost` styled with shop currency badge) */
 .nbs-cost {
   position: absolute;
   left: 50%;
-  top: calc(-4px * var(--nbs-s));
-  transform: translateX(-50%) scale(0.9);
-  min-width: calc(34px * var(--nbs-s));
-  height: calc(22px * var(--nbs-s));
-  padding: 0 calc(7px * var(--nbs-s));
+  top: calc(-14px * var(--nbs-s));
+  transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(180deg, #ffd159, #c98600);
-  color: #161100;
-  font-size: calc(14px * var(--nbs-s));
-  font-weight: 800;
-  border: 1px solid #fff3c0;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
   z-index: 4;
   pointer-events: none;
+}
+.nbs-cost__badge {
+  position: relative;
+  display: block;
 }
 
 /* Counter / lock / cooldown pill (`group_counter` at y=+15 from bottom) */
 .nbs-counter {
   position: absolute;
   left: 50%;
-  bottom: calc(4px * var(--nbs-s));
-  transform: translateX(-50%);
-  min-width: calc(28px * var(--nbs-s));
-  height: calc(18px * var(--nbs-s));
-  padding: 0 calc(6px * var(--nbs-s));
+  bottom: calc(15px * var(--nbs-s));
+  transform: translate(-50%, 50%);
+  min-width: calc(40px * var(--nbs-s));
+  height: calc(28px * var(--nbs-s));
+  padding: 0 calc(10px * var(--nbs-s));
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: calc(3px * var(--nbs-s));
+  gap: calc(4px * var(--nbs-s));
   z-index: 4;
   pointer-events: none;
 }
@@ -198,7 +202,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: fill;
+  pointer-events: none;
   z-index: 0;
 }
 .nbs-counter__ico {
@@ -338,123 +342,107 @@
 /* Detail dialog (`autochess_hud_skill_detail_dialog`, 375pu wide) */
 .nbs-detail {
   position: absolute;
-  right: calc(190px * var(--nbs-s));
-  top: calc(-14px * var(--nbs-s));
+  right: calc(158px * var(--nbs-s));
+  top: calc(-20px * var(--nbs-s));
   width: calc(375px * var(--nbs-s));
   max-height: min(62vh, calc(430px * var(--nbs-s)));
-  padding: calc(16px * var(--nbs-s)) calc(18px * var(--nbs-s));
+  padding: 0;
   box-sizing: border-box;
   pointer-events: auto;
-  background: rgba(14, 18, 19, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.65);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   z-index: 20;
   animation: nbs-detail-in 160ms ease-out forwards;
 }
+.nbs-detail:not(.has-bg) {
+  background: rgba(14, 18, 19, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.65);
+}
+.nbs-detail__bg {
+  position: absolute;
+  inset: calc(-22px * var(--nbs-s));
+  pointer-events: none;
+  z-index: 0;
+}
 @keyframes nbs-detail-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
 .nbs-detail__scroll {
+  position: relative;
+  z-index: 1;
   overflow-y: auto;
   max-height: min(56vh, calc(392px * var(--nbs-s)));
-  padding-right: calc(8px * var(--nbs-s));
+  padding: calc(15px * var(--nbs-s)) calc(20.5px * var(--nbs-s));
+  box-sizing: border-box;
   scrollbar-width: thin;
   scrollbar-color: rgba(180, 210, 200, 0.72) rgba(255, 255, 255, 0.08);
 }
-.nbs-detail__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(10px * var(--nbs-s));
-}
 .nbs-detail__name {
   color: #ffffff;
-  font-size: calc(18px * var(--nbs-s));
+  font-size: calc(20px * var(--nbs-s));
   font-weight: 700;
-}
-.nbs-detail__tag {
-  flex: none;
-  padding: calc(2px * var(--nbs-s)) calc(7px * var(--nbs-s));
-  font-size: calc(11px * var(--nbs-s));
-  border-radius: 2px;
-  color: #091d17;
-  background: #5af2c2;
-  font-weight: 700;
-}
-.nbs-detail__tag.is-passive {
-  background: #d7e0dc;
-  color: #161d1c;
-}
-.nbs-detail__tag.is-invalid {
-  background: #4e5658;
-  color: #d6dcde;
+  line-height: 1.25;
 }
 .nbs-detail__bar {
   height: 1px;
-  margin: calc(9px * var(--nbs-s)) 0;
-  background: rgba(255, 255, 255, 0.36);
+  margin: calc(10px * var(--nbs-s)) 0;
+  background: rgba(255, 255, 255, 0.12);
 }
-.nbs-detail__status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(8px * var(--nbs-s));
-  margin-bottom: calc(8px * var(--nbs-s));
-  color: #b7d8ce;
-  font-size: calc(12px * var(--nbs-s));
+.nbs-detail__desc {
+  color: #bcbcbc;
+  font-size: calc(16px * var(--nbs-s));
+  line-height: 1.42;
 }
-.nbs-detail__status b {
-  color: #ffd159;
-}
-.nbs-detail__desc,
-.nbs-detail__banddesc {
-  color: #ececec;
-  font-size: calc(13px * var(--nbs-s));
-  line-height: 1.55;
-}
-.nbs-detail__banddesc {
-  margin-top: calc(8px * var(--nbs-s));
-  padding-top: calc(8px * var(--nbs-s));
-  border-top: 1px dashed rgba(255, 255, 255, 0.16);
-  color: #c2cac8;
-  font-size: calc(12px * var(--nbs-s));
-}
-.nbs-detail__desc p,
-.nbs-detail__banddesc p {
-  margin: 0 0 calc(4px * var(--nbs-s));
+.nbs-detail__desc p {
+  margin: 0;
+  white-space: pre-line;
 }
 
 /* Drag aiming widget (`autochess_skill_drag_widget`) */
 .nbs-drag {
   position: fixed;
   inset: 0;
-  z-index: 95;
   pointer-events: none;
+}
+.nbs-drag-arrow-layer {
+  z-index: 1;
+}
+.nbs-drag-tip-layer {
+  z-index: 40;
 }
 .nbs-drag__tip {
   position: fixed;
   left: 50%;
   top: calc(115px * var(--nbs-s));
   transform: translateX(-50%);
-  width: calc(404px * var(--nbs-s));
+  min-width: calc(404px * var(--nbs-s));
   height: calc(75px * var(--nbs-s));
+  padding: 0 calc(38px * var(--nbs-s));
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.nbs-drag__tip img {
+.nbs-drag__tip-bg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: fill;
+  pointer-events: none;
+  z-index: 0;
 }
-.nbs-drag__tip span {
+.nbs-drag__tip-text {
   position: relative;
   z-index: 1;
+  min-width: calc(328px * var(--nbs-s));
+  text-align: center;
+  white-space: nowrap;
   color: #ffffff;
   font-size: calc(18px * var(--nbs-s));
   font-weight: 700;
+  line-height: calc(34px * var(--nbs-s));
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
 }
 .nbs-drag__arrow {
@@ -464,125 +452,187 @@
 }
 .nbs-drag__glowback {
   position: absolute;
-  left: calc(-64px * var(--nbs-s));
+  left: calc(15.67px * var(--nbs-s));
   top: 50%;
   width: calc(160px * var(--nbs-s));
   height: calc(160px * var(--nbs-s));
-  transform: translateY(-50%);
-  opacity: 0.45;
-  filter: hue-rotate(115deg) saturate(1.4);
-  transition: opacity 250ms ease, filter 250ms ease;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(0, 147, 110, 0.616) 0%, rgba(0, 147, 110, 0) 70%);
+  mix-blend-mode: screen;
+  pointer-events: none;
 }
-.nbs-drag.is-hit .nbs-drag__glowback {
-  opacity: 0.85;
-  filter: hue-rotate(-30deg) saturate(1.8) brightness(1.25);
+.nbs-drag__glowback.has-mask {
+  background: rgba(0, 147, 110, 0.616);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+.nbs-drag__outarrow {
+  position: absolute;
+  left: calc(15.67px * var(--nbs-s));
+  top: 50%;
+  width: calc(101.33px * var(--nbs-s));
+  height: calc(106.67px * var(--nbs-s));
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity 250ms ease;
+  pointer-events: none;
+}
+.nbs-drag.is-hit .nbs-drag__outarrow {
+  opacity: 1;
 }
 .nbs-drag__outline {
   position: absolute;
-  left: calc(12px * var(--nbs-s));
+  left: calc(-14.67px * var(--nbs-s));
   right: 0;
   top: 50%;
-  height: calc(58.7px * var(--nbs-s));
+  height: calc(58.67px * var(--nbs-s));
   transform: translateY(-50%);
-  object-fit: fill;
   opacity: 0;
   transition: opacity 250ms ease;
+  pointer-events: none;
 }
 .nbs-drag.is-hit .nbs-drag__outline {
   opacity: 1;
 }
 .nbs-drag__linemain {
   position: absolute;
-  left: calc(20px * var(--nbs-s));
+  left: 0;
   right: 0;
   top: 50%;
   height: calc(32px * var(--nbs-s));
   transform: translateY(-50%);
-  object-fit: fill;
-  opacity: 0.72;
-  transition: opacity 250ms ease, filter 250ms ease;
+  filter: brightness(0.632);
+  transition: filter 250ms ease;
+  pointer-events: none;
 }
 .nbs-drag.is-hit .nbs-drag__linemain {
-  opacity: 1;
-  filter: brightness(1.3);
+  filter: brightness(1);
 }
 .nbs-drag__dots {
   position: absolute;
-  left: calc(24px * var(--nbs-s));
-  right: calc(8px * var(--nbs-s));
+  left: calc(28.67px * var(--nbs-s));
+  right: 0;
   top: 50%;
-  height: calc(22px * var(--nbs-s));
+  height: calc(66.67px * var(--nbs-s));
   transform: translateY(-50%);
   overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, #fff 0%, rgba(255, 255, 255, 0.6) 25%, rgba(255, 255, 255, 0.27) 50%, rgba(255, 255, 255, 0.06) 75%, transparent 100%);
+  mask-image: linear-gradient(90deg, #fff 0%, rgba(255, 255, 255, 0.6) 25%, rgba(255, 255, 255, 0.27) 50%, rgba(255, 255, 255, 0.06) 75%, transparent 100%);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  pointer-events: none;
+}
+.nbs-drag__dots.has-mask {
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
 }
 .nbs-drag__dots-tile {
   position: absolute;
-  inset: 0;
+  left: 0;
+  right: 0;
+  top: calc(50% - 0.8px * var(--nbs-s));
+  height: calc(21.33px * var(--nbs-s));
+  transform: translateY(-50%);
   background-repeat: repeat-x;
   background-position: 0 50%;
-  background-size: auto 100%;
-  opacity: 0.34;
-  animation: nbs-dots-scroll 700ms linear infinite;
+  /* the strip itself is drawn by ::after below; size 0 hides the tile's own copy so only the moving layer shows */
+  background-size: 0 0;
+  opacity: 0.3412;
   transition: opacity 250ms ease;
+}
+/* nbs-dots-scroll: a pointer-free pseudo-layer carries the same repeating image (inherited from the inline sprite
+   url on the tile) and is one period (68px * --nbs-s) wider on the right, then translates left by exactly one
+   period per 700ms linear loop — identical direction and phase to the old background-position sweep, seamless,
+   and only a compositor transform runs. The parent keeps its clip, opacity and hit fade. */
+.nbs-drag__dots-tile::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: calc(-68px * var(--nbs-s));
+  height: 100%;
+  pointer-events: none;
+  background-image: inherit;
+  background-repeat: repeat-x;
+  background-position: 0 50%;
+  background-size: calc(68px * var(--nbs-s)) calc(21.33px * var(--nbs-s));
+  animation: nbs-dots-scroll 700ms linear infinite;
 }
 .nbs-drag.is-hit .nbs-drag__dots-tile {
   opacity: 1;
 }
-@keyframes nbs-dots-scroll { from { background-position: 0 50%; } to { background-position: -64px 50%; } }
-.nbs-drag__outarrow {
+@keyframes nbs-dots-scroll { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(calc(-68px * var(--nbs-s)), 0, 0); } }
+.nbs-drag__glowfront {
   position: absolute;
-  left: calc(-34px * var(--nbs-s));
+  left: calc(15.67px * var(--nbs-s));
   top: 50%;
-  width: calc(101.3px * var(--nbs-s));
-  height: calc(106.7px * var(--nbs-s));
-  transform: translateY(-50%);
-  opacity: 0;
-  transition: opacity 250ms ease;
+  width: calc(200px * var(--nbs-s));
+  height: calc(200px * var(--nbs-s));
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(0, 255, 190, 0.282) 0%, rgba(0, 255, 190, 0) 70%);
+  mix-blend-mode: screen;
+  pointer-events: none;
 }
-.nbs-drag.is-hit .nbs-drag__outarrow {
-  opacity: 1;
+.nbs-drag__glowfront.has-mask {
+  background: rgba(0, 255, 190, 0.282);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
 }
 .nbs-drag__head {
   position: absolute;
-  left: calc(-22px * var(--nbs-s));
+  left: calc(15.8px * var(--nbs-s));
   top: 50%;
-  width: calc(77.3px * var(--nbs-s));
-  height: calc(77.3px * var(--nbs-s));
-  transform: translateY(-50%);
-  filter: brightness(0.75);
-  transition: filter 250ms ease, transform 250ms ease;
+  width: calc(77.33px * var(--nbs-s));
+  height: calc(77.33px * var(--nbs-s));
+  transform: translate(-50%, -50%);
+  filter: brightness(0.679);
+  transition: filter 250ms ease;
+  pointer-events: none;
 }
 .nbs-drag.is-hit .nbs-drag__head {
-  filter: brightness(1.18);
-  transform: translateY(-50%) scale(1.06);
+  filter: brightness(1);
 }
 .nbs-drag__dec {
   position: absolute;
-  left: calc(131.4px * var(--nbs-s));
+  left: calc(131.42px * var(--nbs-s));
   top: 50%;
-  width: calc(143.5px * var(--nbs-s));
-  height: calc(66.7px * var(--nbs-s));
-  transform: translateY(-50%);
+  width: calc(143.47px * var(--nbs-s));
+  height: calc(66.67px * var(--nbs-s));
+  transform: translate(-50%, -50%);
   opacity: 0;
-  transition: left 250ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease;
+  transition: left 250ms ease, opacity 117ms ease;
+  pointer-events: none;
 }
 .nbs-drag.is-hit .nbs-drag__dec {
-  left: calc(71.7px * var(--nbs-s));
+  left: calc(71.73px * var(--nbs-s));
   opacity: 1;
 }
 .nbs-drag__dec1,
 .nbs-drag__dec2 {
   position: absolute;
   left: 50%;
-  width: calc(50.7px * var(--nbs-s));
-  height: calc(5.3px * var(--nbs-s));
-  transform: translateX(-50%);
+  top: 50%;
+  width: calc(50.67px * var(--nbs-s));
+  height: calc(5.33px * var(--nbs-s));
 }
-.nbs-drag__dec1 { top: calc(10px * var(--nbs-s)); }
-.nbs-drag__dec2 { bottom: calc(10px * var(--nbs-s)); }
+.nbs-drag__dec1 { transform: translate(-50%, calc(-50% - 20px * var(--nbs-s))); }
+.nbs-drag__dec2 { transform: translate(-50%, calc(-50% + 20px * var(--nbs-s))); }
 
 @media (prefers-reduced-motion: reduce) {
   .nbs-drag__dots-tile,
+  .nbs-drag__dots-tile::after,
   .nbs-unlock-fx__arrows,
   .nbs-unlock-fx__pulse,
   .nbs-activate-fx__tri {

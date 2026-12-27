@@ -6,6 +6,7 @@ import { bondTimerView } from '../content/bonds/timers.js';
 import { deviceState } from '../content/devices.js';
 import { EVENT_BUFFER_CAP } from '../constants.js';
 import { elementView } from '../attack.js';
+import { compileRoute } from '../ai.js';
 import { unitInfo, snapshotUnits, ammoView, wolfView, negView, moteView, coinView, mysticView, layerView, chargeView } from '../snapshot.js';
 
 export class BattleEvents {
@@ -173,13 +174,79 @@ export class BattleEvents {
   }
 
   /**
-   * Field meta for m.field: { fieldId, kind, rect, stageId, units: UnitInfo[] } — the units on the field, knocked-out
-   * operators waiting to redeploy included (a client joining mid-battle shows them down).
+   * Deduplicated enemy route polylines from scheduled spawns for the battle-start route preview cursors
+   * (WalkPreviewCursor / FlyPreviewCursor). World coordinates are [col, row] (matching UnitInfo x, y).
+   */
+  _previewRoutes() {
+    if (!Array.isArray(this._pending) || !this._pending.length || !this.grid) return [];
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const pushPt = (seg, x, y) => {
+      const px = r2(x), py = r2(y);
+      const last = seg[seg.length - 1];
+      if (!last || last[0] !== px || last[1] !== py) seg.push([px, py]);
+    };
+    const out = [];
+    const seen = new Set();
+    for (const sp of this._pending) {
+      if (!sp) continue;
+      const route = this._routeFor(sp.routeIndex ?? 0, sp.route);
+      if (!route) continue;
+      const def = this.data?.getEnemy?.(sp.enemyKey);
+      const motion = (def?.motion === 'FLY' || route.motion === 'FLY') ? 'FLY' : 'WALK';
+      const legs = compileRoute(route, this.rect);
+      if (!legs.length) continue;
+      const startRC = sp.pos ?? route.start;
+      if (!Array.isArray(startRC) || !Number.isFinite(startRC[0]) || !Number.isFinite(startRC[1])) continue;
+      let curR = Math.round(startRC[0]), curC = Math.round(startRC[1]);
+      let seg = [];
+      pushPt(seg, startRC[1], startRC[0]);
+      const flush = () => {
+        if (seg.length >= 2) {
+          const key = `${motion}:${seg.map((p) => `${p[0]},${p[1]}`).join(';')}`;
+          if (!seen.has(key)) { seen.add(key); out.push({ motion, pts: seg }); }
+        }
+        seg = [];
+      };
+      for (const leg of legs) {
+        if (leg.t === 'wait') continue;
+        if (leg.t === 'disappear') { flush(); continue; }
+        if (leg.t === 'appear') {
+          flush();
+          curR = Math.round(leg.r); curC = Math.round(leg.c);
+          pushPt(seg, leg.c, leg.r);
+          continue;
+        }
+        if (leg.t === 'move') {
+          const tr = Math.round(leg.r), tc = Math.round(leg.c);
+          if (motion === 'FLY') {
+            pushPt(seg, leg.c, leg.r);
+          } else {
+            const wp = this.grid.waypoints(curR, curC, tr, tc)
+              || this.grid.waypoints(curR, curC, tr, tc, { ignoreObstacles: true });
+            if (wp && wp.length) {
+              for (const [r, c] of wp) pushPt(seg, c, r);
+            } else {
+              pushPt(seg, leg.c, leg.r);
+            }
+          }
+          curR = tr; curC = tc;
+        }
+      }
+      flush();
+    }
+    return out;
+  }
+
+  /**
+   * Field meta for m.field: { fieldId, kind, rect, stageId, units: UnitInfo[], routes? } — the units on the field,
+   * knocked-out operators waiting to redeploy included (a client joining mid-battle shows them down).
    */
   fieldMeta() {
+    const routes = this._previewRoutes();
     return {
       fieldId: this.fieldId, kind: this.kind, rect: { ...this.rect }, stageId: this.stageId,
       units: this.units.filter((u) => (u.alive && u.deployed && !u.hidden) || this.isDown(u)).map(unitInfo),
+      ...(routes.length ? { routes } : {}),
       ...(this._kazdelView ? { kazdel: this._kazdelView() } : {}),
     };
   }

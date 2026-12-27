@@ -19,11 +19,13 @@
 // Styles: css/screens/briefing.css (.brief-*), css/screens/draft.css (.minfo-dlg).
 
 import { createContext } from '../../vendor/preact.module.js';
-import { useContext } from '../../vendor/hooks.module.js';
-import { html, Button, Icon, MicroLabel, BondDisc, Tooltip, Modal } from './components.js';
-import { UnitThumb } from './gameComponents.js';
+import { useContext, useEffect } from '../../vendor/hooks.module.js';
+import { html, Button, Icon, MicroLabel, BondDisc, Tooltip, Modal, doctorNo } from './components.js';
+import { UnitThumb, BandIcon, PlayerAvatar, RichText, LpTower } from './gameComponents.js';
+import { highlightBondRows } from './richText.js';
 import { bannedPerBond, disabledBondSets, briefingBondTip, diyBannedPieces } from './gameLogic.js';
-import { bondIconUrl } from './assetUrls.js';
+import { bondIconUrl, bandIconUrl } from './assetUrls.js';
+import { NativeNode, NativeMatchHeightCanvas, useNativeUi, useNativeViewport } from './nativeAutocheUi.js';
 import { data } from '../data.js';
 import { t, dn } from '../../../shared/i18n.js';
 
@@ -238,11 +240,75 @@ export function MatchInfo({ model }) {
 }
 
 /**
- * The read-only match-info dialog (the strategy draft's 本局信息): MatchInfo in a Modal that 关闭, a tap outside or Esc
- * closes. `enemies` is the shared briefing enemy block; `status` (e.g. the draft's turn and countdown) sits left of 关闭.
+ * The read-only match-info dialog (`auto_chess_stage_info_dialog`): renders the official fullscreen
+ * Unity prefab with top-right close (×) button on desktop once native layouts are loaded; falls back
+ * to the components.js Modal in Node tests, before layouts load, or on portrait mobile.
  * @param {{ open: boolean, onClose: Function, model: MatchInfoModel|null, enemies?: any, status?: any }} props
  */
-export function MatchInfoDialog({ open, onClose, model, enemies = null, status = null }) {
+export function MatchInfoDialog({ open, onClose, model, enemies = null, status = null, nativeBody = null }) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return html`<${Modal} open=${open && !!model} onClose=${onClose} title=${t('本局信息')} micro="MATCH INFO" class="minfo-dlg"
+      actions=${html`${status ? html`<div class="minfo-dlg__status" data-testid="match-info-status">${status}</div>` : null}
+        <${Button} variant="secondary" icon="close" data-autofocus data-testid="match-info-close" onClick=${onClose}>${t('关闭')}<//>`}>
+      ${open && model ? html`<div class=${cx('minfo-dlg__content', enemies && 'has-enemies')}>
+        ${enemies ? html`<section class="minfo-dlg__enemies">${enemies}</section>` : null}
+        <section class="minfo-dlg__bonds"><${MatchInfo} model=${model} /></section>
+      </div>` : null}
+    <//>`;
+  }
+  const m = useNativeUi();
+  const vp = useNativeViewport();
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); onClose?.(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const source = m?.layouts?.auto_chess_stage_info_dialog;
+  if (open && model && source && !vp.portrait) {
+    const content = html`<div class=${cx('native-minfo-scroll', (enemies || nativeBody) && 'has-enemies', nativeBody && 'is-native')}>
+      ${status ? html`<div class="native-minfo-status"><div class="minfo-dlg__status" data-testid="match-info-status">${status}</div></div>` : null}
+      ${nativeBody || html`<div class="native-minfo-body">
+        <section class="minfo-dlg__bonds"><${MatchInfo} model=${model} /></section>
+        ${enemies ? html`<section class="minfo-dlg__enemies">${enemies}</section>` : null}
+      </div>`}
+    </div>`;
+    const bind = (n) => {
+      if (n.name === 'img_black_bkg') {
+        return {
+          onClick: onClose,
+          role: 'button',
+          label: t('关闭'),
+          style: { background: 'rgba(6, 9, 8, 0.86)', cursor: 'default' },
+        };
+      }
+      if (n.name === 'img_blur_bkg') return { show: false };
+      if (n.name === 'btn_close') {
+        return {
+          onClick: onClose,
+          testid: 'match-info-close',
+          label: t('关闭'),
+          class: 'native-dlg-close',
+          style: { cursor: 'pointer', zIndex: 10 },
+        };
+      }
+      if (n.name === 'hot_spot') return { show: false };
+      if (n.name === 'panel_container') {
+        return {
+          content,
+          style: { overflowY: 'auto', overflowX: 'hidden', zIndex: 4 },
+        };
+      }
+      return null;
+    };
+    return html`<div class="native-dlg-root native-stage-info-dlg" role="dialog" aria-modal="true" aria-label=${t('本局信息')} data-testid="match-info-dialog">
+      <${NativeMatchHeightCanvas} className="native-dlg-canvas">
+        <${NativeNode} node=${source} m=${m} bind=${bind} root=${true} />
+      <//>
+    </div>`;
+  }
+
   return html`<${Modal} open=${open && !!model} onClose=${onClose} title=${t('本局信息')} micro="MATCH INFO" class="minfo-dlg"
     actions=${html`${status ? html`<div class="minfo-dlg__status" data-testid="match-info-status">${status}</div>` : null}
       <${Button} variant="secondary" icon="close" data-autofocus data-testid="match-info-close" onClick=${onClose}>${t('关闭')}<//>`}>
@@ -250,5 +316,111 @@ export function MatchInfoDialog({ open, onClose, model, enemies = null, status =
       ${enemies ? html`<section class="minfo-dlg__enemies">${enemies}</section>` : null}
       <section class="minfo-dlg__bonds"><${MatchInfo} model=${model} /></section>
     </div>` : null}
+  <//>`;
+}
+
+/**
+ * Native selected-strategy detail popup (`auto_chess_band_choose_selected_detail_dialog`, video 00:32.3).
+ * Falls back cleanly to a Modal when native layouts aren't loaded or on portrait mobile.
+ */
+export function NativeBandSelectedDetailDialog({ open, onClose, player = null, band = null }) {
+  const m = useNativeUi();
+  const vp = useNativeViewport();
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); onClose?.(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open || !band) return null;
+  const source = m?.layouts?.auto_chess_band_choose_selected_detail_dialog || m?.layouts?.auto_chess_band_detail_dialog;
+  if (source && !vp.portrait) {
+    const iconUrl = bandIconUrl(data.get('assets'), band.bandId);
+    const bind = (n) => {
+      if (n.name === 'img_back' || n.name === 'blocker') {
+        return {
+          onClick: onClose,
+          role: 'button',
+          label: t('关闭'),
+          style: { background: 'rgba(0, 0, 0, 0.58)', cursor: 'default' },
+        };
+      }
+      if (n.name === 'panel_back_rect' || n.name === 'panel_scroll_bar') return { show: false };
+      if (n.name === 'panel_avatar') {
+        return {
+          content: player ? html`<${PlayerAvatar} player=${player} size="md" />` : null,
+          style: { transform: 'none', width: '62px', height: '62px', display: 'grid', placeItems: 'center' },
+        };
+      }
+      if (n.name === 'panel_name') {
+        return {
+          style: { display: 'flex', alignItems: 'center', gap: '14px' },
+          content: html`<div class="native-band-pop__player">
+            ${player ? html`<${PlayerAvatar} player=${player} size="md" />` : null}
+            <div class="native-band-pop__pname">
+              <b>${player?.name || t('博士')}</b>
+              ${player?.playerId ? html`<small>#${doctorNo(player.playerId)}</small>` : null}
+            </div>
+          </div>`,
+        };
+      }
+      if (n.path.endsWith('/panel_info/text_const')) {
+        return {
+          text: t('已选定策略'),
+          style: { color: '#2df5c6', fontSize: '36px', fontWeight: 700, justifyContent: 'flex-end' },
+        };
+      }
+      if (n.name === 'team_icon') {
+        return {
+          content: iconUrl ? html`<img src=${iconUrl} alt=${band.name} style=${{ width: '100%', height: '100%', objectFit: 'contain' }} draggable=${false} />` : html`<${BandIcon} bandId=${band.bandId} size="xl" />`,
+        };
+      }
+      if (n.name === 'group_hp') {
+        return {
+          style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '200px', transform: 'translate(-100px, 8px)' },
+          content: html`<div class="native-band-pop__hp">
+            <span>${t('初始生命值')}</span>
+            <b class="num">${band.totalHp ?? ''}</b>
+          </div>`,
+        };
+      }
+      if (n.name === 'panel_detail') {
+        return {
+          style: { overflowY: 'auto', overflowX: 'hidden', paddingRight: '10px' },
+          content: html`<div class="native-band-pop__detail">
+            <div class="native-band-pop__bname-row">
+              <span class="native-band-pop__micro">TEAM ID</span>
+              <h3>${band.name}</h3>
+            </div>
+            <div class="native-band-pop__desc-row">
+              <span class="native-band-pop__micro">INTRO</span>
+              ${band.effectName ? html`<b class="native-band-pop__eff">【${band.effectName}】</b>` : null}
+              <${RichText} as="p" text=${highlightBondRows(band.descPrts || band.descRaw || band.desc)} class="native-band-pop__desc" />
+            </div>
+          </div>`,
+        };
+      }
+      return null;
+    };
+    return html`<div class="native-dlg-root native-band-pop-dlg" role="dialog" aria-modal="true" aria-label=${band.name} data-testid="band-inspect-dialog">
+      <${NativeMatchHeightCanvas} className="native-dlg-canvas">
+        <${NativeNode} node=${source} m=${m} bind=${bind} root=${true} />
+      <//>
+    </div>`;
+  }
+
+  return html`<${Modal} open=${open} onClose=${onClose} title=${band.name || t('策略详情')} micro=${player?.name || 'STRATEGY'}>
+    <div class="prep-diy-bandpop">
+      <div class="prep-diy-bandpop__head">
+        <${BandIcon} bandId=${band.bandId} size="lg" />
+        <div class="prep-diy-bandpop__meta">
+          <strong>${band.name}</strong>
+          <div class="prep-diy-bandpop__hp"><span>${t('初始生命值')}</span><${LpTower} value=${band.totalHp} size="sm" /></div>
+        </div>
+      </div>
+      ${band.effectName ? html`<b class="prep-diy-bandpop__eff">【${band.effectName}】</b>` : null}
+      <${RichText} as="p" text=${highlightBondRows(band.descPrts || band.descRaw || band.desc)} class="prep-diy-bandpop__desc" />
+    </div>
   <//>`;
 }

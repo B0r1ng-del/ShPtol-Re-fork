@@ -18,7 +18,7 @@ import { installAudio } from '/js/audio.js';
 import { settingsStore } from '/js/ui/settings.js';
 import { awayStore } from '/js/ui/matchChrome.js';
 import { GAME_FILES } from '/js/ui/gameComponents.js';
-import { PHASE, GEO } from '/shared/constants.js';
+import { PHASE, GEO, BATTLE_SPEED_NORMAL, BATTLE_SPEED_FAST } from '/shared/constants.js';
 import { equippedLineup } from './settle-fixture.js';
 
 const params = new URLSearchParams(location.search);
@@ -522,7 +522,7 @@ function startCombat(phase) {
     if (S.pub.paused) { if (pausedSince == null) pausedSince = performance.now(); return; }
     if (pausedSince != null) { pausedFor += performance.now() - pausedSince; pausedSince = null; }
     const running = performance.now() - t0 - pausedFor;
-    if (S.pub.gameSpeed === 1) speedOffset += (running - lastRunning) / 2;
+    if (S.pub.gameSpeed === BATTLE_SPEED_FAST) speedOffset -= (running - lastRunning) * ((BATTLE_SPEED_FAST - BATTLE_SPEED_NORMAL) / BATTLE_SPEED_NORMAL);
     lastRunning = running;
     const t = (running - speedOffset) / 1000 + 4;
     const ev = [];
@@ -698,8 +698,8 @@ async function mockRequest(t, f = {}) {
       refreshPrivate(); return {};
     }
     case 'g.speed': {
-      if (![PHASE.COMBAT, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE].includes(pub.phase) || ![1, 2].includes(f.speed)) fail('WRONG_PHASE');
-      const cur = pub.gameSpeed === 1 ? 1 : 2;
+      if (![PHASE.COMBAT, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE].includes(pub.phase) || ![BATTLE_SPEED_NORMAL, BATTLE_SPEED_FAST].includes(f.speed)) fail('WRONG_PHASE');
+      const cur = pub.gameSpeed === BATTLE_SPEED_FAST ? BATTLE_SPEED_FAST : BATTLE_SPEED_NORMAL;
       const voters = pub.players.filter((x) => !x.isBot && x.connected !== false && x.alive !== false && x.status !== 'left').map((x) => x.playerId);
       const votes = new Set(Array.isArray(pub.speedVotes) ? pub.speedVotes.filter((id) => voters.includes(id)) : []);
       if (f.speed === cur) votes.delete(ME);

@@ -3,51 +3,100 @@
 import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
 import { html } from './components.js';
 import { BandIcon, RichText } from './gameComponents.js';
-import { useNativeUi, useNativeClips, useNativeScale, nativeFind } from './nativeAutocheUi.js';
+import { useNativeUi, useNativeClips, useNativeScale, nativeFind, NativeShopPrice } from './nativeAutocheUi.js';
 import {
   commandStatus,
   commandText,
-  commandUnlock,
   shopSlotCommandCards,
   shopSlotIndexAt,
 } from './bandCommand.js';
 import { actions } from './gameActions.js';
 import { toast } from './toasts.js';
-import { data } from '../data.js';
-import { t } from '../../../shared/i18n.js';
+import { data, localAsset } from '../data.js';
+import { t, N_ } from '../../../shared/i18n.js';
 import { GEO, PHASE } from '../../../shared/constants.js';
 import { toLogicalPoint, toLogicalRect } from './viewportScale.js';
 
 const STYLE = { color: 0x7fffc9, fill: 0.24, line: 2, group: 'command' };
 const HOVER = { color: 0xff9a3c, fill: 0.42, line: 3, group: 'command-hover' };
 
-/** Exact sprite lookup from layouts.json by prefab node path or name prefix fallback. */
+const DEFAULT_BORDERS = {
+  bg_skill_detail: [33, 36, 36, 36],
+  bg_skill_bottom: [16, 0, 16, 0],
+  bg_skill_counter: [16, 0, 16, 0],
+  drag_tip: [44, 0, 44, 0],
+  line_main: [33, 0, 0, 0],
+  outlight_line: [35, 0, 0, 0],
+};
+
+const DRAG_TIP_TEXTS = {
+  AUTO_CHESS_BANDSKILL_TIPS_OPEARTOR_BATTLE: N_('拖至<@ba.kw>战场或整备区</>的干员处释放'),
+  AUTO_CHESS_BANDSKILL_TIPS_OPEARTOR_SHOP: N_('拖至<@ba.kw>商店</>中的干员处释放'),
+  AUTO_CHESS_BANDSKILL_TIPS_BATTLEFIELD: N_('拖至<@ba.kw>战场</>中的地块处释放'),
+  AUTO_CHESS_BANDSKILL_TIPS_EQUIP_SHOP: N_('拖至<@ba.kw>商店</>中的装备处释放'),
+};
+
+/** Resolve official rich-text drag tip prompt from command.targetTip / command.targetType. */
+export function resolveDragTipText(command) {
+  const tipKey = command?.targetTip;
+  if (tipKey && DRAG_TIP_TEXTS[tipKey]) return t(DRAG_TIP_TEXTS[tipKey]);
+  if (command?.targetType === 'COMMON_CHESS') return t(DRAG_TIP_TEXTS.AUTO_CHESS_BANDSKILL_TIPS_OPEARTOR_BATTLE);
+  if (command?.targetType === 'SHOP_SLOT') return t(DRAG_TIP_TEXTS.AUTO_CHESS_BANDSKILL_TIPS_OPEARTOR_SHOP);
+  if (command?.targetType === 'MAP_TILE') return t(DRAG_TIP_TEXTS.AUTO_CHESS_BANDSKILL_TIPS_BATTLEFIELD);
+  return t('拖动指令到高亮目标');
+}
+
+/** Exact sprite lookup from layouts.json by prefab node path, name prefix, or local ui/battle fallback. */
 function spriteUrl(manifest, layoutName, suffix, prefix) {
-  if (!manifest?.sprites) return null;
-  if (layoutName && suffix) {
-    const node = nativeFind(manifest.layouts?.[layoutName], suffix);
-    const key = node?.image?.key;
-    if (key && manifest.sprites[key]?.url) return manifest.sprites[key].url;
+  if (manifest?.sprites) {
+    if (layoutName && suffix) {
+      const node = nativeFind(manifest.layouts?.[layoutName], suffix);
+      const key = node?.image?.key;
+      if (key && manifest.sprites[key]?.url) return manifest.sprites[key].url;
+    }
+    if (prefix) {
+      const hit = Object.keys(manifest.sprites).find((k) => k === prefix || k.startsWith(prefix + '_'));
+      if (hit && manifest.sprites[hit]?.url) return manifest.sprites[hit].url;
+    }
+  }
+  return prefix ? (localAsset('ui/battle', prefix) || null) : null;
+}
+
+/** Nine-slice CSS border-image metadata from sprite metadata or local ui/battle fallback. */
+function sliceMeta(manifest, layoutName, suffix, prefix) {
+  if (manifest?.sprites) {
+    let key = null;
+    if (layoutName && suffix) {
+      const node = nativeFind(manifest.layouts?.[layoutName], suffix);
+      key = node?.image?.key || null;
+    }
+    if (!key && prefix) {
+      key = Object.keys(manifest.sprites).find((k) => k === prefix || k.startsWith(prefix + '_')) || null;
+    }
+    if (key && manifest.sprites[key]?.url) return manifest.sprites[key];
   }
   if (prefix) {
-    const hit = Object.keys(manifest.sprites).find((k) => k === prefix || k.startsWith(prefix + '_'));
-    if (hit && manifest.sprites[hit]?.url) return manifest.sprites[hit].url;
+    const url = localAsset('ui/battle', prefix);
+    if (url) return { url, border: DEFAULT_BORDERS[prefix] || [0, 0, 0, 0] };
   }
   return null;
 }
 
-/** Nine-slice CSS border-image style from sprite metadata. */
-function sliceMeta(manifest, layoutName, suffix, prefix) {
-  if (!manifest?.sprites) return null;
-  let key = null;
-  if (layoutName && suffix) {
-    const node = nativeFind(manifest.layouts?.[layoutName], suffix);
-    key = node?.image?.key || null;
-  }
-  if (!key && prefix) {
-    key = Object.keys(manifest.sprites).find((k) => k === prefix || k.startsWith(prefix + '_')) || null;
-  }
-  return key ? manifest.sprites[key] : null;
+/** Convert Unity [left, bottom, right, top] border to CSS border-image style scaled by --nbs-s. */
+export function nineSliceStyle(meta, fallbackBorder = [0, 0, 0, 0]) {
+  if (!meta?.url) return undefined;
+  let [l, b, r, top] = Array.isArray(meta.border) && meta.border.length === 4 ? meta.border : fallbackBorder;
+  const w = Array.isArray(meta.size) ? Number(meta.size[0]) : 0;
+  const h = Array.isArray(meta.size) ? Number(meta.size[1]) : 0;
+  // Unity outlight_line uses right border 256 > texture width 200 to mean "stretch everything right of left cap".
+  if (w > 0 && l + r >= w) r = 0;
+  if (h > 0 && top + b >= h) b = 0;
+  return {
+    borderImageSource: `url("${meta.url}")`,
+    borderImageSlice: `${top} ${r} ${b} ${l} fill`,
+    borderImageWidth: `calc(${top}px * var(--nbs-s)) calc(${r}px * var(--nbs-s)) calc(${b}px * var(--nbs-s)) calc(${l}px * var(--nbs-s))`,
+    borderImageRepeat: 'stretch',
+  };
 }
 
 function inside(x, y, poly) {
@@ -110,10 +159,10 @@ export function resolveBandSkillState({ band, command, editable }) {
 }
 
 /** Compute drag arrow transform from anchor point (sx, sy) to target point (tx, ty). */
-export function dragArrowGeometry(sx, sy, tx, ty) {
+export function dragArrowGeometry(sx, sy, tx, ty, minLen = 75) {
   const dx = tx - sx;
   const dy = ty - sy;
-  const len = Math.max(24, Math.hypot(dx, dy));
+  const len = Math.max(minLen, Math.hypot(dx, dy));
   const deg = (Math.atan2(dy, dx) * 180) / Math.PI + 180;
   return { x: sx, y: sy, len, deg };
 }
@@ -249,13 +298,12 @@ export function NativeBandSkill({
 
   const isPrepAnchor = !isCombat && phase === PHASE.PREP;
   const art = {
-    bgBottom: spriteUrl(manifest, 'autochess_skill_view', '/image_bottom', 'bg_skill_bottom'),
+    bgBottom: sliceMeta(manifest, 'autochess_skill_view', '/image_bottom', 'bg_skill_bottom'),
     icDetail: spriteUrl(manifest, 'autochess_skill_view', '/image_inspect', 'ic_skill_detail'),
-    bgBand: spriteUrl(manifest, 'autochess_skill_view', '/band_bg', 'bg_skill_band'),
     frameActive: spriteUrl(manifest, 'autochess_skill_view', '/variant_active', 'dc_skill_band_active'),
     framePassive: spriteUrl(manifest, 'autochess_skill_view', '/variant_passive', 'dc_skill_band_passive'),
     frameInvalid: spriteUrl(manifest, 'autochess_skill_view', '/variant_invalid', 'dc_skill_band_locked'),
-    bgCounter: spriteUrl(manifest, 'autochess_skill_view', '/image_bkg', 'bg_skill_counter'),
+    bgCounter: sliceMeta(manifest, 'autochess_skill_view', '/image_bkg', 'bg_skill_counter'),
     icLock: spriteUrl(manifest, 'autochess_skill_view', '/part_lock', 'ic_skill_lock'),
     icCooldown: spriteUrl(manifest, 'autochess_skill_view', '/part_cooldown', 'ic_skill_cooldown'),
     coverBack: spriteUrl(manifest, 'autochess_skill_view', '/cover_back', 'refresh_cover_back'),
@@ -264,13 +312,15 @@ export function NativeBandSkill({
     triGlow: spriteUrl(manifest, null, null, 'img_fx_glow_trangle_blur'),
     // Drag widget
     glowBack: spriteUrl(manifest, 'autochess_skill_drag_widget', '/glow_back', 'img_uifx_basicglow_01'),
+    glowFront: spriteUrl(manifest, 'autochess_skill_drag_widget', '/glow_front', 'img_uifx_basicglow_01'),
     outArrow: spriteUrl(manifest, 'autochess_skill_drag_widget', '/outlight_arrow', 'outlight_arrow'),
-    outLine: spriteUrl(manifest, 'autochess_skill_drag_widget', '/outlight_line', 'outlight_line'),
-    lineMain: spriteUrl(manifest, 'autochess_skill_drag_widget', '/line_main', 'line_main'),
+    outLine: sliceMeta(manifest, 'autochess_skill_drag_widget', '/outlight_line', 'outlight_line'),
+    lineMain: sliceMeta(manifest, 'autochess_skill_drag_widget', '/line_main', 'line_main'),
     lineDots: spriteUrl(manifest, 'autochess_skill_drag_widget', '/dots_tile', 'line_dots'),
+    lineDotsAlpha: spriteUrl(manifest, null, null, 'line_dots_alpha') || localAsset('ui/battle', 'line_dots_alpha') || null,
     arrowHead: spriteUrl(manifest, 'autochess_skill_drag_widget', '/arrow_head', 'arrow_head'),
     arrowDec: spriteUrl(manifest, 'autochess_skill_drag_widget', '/dec_01', 'arrow_dec'),
-    dragTip: spriteUrl(manifest, 'autochess_skill_drag_widget', '/bg_tip', 'drag_tip'),
+    dragTip: sliceMeta(manifest, 'autochess_skill_drag_widget', '/bg_tip', 'drag_tip'),
     // Detail dialog
     detailBg: sliceMeta(manifest, 'autochess_hud_skill_detail_dialog', '/image_bg', 'bg_skill_detail'),
     scrollBg: spriteUrl(manifest, 'autochess_hud_skill_detail_dialog', '/scrollbar', 'bg_skill_detail_scrollbar'),
@@ -394,21 +444,26 @@ export function NativeBandSkill({
 
   const statusLabel = command ? commandStatus(command) : t('被动效果');
   const descText = command ? commandText(command) : (band.descRaw || band.desc || '');
-  const subTypeText = command
-    ? (command.type === 'ACTIVE' ? t('主动指令') : t('被动策略'))
-    : t('被动策略');
 
   const panelScale = Math.max(0.65, Math.min(1.25, scale));
-  const detailBgStyle = art.detailBg?.url
-    ? {
-        borderImageSource: `url("${art.detailBg.url}")`,
-        borderImageSlice: '14 fill',
-        borderImageWidth: '14px',
-        borderImageRepeat: 'stretch',
-      }
+  const bgBottomStyle = nineSliceStyle(art.bgBottom, DEFAULT_BORDERS.bg_skill_bottom);
+  const bgCounterStyle = nineSliceStyle(art.bgCounter, DEFAULT_BORDERS.bg_skill_counter);
+  const detailBgStyle = nineSliceStyle(art.detailBg, DEFAULT_BORDERS.bg_skill_detail);
+  const dragTipStyle = nineSliceStyle(art.dragTip, DEFAULT_BORDERS.drag_tip);
+  const outLineStyle = nineSliceStyle(art.outLine, DEFAULT_BORDERS.outlight_line);
+  const lineMainStyle = nineSliceStyle(art.lineMain, DEFAULT_BORDERS.line_main);
+  const tipText = resolveDragTipText(command);
+  const glowBackStyle = art.glowBack
+    ? { maskImage: `url("${art.glowBack}")`, WebkitMaskImage: `url("${art.glowBack}")` }
+    : undefined;
+  const glowFrontStyle = art.glowFront
+    ? { maskImage: `url("${art.glowFront}")`, WebkitMaskImage: `url("${art.glowFront}")` }
+    : undefined;
+  const dotsMaskStyle = art.lineDotsAlpha
+    ? { maskImage: `url("${art.lineDotsAlpha}")`, WebkitMaskImage: `url("${art.lineDotsAlpha}")` }
     : undefined;
 
-  const arrowGeom = dragState ? dragArrowGeometry(dragState.from.x, dragState.from.y, dragState.to.x, dragState.to.y) : null;
+  const arrowGeom = dragState ? dragArrowGeometry(dragState.from.x, dragState.from.y, dragState.to.x, dragState.to.y, 75 * panelScale) : null;
 
   return html`<div
     ref=${rootRef}
@@ -425,9 +480,9 @@ export function NativeBandSkill({
         data-testid="band-skill-inspect"
         onClick=${(e) => { e.stopPropagation(); setDetailOpen((v) => !v); }}
         onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetailOpen((v) => !v); } }}>
-        ${art.bgBottom ? html`<img class="nbs-bottom__bg" src=${art.bgBottom} alt="" draggable=${false} />` : null}
+        ${bgBottomStyle ? html`<span class="nbs-bottom__bg" style=${bgBottomStyle} aria-hidden="true"></span>` : null}
         ${art.icDetail ? html`<img class="nbs-bottom__ico" src=${art.icDetail} alt="" draggable=${false} />` : null}
-        <span class="nbs-bottom__label">${t('策略')}</span>
+        <span class="nbs-bottom__label">${t('查看')}</span>
       </div>
 
       <button type="button"
@@ -442,7 +497,6 @@ export function NativeBandSkill({
         onPointerCancel=${onSlotCancel}
         onClick=${onSlotClick}>
         <span class="nbs-band__inner">
-          ${art.bgBand ? html`<img class="nbs-band__bg" src=${art.bgBand} alt="" draggable=${false} />` : null}
           <span class="nbs-band__icon">
             <${BandIcon} bandId=${bandId} size="md" />
           </span>
@@ -478,10 +532,18 @@ export function NativeBandSkill({
           </span>`)}
         </span>` : null}
 
-        ${info.active && info.cost > 0 ? html`<span class="nbs-cost num" aria-label=${t('消耗 {n}', { n: info.cost })}>${info.cost}</span>` : null}
+        ${info.active && info.cost > 0 ? html`<span class="nbs-cost" aria-label=${t('消耗 {n}', { n: info.cost })}>
+          <${NativeShopPrice}
+            value=${info.cost}
+            poor=${Number.isFinite(priv?.funds) && priv.funds < info.cost}
+            tone="gold"
+            scale=${panelScale * 0.85}
+            class="nbs-cost__badge"
+          />
+        </span>` : null}
 
         ${info.counterKind ? html`<span class=${`nbs-counter is-${info.counterKind}`}>
-          ${art.bgCounter ? html`<img class="nbs-counter__bg" src=${art.bgCounter} alt="" draggable=${false} />` : null}
+          ${bgCounterStyle ? html`<span class="nbs-counter__bg" style=${bgCounterStyle} aria-hidden="true"></span>` : null}
           ${info.counterKind === 'lock' && art.icLock ? html`<img class="nbs-counter__ico" src=${art.icLock} alt="" draggable=${false} />` : null}
           ${info.counterKind === 'cooldown' && art.icCooldown ? html`<img class="nbs-counter__ico" src=${art.icCooldown} alt="" draggable=${false} />` : null}
           ${info.counterText ? html`<b class="nbs-counter__txt num">${info.counterText}</b>` : null}
@@ -489,47 +551,40 @@ export function NativeBandSkill({
       </button>
     </div>
 
-    ${detailOpen ? html`<div class="nbs-detail" role="dialog" aria-label=${band.name || t('策略详情')} data-testid="band-skill-detail" style=${detailBgStyle}>
+    ${detailOpen ? html`<div class=${`nbs-detail${detailBgStyle ? ' has-bg' : ''}`} role="dialog" aria-label=${band.name || t('策略详情')} data-testid="band-skill-detail">
+      ${detailBgStyle ? html`<div class="nbs-detail__bg" style=${detailBgStyle} aria-hidden="true"></div>` : null}
       <div class="nbs-detail__scroll"
         style=${art.scrollBg ? `--nbs-scroll-track:url("${art.scrollBg}");--nbs-scroll-thumb:url("${art.scrollThumb || ''}");` : undefined}>
-        <div class="nbs-detail__head">
-          <span class="nbs-detail__name">${band.name || t('策略')}</span>
-          <span class=${`nbs-detail__tag is-${info.variant}`}>${subTypeText}</span>
-        </div>
+        <div class="nbs-detail__name">${band.name || t('策略')}</div>
         <div class="nbs-detail__bar" aria-hidden="true"></div>
-        <div class="nbs-detail__status">
-          <span>${statusLabel}</span>
-          ${command?.reason === 'locked' ? html`<small>${commandUnlock(command)}</small>` : null}
-          ${info.active && info.cost > 0 ? html`<b class="num">${t('消耗 {n}', { n: info.cost })}</b>` : null}
-        </div>
         <div class="nbs-detail__desc">
           <${RichText} as="p" text=${descText} />
         </div>
-        ${command && band.descRaw && band.descRaw !== descText ? html`<div class="nbs-detail__banddesc">
-          <${RichText} as="p" text=${band.descRaw} />
-        </div>` : null}
       </div>
     </div>` : null}
 
-    ${dragging && arrowGeom ? html`<div class=${`nbs-drag ${dragState.hit ? 'is-hit' : ''}`} aria-hidden="true">
-      <div class="nbs-drag__tip">
-        ${art.dragTip ? html`<img src=${art.dragTip} alt="" />` : null}
-        <span>${dragState.hit ? t('松开以释放策略指令') : t('拖动指令到高亮目标')}</span>
-      </div>
+    ${dragging && arrowGeom ? html`<div class=${`nbs-drag nbs-drag-arrow-layer ${dragState.hit ? 'is-hit' : ''}`} aria-hidden="true">
       <div class="nbs-drag__arrow"
         style=${`left:${arrowGeom.x.toFixed(1)}px;top:${arrowGeom.y.toFixed(1)}px;width:${arrowGeom.len.toFixed(1)}px;transform:translate(-100%,-50%) rotate(${arrowGeom.deg.toFixed(2)}deg);`}>
-        ${art.glowBack ? html`<img class="nbs-drag__glowback" src=${art.glowBack} alt="" />` : null}
-        ${art.outLine ? html`<img class="nbs-drag__outline" src=${art.outLine} alt="" />` : null}
-        ${art.lineMain ? html`<img class="nbs-drag__linemain" src=${art.lineMain} alt="" />` : null}
-        <div class="nbs-drag__dots">
+        <span class=${`nbs-drag__glowback${art.glowBack ? ' has-mask' : ''}`} style=${glowBackStyle}></span>
+        ${art.outArrow ? html`<img class="nbs-drag__outarrow" src=${art.outArrow} alt="" draggable=${false} />` : null}
+        ${outLineStyle ? html`<span class="nbs-drag__outline" style=${outLineStyle}></span>` : null}
+        ${lineMainStyle ? html`<span class="nbs-drag__linemain" style=${lineMainStyle}></span>` : null}
+        <div class=${`nbs-drag__dots${art.lineDotsAlpha ? ' has-mask' : ''}`} style=${dotsMaskStyle}>
           ${art.lineDots ? html`<div class="nbs-drag__dots-tile" style=${`background-image:url("${art.lineDots}");`}></div>` : null}
         </div>
-        ${art.outArrow ? html`<img class="nbs-drag__outarrow" src=${art.outArrow} alt="" />` : null}
-        ${art.arrowHead ? html`<img class="nbs-drag__head" src=${art.arrowHead} alt="" />` : null}
+        <span class=${`nbs-drag__glowfront${art.glowFront ? ' has-mask' : ''}`} style=${glowFrontStyle}></span>
+        ${art.arrowHead ? html`<img class="nbs-drag__head" src=${art.arrowHead} alt="" draggable=${false} />` : null}
         <div class="nbs-drag__dec">
-          ${art.arrowDec ? html`<img class="nbs-drag__dec1" src=${art.arrowDec} alt="" />` : null}
-          ${art.arrowDec ? html`<img class="nbs-drag__dec2" src=${art.arrowDec} alt="" />` : null}
+          ${art.arrowDec ? html`<img class="nbs-drag__dec1" src=${art.arrowDec} alt="" draggable=${false} />` : null}
+          ${art.arrowDec ? html`<img class="nbs-drag__dec2" src=${art.arrowDec} alt="" draggable=${false} />` : null}
         </div>
+      </div>
+    </div>
+    <div class=${`nbs-drag nbs-drag-tip-layer ${dragState.hit ? 'is-hit' : ''}`} aria-hidden="true">
+      <div class="nbs-drag__tip">
+        ${dragTipStyle ? html`<span class="nbs-drag__tip-bg" style=${dragTipStyle} aria-hidden="true"></span>` : null}
+        <${RichText} as="span" class="nbs-drag__tip-text" text=${tipText} />
       </div>
     </div>` : null}
   </div>`;

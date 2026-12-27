@@ -92,8 +92,8 @@ import { spectateEffects } from './observe.js';
 import { recordError, setBattleSource } from '../diag.js';
 import { loadBrowserSim } from './simLoader.js';
 import { data as gameData } from '../data.js';
-import { PACK_KEYS } from '../../../shared/constants.js';
-import { hasDataPacksOn, overlayPackData } from '../../../shared/packData.js';
+import { PACK_KEYS, BATTLE_SPEED_NORMAL, BATTLE_SPEED_FAST } from '../../../shared/constants.js';
+import { DATA_PACK_KEYS, filterRawData, hasDataPacksOn, overlayPackData } from '../../../shared/packData.js';
 import { InPageSimHost, WorkerSimHost } from './simHost.js';
 import { trackCombat, combineCombat } from './metrics.js';
 import { t } from '../../../shared/i18n.js';
@@ -243,7 +243,7 @@ export function compactHeld(list) {
 export const LOST_RESULT_CODES = Object.freeze(['DISCONNECTED', 'OFFLINE', 'TIMEOUT']);
 
 /** Ticks per frame at a speed (same cap as the server pacing: server/match/fields.js maxTicksPerInterval). */
-export const ticksPerFrameCap = (speed) => Math.max(8, Math.ceil((Number(speed) || 2) * 4));
+export const ticksPerFrameCap = (speed) => Math.max(8, Math.ceil((Number(speed) || BATTLE_SPEED_NORMAL) * 4));
 
 /**
  * What the runner compares between two looks at a 联防 battle (noteUniteLeft) before it reads the leakers' enemies still
@@ -282,7 +282,9 @@ export function createBattleRunner(deps) {
   const clearIv = deps.clearInterval || ((h) => globalThis.clearInterval(h));
   const doc = deps.doc !== undefined ? deps.doc : (typeof document !== 'undefined' ? document : null);
   // `content` (DESIGN §32.6): `{ cs, data }` of a room's content set → the sim on it; null → the original content
-  const loadSim = deps.loadSim || ((content) => (content ? loadBrowserSim({ data: content.data, cs: content.cs, bounds: content.bounds ?? null, scripts:content.scripts || [], hashInput:content.hashInput, nativeVerified:content.nativeVerified }) : loadBrowserSim({ reuse: deps.reuseSimData || ((n) => gameData.getRaw(n)), reuseOwner: deps.reuseSimOwner || (() => gameData.contentId()) })));
+  const loadSim = deps.loadSim || ((content) => (content && content.cs
+    ? loadBrowserSim({ data: content.data, cs: content.cs, bounds: content.bounds ?? null, scripts: content.scripts || [], hashInput: content.hashInput, nativeVerified: content.nativeVerified })
+    : loadBrowserSim({ reuse: deps.reuseSimData || ((n) => gameData.getRaw(n)), reuseOwner: deps.reuseSimOwner || (() => gameData.contentId()), dataPacks: content?.dataPacks })));
   const logger = deps.logger || SIM_LOGGER;
   // 数据面判据（W-D）：调用方可以换一份（测试替身），缺省是 `roomDataBase` × `currentModSet()`
   const dataBaseFor = typeof deps.dataBaseFor === 'function' ? deps.dataBaseFor : dataBaseForBattle;
@@ -438,25 +440,43 @@ export function createBattleRunner(deps) {
    * 于是「先看 `/data/` 那一场、再看 `/room-data/<摘要>/` 那一场」会把前一份丢掉重下 —— 而两个面本来就该同时活着。
    * 失败的那一格从 `sims` 里删掉（下一次重试），成功的留着。
    */
-  function ensureSim(cs = null, mods = null) {
+  function specDataPacks(spec) {
+    if (spec?.dataPacks && typeof spec.dataPacks === 'object') return spec.dataPacks;
+    try {
+      const room = store?.get?.()?.room;
+      if (room?.mods && hasDataPacksOn(room.mods)) {
+        const roomVer = room.version || null;
+        const specVer = spec?.version || null;
+        if (!specVer || !roomVer || specVer === roomVer) return room.mods;
+      }
+    } catch { /* ignore */ }
+    return null;
+  }
+
+  function dataPacksKeyOf(dataPacks) {
+    return hasDataPacksOn(dataPacks) ? DATA_PACK_KEYS.filter((k) => dataPacks?.[k] === true).join(',') : '';
+  }
+
+  function ensureSim(cs = null, dataPacks = null) {
     const vanilla = vanillaCs();
     const want = typeof cs === 'string' && vanilla != null && cs !== vanilla ? cs : null;
-    const dataPacksKey = want && hasDataPacksOn(mods) ? PACK_KEYS.filter((k) => mods?.[k] === true).join(',') : '';
-    const simKey = dataPacksKey ? `${want}|${dataPacksKey}` : want;
+    const packsObj = hasDataPacksOn(dataPacks) ? dataPacks : {};
+    const packsKey = dataPacksKeyOf(packsObj);
+    const simKey = packsKey ? `${want ?? 'default'}|${packsKey}` : (want ?? 'default');
     if (parked && parked.cs !== want) releaseParked();
     if (simP && simCs === simKey) return simP;
     simCs = simKey;
     const p = (want ? contentFor(want).then(async (content) => {
       if (!content || content.cs !== want) throw new Error(`the content set ${want.slice(0, 8)} is not loaded on this page`);
-      if (content.version && hasDataPacksOn(mods)) {
+      if (content.version && hasDataPacksOn(packsObj)) {
         await gameData.ensurePackCatalog?.();
         const cat = gameData.packCatalog?.();
-        if (cat) content = { ...content, data: overlayPackData(mods, content.data, cat) };
+        if (cat) content = { ...content, data: filterRawData(packsObj, overlayPackData(packsObj, content.data, cat)) };
       }
       // a gameplay plugin set runs in the plugin Worker; an official version's set (DESIGN §35.23: data only, no script)
       // runs on this page like the original content — 作战统计 included
       return deps.loadSim || content.version ? loadSim(content) : { content, cs: want, remote: true };
-    }) : loadSim(null)).catch((err) => { if (simP === p) { simP = null; simCs = null; } throw err; });
+    }) : (deps.loadSim ? loadSim(null) : loadSim({ cs: null, dataPacks: packsObj }))).catch((err) => { if (simP === p) { simP = null; simCs = null; } throw err; });
     simP = p;
     return p;
   }
@@ -906,7 +926,7 @@ export function createBattleRunner(deps) {
 
   async function onStart(msg) {
     if (!msg || typeof msg !== 'object' || !msg.spec || typeof msg.battleId !== 'string') return;
-    const speed = Number(msg.speed) > 0 ? Number(msg.speed) : 2;
+    const speed = Number(msg.speed) > 0 ? Number(msg.speed) : BATTLE_SPEED_NORMAL;
     const seq = ++startSeq;
     const prep = pending.get(msg.battleId);
     const existing = entries.get(msg.battleId) || prep;
@@ -979,7 +999,7 @@ export function createBattleRunner(deps) {
     const wanted = () => pending.get(e.battleId) === e && (e.seq === startSeq || e.authoritative || !!e.endReason);
     try {
       let sim;
-      try { sim = await ensureSim(e.spec.cs, e.spec.mods); } catch (err) {
+      try { sim = await ensureSim(e.spec.cs, specDataPacks(e.spec)); } catch (err) {
         console.warn('[runner] simulation unavailable', err);
         recordError('runner', err, 'simulation unavailable');
         return;
@@ -1160,7 +1180,7 @@ export function createBattleRunner(deps) {
       lastRound = round;
       // solo pause (DESIGN §14): the local battle clocks follow m.public.paused
       setPaused(!!(pub && pub.paused));
-      if ((pub?.gameSpeed === 1 || pub?.gameSpeed === 2) && (entries.size || pending.size)) {
+      if ((pub?.gameSpeed === BATTLE_SPEED_NORMAL || pub?.gameSpeed === BATTLE_SPEED_FAST) && (entries.size || pending.size)) {
         const t = clock();
         let changed = false;
         for (const e of [...entries.values(), ...pending.values()]) {
@@ -1182,7 +1202,10 @@ export function createBattleRunner(deps) {
       // warm the simulation up as soon as a match runs (the first b.start then starts at once) — on the room's content set
       // when it plays one (DESIGN §32.6), or its official version's (§35.23)
       const roomCs = s && s.room && s.room.content && (s.room.content.vanilla === false || typeof s.room.version === 'string') ? s.room.content.cs : null;
-      if (phase && phase !== 'LOBBY' && (!simP || simCs !== (roomCs || null))) ensureSim(roomCs).catch(() => {});
+      const roomPacks = s?.room?.mods || null;
+      const roomPacksKey = dataPacksKeyOf(roomPacks);
+      const wantKey = roomPacksKey ? `${roomCs ?? 'default'}|${roomPacksKey}` : (roomCs ?? 'default');
+      if (phase && phase !== 'LOBBY' && (!simP || simCs !== wantKey)) ensureSim(roomCs, roomPacks).catch(() => {});
     }));
   }
   if (doc && typeof doc.addEventListener === 'function') {

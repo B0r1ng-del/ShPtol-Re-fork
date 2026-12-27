@@ -533,7 +533,7 @@ export class Match {
     this.simPool = opts.simPool || null;
     /** how the bot rehearsals that were offered to `simPool` ended — separate from rehearsalStats (its keys are asserted) */
     this.rehearsalPoolStats = { pooled: 0, accepted: 0, fallbacks: 0 };
-    this.ds = dataSourceFor(this.data);
+    this.ds = dataSourceFor(this.gd?.raw?.chess ? this.gd.raw : this.data);
     /** client-side combat (DESIGN §14) — see the header */
     this.clientCombat = opts.clientCombat != null ? !!opts.clientCombat : envClientCombat();
     this.verifyMode = parseVerify(opts.verify ?? env('SP_VERIFY'));

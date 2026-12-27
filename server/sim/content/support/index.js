@@ -121,7 +121,7 @@ export function gameData() {
   return scoped ? viewOf(scoped) : defaultData();
 }
 /** Tests only: swap the data object (null → reload the singleton). Also drops derived caches. */
-export function setGameData(d) { DATA = d ?? null; CORE = null; EFFECT_ITEMS = new WeakMap(); }
+export function setGameData(d) { DATA = d ?? null; CORE_BY_DATA = new WeakMap(); EFFECT_ITEMS = new WeakMap(); }
 
 export const bondRecord = (id) => own(gameData().bonds, id);
 /** Per-player 规程 strategy replacement. The map is effect-id → effect-id, never a reused bond id. */
@@ -242,14 +242,17 @@ export function buffParams(rec, key) {
   return null;
 }
 
-let CORE = null;
-/** Core (核心, isPower) bond ids. */
+let CORE_BY_DATA = new WeakMap();
+/** Core (核心, isPower) bond ids, cached per gameData object so cross-version / pack rooms never share stale state. */
 export function coreBondIds() {
-  if (!CORE) {
-    CORE = new Set();
-    for (const [id, b] of Object.entries(gameData().bonds || {})) if (b && b.isCore) CORE.add(id);
+  const d = gameData();
+  let core = CORE_BY_DATA.get(d);
+  if (!core) {
+    core = new Set();
+    for (const [id, b] of Object.entries(d.bonds || {})) if (b && b.isCore) core.add(id);
+    CORE_BY_DATA.set(d, core);
   }
-  return CORE;
+  return core;
 }
 export const isCoreBond = (id) => coreBondIds().has(id);
 

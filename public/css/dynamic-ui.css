@@ -57,14 +57,27 @@
   user-select: none;
 }
 
-.native-boss-player-slot {
+.native-boss-player-slot,
+.native-boss-player {
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: visible;
+}
+
+.native-boss-player-slot [data-native-path$="/avatar_container"],
+.native-boss-player [data-native-path$="/avatar_container"] {
   overflow: hidden;
-  border-radius: 4px;
+}
+
+.native-boss-player-slot .pavatar,
+.native-boss-player .pavatar {
+  --pa: 59px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
 }
 
 .native-boss-player-slot.is-self {

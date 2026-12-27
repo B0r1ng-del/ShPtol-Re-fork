@@ -262,6 +262,8 @@ export function nativeAnimatedNode(node, animations) {
         if (next.text?.color && axis) next.text.color[axis] = val;
       } else if (attr === 'm_IsActive' || attr === 'm_Enabled') next.active = val >= 0.5;
       else if (attr === 'm_Interactable') next.interactable = val >= 0.5;
+      else if (attr === 'm_BlocksRaycasts') next.blocksRaycasts = val >= 0.5;
+      else if (attr === 'm_Spacing') next.spacing = val;
       else if (next.rect?.[attr] && axis) next.rect[attr][axis] = val;
     }
     if (scales?.length && next.rect) {

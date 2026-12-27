@@ -37,7 +37,7 @@ export const MAX_PENDING_TASKS = 3;
  * @param {unknown[]} specs
  */
 export function rehearsalSpecsAreOfficial(specs) {
-  return !specs.some((s) => s && typeof s === 'object' && typeof s.cs === 'string' && s.cs !== '');
+  return !specs.some((s) => s && typeof s === 'object' && ((typeof s.cs === 'string' && s.cs !== '') || (s.dataPacks && typeof s.dataPacks === 'object' && Object.values(s.dataPacks).some(Boolean))));
 }
 
 /**

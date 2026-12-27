@@ -128,10 +128,10 @@ test('the draft\'s name cards fall back to the default picture when an outfit\'s
   const js = readFileSync(path.join(ROOT, 'public/js/screens/bandDraft.js'), 'utf8');
   // ★ 决策顺序改成原生 prep-pcard 后，头像不再走 seatArtSrc（那是房间座位卡的取图函数）；
   //   名片底图改走 ui/namecards.js 的 NameCardLayer + namecardOf，失效回退由该组件自己负责。
-  //   这里钉当前事实：名片层仍在、只在「自己那一行且有卡」时挂、且不吃 seatArtSrc。
+  //   这里钉当前事实：名片层仍在、有卡即挂（支持队友名片底图）、且不吃 seatArtSrc。
   assert.match(js, /import \{ NameCardLayer, namecardOf \} from '\.\.\/ui\/namecards\.js';/);
-  assert.match(js, /const myHasCard = !!namecardOf\(myBg\);/);
-  assert.match(js, /myHasCard && isSelf \? html`<\$\{NameCardLayer\} card=\$\{myBg\} y=\$\{myBgY\} \/>` : null/);
+  assert.match(js, /const hasNc = !!namecardOf\(cardBg\);/);
+  assert.match(js, /\$\{hasNc \? html`<\$\{NameCardLayer\} card=\$\{cardBg\} y=\$\{cardBgY\} \/>` : null\}/);
   assert.doesNotMatch(js, /seatArtSrc/, 'the native order list has no seat-card art path');
   assert.match(css('public/css/screens/prepare-native.css'), /\.prep-pcard\.is-self,\n\.prep-pcard\.is-cur \{/);
 });

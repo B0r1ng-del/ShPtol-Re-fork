@@ -1,7 +1,6 @@
 // In-match text log and optional scrolling chat barrage.
 import { useState, useEffect, useLayoutEffect, useRef } from '../../vendor/hooks.module.js';
 import { html } from './components.js';
-import { GIcon } from './gameComponents.js';
 import { t } from '../../../shared/i18n.js';
 import { CHAT_MAX_LEN, CHAT_BARRAGE_MS, CHAT_BARRAGE_KEEP, CHAT_BARRAGE_LANES } from '../../../shared/constants.js';
 
@@ -161,7 +160,7 @@ export function ChatWindow({ lines = [], events = [], room, myId, open, onToggle
           onInput=${e => setText(e.currentTarget.value)} />
         <button type="submit" class="chat__send" data-testid="chat-send" disabled=${disabled || sending || !text.trim()}>${t('发送')}</button>
       </form>` : enabled ? html`<button class="chat__toggle" data-testid="chat-toggle" aria-label=${label} title=${label + ' (' + hotkey + ')'}
-        onClick=${() => onToggle(true)}><${GIcon} name="chat" /><kbd>${hotkey}</kbd></button>` : null}
+        onClick=${() => onToggle(true)}><span class="chat__toggle-plate" aria-hidden="true"></span><img class="chat__toggle-icon" src="/icons/chat-toggle-icon.png" alt="" draggable=${false} /><kbd class="chat__toggle-key">${hotkey}</kbd></button>` : null}
       ${open ? emote : null}
     </div>
   </div>`;

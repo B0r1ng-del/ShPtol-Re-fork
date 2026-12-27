@@ -132,14 +132,15 @@ export const PLAYER_SCRIPTS = ['scripts/install-service-windows.ps1', 'scripts/l
   'scripts/run-server.cmd', 'scripts/start-windows-sandbox.bat', 'scripts/start-windows.bat', 'scripts/start-windows.ps1', 'scripts/start.sh'];
 /** The tools a player runs (npm run setup / doctor / assets, the postinstall) and the ones setup starts. */
 export const PLAYER_TOOLS = ['tools/crop-board-atlas.mjs', 'tools/doctor.mjs', 'tools/fetch-assets.mjs', 'tools/fetch-relic-icons.mjs',
-  'tools/fetch-stats-assets.mjs', 'tools/setup.mjs', 'tools/vendor.mjs', 'tools/plugin.mjs',
+  'tools/fetch-stats-assets.mjs', 'tools/quick-verify-assets.mjs', 'tools/launcher-server.mjs', 'tools/launcher-catalog.mjs',
+  'tools/setup.mjs', 'tools/vendor.mjs', 'tools/plugin.mjs',
   // 干员皮肤 (docs/SKINS.md): 按需装一套皮肤（服务器上跑，装完整台服务器共用）
   'tools/install-skins.mjs'];
 /** The fork data layer's modules — imported by `tools/fetch-assets.mjs`, which IS shipped (the ported operators' art plan
  *  reads their record list from tools/fork-extra6.mjs), so the release needs them beside it or the import fails.) */
 export const PLAYER_TOOL_AUX = ['tools/fork-extra6.mjs'];
 /** Whole tool directories: fetch-assets' modules, the local-client extraction setup runs. */
-export const PLAYER_TOOL_DIRS = ['tools/assets/', 'tools/local-extract/'];
+export const PLAYER_TOOL_DIRS = ['tools/assets/', 'tools/local-extract/', 'tools/launcher-ui/'];
 /** Whole runtime directories (their tracked files). */
 export const RUNTIME_DIRS = ['server/', 'shared/', 'data/', 'public/', 'packs/', 'schemas/'];
 /** Written into the stage, never taken from the checkout: the pack index of the shipped packs, and the release marker. */

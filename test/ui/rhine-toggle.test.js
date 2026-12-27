@@ -71,3 +71,12 @@ test('4. the three new strings are translatable', () => {
     assert.ok(EN[k].length > 0, `${k} is not empty`);
   }
 });
+
+test('5. battle-shop.css cache stamp is bumped and rhine.css mirrors the three-column tools rule', () => {
+  const index = read('public/index.html');
+  const m = /href="\/css\/battle-shop-ui\/20261030-r1\/battle-shop\.css\?v=([^"]+)"/.exec(index);
+  assert.ok(m, 'battle-shop.css must carry a ?v= cache-busting query');
+  assert.notEqual(m[1], '20261207rework1', 'battle-shop.css cache stamp must move past 20261207rework1');
+  assert.ok(code.includes('.gm .shopbar .shopbar__tools.has-rhine-btn{grid-template-columns:auto auto auto}'),
+    'rhine.css must mirror the three-column tools rule so cached battle-shop.css cannot wrap the row');
+});

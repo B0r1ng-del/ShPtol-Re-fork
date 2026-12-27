@@ -82,6 +82,13 @@ export class FxGL {
     this.depthProg = this._link(DEPTH_VS, DEPTH_FS);
     this.depthVp = this.depthProg ? gl.getUniformLocation(this.depthProg, 'u_vp') : null;
     this.hfVao = null; this.hfVbo = null; this.hfCount = 0;
+    this.anisoExt = gl.getExtension('EXT_texture_filter_anisotropic')
+      || gl.getExtension('MOZ_EXT_texture_filter_anisotropic')
+      || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic')
+      || null;
+    this.maxAniso = this.anisoExt
+      ? Math.min(8, Number(gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) || 1)
+      : 1;
   }
 
   _link(vs, fs) {
@@ -175,10 +182,14 @@ export class FxGL {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap(info.wrapU));
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap(info.wrapV));
     const point = info.filter === 'point';
-    const mips = (info.mips || 1) > 1 && !point;
+    const w = img.width || 1, h = img.height || 1;
+    const mips = !point && (w > 1 || h > 1);
     if (mips) gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, point ? gl.NEAREST : gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, point ? gl.NEAREST : mips ? (info.filter === 'trilinear' ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR_MIPMAP_NEAREST) : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, point ? gl.NEAREST : mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    if (mips && this.anisoExt && this.maxAniso > 1) {
+      gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
+    }
     gl.bindTexture(gl.TEXTURE_2D, null);
     const bytes = (img.width || 1) * (img.height || 1) * 4 * (mips ? 1.34 : 1);
     this.textures.set(id, { tex, bytes, used: ++this.textureClock });

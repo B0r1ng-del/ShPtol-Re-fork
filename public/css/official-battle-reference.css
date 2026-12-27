@@ -54,7 +54,7 @@
 .gm .shopbar .scard__class{position:absolute;left:calc(7 * var(--shop-unit));bottom:calc(6 * var(--shop-unit));height:calc(18 * var(--shop-unit));z-index:1;}
 /* Use the complete original transparent profession sprites, at the smaller footer size. */
 .gm .shopbar .scard__class>span{display:none;}.gm .shopbar .scard__prof{width:calc(12 * var(--shop-unit));height:calc(12 * var(--shop-unit));box-sizing:border-box;padding:0;opacity:.9;}
-.gm .shopbar .scard__skill:not(.is-custom){display:none;}.gm .shopbar .scard__skill.is-custom{top:calc(30 * var(--shop-unit));right:calc(6 * var(--shop-unit));width:calc(22 * var(--shop-unit));height:calc(22 * var(--shop-unit));}
+.gm .shopbar .scard__skill:not(.is-custom){display:none;}.gm .shopbar .scard__skill.is-custom{top:auto;bottom:calc(4 * var(--shop-unit));right:calc(5 * var(--shop-unit));width:calc(22 * var(--shop-unit));height:calc(22 * var(--shop-unit));z-index:2;}
 .gm .shopbar .scard__left{top:calc(10 * var(--shop-unit));bottom:auto;right:calc(5 * var(--shop-unit));font-size:max(8px,calc(8 * var(--shop-unit)));opacity:.85;}
 .gm .shopbar .scard--item .scard__itemart{top:calc(50 * var(--shop-unit));width:calc(80 * var(--shop-unit));height:calc(80 * var(--shop-unit));}
 .gm .shopbar .scard--item .scard__name{padding-left:calc(23 * var(--shop-unit));}.gm .shopbar .scard--item .scard__idesc{display:none;}
@@ -105,7 +105,7 @@
  .gm .shop-level-plaque small{font-size:8px;}.gm .shop-level-plaque b{font-size:.42rem;}
  .gm .gm__corner{left:max(8px,env(safe-area-inset-left))!important;bottom:max(8px,env(safe-area-inset-bottom))!important;gap:4px!important;}
  .gm .gm__corner.is-chat-folded{left:calc(max(8px,env(safe-area-inset-left)) + var(--chat-toggle-w,60px) + var(--chat-dock-gap,6px))!important;bottom:max(8px,env(safe-area-inset-bottom))!important;}
- .gm .gm__corner .ewheel__btn.has-sprite{width:66px;}
+ .gm .gm__corner .ewheel__btn.has-sprite{--ewb-w:66px;width:var(--ewb-w);}
  .gm .gm__corner .ewheel__btn.has-sprite .ewheel__label{font-size:12px;letter-spacing:0;}
  .gm .shopbar .scard__name{font-size:max(8px,calc(16 * var(--shop-unit)));}
  .gm .shopbar .scard__bond{font-size:max(7px,calc(13 * var(--shop-unit)));}

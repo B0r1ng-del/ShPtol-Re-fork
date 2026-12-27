@@ -31,6 +31,11 @@ const THR_70 = 'gyuki:thr70';
 /** 干员自身效果（恶鬼血战）：血线加的层数（2026-10-16 用户修订：取消按盟约分档，自身**已激活**的盟约统一
  *  +12（普通）/ +24（精锐））。 */
 const TH = (golden) => (golden ? 24 : 12);
+const hasPackGar = (unit, chess, n) => {
+  const gids = unit?.def?.raw?.garrisonIds ?? unit?.def?.garrisonIds ?? chess?.garrisonIds;
+  if (Array.isArray(gids)) return gids.some((id) => id === `garrison_${n}_a` || id === `garrison_${n}_b` || id === `pack_garrison_${n}_a` || id === `pack_garrison_${n}_b`);
+  return /^chess_char_\d+_9\d_[ab]$/.test(unit?.def?.id ?? chess?.chessId ?? '');
+};
 
 /** 干员的所属盟约（chess 记录 bonds，data/chess.json 直挂字段）。 */
 const ownBonds = (u) => (Array.isArray(u.def?.bonds) ? u.def.bonds : Array.isArray(u.def?.raw?.bonds) ? u.def.raw.bonds : []);
@@ -91,10 +96,8 @@ export default {
           // un-alive unit otherwise — the engine's own setup-time buffs pass it too, battle/players.js).
           if (traitMods) battle.addBuff(unit, { key: 'gyuki:trait', persist: true, visible: true, allowDead: true, mods: traitMods });
 
-          // ---- 干员自身效果：恶鬼血战（与模组无关，必须在 !modOn 的提前返回之前注册）----
-          // **不筛 isMember**：这是她自己的效果，只认触发者是不是她。只加已激活的盟约（第五次修订）。
-          // tick 判定（而非只挂 'damaged'）：流失/环境/屏障转化等一切形式的生命值下降都计入「生命值降低至」。
-          battle.on('tick', () => {
+          // ---- 干员自身效果：恶鬼血战（仅携带 garrison_988 时安装）----
+          if (hasPackGar(unit, chess, 988)) battle.on('tick', () => {
             if (!up(unit) || unit.ownerId == null) return;
             hpThresholdLayers(battle, unit, unit, { th, keys: [THR_70] });
           }, { owner: unit });

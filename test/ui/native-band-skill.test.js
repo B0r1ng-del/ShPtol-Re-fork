@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveBandSkillState, dragArrowGeometry } from '../../public/js/ui/nativeBandSkill.js';
+import { resolveBandSkillState, dragArrowGeometry, resolveDragTipText, nineSliceStyle } from '../../public/js/ui/nativeBandSkill.js';
 import { EffectsList } from '../../public/js/ui/effectsList.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -62,6 +62,23 @@ test('dragArrowGeometry computes stable length and pointing angle', () => {
   const up = dragArrowGeometry(100, 200, 100, 100);
   assert.equal(Math.round(up.len), 100);
   assert.equal(Math.round(up.deg), 90);
+
+  const short = dragArrowGeometry(100, 100, 110, 100);
+  assert.equal(short.len, 75, 'minimum arrow width matches official _minWidth = 75');
+});
+
+test('resolveDragTipText maps official targetTip keys and nineSliceStyle clamps overflowing Unity border', () => {
+  assert.match(resolveDragTipText({ targetTip: 'AUTO_CHESS_BANDSKILL_TIPS_OPEARTOR_BATTLE' }), /战场或整备区/);
+  assert.match(resolveDragTipText({ targetTip: 'AUTO_CHESS_BANDSKILL_TIPS_OPEARTOR_SHOP' }), /商店.*干员/);
+  assert.match(resolveDragTipText({ targetTip: 'AUTO_CHESS_BANDSKILL_TIPS_BATTLEFIELD' }), /地块/);
+  assert.match(resolveDragTipText({ targetTip: 'AUTO_CHESS_BANDSKILL_TIPS_EQUIP_SHOP' }), /装备/);
+  assert.match(resolveDragTipText({ targetType: 'SHOP_SLOT' }), /商店/);
+  assert.equal(resolveDragTipText(null), '拖动指令到高亮目标');
+
+  const sliced = nineSliceStyle({ url: '/x.png', size: [200, 59], border: [35, 0, 256, 0] });
+  assert.equal(sliced.borderImageSlice, '0 0 0 35 fill');
+  const tip = nineSliceStyle({ url: '/t.png', size: [102, 75], border: [44, 0, 44, 0] });
+  assert.equal(tip.borderImageSlice, '0 44 0 44 fill');
 });
 
 test('EffectsList suppresses band entry when hideBand is true', () => {

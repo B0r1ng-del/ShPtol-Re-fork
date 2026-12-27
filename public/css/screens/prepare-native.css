@@ -4,6 +4,9 @@
 
 .prep-native {
   --pu: min(calc(100vw / 1280), calc(100vh / 720));
+  --ease-prep-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-prep-ui: cubic-bezier(0.2, 0, 0, 1);
+  --ease-prep-exit: cubic-bezier(0.4, 0, 1, 1);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -3910,23 +3913,24 @@
 
 /* -- 5. Native Prepare-Phase Motion & Transition Animations -- */
 /* 5a. Shared topbar & tactical bracket entry */
-.prep-stageinfo .prep-top,
-.prep-band .prep-top,
-.prep-diy .prep-top {
-  animation: prep-top-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+.prep-native .prep-top.is-first-enter {
+  animation: prep-top-in 260ms var(--ease-prep-enter) both;
+}
+.prep-top__bubble.is-swap {
+  animation: prep-bubble-swap 180ms var(--ease-prep-ui) both;
 }
 .prep-tact-conn {
-  animation: prep-bracket-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
-  transition: --conn-col 0.25s ease;
+  animation: prep-bracket-in 280ms var(--ease-prep-enter) 40ms both;
+  transition: --conn-col 200ms var(--ease-prep-ui);
 }
 .prep-tact-conn__up,
 .prep-tact-conn__down,
 .prep-tact-conn__mid::before,
 .prep-tact-conn__mid::after {
-  transition: border-color 0.25s ease, background-color 0.25s ease;
+  transition: border-color 200ms var(--ease-prep-ui), background-color 200ms var(--ease-prep-ui);
 }
 .prep-confirm-btn {
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease;
+  transition: transform 140ms var(--ease-prep-ui), filter 160ms var(--ease-prep-ui);
 }
 .prep-confirm-btn:not(:disabled):hover {
   filter: brightness(1.08) drop-shadow(0 0 calc(10 * var(--pu)) rgba(3, 251, 185, 0.35));
@@ -3935,56 +3939,57 @@
   transform: scale(0.975);
 }
 
-/* 5b. 1/3 Briefing (anim_auto_chess_stage_info_enter & player_confirmed) */
+/* 5b. 1/3 Briefing (single crisp CSS entrance — no JS double-opacity multiplication) */
 .prep-stageinfo .prep-si-left {
-  animation: prep-fade-up 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+  animation: prep-fade-up 280ms var(--ease-prep-enter) 0ms both;
 }
 .prep-stageinfo .prep-si-right {
-  animation: prep-slide-right-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+  animation: prep-slide-right-in 300ms var(--ease-prep-enter) 45ms both;
 }
 .prep-stageinfo .prep-si-foot {
-  animation: prep-fade-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+  animation: prep-fade-up 240ms var(--ease-prep-enter) 75ms both;
 }
 .prep-stageinfo.is-confirmed .prep-si-foot__right {
-  animation: prep-confirmed-pulse 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: prep-confirmed-pulse 420ms var(--ease-prep-enter);
 }
 
-/* 5c. 2/3 Band Draft (band_choose_entry, main_stretch_switch, team_item_select, hourglass, outro) */
+/* 5c. 2/3 Band Draft (single CSS transition clock — no JS+CSS double interpolation) */
 .prep-band .prep-band-left {
-  animation: prep-slide-left-in 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
+  animation: prep-slide-left-in 260ms var(--ease-prep-enter) 0ms both;
 }
 .prep-band .prep-band-grid {
-  animation: prep-slide-right-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+  animation: prep-slide-right-in 280ms var(--ease-prep-enter) 40ms both;
 }
 .prep-band.is-held .prep-band-stage {
-  animation: prep-outro-hold 0.38s cubic-bezier(0.4, 0, 1, 1) both;
+  animation: prep-outro-hold 220ms var(--ease-prep-exit) 480ms both;
 }
 .prep-band-stage {
-  transition: grid-template-columns 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: grid-template-columns 280ms var(--ease-prep-ui);
 }
 .prep-band:not(.is-detail-open) .prep-band-stage {
-  grid-template-columns: calc(540 * var(--pu)) calc(28 * var(--pu)) calc(624 * var(--pu)) 0px;
+  grid-template-columns: calc(520 * var(--pu)) calc(18 * var(--pu)) minmax(0, 1fr) 0px;
 }
 .prep-band-detail {
   opacity: 0;
-  transform: translateX(calc(24 * var(--pu)));
+  transform: translateX(calc(20 * var(--pu)));
   pointer-events: none;
-  transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 180ms var(--ease-prep-exit), transform 200ms var(--ease-prep-exit);
 }
 .prep-band-detail.is-open {
   opacity: 1;
   transform: translateX(0);
   pointer-events: auto;
+  transition: opacity 240ms var(--ease-prep-enter) 30ms, transform 280ms var(--ease-prep-enter);
 }
 .prep-band-tile {
-  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), filter 0.15s ease;
+  transition: transform 140ms var(--ease-prep-ui), filter 140ms var(--ease-prep-ui);
 }
 .prep-band-tile:not(:disabled):hover {
   transform: translateY(calc(-2 * var(--pu)));
   filter: brightness(1.08);
 }
 .prep-band-tile__selframe {
-  animation: prep-tile-flash 0.38s linear both;
+  animation: prep-tile-flash 320ms steps(1, end) both;
 }
 .prep-band-tile__selarr {
   position: absolute;
@@ -4011,24 +4016,28 @@
   transform-origin: center;
 }
 .prep-band-picked {
-  animation: prep-veil-expand 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: prep-picked-in 240ms var(--ease-prep-enter) both;
 }
 
-/* 5d. 3/3 DIY Check (operator_choose_entry, card select pop, confirmed veil) */
+/* 5d. 3/3 DIY Check (tight stagger entrance, two-beat confirm morph, clean exit to 4/4) */
 .prep-diy .prep-diy-left {
-  animation: prep-slide-left-in 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
+  animation: prep-slide-left-in 260ms var(--ease-prep-enter) 0ms both;
 }
 .prep-diy .prep-diy-row.is-tier-5 {
-  animation: prep-slide-right-in 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+  animation: prep-slide-right-in 260ms var(--ease-prep-enter) 35ms both;
 }
 .prep-diy .prep-diy-row.is-tier-6 {
-  animation: prep-slide-right-in 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
+  animation: prep-slide-right-in 260ms var(--ease-prep-enter) 75ms both;
 }
 .prep-diy .prep-diy-foot {
-  animation: prep-fade-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+  animation: prep-fade-up 220ms var(--ease-prep-enter) 90ms both;
+}
+.prep-diy.is-held .prep-diy-stage,
+.prep-diy.is-held .prep-diy-foot {
+  animation: prep-diy-exit 230ms var(--ease-prep-exit) 700ms both;
 }
 .prep-diy-card {
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+  transition: transform 150ms var(--ease-prep-ui), border-color 160ms var(--ease-prep-ui), box-shadow 160ms var(--ease-prep-ui), filter 160ms var(--ease-prep-ui);
 }
 .prep-diy-card:not(:disabled):hover {
   transform: translateY(calc(-4 * var(--pu)));
@@ -4038,7 +4047,7 @@
   transform: translateY(calc(-3 * var(--pu)));
 }
 .prep-diy-confirmed-veil {
-  animation: prep-veil-expand 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: none;
 }
 
 /* 5e. 4/4 Battle Ready (autochess_ready_entry, show_spine, show_name_card, connect_loop) */
@@ -4115,19 +4124,23 @@
   100% { transform: translate3d(calc(18 * var(--pu)), calc(-72 * var(--pu)), 0) scale(1.1); opacity: 0; }
 }
 @keyframes prep-top-in {
-  from { opacity: 0; transform: translateY(calc(-12 * var(--pu))); }
+  from { opacity: 0; transform: translateY(calc(-10 * var(--pu))); }
   to { opacity: 1; transform: translateY(0); }
 }
+@keyframes prep-bubble-swap {
+  from { opacity: 0.65; transform: translateX(calc(8 * var(--pu))); }
+  to { opacity: 1; transform: translateX(0); }
+}
 @keyframes prep-fade-up {
-  from { opacity: 0; transform: translateY(calc(16 * var(--pu))); }
+  from { opacity: 0; transform: translateY(calc(14 * var(--pu))); }
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes prep-slide-left-in {
-  from { opacity: 0; transform: translateX(calc(-24 * var(--pu))); }
+  from { opacity: 0; transform: translateX(calc(-18 * var(--pu))); }
   to { opacity: 1; transform: translateX(0); }
 }
 @keyframes prep-slide-right-in {
-  from { opacity: 0; transform: translateX(calc(24 * var(--pu))); }
+  from { opacity: 0; transform: translateX(calc(18 * var(--pu))); }
   to { opacity: 1; transform: translateX(0); }
 }
 @keyframes prep-bracket-in {
@@ -4152,8 +4165,16 @@
   50% { transform: translateX(-50%) translateY(calc(3 * var(--pu))); }
 }
 @keyframes prep-outro-hold {
-  from { opacity: 1; }
-  to { opacity: 0.92; filter: saturate(0.9); }
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0.15; transform: scale(0.99); }
+}
+@keyframes prep-picked-in {
+  from { opacity: 0.25; transform: translateX(calc(16 * var(--pu))) scale(0.985); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes prep-diy-exit {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.988); }
 }
 @keyframes prep-veil-expand {
   from { opacity: 0; transform: scale(0.96); }
@@ -4753,49 +4774,2014 @@
   color: rgba(190, 198, 196, 0.82);
 }
 
-/* -- Round M11: Smooth 3.0s 4/4 "协议启动！" entry & fade-out pacing -- */
+/* -- Round M12: True Native Prefab + AnimationClip Architecture (Prepare -> Battle Ready 1:1) -- */
+.native-prepare-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  background: #090b0c;
+}
+.native-prepare-shell.is-ready-overlay {
+  z-index: 95;
+}
+.native-prepare-shell__body {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+.prep-gload {
+  background: transparent;
+  opacity: 0;
+  transition: opacity 180ms cubic-bezier(0.05, 0.7, 0.1, 1);
+}
+.prep-gload.is-visible {
+  opacity: 1;
+}
+.prep-native.in-shell {
+  background: transparent;
+}
+.native-outer-background {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.native-mh-canvas {
+  pointer-events: none;
+}
+.native-mh-canvas button,
+.native-mh-canvas [role="button"],
+.native-mh-canvas [role="radio"],
+.native-mh-canvas .native-minfo-scroll,
+.native-mh-canvas .native-band-pop__detail {
+  pointer-events: auto;
+}
+
+/* Stripeline material (`m_stripeline`): 12px horizontal repeat, speedU = -1.2 (0.8333s/tile) */
+@keyframes native-stripe-scroll {
+  from {
+    background-position-x: 0px;
+    mask-position: 0px 0px, 0px 0px;
+    -webkit-mask-position: 0px 0px, 0px 0px;
+  }
+  to {
+    background-position-x: -12px;
+    mask-position: -12px 0px, 0px 0px;
+    -webkit-mask-position: -12px 0px, 0px 0px;
+  }
+}
+.native-mat-stripeline {
+  animation: native-stripe-scroll 0.8333s linear infinite;
+}
+
+/* 1/3 Solo dual selectable core bond groups (`auto_chess_single_mode_bond_group`, 880x310) */
+.prep-si-sgroup-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding: calc(8 * var(--pu)) 0 calc(4 * var(--pu));
+}
+.prep-si-sgroup-stage {
+  position: relative;
+  width: calc(880 * var(--pu));
+  height: calc(310 * var(--pu));
+}
+.prep-si-sgroup-stage > .native-ui-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 880px;
+  height: 310px;
+  transform: scale(var(--pu));
+  transform-origin: 0 0;
+}
+.prep-si-sgroup__panel {
+  transition: filter 0.18s ease, opacity 0.18s ease;
+}
+.prep-si-sgroup__panel.is-inactive {
+  opacity: 0.72;
+  filter: saturate(0.35) brightness(0.84);
+}
+.prep-si-sgroup__panel.is-inactive:hover {
+  opacity: 0.92;
+  filter: saturate(0.65) brightness(0.96);
+}
+.prep-si-sgroup__discs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+}
+.prep-si-sgroup__disc {
+  width: 96px;
+}
+.prep-si-sgroup__disc .prep-si-bond__disc {
+  width: 78px;
+  height: 78px;
+}
+.prep-si-sgroup__disc .prep-si-bond__orb {
+  width: 102px;
+  height: 102px;
+}
+.prep-si-sgroup__disc .prep-si-bond__glyph {
+  width: 40px;
+  height: 40px;
+}
+.prep-si-sgroup__disc .prep-si-bond__name {
+  font-size: 16px;
+}
+.prep-si-sgroup-fb {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 8px;
+}
+.prep-si-sgroup-fb__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(16, 22, 24, 0.78);
+  color: #edf2f0;
+  cursor: pointer;
+}
+.prep-si-sgroup-fb__card.is-active {
+  border-color: #2df5c6;
+  background: rgba(10, 46, 38, 0.72);
+}
+.prep-si-sgroup-fb__tag {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: #2df5c6;
+}
+
+/* 2/3 Select Strategy: single CSS grid/panel transition clock (no JS double interpolation or tile size jump) */
+.prep-band-stage {
+  grid-template-columns: calc(364.6 * var(--pu)) calc(18 * var(--pu)) minmax(0, 1fr) calc(306 * var(--pu));
+  gap: calc(8 * var(--pu));
+}
+.prep-band:not(.is-detail-open):not(.is-picked-show) .prep-band-stage {
+  grid-template-columns: calc(520 * var(--pu)) calc(18 * var(--pu)) minmax(0, 1fr) 0px;
+}
+.prep-band.is-detail-open:not(.is-picked-show) .prep-band-stage {
+  grid-template-columns: calc(364.6 * var(--pu)) calc(18 * var(--pu)) minmax(0, 1fr) calc(306 * var(--pu));
+}
+.prep-band.is-picked-show .prep-band-stage {
+  grid-template-columns: calc(520 * var(--pu)) calc(18 * var(--pu)) minmax(0, 1fr) 0px;
+}
+.prep-band-group__tiles {
+  grid-template-columns: repeat(4, minmax(0, calc(136 * var(--pu))));
+  gap: calc(12 * var(--pu));
+  justify-content: start;
+}
+.prep-pcard__status {
+  cursor: pointer;
+}
+.prep-pcard__ready-tick {
+  position: absolute;
+  right: calc(-14 * var(--pu));
+  top: 50%;
+  width: calc(28 * var(--pu));
+  height: calc(28 * var(--pu));
+  transform: translateY(-50%);
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Official `band_choose_team_item_select` 3-blink lock-in on selected tile brackets */
+@keyframes native-band-sel-blink {
+  0% { opacity: 0; }
+  2.5% { opacity: 1; }
+  7.3% { opacity: 0; }
+  12.2% { opacity: 1; }
+  17.1% { opacity: 0; }
+  22% { opacity: 1; }
+  100% { opacity: 1; }
+}
+.prep-band-tile__selframe-l,
+.prep-band-tile__selframe-r {
+  animation: native-band-sel-blink 0.683s steps(1, end) both;
+}
+
+/* 3/3 DIY Choose: two-beat confirm/unready CSS morph (no linear spatial transitions or JS clock fighting) */
+.prep-diy-stage {
+  display: grid;
+  grid-template-columns: calc(364.6 * var(--pu)) calc(18 * var(--pu)) minmax(0, 1fr);
+  gap: calc(8 * var(--pu));
+  transition: grid-template-columns 300ms var(--ease-prep-ui);
+}
+.prep-diy.is-confirmed .prep-diy-stage {
+  grid-template-columns: calc(520 * var(--pu)) calc(18 * var(--pu)) minmax(0, 1fr);
+}
+.prep-diy-right {
+  position: relative;
+}
+.prep-diy-row {
+  position: relative;
+  min-height: calc(224 * var(--pu));
+  overflow: hidden;
+}
+.prep-diy-row__selecting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  gap: calc(16 * var(--pu));
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity 220ms var(--ease-prep-enter) 90ms, transform 260ms var(--ease-prep-enter) 90ms;
+}
+.prep-diy.is-confirmed .prep-diy-row__selecting {
+  opacity: 0;
+  transform: translateX(calc(28 * var(--pu)));
+  pointer-events: none;
+  transition: opacity 170ms var(--ease-prep-exit), transform 180ms var(--ease-prep-exit);
+}
+.prep-diy-row__ready {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(24 * var(--pu));
+  padding-right: calc(16 * var(--pu));
+  opacity: 0;
+  transform: translateX(calc(-20 * var(--pu)));
+  pointer-events: none;
+  transition: opacity 140ms var(--ease-prep-exit), transform 150ms var(--ease-prep-exit);
+}
+.prep-diy.is-confirmed .prep-diy-row__ready {
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity 240ms var(--ease-prep-enter) 140ms, transform 280ms var(--ease-prep-enter) 140ms;
+}
+.prep-diy-ready-cards {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--pu));
+}
+.prep-diy-card.is-compact {
+  transform: scale(0.88);
+  transform-origin: center center;
+  cursor: default;
+}
+.prep-diy-ready-none {
+  width: calc(80 * var(--pu));
+  height: auto;
+  opacity: 0.72;
+}
+.prep-diy-ready-none-txt {
+  font-size: calc(18 * var(--pu));
+  color: rgba(200, 210, 208, 0.55);
+  letter-spacing: 0.1em;
+}
+.prep-diy-confirmed-veil {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: calc(92 * var(--pu));
+  width: 44%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateX(calc(-16 * var(--pu))) scale(0.96);
+  pointer-events: none;
+  z-index: 6;
+  background: transparent;
+  animation: none;
+  transition: opacity 150ms var(--ease-prep-exit), transform 160ms var(--ease-prep-exit);
+}
+.prep-diy.is-confirmed .prep-diy-confirmed-veil {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+  transition: opacity 240ms var(--ease-prep-enter) 120ms, transform 280ms var(--ease-prep-enter) 120ms;
+}
+.prep-diy-confirmed-veil__glow {
+  position: absolute;
+  width: calc(380 * var(--pu));
+  height: calc(380 * var(--pu));
+  object-fit: contain;
+  opacity: 0.56;
+  mix-blend-mode: plus-lighter;
+  mask-image: radial-gradient(ellipse 56% 56% at 50% 50%, #000 28%, transparent 96%);
+  -webkit-mask-image: radial-gradient(ellipse 56% 56% at 50% 50%, #000 28%, transparent 96%);
+}
+.prep-diy-confirmed-veil__center {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(10 * var(--pu));
+}
+.prep-diy-confirmed-veil__ico {
+  position: relative;
+  width: calc(160 * var(--pu));
+  height: calc(160 * var(--pu));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.prep-diy-confirmed-veil__bgcards {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(8 * var(--pu));
+  opacity: 0.2;
+}
+.prep-diy-confirmed-veil__bgcards img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.prep-diy-confirmed-veil__main {
+  position: relative;
+  width: calc(96 * var(--pu));
+  height: auto;
+  z-index: 2;
+}
+.prep-diy-confirmed-veil__arr {
+  position: absolute;
+  top: calc(-6 * var(--pu));
+  width: calc(48 * var(--pu));
+  height: auto;
+  z-index: 3;
+}
+.prep-diy-confirmed-veil__center strong {
+  font-size: calc(26 * var(--pu));
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #ecf8f5;
+  text-shadow: 0 0 calc(14 * var(--pu)) rgba(45, 245, 198, 0.55);
+}
+.prep-diy-confirmed-veil__sub {
+  width: calc(98 * var(--pu));
+  height: auto;
+  opacity: 0.85;
+}
+.prep-diy-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: calc(16 * var(--pu));
+}
+.prep-diy-tips {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: calc(8 * var(--pu)) calc(22 * var(--pu)) calc(8 * var(--pu)) calc(46 * var(--pu));
+  font-size: calc(15 * var(--pu));
+  color: rgba(215, 224, 222, 0.88);
+  white-space: nowrap;
+}
+.prep-diy-tips > span:not(.prep-nsbg) {
+  position: relative;
+  z-index: 1;
+}
+.prep-cancel-btn {
+  color: #141918;
+}
+
+/* Native Fullscreen Dialogs (`auto_chess_stage_info_dialog` & `auto_chess_band_choose_selected_detail_dialog`) */
+.native-dlg-root {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  overflow: hidden;
+}
+.native-dlg-canvas {
+  pointer-events: auto;
+}
+.native-dlg-close {
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+.native-dlg-close:hover {
+  transform: scale(1.06);
+  filter: brightness(1.18);
+}
+.native-minfo-scroll {
+  --pu: 1px;
+  width: 100%;
+  height: 100%;
+  padding: 18px 28px 36px;
+  overflow-y: auto;
+  color: #eef2f0;
+  box-sizing: border-box;
+}
+.native-minfo-status {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+.native-minfo-body {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.native-minfo-scroll.has-enemies .native-minfo-body {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+.native-minfo-body.is-native {
+  grid-template-columns: minmax(0, 1fr) 348px;
+  gap: 22px;
+}
+.native-minfo-left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.native-minfo-right {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 348px;
+  min-width: 0;
+}
+.native-minfo-scroll .brief-h {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.native-minfo-scroll .brief-h__legend {
+  margin-left: auto;
+}
+.native-minfo-scroll .brief-bonds {
+  margin-bottom: 18px;
+}
+.native-minfo-scroll .brief-bonds__row {
+  gap: 12px;
+}
+.native-minfo-scroll .brief-banned__grid {
+  gap: 8px;
+}
+.native-band-pop__player {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.native-band-pop__pname {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.native-band-pop__pname b {
+  font-size: 24px;
+  color: #f2f5f4;
+}
+.native-band-pop__pname small {
+  font-size: 16px;
+  color: rgba(190, 200, 198, 0.8);
+}
+.native-band-pop__hp {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #eef2f0;
+  font-size: 18px;
+}
+.native-band-pop__hp b {
+  padding: 2px 10px;
+  background: #23d4a2;
+  color: #06221c;
+  font-size: 19px;
+  font-weight: 900;
+}
+.native-band-pop__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  color: #eef2f0;
+}
+.native-band-pop__micro {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  background: #23d4a2;
+  color: #06221c;
+  margin-bottom: 6px;
+}
+.native-band-pop__bname-row h3 {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #fff;
+}
+.native-band-pop__eff {
+  display: block;
+  font-size: 18px;
+  margin-bottom: 6px;
+  color: #f4f8f7;
+}
+.native-band-pop__desc {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.65;
+  color: rgba(226, 236, 234, 0.92);
+}
+
+/* 4/4 Battle Ready Overlay: 100% driven by `autochess_ready_entry` & `autochess_ready_connect_loop` */
 .prep-ready-overlay {
-  animation: prep-ready-fadein 0.28s ease-out both;
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  overflow: hidden;
+  background: #0c0f0e;
   transition: opacity 0.34s ease;
+  animation: none;
+  cursor: pointer;
 }
-.prep-ready__mtn--l {
-  animation: prep-slide-left-in 0.54s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+.prep-ready-overlay.in-shell {
+  background: transparent;
 }
-.prep-ready__mtn--r {
-  animation: prep-slide-right-in 0.54s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+.prep-ready-overlay .prep-ready__spine-host {
+  animation: none;
 }
-.prep-ready__stripe-band {
-  animation: prep-band-reveal 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+.prep-ready-overlay.is-leaving {
+  opacity: 0;
+  pointer-events: none;
 }
-.prep-ready__blueprint {
-  animation: prep-ship-enter 0.58s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+.prep-ready__mh-canvas {
+  pointer-events: none;
 }
-.prep-ready__ring {
-  animation: prep-ring-in 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both, prep-ring-slow 38s linear 0.78s infinite;
+.native-ready-nc {
+  opacity: 0;
+  transform: translateX(-18px);
+  transition: opacity 240ms var(--ease-prep-enter) calc(var(--nc-idx, 0) * 45ms), transform 280ms var(--ease-prep-enter) calc(var(--nc-idx, 0) * 45ms);
 }
-.prep-ready__ring-slice {
-  animation: prep-ring-in 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both, prep-ring-ccw 26s linear 0.82s infinite;
+.native-ready-nc--right {
+  transform: translateX(18px);
 }
-.prep-ready__burst {
-  animation: prep-burst-pop 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+.native-ready-nc.is-in {
+  opacity: 1;
+  transform: translateX(0);
 }
-.prep-ready__chains {
-  animation: prep-ready-fadein 0.46s ease-out 0.22s both;
+.prep-ready__beam {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 100px;
+  height: 500px;
+  transform: translateX(-50%);
+  opacity: 0;
+  animation: prep-beam-flash 0.56s ease-out var(--beam-delay, 0s) both;
+  pointer-events: none;
+  mask-image: linear-gradient(to top, transparent 0%, #000 10%, #000 66%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to top, transparent 0%, #000 10%, #000 66%, transparent 100%);
 }
-.prep-ready__ally-tags .prep-ready__tag-row {
-  animation: prep-slide-left-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) calc(0.18s + var(--stagger, 0) * 0.06s) both;
+.prep-ready__beam-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 120px;
+  height: 460px;
+  transform: translateX(-50%);
+  object-fit: fill;
+  mix-blend-mode: plus-lighter;
+  filter: sepia(1) hue-rotate(112deg) saturate(3.2) brightness(0.95);
+  opacity: 0.72;
 }
-.prep-ready__enemy-tags .prep-ready__tag-row {
-  animation: prep-slide-right-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) calc(0.18s + var(--stagger, 0) * 0.06s) both;
+.prep-ready__beam-line {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 28px;
+  height: 480px;
+  transform: translateX(-50%);
+  object-fit: fill;
+  mix-blend-mode: plus-lighter;
+  filter: sepia(1) hue-rotate(112deg) saturate(3.6) blur(2px);
+  opacity: 0.65;
 }
-.prep-ready__spine-host {
-  animation: prep-fade-up 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
+.prep-ready__fallback-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
-.prep-ready__titlebox {
-  animation: prep-title-impact 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both;
+.prep-ready-overlay.spine-failed .prep-ready__lineup {
+  opacity: 1;
 }
-.prep-ready__connect {
-  animation: prep-fade-up 0.36s ease-out 0.32s both;
+
+/* ================================================================================================
+   1:1 Polish Pass (Groups 1–4, 17 Annotated Fixes):
+   - Group 1: Cinema full-screen map preview (.prep-map-preview)
+   - Shared Shell: Unclipped mascot + tail speech bubble, blended radar dec, 422x100 player cards,
+     crisp countdown glow
+   - Group 2 (3/3 DIY): 133x230 narrow vertical cards, prof + skill + empty-capable module boxes,
+     lower-half ban overlay, right-aligned tier rows with gold/orange glow, aligned bottom tip
+   - Group 3 (2/3 Band): Slender SELECTED brackets, flush-right borderless cyan-green detail rail,
+     two-tone RichText highlights, skip-pill z-index clearance
+   - Group 4 (4/4 Ready): Spinning Rhodes emblem beside 正在连接, crisp namecards
+   ================================================================================================ */
+
+/* ---- Group 1: Cinema Map Preview Modal --------------------------------------------------------- */
+.prep-map-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 2px,
+      transparent 2px,
+      transparent 6px
+    ),
+    rgba(4, 8, 10, 0.84);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  cursor: zoom-out;
+  animation: prep-map-fade 0.18s ease-out both;
+}
+@keyframes prep-map-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.prep-map-preview__frame {
+  position: relative;
+  width: min(78vw, 1380px);
+  max-height: 82vh;
+  aspect-ratio: 16 / 9;
+  background: #050708;
+  border: 6px solid #090b0c;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 24px 64px rgba(0, 0, 0, 0.85);
+  overflow: hidden;
+  cursor: default;
+}
+.prep-map-preview__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+.prep-map-preview__tele {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  padding: 2px 8px;
+  background: rgba(5, 8, 10, 0.84);
+  color: rgba(224, 236, 232, 0.86);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  line-height: 1.3;
+  pointer-events: none;
+}
+.prep-map-preview__code {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  padding: 2px 14px;
+  color: #ffffff;
+  font-size: clamp(16px, 1.8vw, 26px);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  -webkit-text-stroke: 3px rgba(0, 0, 0, 0.88);
+  paint-order: stroke fill;
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+}
+
+/* ---- Shared Prepare Shell: TopBar, Mascot + Bubble, Countdown, Radar & Player Cards ------------ */
+.prep-top {
+  position: relative;
+  z-index: 25;
+  overflow: visible;
+}
+.prep-top__left,
+.prep-top__phase {
+  overflow: visible;
+}
+.prep-top__mascot {
+  position: relative;
+  width: calc(92 * var(--pu));
+  height: calc(78 * var(--pu));
+  margin-right: calc(-10 * var(--pu));
+  margin-top: calc(4 * var(--pu));
+  margin-bottom: calc(-10 * var(--pu));
+  z-index: 7;
+  overflow: visible;
+}
+.prep-top__mascot img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom center;
+}
+.prep-top__bubble {
+  position: relative;
+  height: calc(56 * var(--pu));
+  min-height: calc(56 * var(--pu));
+  padding: 0 calc(26 * var(--pu)) calc(6 * var(--pu)) calc(34 * var(--pu));
+  margin-top: calc(4 * var(--pu));
+  gap: calc(10 * var(--pu));
+  overflow: visible;
+}
+.prep-top__step b {
+  font-size: calc(28 * var(--pu));
+  color: #03fbb9;
+  font-weight: 900;
+}
+.prep-top__step small {
+  font-size: calc(16 * var(--pu));
+  color: rgba(180, 194, 190, 0.68);
+  font-weight: 700;
+}
+.prep-top__title {
+  font-size: calc(21 * var(--pu));
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.06em;
+}
+.prep-clock {
+  position: relative;
+  padding: calc(4 * var(--pu)) calc(10 * var(--pu));
+  background: radial-gradient(ellipse 70% 80% at 62% 50%, rgba(3, 251, 185, 0.16), transparent 72%);
+}
+.prep-clock.is-warn {
+  background: radial-gradient(ellipse 70% 80% at 62% 50%, rgba(255, 79, 91, 0.22), transparent 72%);
+}
+.prep-radar-panel__dec {
+  left: calc(10 * var(--pu));
+  right: auto;
+  top: calc(8 * var(--pu));
+  width: calc(152 * var(--pu));
+  height: auto;
+  opacity: 0.28;
+  filter: drop-shadow(0 0 calc(4 * var(--pu)) rgba(3, 251, 185, 0.25));
+}
+.prep-band-plist {
+  padding-top: calc(26 * var(--pu));
+  gap: calc(8 * var(--pu));
+}
+.prep-pcard {
+  min-height: calc(74 * var(--pu));
+  padding: calc(6 * var(--pu)) calc(8 * var(--pu)) calc(6 * var(--pu)) calc(12 * var(--pu));
+  border-left: calc(3 * var(--pu)) solid rgba(255, 255, 255, 0.12);
+  background: rgba(18, 24, 27, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.prep-pcard.is-self,
+.prep-pcard.is-cur {
+  border-left-color: #03fbb9;
+  box-shadow:
+    inset 0 0 0 1px rgba(3, 251, 185, 0.32),
+    -2px 0 calc(14 * var(--pu)) rgba(3, 251, 185, 0.28);
+}
+.prep-pcard__main .pava,
+.prep-pcard__main .pava img {
+  width: calc(52 * var(--pu));
+  height: calc(52 * var(--pu));
+  flex-shrink: 0;
+}
+.prep-pcard__name {
+  font-size: calc(15 * var(--pu));
+  gap: calc(5 * var(--pu));
+}
+.prep-pcard__name small {
+  font-size: calc(11.5 * var(--pu));
+  color: rgba(206, 218, 214, 0.52);
+}
+.prep-pcard__badges {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--pu));
+  margin-top: calc(2 * var(--pu));
+}
+.prep-pcard__award {
+  width: calc(22 * var(--pu));
+  height: calc(22 * var(--pu));
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.prep-pcard__status {
+  position: relative;
+  width: calc(62 * var(--pu));
+  height: calc(62 * var(--pu));
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(12, 16, 18, 0.68);
+}
+.prep-pcard__status.is-cur {
+  border: 1.5px solid rgba(240, 252, 248, 0.82);
+  background: rgba(28, 38, 40, 0.62);
+  box-shadow: inset 0 0 calc(12 * var(--pu)) rgba(255, 255, 255, 0.16);
+}
+.prep-pcard__status.is-done {
+  border-color: rgba(3, 251, 185, 0.45);
+  background: rgba(10, 22, 20, 0.78);
+}
+.prep-pcard__zoom {
+  position: absolute;
+  right: calc(2 * var(--pu));
+  bottom: calc(2 * var(--pu));
+  width: calc(18 * var(--pu));
+  height: calc(18 * var(--pu));
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* ---- Group 3 (2/3 Band Draft): Selected Frame, Flush-Right Gradient Rail, RichText Colors ------ */
+.prep-band-topstatus {
+  position: relative;
+  z-index: 30;
+}
+.prep-band-tile__back {
+  opacity: 0.95;
+  filter: brightness(1.12) contrast(1.06);
+}
+.prep-band-tile__selframe {
+  inset: calc(-4 * var(--pu));
+  background: radial-gradient(ellipse 68% 68% at 50% 50%, rgba(3, 251, 185, 0.18), transparent 74%);
+  box-shadow: inset 0 0 calc(10 * var(--pu)) rgba(3, 251, 185, 0.24);
+}
+.prep-band-tile__seltxt {
+  position: absolute;
+  left: 50%;
+  top: calc(-6 * var(--pu));
+  transform: translateX(-50%);
+  height: calc(13 * var(--pu));
+  width: auto;
+  z-index: 5;
+  pointer-events: none;
+  filter: drop-shadow(0 0 calc(4 * var(--pu)) rgba(3, 251, 185, 0.65));
+}
+.prep-band-detail {
+  background: linear-gradient(
+    180deg,
+    rgba(6, 54, 46, 0.94) 0%,
+    rgba(7, 34, 32, 0.95) 48%,
+    rgba(8, 22, 22, 0.97) 100%
+  );
+  border: 0;
+  border-left: 1px solid rgba(3, 251, 185, 0.22);
+  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
+}
+.prep-band-detail__card {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  background: transparent;
+}
+.prep-band-detail__bgimg {
+  opacity: 0.34;
+}
+.prep-band-detail__inner {
+  padding: calc(16 * var(--pu)) calc(20 * var(--pu)) calc(12 * var(--pu));
+  gap: calc(12 * var(--pu));
+}
+.prep-band-detail__hero {
+  flex-direction: column;
+  align-items: center;
+  gap: calc(10 * var(--pu));
+  padding: calc(6 * var(--pu)) 0 calc(4 * var(--pu));
+  background: radial-gradient(ellipse 64% 62% at 50% 42%, rgba(3, 251, 185, 0.34), transparent 74%);
+}
+.prep-band-detail__art {
+  width: calc(108 * var(--pu));
+  height: calc(108 * var(--pu));
+  padding: calc(8 * var(--pu));
+}
+.prep-band-detail__hp {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(8 * var(--pu));
+}
+.prep-band-detail__hp-lbl {
+  font-size: calc(13 * var(--pu));
+  color: rgba(226, 238, 234, 0.88);
+  font-weight: 600;
+}
+.prep-band-detail__hp-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(34 * var(--pu));
+  height: calc(22 * var(--pu));
+  padding: 0 calc(8 * var(--pu));
+  background: #03fbb9;
+  color: #051d18;
+  font-size: calc(14 * var(--pu));
+  font-weight: 900;
+  line-height: 1;
+}
+.prep-band-detail__lblimg {
+  height: calc(18 * var(--pu));
+  filter: brightness(1.15);
+}
+.prep-band-detail__name {
+  font-size: calc(22 * var(--pu));
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+}
+.prep-band-detail__effname {
+  font-size: calc(14.5 * var(--pu));
+  font-weight: 800;
+  color: #ffffff;
+}
+.prep-band-detail__desc {
+  font-size: calc(13.5 * var(--pu));
+  line-height: 1.62;
+  color: rgba(232, 242, 239, 0.92);
+}
+.prep-band-detail__desc .rt-mint {
+  color: #03fbb9;
+  font-weight: 700;
+}
+.prep-band-detail__desc .rt-vdown {
+  color: #ff6b6b;
+  font-weight: 700;
+}
+.prep-band-detail__actions {
+  flex: none;
+  padding: calc(10 * var(--pu)) calc(18 * var(--pu)) calc(16 * var(--pu));
+  background: linear-gradient(180deg, rgba(8, 22, 22, 0) 0%, rgba(6, 16, 16, 0.92) 28%);
+}
+
+/* ---- Group 2 (3/3 DIY Check): 133x230 Narrow Vertical Cards, Right-Aligned Tier Rows ----------- */
+.prep-diy-row {
+  min-height: calc(236 * var(--pu));
+  padding: calc(10 * var(--pu)) calc(14 * var(--pu));
+  background: linear-gradient(90deg, rgba(10, 14, 16, 0.56) 0%, rgba(16, 22, 24, 0.34) 60%, rgba(10, 14, 16, 0.42) 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.prep-diy-row.is-tier-5 {
+  background: linear-gradient(
+    90deg,
+    rgba(16, 18, 20, 0.62) 0%,
+    rgba(148, 118, 42, 0.14) 55%,
+    rgba(212, 174, 72, 0.22) 100%
+  );
+}
+.prep-diy-row.is-tier-6 {
+  background: linear-gradient(
+    90deg,
+    rgba(16, 18, 20, 0.62) 0%,
+    rgba(176, 86, 36, 0.16) 55%,
+    rgba(226, 122, 48, 0.24) 100%
+  );
+}
+.prep-diy-cards {
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: calc(10 * var(--pu));
+  padding-right: calc(8 * var(--pu));
+}
+.prep-diy-card {
+  width: calc(122 * var(--pu));
+  height: calc(210 * var(--pu));
+  flex: none;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  background: rgba(14, 18, 20, 0.94);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
+}
+.prep-diy-card.is-tier-5 {
+  border-bottom: calc(3 * var(--pu)) solid #e2b857;
+}
+.prep-diy-card.is-tier-6 {
+  border-bottom: calc(3 * var(--pu)) solid #f08a38;
+}
+.prep-diy-card.is-on {
+  border-color: #03fbb9;
+  box-shadow: 0 0 calc(14 * var(--pu)) rgba(3, 251, 185, 0.45);
+}
+.prep-diy-card.is-banned {
+  opacity: 1;
+  filter: none;
+}
+.prep-diy-card.is-banned .prep-diy-card__art {
+  filter: grayscale(0.65) brightness(0.45);
+}
+.prep-diy-card__leftstrip {
+  width: calc(24 * var(--pu));
+  padding: calc(6 * var(--pu)) 0;
+  background: rgba(6, 9, 11, 0.94);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+.prep-diy-card__lvblk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(2 * var(--pu));
+}
+.prep-diy-card__artwrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: #101518;
+}
+.prep-diy-card__art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+.prep-diy-card__prof {
+  position: absolute;
+  left: calc(4 * var(--pu));
+  top: calc(4 * var(--pu));
+  width: calc(20 * var(--pu));
+  height: calc(20 * var(--pu));
+  padding: calc(2 * var(--pu));
+  background: rgba(8, 12, 14, 0.72);
+  object-fit: contain;
+  z-index: 2;
+  pointer-events: none;
+}
+.prep-diy-card__kit {
+  position: absolute;
+  left: calc(4 * var(--pu));
+  right: calc(4 * var(--pu));
+  bottom: calc(5 * var(--pu));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5 * var(--pu));
+  z-index: 2;
+  pointer-events: none;
+}
+.prep-diy-card__skillbox,
+.prep-diy-card__modbox {
+  width: calc(28 * var(--pu));
+  height: calc(28 * var(--pu));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 14, 16, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+.prep-diy-card__modbox.is-empty {
+  background: rgba(8, 12, 14, 0.58);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.prep-diy-card__skillbox img,
+.prep-diy-card__modbox img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.prep-diy-card__foot {
+  height: auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(2 * var(--pu));
+  padding: calc(4 * var(--pu)) calc(4 * var(--pu)) calc(6 * var(--pu));
+  background: linear-gradient(180deg, rgba(12, 16, 18, 0.94) 0%, rgba(8, 11, 13, 0.98) 100%);
+}
+.prep-diy-card__stars {
+  display: block;
+  font-size: calc(8.5 * var(--pu));
+  line-height: 1;
+  letter-spacing: calc(1 * var(--pu));
+  color: #facc15;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+.prep-diy-card__name {
+  max-width: 100%;
+  font-size: calc(12 * var(--pu));
+  font-weight: 800;
+  color: #f4f8f7;
+  text-align: center;
+}
+.prep-diy-card__bonds {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(3 * var(--pu));
+  padding: calc(1 * var(--pu)) calc(6 * var(--pu));
+  background: rgba(3, 251, 185, 0.16);
+  border: 1px solid rgba(3, 251, 185, 0.36);
+  border-radius: calc(2 * var(--pu));
+}
+.prep-diy-card__ban {
+  justify-content: flex-end;
+  padding-bottom: calc(28 * var(--pu));
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.12) 0%, rgba(0, 0, 0, 0.72) 62%, rgba(0, 0, 0, 0.86) 100%);
+}
+.prep-diy-card__ban-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(4 * var(--pu));
+}
+.prep-diy-card__ban-box img {
+  width: calc(26 * var(--pu));
+  height: calc(26 * var(--pu));
+  object-fit: contain;
+}
+.prep-diy-card__ban-box small {
+  font-size: calc(11.5 * var(--pu));
+  font-weight: 800;
+  color: rgba(242, 248, 246, 0.92);
+  letter-spacing: 0.06em;
+}
+.prep-diy-tips {
+  padding: calc(7 * var(--pu)) calc(20 * var(--pu)) calc(7 * var(--pu)) calc(38 * var(--pu));
+  background: rgba(16, 22, 24, 0.72);
+  border-left: calc(2 * var(--pu)) solid rgba(3, 251, 185, 0.55);
+  color: rgba(212, 224, 220, 0.84);
+  font-size: calc(13.5 * var(--pu));
+}
+
+/* ---- Group 4 (4/4 Battle Ready): Spinning Rhodes Connect Emblem -------------------------------- */
+@keyframes prep-ready-spin {
+  from { transform: translateY(-50%) rotate(0deg); }
+  to { transform: translateY(-50%) rotate(360deg); }
+}
+.prep-ready__connect-emblem {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  transform: translateY(-50%);
+  object-fit: contain;
+  opacity: 0.92;
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.55));
+  animation: prep-ready-spin 6s linear infinite;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* ==== Round M13: 2/3 选择策略 6 项批注 1:1 修缮 ==================================================== */
+/* 批注 4：左侧背景板与 STRONGHOLD PROTOCOL 装饰恢复原版亮度（贴图本身已带透明通道，不再二次压低 opacity） */
+.prep-band .prep-radar-panel {
+  background: transparent;
+  padding: calc(14 * var(--pu)) calc(12 * var(--pu)) calc(12 * var(--pu)) calc(6 * var(--pu));
+}
+.prep-band .prep-radar-panel__bg {
+  opacity: 1;
+}
+.prep-band .prep-radar-panel__radar {
+  opacity: 0.92;
+}
+.prep-band .prep-radar-panel__dec {
+  left: calc(18 * var(--pu));
+  right: auto;
+  top: calc(18 * var(--pu));
+  width: calc(168 * var(--pu));
+  opacity: 1;
+  filter: brightness(1.45) saturate(1.15) drop-shadow(0 0 calc(6 * var(--pu)) rgba(3, 251, 185, 0.48));
+}
+
+/* 批注 1：玩家卡片左侧箭头外置框外并加水平跳动动画（team_list_selected_arrow 顺时针转 90°） */
+.prep-band .prep-band-plist {
+  padding: calc(30 * var(--pu)) calc(6 * var(--pu)) calc(8 * var(--pu)) calc(34 * var(--pu));
+  overflow-y: auto;
+  overflow-x: visible;
+}
+.prep-band .prep-pcard {
+  overflow: visible;
+  min-height: calc(76 * var(--pu));
+  padding: calc(4 * var(--pu)) calc(4 * var(--pu)) calc(4 * var(--pu)) calc(12 * var(--pu));
+}
+.prep-band .prep-pcard .nc-layer,
+.prep-band .prep-pcard__selfbg {
+  inset: 0;
+}
+.prep-band img.prep-pcard__arrow {
+  position: absolute;
+  left: calc(-13 * var(--pu));
+  top: 50%;
+  width: calc(28 * var(--pu));
+  height: calc(25 * var(--pu));
+  border: 0;
+  background: transparent;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 5;
+  filter: drop-shadow(0 0 calc(6 * var(--pu)) rgba(3, 251, 185, 0.75));
+  animation: prep-pcard-arrow-bob 1.0s ease-in-out infinite;
+}
+@keyframes prep-pcard-arrow-bob {
+  0%, 100% { transform: translate(-50%, -50%) translateX(0) rotate(90deg); }
+  50% { transform: translate(-50%, -50%) translateX(calc(-5 * var(--pu))) rotate(90deg); }
+}
+.prep-band .prep-pcard__arrow--fb {
+  left: calc(-14 * var(--pu));
+  border-left-color: #03fbb9;
+}
+.prep-band .prep-pcard.is-cur .prep-pcard__arrow--fb {
+  border-left-color: #03fbb9;
+}
+@media (prefers-reduced-motion: reduce) {
+  .prep-band img.prep-pcard__arrow {
+    animation: none;
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+}
+
+/* 批注 5：玩家卡片右侧「决策中」去除双层外框，只留原生 selecting_back 单外框 */
+.prep-band .prep-pcard__status {
+  width: calc(72 * var(--pu));
+  height: calc(72 * var(--pu));
+  overflow: visible;
+}
+.prep-band .prep-pcard__status.is-cur,
+.prep-band .prep-pcard__status.is-done {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.prep-band .prep-pcard__status .native-decision-clock {
+  transform: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+/* 批注 6：「泛用型策略」标题栏 1:1 还原 prefab_auto_chess_choose_band_title */
+.prep-band .prep-band-group {
+  gap: calc(14 * var(--pu));
+}
+.prep-band .prep-band-group__hdr {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(4 * var(--pu));
+  min-height: calc(50 * var(--pu));
+  padding: calc(5 * var(--pu)) calc(12 * var(--pu)) calc(5 * var(--pu)) calc(6 * var(--pu));
+}
+.prep-band .prep-band-group__hdrbg {
+  z-index: 0;
+  opacity: 1;
+}
+.prep-band .prep-band-group__ico {
+  position: relative;
+  z-index: 1;
+  width: calc(60 * var(--pu));
+  height: calc(55 * var(--pu));
+  margin: calc(-6 * var(--pu)) 0 calc(-6 * var(--pu)) calc(-4 * var(--pu));
+  object-fit: contain;
+  filter: brightness(1.12);
+}
+.prep-band .prep-band-group__title {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  height: calc(36 * var(--pu));
+  padding: 0 calc(16 * var(--pu));
+  font-size: calc(20 * var(--pu));
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #ffffff;
+  line-height: 1;
+}
+.prep-band .prep-band-group__title > .prep-band-group__titlebg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+.prep-band .prep-band-group__title > span:not(.prep-nsbg) {
+  position: relative;
+  z-index: 1;
+}
+.prep-band .prep-band-group__title::before,
+.prep-band .prep-band-group__title::after {
+  display: none;
+  content: none;
+}
+
+/* 批注 2：选中策略卡片外框彻底框住整张卡片，避免第 1/4 列被裁切 */
+.prep-band-stage {
+  padding: calc(4 * var(--pu)) calc(12 * var(--pu)) calc(12 * var(--pu)) calc(14 * var(--pu));
+  grid-template-columns: calc(364.6 * var(--pu)) calc(18 * var(--pu)) minmax(0, 1fr) calc(306 * var(--pu));
+  gap: calc(8 * var(--pu));
+}
+.prep-band .prep-band-tile__selframe {
+  inset: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
+.prep-band .prep-band-tile__selframe-l {
+  left: -12%;
+  right: auto;
+  top: -12%;
+  bottom: auto;
+  width: 37%;
+  height: 124%;
+}
+.prep-band .prep-band-tile__selframe-r {
+  right: -12%;
+  left: auto;
+  top: -12%;
+  bottom: auto;
+  width: 37%;
+  height: 124%;
+  transform: scaleX(-1);
+}
+.prep-band .prep-band-tile__seltxt {
+  top: 0;
+  bottom: auto;
+  left: 50%;
+  width: 58.6%;
+  height: auto;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0 calc(5 * var(--pu)) rgba(3, 251, 185, 0.7));
+}
+.prep-band .prep-band-tile__selarr--b {
+  top: auto;
+  bottom: -2.4%;
+  left: 50%;
+  width: 31.25%;
+  height: auto;
+  transform: translate(-50%, 50%);
+  animation: none;
+  filter: drop-shadow(0 0 calc(5 * var(--pu)) rgba(3, 251, 185, 0.7));
+}
+
+/* 批注 3：右侧策略详情与中间列表无明显分区、融入全局背景 */
+.prep-band .prep-band-grid {
+  background: transparent;
+  border-left: 0;
+  padding: calc(10 * var(--pu)) calc(16 * var(--pu)) calc(18 * var(--pu)) calc(16 * var(--pu));
+  scrollbar-width: thin;
+  scrollbar-color: rgba(220, 230, 228, 0.68) rgba(255, 255, 255, 0.14);
+}
+.prep-band .prep-band-grid::-webkit-scrollbar {
+  width: calc(6 * var(--pu));
+}
+.prep-band .prep-band-grid::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: calc(3 * var(--pu));
+}
+.prep-band .prep-band-grid::-webkit-scrollbar-thumb {
+  background: rgba(220, 230, 228, 0.68);
+  border-radius: calc(3 * var(--pu));
+}
+.prep-band .prep-band-detail {
+  background: transparent;
+  border: 0;
+  border-left: 0;
+  box-shadow: none;
+  gap: calc(8 * var(--pu));
+  overflow: visible;
+}
+.prep-band .prep-band-detail__card {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+.prep-band .prep-band-detail__bgimg {
+  opacity: 0.34;
+  left: calc(-18 * var(--pu));
+  width: calc(100% + 30 * var(--pu));
+  top: calc(-24 * var(--pu));
+  height: calc(100% + 40 * var(--pu));
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.65) 18%, #000 44%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.65) 18%, #000 44%);
+}
+.prep-band .prep-band-detail__inner {
+  padding: calc(10 * var(--pu)) calc(16 * var(--pu)) calc(10 * var(--pu));
+  gap: calc(10 * var(--pu));
+}
+.prep-band .prep-band-detail__hero {
+  background: radial-gradient(ellipse 68% 62% at 50% 45%, rgba(3, 251, 185, 0.18), transparent 72%);
+  padding: calc(2 * var(--pu)) 0;
+}
+.prep-band .prep-band-detail__art {
+  width: calc(248 * var(--pu));
+  height: calc(158 * var(--pu));
+  padding: 0;
+  overflow: visible;
+}
+.prep-band .prep-band-detail__art .bandicon,
+.prep-band .prep-band-detail__art .bandicon--xl {
+  width: calc(156 * var(--pu));
+  height: calc(156 * var(--pu));
+}
+.prep-band .prep-band-detail__actions {
+  background: transparent;
+  padding: calc(6 * var(--pu)) calc(14 * var(--pu)) calc(6 * var(--pu));
+}
+
+/* ==== Round M14: 3/3 确定自选编队 5 项批注 1:1 修缮 ================================================ */
+/* 批注 2：左侧雷达背景板与 STRONGHOLD PROTOCOL 装饰恢复原版亮度 */
+.prep-diy .prep-radar-panel {
+  background: transparent;
+  padding: calc(14 * var(--pu)) calc(12 * var(--pu)) calc(12 * var(--pu)) calc(6 * var(--pu));
+}
+.prep-diy .prep-radar-panel__bg {
+  opacity: 1;
+}
+.prep-diy .prep-radar-panel__radar {
+  opacity: 0.92;
+}
+.prep-diy .prep-radar-panel__dec {
+  left: calc(18 * var(--pu));
+  right: auto;
+  top: calc(18 * var(--pu));
+  width: calc(168 * var(--pu));
+  opacity: 1;
+  filter: brightness(1.45) saturate(1.15) drop-shadow(0 0 calc(6 * var(--pu)) rgba(3, 251, 185, 0.48));
+}
+
+/* 批注 1：玩家卡片左侧箭头外置框外并复用水平跳动动画 */
+.prep-diy .prep-band-plist {
+  padding: calc(30 * var(--pu)) calc(16 * var(--pu)) calc(8 * var(--pu)) calc(34 * var(--pu));
+  overflow-y: auto;
+  overflow-x: visible;
+}
+.prep-diy .prep-pcard {
+  overflow: visible;
+  min-height: calc(76 * var(--pu));
+  padding: calc(4 * var(--pu)) calc(4 * var(--pu)) calc(4 * var(--pu)) calc(12 * var(--pu));
+}
+.prep-diy .prep-pcard .nc-layer,
+.prep-diy .prep-pcard__selfbg {
+  inset: 0;
+}
+.prep-diy img.prep-pcard__arrow {
+  position: absolute;
+  left: calc(-13 * var(--pu));
+  top: 50%;
+  width: calc(28 * var(--pu));
+  height: calc(25 * var(--pu));
+  border: 0;
+  background: transparent;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 5;
+  filter: drop-shadow(0 0 calc(6 * var(--pu)) rgba(3, 251, 185, 0.75));
+  animation: prep-pcard-arrow-bob 1.0s ease-in-out infinite;
+}
+.prep-diy .prep-pcard__arrow--fb {
+  left: calc(-14 * var(--pu));
+  border-left-color: #03fbb9;
+}
+@media (prefers-reduced-motion: reduce) {
+  .prep-diy img.prep-pcard__arrow {
+    animation: none;
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+}
+
+/* 批注 3：玩家卡片右侧策略图标外层四角框 + 底部居中放大镜 */
+.prep-diy .prep-pcard__status {
+  position: relative;
+  width: calc(74 * var(--pu));
+  height: calc(74 * var(--pu));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.prep-diy .prep-pcard__status.is-cur,
+.prep-diy .prep-pcard__status.is-done {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.prep-diy .prep-pcard__statusbg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0.92;
+  pointer-events: none;
+}
+.prep-diy .prep-pcard__status .bandicon {
+  position: relative;
+  z-index: 1;
+  width: calc(64 * var(--pu));
+  height: calc(64 * var(--pu));
+  background: rgba(6, 14, 16, 0.56);
+}
+.prep-diy .prep-pcard__status.is-clickable::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--pu));
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(#53f9d0, #53f9d0) left top / calc(10 * var(--pu)) calc(1.8 * var(--pu)) no-repeat,
+    linear-gradient(#53f9d0, #53f9d0) left top / calc(1.8 * var(--pu)) calc(10 * var(--pu)) no-repeat,
+    linear-gradient(#53f9d0, #53f9d0) right top / calc(10 * var(--pu)) calc(1.8 * var(--pu)) no-repeat,
+    linear-gradient(#53f9d0, #53f9d0) right top / calc(1.8 * var(--pu)) calc(10 * var(--pu)) no-repeat,
+    linear-gradient(#53f9d0, #53f9d0) left bottom / calc(10 * var(--pu)) calc(1.8 * var(--pu)) no-repeat,
+    linear-gradient(#53f9d0, #53f9d0) left bottom / calc(1.8 * var(--pu)) calc(10 * var(--pu)) no-repeat,
+    linear-gradient(#53f9d0, #53f9d0) right bottom / calc(10 * var(--pu)) calc(1.8 * var(--pu)) no-repeat,
+    linear-gradient(#53f9d0, #53f9d0) right bottom / calc(1.8 * var(--pu)) calc(10 * var(--pu)) no-repeat;
+  filter: drop-shadow(0 0 calc(3 * var(--pu)) rgba(3, 251, 185, 0.48));
+}
+.prep-diy .prep-pcard__zoom {
+  left: 50%;
+  right: auto;
+  bottom: calc(-8 * var(--pu));
+  transform: translateX(-50%);
+  width: calc(34 * var(--pu));
+  height: calc(34 * var(--pu));
+  z-index: 4;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
+}
+
+/* 批注 5：右侧 V/VI 分阶栏贴右且融入背景、消除明显棕盒分区 */
+.prep-diy .prep-diy-stage {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: calc(4 * var(--pu)) 0 calc(12 * var(--pu)) calc(14 * var(--pu));
+  grid-template-columns: calc(364.6 * var(--pu)) calc(18 * var(--pu)) minmax(0, 1fr);
+  gap: calc(8 * var(--pu));
+  transition: grid-template-columns 300ms var(--ease-prep-ui);
+}
+.prep-diy.is-confirmed .prep-diy-stage {
+  grid-template-columns: calc(520 * var(--pu)) calc(18 * var(--pu)) minmax(0, 1fr);
+}
+.prep-diy .prep-diy-tiers {
+  gap: calc(4 * var(--pu));
+  padding-right: 0;
+  justify-content: center;
+}
+.prep-diy .prep-diy-row {
+  min-height: calc(230 * var(--pu));
+  padding: calc(4 * var(--pu)) 0 calc(4 * var(--pu)) calc(8 * var(--pu));
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+.prep-diy .prep-diy-row.is-tier-5 {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: radial-gradient(ellipse 30% 76% at 95% 48%, rgba(235, 198, 72, 0.16) 0%, rgba(210, 168, 56, 0.05) 52%, transparent 86%);
+}
+.prep-diy .prep-diy-row.is-tier-6 {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: radial-gradient(ellipse 30% 76% at 95% 48%, rgba(236, 124, 38, 0.18) 0%, rgba(208, 98, 28, 0.06) 52%, transparent 86%);
+}
+.prep-diy .prep-diy-row__selecting {
+  gap: calc(6 * var(--pu));
+}
+.prep-diy .prep-diy-roman {
+  width: calc(106 * var(--pu));
+  padding-right: calc(8 * var(--pu));
+  gap: calc(8 * var(--pu));
+  flex-shrink: 0;
+}
+.prep-diy .prep-diy-roman__art {
+  width: calc(96 * var(--pu));
+  height: calc(102 * var(--pu));
+}
+.prep-diy .prep-diy-roman__cap {
+  min-width: calc(80 * var(--pu));
+  height: calc(35 * var(--pu));
+  font-size: calc(16 * var(--pu));
+  font-weight: 700;
+  color: rgba(210, 222, 220, 0.65);
+}
+.prep-diy .prep-diy-roman__cap .is-got {
+  font-size: calc(22 * var(--pu));
+  font-weight: 800;
+  color: #03fbb9;
+}
+.prep-diy .prep-diy-foot {
+  padding: calc(4 * var(--pu)) calc(24 * var(--pu)) 0 calc(8 * var(--pu));
+}
+
+/* 批注 4：干员卡片 1:1 auto_chess_diy_choose_char_view + auto_chess_deploy_char_item_view */
+.prep-diy .prep-diy-cards {
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: calc(10 * var(--pu));
+  padding: calc(6 * var(--pu)) calc(4 * var(--pu)) calc(6 * var(--pu)) calc(10 * var(--pu));
+  overflow-x: auto;
+  overflow-y: visible;
+}
+.prep-diy .prep-diy-card {
+  position: relative;
+  display: block;
+  width: calc(118 * var(--pu));
+  height: calc(214 * var(--pu));
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-bottom: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.prep-diy .prep-diy-card::before {
+  content: '';
+  position: absolute;
+  inset: calc(10 * var(--pu)) calc(2 * var(--pu)) calc(2 * var(--pu)) calc(14 * var(--pu));
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.035) 0 2px, transparent 2px 6px),
+    linear-gradient(180deg, rgba(28, 34, 36, 0.72) 0%, rgba(12, 16, 18, 0.86) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+  z-index: 0;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.prep-diy .prep-diy-card.is-tier-5,
+.prep-diy .prep-diy-card.is-tier-6 {
+  border-bottom: 0;
+}
+.prep-diy .prep-diy-card:hover:not(:disabled)::before {
+  border-color: rgba(94, 234, 212, 0.55);
+}
+.prep-diy .prep-diy-card.is-on {
+  border: 0;
+  box-shadow: none;
+}
+.prep-diy .prep-diy-card.is-on::before {
+  border: calc(1.5 * var(--pu)) solid #03fbb9;
+  box-shadow:
+    0 0 calc(14 * var(--pu)) rgba(3, 251, 185, 0.48),
+    inset 0 0 calc(10 * var(--pu)) rgba(3, 251, 185, 0.16);
+}
+.prep-diy .prep-diy-card.is-on .prep-diy-card__artwrap {
+  border-color: #03fbb9;
+}
+.prep-diy .prep-diy-card.is-banned {
+  opacity: 1;
+  filter: none;
+}
+.prep-diy .prep-diy-card.is-banned::before {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.02) 0 2px, transparent 2px 6px),
+    linear-gradient(180deg, rgba(10, 12, 14, 0.86) 0%, rgba(4, 6, 8, 0.94) 100%);
+  border-color: rgba(255, 255, 255, 0.05);
+}
+.prep-diy .prep-diy-card.is-banned .prep-diy-card__leftstrip {
+  filter: grayscale(0.85) brightness(0.45);
+}
+.prep-diy .prep-diy-card.is-banned .prep-diy-card__artwrap {
+  border-color: rgba(160, 168, 168, 0.35);
+}
+.prep-diy .prep-diy-card.is-banned .prep-diy-card__art,
+.prep-diy .prep-diy-card.is-banned .prep-diy-card__kit,
+.prep-diy .prep-diy-card.is-banned .prep-diy-card__profbox {
+  filter: grayscale(0.82) brightness(0.38);
+}
+.prep-diy .prep-diy-card.is-banned .prep-diy-card__foot {
+  opacity: 0;
+}
+.prep-diy .prep-diy-card__leftstrip {
+  position: absolute;
+  left: 0;
+  top: calc(10 * var(--pu));
+  width: calc(32 * var(--pu));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: calc(6 * var(--pu));
+  padding: 0;
+  background: transparent;
+  border: 0;
+  z-index: 3;
+}
+.prep-diy .prep-diy-card__tier {
+  width: calc(30 * var(--pu));
+  height: calc(30 * var(--pu));
+  flex: none;
+}
+.prep-diy .prep-diy-card__tier img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.prep-diy .prep-diy-card__lvblk {
+  width: calc(25 * var(--pu));
+  min-height: calc(74 * var(--pu));
+  padding: calc(5 * var(--pu)) 0 calc(4 * var(--pu));
+  border: calc(1.3 * var(--pu)) solid #6e6c6b;
+  border-radius: 999px;
+  background: rgba(16, 17, 20, 0.88);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: calc(2 * var(--pu));
+  box-sizing: border-box;
+}
+.prep-diy .prep-diy-card__lvrow {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  line-height: 1;
+}
+.prep-diy .prep-diy-card__lvrow.is-normal {
+  gap: calc(1 * var(--pu));
+}
+.prep-diy .prep-diy-card__elite-base {
+  width: calc(14 * var(--pu));
+  height: calc(12 * var(--pu));
+  object-fit: contain;
+  opacity: 0.92;
+}
+.prep-diy .prep-diy-card__lvrow.is-gold {
+  min-height: calc(28 * var(--pu));
+}
+.prep-diy .prep-diy-card__elite {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -52%);
+  width: calc(24 * var(--pu));
+  height: calc(28 * var(--pu));
+  object-fit: contain;
+  opacity: 0.94;
+  pointer-events: none;
+}
+.prep-diy .prep-diy-card__lv {
+  position: relative;
+  z-index: 1;
+  font-size: calc(11.5 * var(--pu));
+  font-weight: 800;
+  color: #e6ecea;
+  line-height: 1;
+}
+.prep-diy .prep-diy-card__lv.is-gold {
+  margin-top: calc(10 * var(--pu));
+  font-size: calc(12 * var(--pu));
+  color: #f8dd8b;
+  text-shadow: 0 1px calc(3 * var(--pu)) rgba(0, 0, 0, 0.9);
+}
+.prep-diy .prep-diy-card__pot {
+  width: calc(18 * var(--pu));
+  height: calc(18 * var(--pu));
+  display: block;
+  background: url('/assets/ui/native-dispatch/potential_bg.png') center / contain no-repeat;
+  filter: invert(0.92) sepia(0.28) hue-rotate(155deg) saturate(1.4) drop-shadow(0 0 calc(1.5 * var(--pu)) rgba(155, 238, 255, 0.55));
+}
+.prep-diy .prep-diy-card__artwrap {
+  position: absolute;
+  left: calc(36 * var(--pu));
+  top: calc(4 * var(--pu));
+  width: calc(76 * var(--pu));
+  height: calc(136 * var(--pu));
+  border: max(1px, calc(1.3 * var(--pu))) solid rgba(228, 232, 232, 0.82);
+  background: linear-gradient(180deg, #b8b6b4 0%, #4b4a4a 68%, #151618 100%);
+  overflow: hidden;
+  z-index: 2;
+  box-sizing: border-box;
+}
+.prep-diy .prep-diy-card__art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  transform: scale(1.08);
+  transform-origin: 50% 24%;
+}
+.prep-diy .prep-diy-card__mask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 52%;
+  object-fit: fill;
+  opacity: 0.78;
+  pointer-events: none;
+  z-index: 1;
+}
+.prep-diy .prep-diy-card__profbox {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(19 * var(--pu));
+  height: calc(19 * var(--pu));
+  padding: calc(2.5 * var(--pu));
+  background: rgba(10, 12, 14, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+  box-sizing: border-box;
+}
+.prep-diy .prep-diy-card__prof {
+  position: static;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  object-fit: contain;
+  opacity: 0.88;
+}
+.prep-diy .prep-diy-card__kit {
+  position: absolute;
+  left: calc(4 * var(--pu));
+  right: calc(4 * var(--pu));
+  bottom: calc(5 * var(--pu));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(4 * var(--pu));
+  z-index: 2;
+  pointer-events: none;
+}
+.prep-diy .prep-diy-card__skillbox,
+.prep-diy .prep-diy-card__modbox {
+  width: calc(30 * var(--pu));
+  height: calc(30 * var(--pu));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(14, 17, 20, 0.86);
+  border: 1px solid rgba(220, 224, 226, 0.52);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.prep-diy .prep-diy-card__modbox.is-unequipped {
+  background: rgba(10, 14, 16, 0.58);
+  border: 1px solid rgba(218, 224, 224, 0.62);
+}
+.prep-diy .prep-diy-card__modbox.is-nomod {
+  background: rgba(10, 13, 15, 0.72);
+  border: 1px solid rgba(200, 206, 208, 0.45);
+}
+.prep-diy .prep-diy-card__modnon {
+  width: 72%;
+  height: 72%;
+  object-fit: contain;
+  opacity: 0.78;
+}
+.prep-diy .prep-diy-card__foot {
+  position: absolute;
+  left: calc(26 * var(--pu));
+  right: calc(6 * var(--pu));
+  top: calc(143 * var(--pu));
+  bottom: calc(4 * var(--pu));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: calc(2.5 * var(--pu));
+  padding: 0;
+  background: transparent;
+  z-index: 3;
+}
+.prep-diy .prep-diy-card__rarity {
+  display: block;
+  height: calc(10.5 * var(--pu));
+  width: auto;
+  object-fit: contain;
+  opacity: 0.88;
+  filter: brightness(1.4);
+}
+.prep-diy .prep-diy-card__name {
+  max-width: 100%;
+  font-size: calc(12.5 * var(--pu));
+  font-weight: 700;
+  color: #f2f6f5;
+  text-align: right;
+  line-height: 1.18;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prep-diy .prep-diy-card__bonds {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(4 * var(--pu));
+  padding: 0;
+  background: transparent;
+  border: 0;
+  margin-top: calc(1 * var(--pu));
+}
+.prep-diy .prep-diy-card__bonds .bglyph {
+  width: calc(22 * var(--pu));
+  height: calc(22 * var(--pu));
+  padding: calc(3 * var(--pu));
+  border-radius: 50%;
+  border: calc(1.5 * var(--pu)) solid #042e26;
+  background: radial-gradient(circle, #68f5d4 0%, #09b297 60%, #005f50 78%);
+  box-shadow: 0 0 calc(6 * var(--pu)) rgba(20, 202, 191, 0.55);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+.prep-diy .prep-diy-card__bonds .bglyph img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: brightness(0) saturate(100%) opacity(0.84);
+}
+.prep-diy .prep-diy-card__ban {
+  position: absolute;
+  inset: calc(10 * var(--pu)) calc(2 * var(--pu)) calc(2 * var(--pu)) calc(14 * var(--pu));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 0 calc(16 * var(--pu)) calc(20 * var(--pu));
+  background: transparent;
+  box-sizing: border-box;
+}
+.prep-diy .prep-diy-card__ban-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(4 * var(--pu));
+}
+.prep-diy .prep-diy-card__ban-box img {
+  width: calc(24 * var(--pu));
+  height: calc(24 * var(--pu));
+  object-fit: contain;
+}
+.prep-diy .prep-diy-card__ban-box small {
+  font-size: calc(11.5 * var(--pu));
+  font-weight: 800;
+  color: rgba(242, 248, 246, 0.94);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+/* ==== Round M15: 4/4 协议启动界面（NativeBattleReadyOverlay）1:1 视频对照修缮 ====================== */
+/* 批注 1：解除旧 height: calc(396 * var(--pu)) 对 full-height Spine 画布的纵向压扁 */
+.prep-ready-overlay .prep-ready__spine-host {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+}
+
+/* 批注 2：消除 NativeMatchHeightCanvas 内头像再次乘以 --pu 的双重缩放裁切 */
+.prep-ready-overlay .native-ready-nc .prep-ready__tag-ava,
+.prep-ready-overlay .native-ready-nc .prep-ready__tag-ava.pavatar--md {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  box-sizing: border-box;
+}
+.prep-ready-overlay .native-ready-nc .prep-ready__tag-ava img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 退场过渡：淡至纯黑幕布，避免透出 NativePrepareShell 导致横向撕裂 */
+.prep-ready-overlay.is-leaving {
+  opacity: 1;
+}
+.prep-ready__exit-veil {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 40;
+  transition: opacity 240ms var(--ease-prep-exit);
+}
+.prep-ready__exit-veil.is-on {
+  opacity: 1;
 }
 
 /* ---- Narrow / Portrait Responsive Track -------------------------------------------------------- */

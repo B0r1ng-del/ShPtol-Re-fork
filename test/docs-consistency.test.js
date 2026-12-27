@@ -213,7 +213,7 @@ test('module type icons come from the local-client art, case-insensitively (code
 
 test('pause & speed voting: g.pause {on} across active phases and g.speed {speed} in combat/boss only — documented everywhere', () => {
   assert.equal(validateC2S({ t: 'g.pause', on: true }), null, 'protocol knows g.pause {on}');
-  assert.equal(validateC2S({ t: 'g.speed', speed: 1 }), null, 'protocol knows g.speed {speed}');
+  assert.equal(validateC2S({ t: 'g.speed', speed: 2.6 }), null, 'protocol knows g.speed {speed}');
   const co = makeMatch({ mode: 'coop', difficulty: 'FUNNY', humans: 2, seed: 7, fake: true });
   co.start();
   assert.deepEqual(co.m.handle('p_0', { t: 'g.pause', on: true }), { ok: true }, 'first co-op voter records pause vote');
@@ -222,7 +222,7 @@ test('pause & speed voting: g.pause {on} across active phases and g.speed {speed
   assert.deepEqual(co.m.handle('p_1', { t: 'g.pause', on: true }), { ok: true }, 'second co-op voter completes pause vote');
   assert.equal(co.m.publicView().paused, true, 'pause activates after all eligible humans vote');
   assert.equal(co.m.publicView().pauseVotes, undefined, 'pauseVotes clears once activated');
-  assert.equal(co.m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE, 'speed is forbidden outside combat/boss phases');
+  assert.equal(co.m.handle('p_0', { t: 'g.speed', speed: 2.6 }).error, ERR.WRONG_PHASE, 'speed is forbidden outside combat/boss phases');
   co.m.dispose();
   const solo = makeMatch({ mode: 'solo', difficulty: 'FUNNY', humans: 1, seed: 7, fake: true });
   solo.start();
@@ -230,7 +230,7 @@ test('pause & speed voting: g.pause {on} across active phases and g.speed {speed
   assert.equal(solo.m.publicView().paused, true);
   assert.deepEqual(solo.m.handle('p_0', { t: 'g.pause', on: false }), { ok: true }, 'solo 1/1 resume applies immediately');
   assert.equal(solo.m.publicView().paused, false);
-  assert.equal(solo.m.handle('p_0', { t: 'g.speed', speed: 1 }).error, ERR.WRONG_PHASE, 'no combat running yet for speed');
+  assert.equal(solo.m.handle('p_0', { t: 'g.speed', speed: 2.6 }).error, ERR.WRONG_PHASE, 'no combat running yet for speed');
   solo.m.dispose();
   assert.match(DESIGN, /`g\.pause \{on\}`/);
   assert.match(DESIGN, /`g\.speed \{speed\}`/);

@@ -17,6 +17,10 @@
 /* The toggle (ui/shopBar.js) is a .toolbtn, so it inherits the shop's own look: mint border, black plate, glyph + label. */
 .toolbtn--rhine{--tb:var(--mint-500)}.toolbtn--rhine.is-on{background:var(--mint-500);color:#06231a}
 .toolbtn--rhine.is-on:hover:not(:disabled){background:var(--mint-400);color:#06231a;box-shadow:0 0 .22rem rgba(89,244,202,.55)}
+.gm .shopbar .shopbar__tools.has-rhine-btn{grid-template-columns:auto auto auto}
+.gm .shopbar .toolbtn--rhine,.gm .shopbar .toolbtn--rhine.is-on{width:calc(146 * var(--tool-unit));gap:calc(5 * var(--tool-unit));font-size:max(10px,calc(17 * var(--tool-unit)));background:var(--native-tool) center calc(-2.3 * var(--tool-unit))/calc(171 * var(--tool-unit)) calc(89 * var(--tool-unit)) no-repeat;color:#07241b}
+.gm .shopbar .toolbtn--rhine>span{display:flex;align-items:center;flex:none;height:calc(31 * var(--tool-unit));line-height:1;white-space:nowrap}
+.gm .shopbar .toolbtn--rhine:hover:not(:disabled),.gm .shopbar .toolbtn--rhine.is-on:hover:not(:disabled){background:var(--native-tool) center calc(-2.3 * var(--tool-unit))/calc(171 * var(--tool-unit)) calc(89 * var(--tool-unit)) no-repeat;color:#07241b;filter:brightness(1.06);box-shadow:none}
 /* Keep the full device silhouette and its amber charge bar readable in simplified rendering. */
 .ff-unit.is-research .ff-unit__art{border:0;background:transparent;border-radius:0;overflow:visible}
 .ff-unit.is-research .ff-unit__art img{object-fit:contain}

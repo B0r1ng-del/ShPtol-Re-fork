@@ -28,7 +28,8 @@ with tempfile.TemporaryDirectory() as tmp:
     tex = types.SimpleNamespace(image=img, m_Name='fixture', m_Width=128, m_Height=64)
     obj = types.SimpleNamespace(read=lambda: tex)
     env = types.SimpleNamespace(tt=lambda o: {'m_TextureFormat': 4, 'm_TextureSettings': {'m_WrapU': 1, 'm_FilterMode': 0}})
-    half_img = img.convert('RGBa').resize((64, 32), Image.LANCZOS).convert('RGBA')
+    bled = fx.alpha_bleed(img)
+    half_img = fx.alpha_bleed(Image.merge('RGBA', (*bled.convert('RGB').resize((64, 32), Image.LANCZOS).split(), img.getchannel('A').resize((64, 32), Image.LANCZOS))))
     expected = []
     for original in (img, half_img):
         buf = io.BytesIO()

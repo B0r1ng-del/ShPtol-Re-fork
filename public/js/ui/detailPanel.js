@@ -38,6 +38,7 @@
 import { rhineDevice } from '../../../shared/rhineResearch.js';
 import { researchRangeText } from '../../../shared/rhineRange.js';
 import { laserProgressText } from './rhineDock.js';
+import { garrisonText, itemText } from './showTags.js';
 import { BondTimers } from './bondTimers.js';
 // 长按 2 秒解锁拖动 —— 第 166 轮提到共享模块（盟约弹窗 .bpop 也用同一套手势）
 import { useLongPressDrag } from './useLongPressDrag.js';
@@ -236,7 +237,7 @@ export function MorphGrantLine({ item, off = null, carried = null, mode = 'offic
 }
 
 /** An equipped item of the card: icon, name, effect — and for 变形同构体 / a bond item its pairing (`carried`: the wearer's items). */
-function ItemRow({ itemId, carried = null, off = null, uid = null, onUnequip = null }) {
+function ItemRow({ itemId, itemPiece = null, carried = null, off = null, uid = null, onUnequip = null }) {
   const it = data.lookup('items', itemId);
   // 装备拆卸 (behaviour `unequip`, DESIGN §35.43.2): 卸下 is drawn ONLY when the room's packs allow it (`unequipAllowed()`,
   // written by roomMods.js from welcome.mods), the caller handed an `onUnequip` handler and this row really carries a uid.
@@ -244,7 +245,7 @@ function ItemRow({ itemId, carried = null, off = null, uid = null, onUnequip = n
   const canDetach = typeof onUnequip === 'function' && Number.isInteger(uid) && unequipAllowed();
   return html`<div class="ditem">
     <${UnitThumb} kind="item" id=${itemId} size="sm" />
-    <div class="ditem__text"><b>${it?.name || itemId}</b><${RichText} text=${it?.descRaw || it?.desc || ''} class="ditem__desc" />
+    <div class="ditem__text"><b>${it?.name || itemId}</b><${RichText} text=${itemText(it, itemPiece)} class="ditem__desc" />
       ${it?.canGiveBond ? html`<${MorphPairings} off=${off} carried=${carried || []} />` : it?.giveBondId ? html`<${MorphGrantLine} item=${it} off=${off} carried=${carried} />` : null}</div>
     ${canDetach ? html`<button type="button" class="ditem__unequip tapx" data-testid="unequip" title=${t('卸下')} aria-label=${t('卸下')}
       onClick=${() => onUnequip(uid)}><${Icon} name="back" /></button>` : null}
@@ -335,7 +336,7 @@ export function garrisonTypeIconKey(garrison) {
 }
 
 /** The operator's own effect (特质, garrisons.json): trigger chip + description, compact. */
-export function GarrisonBlock({ garrison, m }) {
+export function GarrisonBlock({ garrison, piece = null, m }) {
   return html`<section class="dgarrison" aria-label=${t('特质')} data-garrison=${garrison.garrisonId || ''}>
     <div class="dgarrison__head">
       <span class="dgarrison__k">${t('特质')}</span>
@@ -344,7 +345,7 @@ export function GarrisonBlock({ garrison, m }) {
         ${garrison.eventTypeDesc || ''}
       </span>
     </div>
-    <${RichText} as="p" text=${garrison.descRaw || garrison.desc} class="dgarrison__text" />
+    <${RichText} as="p" text=${garrisonText(garrison, piece)} class="dgarrison__text" />
   </section>`;
 }
 
@@ -428,9 +429,11 @@ export function ChessDetail({ chess, piece, unit, snapHp, editable, onSell, bond
   // a chosen skill the manifest has no icon for (only the default skills' icons are fetched): its slot letter
   const skIcon = sk && lo && !lo.defaultSkill ? skillRecordIconUrl(m, sk, { empty: false }) : skillIconUrl(m, body);
   const skSlot = sk && Number.isInteger(sk.index) ? `S${sk.index + 1}` : null;
-  const nativeTrait = (c.garrisonIds ?? []).map(id => data.lookup('garrisons', id)).find(g => g && !g.operatorTrait);
+  const rawGarrisons = (c.garrisonIds ?? []).map(id => data.lookup('garrisons', id)).filter(g => g && !g.operatorTrait && !g.internalTraitPart);
+  const primaryNative = rawGarrisons.find(g => !g.packId);
+  const packTraits = rawGarrisons.filter(g => g.packId && g !== primaryNative);
   const customTraits = Object.values(data.get('garrisons') ?? {}).filter(g => g.operatorTrait?.charId === body.charId && g.operatorTrait.elite === golden);
-  const garrisons = [...(nativeTrait ? [nativeTrait] : []), ...customTraits];
+  const garrisons = [...(primaryNative ? [primaryNative] : []), ...packTraits, ...customTraits];
   const items = Array.isArray(piece?.items) ? piece.items : [];
   // the bonds the unit counts for: its own + a 变形同构体 pairing's (its piece's items; without one: `unitItems` — a
   // teammate's unit's UnitInfo items, a bond popup 同构 row's wearer's)
@@ -469,8 +472,8 @@ export function ChessDetail({ chess, piece, unit, snapHp, editable, onSell, bond
       </div>
     </div>`;
   blocks.garrison = garrisons.length > 1
-    ? garrisons.map(garrison => html`<${GarrisonBlock} key=${garrison.garrisonId} garrison=${garrison} m=${m} />`)
-    : garrisons[0] ? html`<${GarrisonBlock} key="garrison" garrison=${garrisons[0]} m=${m} />` : null;
+    ? garrisons.map(garrison => html`<${GarrisonBlock} key=${garrison.garrisonId} garrison=${garrison} piece=${piece} m=${m} />`)
+    : garrisons[0] ? html`<${GarrisonBlock} key="garrison" garrison=${garrisons[0]} piece=${piece} m=${m} />` : null;
   blocks.trait = body.trait?.desc ? html`<p key="trait" class="dtrait"><${Icon} name="info" /><${RichText} text=${traitText(body, golden, lo)} /></p>` : null;
   // (`fr` is the body the unit fights with — a stand-in's record for a 补位 chess; `chess` is only the range's fallback)
   blocks.stats = chessStatsBlock({ rec: fr, chess: c, live });
@@ -524,7 +527,7 @@ export function ChessDetail({ chess, piece, unit, snapHp, editable, onSell, bond
     // (Firefox ESR 115 / Safari < 15.4 解析错误)。同一个分支里 `.dempty` 只在 `items.length === 0` 时渲染
     // (下一行)，所以 `:has(.dempty)` ⇔ `items.length === 0`，用这个类表达完全等价。
   blocks.equip = piece?.kind === 'chess' ? html`<${Section} key="equip" title=${t('装备')} micro=${`EQUIP ${slotPolicy.slotsUsed(items)}/${slotPolicy.slotCap(2)}`} class=${cx('dsec--equip', !items.length && 'is-empty')}>
-      ${items.length ? items.map((it) => html`<${ItemRow} key=${it.uid} itemId=${it.id} carried=${items} off=${offBonds} mode=${morphMode} uid=${it.uid} onUnequip=${onUnequip} />`) : html`<p class="t-dim dempty">${t('拖拽装备至该干员以配发（最多 2 件）')}</p>`}
+      ${items.length ? items.map((it) => html`<${ItemRow} key=${it.uid} itemId=${it.id} itemPiece=${it} carried=${items} off=${offBonds} mode=${morphMode} uid=${it.uid} onUnequip=${onUnequip} />`) : html`<p class="t-dim dempty">${t('拖拽装备至该干员以配发（最多 2 件）')}</p>`}
     <//>`
     // no own piece (a teammate's unit, a bond popup's 变形同构体 row): what it carries, read-only
     : !piece && carried.length ? html`<${Section} key="equip" title=${t('装备')} micro=${`EQUIP ${slotPolicy.slotsUsed(carried)}/${slotPolicy.slotCap(2)}`} class="dsec--equip">
@@ -562,7 +565,7 @@ export function ItemDetail({ item, piece, editable, onDestroy, onSell = null, se
         ${item.flavor ? html`<span class="dhead__flavor">${item.flavor}</span>` : null}
       </div>
     </div>
-    <${Section} title=${t('效果')} micro="EFFECT"><${RichText} as="p" text=${item.descRaw || item.desc} class="dtext" /><//>
+    <${Section} title=${t('效果')} micro="EFFECT"><${RichText} as="p" text=${itemText(item, piece)} class="dtext" /><//>
     ${item.canGiveBond ? html`<${Section} title=${t('天赋')} micro="TALENT" class="dsec--morph"><${MorphPairings} off=${offBonds} mode=${morphMode} /><//>` : null}
     ${item.canGiveBond && morphMode === 'plus' ? html`<p class="dhint" data-testid="morph-free"><${Icon} name="info" />${t('不占装备格')}</p>` : null}
     ${!item.canGiveBond && item.giveBondId ? html`<${MorphGrantLine} item=${item} off=${offBonds} mode=${morphMode} />` : null}

@@ -11,6 +11,31 @@ import {
 
 const cache = new WeakMap();
 const round = (n) => Math.round(n * 100000) / 100000;
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+/**
+ * Unity shader `blood_glow_out` (`dissolve2: true, revert2: false`) encodes
+ * dissolve-in on vertex color R (~0.799 -> 0) and dissolve-out on G (0 -> ~0.844).
+ */
+export function bloodGlowOutOpacity(color) {
+  const r = Number(color?.r ?? 0);
+  const g = Number(color?.g ?? 0);
+  const reveal = clamp01((0.79 - r) / 0.79);
+  const remain = clamp01((0.84 - g) / 0.84);
+  return reveal * remain;
+}
+
+/**
+ * Unity shader `blood_line_add` uses vertex color R/G as head/tail dissolve bounds
+ * along the grey LP transfer track in `multi_boss_prepare_dialog`.
+ */
+export function bloodLineAddClipPath(color) {
+  const r = Number(color?.r ?? 1);
+  const g = Number(color?.g ?? 0);
+  const head = clamp01((1 - r) / 0.45);
+  const tail = clamp01((g - 0.49) / 0.45);
+  return `inset(0 ${(1 - head) * 100}% 0 ${tail * 100}%)`;
+}
 
 function clipRefKey(clip, root) {
   return clip ? `${clip.name || clip.m_Name || 'clip'}::${root || ''}` : 'null';
@@ -155,13 +180,12 @@ export function compileClipFrames(node, clip, root) {
         opacity *= (m.color?.a ?? 1)
           * Math.min(1, Math.max(0, c.b ?? m.intensity ?? 1))
           * (m.revert2 && m.dissolve2 ? Math.max(0, Math.min(1, c.g ?? 1)) : 1);
+        if (m.name === 'blood_glow_out') opacity *= bloodGlowOutOpacity(c);
       }
       const frame = { offset, opacity: round(Math.max(0, Math.min(1, opacity))) };
       if (m?.name === 'blood_line_add' && node.path.startsWith('/multi_boss_prepare_dialog/')) {
         // The two source dissolve channels bound a moving highlight on the grey track.
-        const head = Math.max(0, Math.min(1, (1 - c.r) / .45));
-        const tail = Math.max(0, Math.min(1, (c.g - .49) / .45));
-        frame.clipPath = `inset(0 ${(1 - head) * 100}% 0 ${tail * 100}%)`;
+        frame.clipPath = bloodLineAddClipPath(c);
       }
       if (hasColor && !m?.imageControl && (c.r !== node.image.color?.r || c.g !== node.image.color?.g || c.b !== node.image.color?.b)) {
         const orig = node.image.color;

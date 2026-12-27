@@ -27,7 +27,12 @@ const S2 = 'skchr_turdus_2';
 const JUMP_KEY = 'talent:turdus:ownJump';
 
 const bbOf = (chess, id) => skillRec(chess, id)?.bb ?? {};
-const isUrsus = (a) => !!a && a.kind === 'op' && (a.def?.raw?.nationId ?? a.def?.nationId) === 'ursus';
+const isUrsus = (a) => !!a && a.kind === 'op' && ((a.def?.raw?.nationId ?? a.def?.nationId) === 'ursus' || (a.def?.raw?.bonds ?? a.def?.bonds ?? []).includes('ursusShip'));
+const hasPackGar = (unit, chess, n) => {
+  const gids = unit?.def?.raw?.garrisonIds ?? unit?.def?.garrisonIds ?? chess?.garrisonIds;
+  if (Array.isArray(gids)) return gids.some((id) => id === `garrison_${n}_a` || id === `garrison_${n}_b` || id === `pack_garrison_${n}_a` || id === `pack_garrison_${n}_b`);
+  return /^chess_char_\d+_9\d_[ab]$/.test(unit?.def?.id ?? chess?.chessId ?? '');
+};
 // 2026-10-16 修正：范围键是 r*COLS+c（queries.js 建 rangeKeySet、tokens.js/tier6.js 都这么算），
 // 原来写死 1000 永远匹配不上 → 「范围内每名【乌萨斯】」实际只数到她自己（A 档永远 +1 人）。
 const inRangeOf = (unit, a) => !!(unit.rangeKeySet && a && Number.isInteger(a.tileR) && Number.isInteger(a.tileC)
@@ -116,10 +121,8 @@ export default {
         } },
       ],
       install(battle, unit) {
-        // ---- 干员自身效果：病床巡视（无条件安装，先于模组分支）----
-        // 每次开启技能时：范围内每有 1 名【乌萨斯】干员（含她自己）→ 已激活的【乌萨斯】【迅捷】各 +3/+6 层，
-        // 每场战斗每种最多 12/24 层（unit.mem 记账，跨部署累计——unit 是每场战斗的作用域）。
-        battle.on('skillStart', (c) => {
+        // ---- 干员自身效果：病床巡视（仅携带 garrison_984 时安装）----
+        if (hasPackGar(unit, chess, 984)) battle.on('skillStart', (c) => {
           if (c.unit !== unit || unit.ownerId == null || !up(unit)) return;
           unit.mem = unit.mem || {};
           const ps = battle.getPlayer?.(unit.ownerId);

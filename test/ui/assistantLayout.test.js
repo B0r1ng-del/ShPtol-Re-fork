@@ -108,3 +108,10 @@ test('ribbons far from the body are left out of the subject (新约能天使 reg
   const centre = (box.minX + box.maxX) / 2;
   assert.ok(centre > 80 && centre < 100, `subject centre stays on the body: ${centre}`);
 });
+
+test('without safeRight the assistant moves freely onto the right side without clamping', () => {
+  const pose = { x: 75, y: 2, scale: 1.22 };
+  const l = computeAssistantLayout({ ...HOST, pose, bounds: SHU, focus: SHU_TORSO });
+  assert.equal(l.clamped, false);
+  assert.ok(Math.abs(l.subjectX - HOST.hostW * 0.75) < 1e-6);
+});

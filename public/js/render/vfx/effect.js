@@ -143,6 +143,7 @@ export function compileEffect(desc, lib = {}) {
       const f = isObj(b.fields) ? b.fields : {};
       switch (b.class) {
         case 'ParticleEffect': case 'EmptyEffect': if (!def.pe && i === 0) def.pe = f; else if (!def.pe) def.pe = f; break;
+        case 'PreviewCursor': if (!def.pe) def.pe = { _delayToFinish: Math.max(0, num(f._delayToRecycle, 0.5)) }; break;
         case 'ProjectileEffect': def.proj = f; break;
         case 'FxDelay': def.fxDelay.set(i, Math.max(0, num(f._delayTime, 0))); break;
         case 'FxUVTweener': case 'FxUVTweenerAdvance':

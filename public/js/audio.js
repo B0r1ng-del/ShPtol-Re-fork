@@ -81,7 +81,7 @@
 
 import { sanitizeVoiceOverrides, voiceLangFor, VOICE_LANGS, VOICE_TREES, VOICE_PICKS } from './voicePrefs.js';
 export { VOICE_TREES } from './voicePrefs.js';
-import { PHASE } from '../../shared/constants.js';
+import { PHASE, BATTLE_SPEED_NORMAL } from '../../shared/constants.js';
 import { mediaUrl } from './media.js';
 import { unhashedUrl } from '../../shared/assetPaths.js';
 // 主界面曲库（第 12 轮 E）：菜单选择必须驱动实际播放。离线版 musicLibrary/musicPolicy/homeMusic
@@ -493,6 +493,12 @@ export function resultSpeaker(pp, random = Math.random, charOf = null) {
   return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))].id;
 }
 
+const BATTLE_PHASES = new Set([PHASE.COMBAT, PHASE.UNITE, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE]);
+const clampBattleRate = (speed) => {
+  const r = Number(speed) / BATTLE_SPEED_NORMAL;
+  return Number.isFinite(r) ? Math.max(1, Math.min(2, r)) : 1;
+};
+
 /** Concurrency + cooldown gate for battle SFX. Pure (time is passed in). */
 /** Gestures that may unlock audio: iOS Safari only accepts touchend / click / keydown; pointerdown covers the rest. */
 const UNLOCK_EVENTS = ['pointerdown', 'touchend', 'click', 'keydown'];
@@ -506,10 +512,13 @@ export class SfxLimiter {
     // [ASSUMED] Legacy fallback for sounds without official pool metadata (and prep landing voices).
     this.maxPerUrl = o.maxPerUrl ?? MAX_PER_URL;
     this.active = 0;
+    this.rateScale = 1;
     this.lastByUnit = new Map();
     this.lastByUrl = new Map();
     this.activeByUrl = new Map();
   }
+
+  setRate(r) { this.rateScale = Number.isFinite(r) && r > 0 ? r : 1; }
 
   /**
    * Whether a sound may start now; records it when allowed (call `release(url)` when it ends).
@@ -534,10 +543,10 @@ export class SfxLimiter {
   gapsAllow(now, unitKey, url) {
     if (unitKey != null) {
       const t = this.lastByUnit.get(unitKey);
-      if (t != null && now - t < this.unitCooldownMs) return false;
+      if (t != null && now - t < this.unitCooldownMs / this.rateScale) return false;
     }
     const u = this.lastByUrl.get(url);
-    if (u != null && now - u < this.urlGapMs) return false;
+    if (u != null && now - u < this.urlGapMs / this.rateScale) return false;
     return true;
   }
 
@@ -557,7 +566,7 @@ export class SfxLimiter {
   cooling(now, unitKey) {
     if (unitKey == null) return false;
     const t = this.lastByUnit.get(unitKey);
-    return t != null && now - t < this.unitCooldownMs;
+    return t != null && now - t < this.unitCooldownMs / this.rateScale;
   }
 }
 
@@ -576,9 +585,12 @@ export class VoiceGate {
     this.preemptMargin = Number.isFinite(o.preemptMargin) ? o.preemptMargin : 10;
     this.maxUnits = Number.isFinite(o.maxUnits) ? o.maxUnits : 400;
     this.playing = null;      // { slot, pri } of the line on air
+    this.rateScale = 1;
     this.lastAt = -Infinity;
     this.unitUntil = new Map();
   }
+
+  setRate(r) { this.rateScale = Number.isFinite(r) && r > 0 ? r : 1; }
 
   /** Drop all state (a new field must not inherit the previous battle's cooldowns). */
   reset() {
@@ -603,7 +615,7 @@ export class VoiceGate {
       return 'preempt';                       // a clearly more important line takes the channel
     }
     if (tap) return 'play';                   // a tap on an idle channel always answers (FOCUS_CHAR cooldown 0, no gap)
-    if (now - this.lastAt < this.gapMs) return 'drop';
+    if (now - this.lastAt < this.gapMs / this.rateScale) return 'drop';
     if (unitKey != null && now < (this.unitUntil.get(`${unitKey}:${slot}`) || 0)) return 'drop';
     return 'play';
   }
@@ -615,7 +627,7 @@ export class VoiceGate {
     const cd = VOICE_COOLDOWN_MS[slot] ?? 0;
     if (unitKey != null && cd > 0) {
       if (this.unitUntil.size > this.maxUnits) this.unitUntil.clear();
-      this.unitUntil.set(`${unitKey}:${slot}`, now + cd);
+      this.unitUntil.set(`${unitKey}:${slot}`, now + cd / this.rateScale);
     }
   }
 
@@ -680,6 +692,9 @@ export class AudioManager {
     this.bondCueNode = null;
     this.bondCueToken = 0;
     this.bondCueScope = null;
+    this.battleSpeed = BATTLE_SPEED_NORMAL;
+    this.inBattlePhase = false;
+    this.activeBattleNodes = new Set();
     this.voiceOverrides = {};
     this.voiceLang = 'cn';    // settings 语音语言: cn | jp (VOICE_TREES; a missing line falls back to audio.voice)
     this.startVoiceDone = false; // 行动出发 of this field (the first operator deployed says it)
@@ -716,6 +731,52 @@ export class AudioManager {
   }
 
   get unlocked() { return !!this.ctx; }
+
+  battleRate() {
+    return this.inBattlePhase ? clampBattleRate(this.battleSpeed) : 1;
+  }
+
+  _clockSec() {
+    if (this.ctx && Number.isFinite(this.ctx.currentTime)) return this.ctx.currentTime;
+    return (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+  }
+
+  _trackBattleNode(src, baseRate, duration, reschedule = null) {
+    const rec = {
+      src,
+      baseRate: Number.isFinite(baseRate) && baseRate > 0 ? baseRate : 1,
+      duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
+      played: 0,
+      lastAt: this._clockSec(),
+      reschedule,
+    };
+    this.activeBattleNodes.add(rec);
+    return () => { this.activeBattleNodes.delete(rec); };
+  }
+
+  setBattleSpeed(speed, active = this.inBattlePhase) {
+    const prev = this.battleRate();
+    this.battleSpeed = Number.isFinite(speed) && speed > 0 ? speed : BATTLE_SPEED_NORMAL;
+    this.inBattlePhase = !!active;
+    const next = this.battleRate();
+    this.limiter.setRate(next);
+    this.voiceGate.setRate(next);
+    if (Math.abs(next - prev) <= 1e-6) return;
+    const nowSec = this._clockSec();
+    for (const rec of [...this.activeBattleNodes]) {
+      const dt = Math.max(0, nowSec - rec.lastAt);
+      rec.played = Math.min(rec.duration, rec.played + dt * rec.baseRate * prev);
+      rec.lastAt = nowSec;
+      try {
+        if (rec.src?.playbackRate) rec.src.playbackRate.value = rec.baseRate * next;
+      } catch { /* ignore */ }
+      if (typeof rec.reschedule === 'function') {
+        const effRate = Math.max(0.01, rec.baseRate * next);
+        const remainMs = Math.max(0, ((rec.duration - rec.played) / effRate) * 1000 + 250);
+        rec.reschedule(remainMs);
+      }
+    }
+  }
 
   /**
    * First user gesture: create the context. The gesture listeners stay until the context actually runs — iOS Safari
@@ -1512,18 +1573,28 @@ export class AudioManager {
         return;
       }
       if (!buf || token !== this.bondCueToken || ctx !== this.ctx || this.volumes.muted || this.volumes.sfx <= 0) return;
-      let src, gain;
+      let src, gain, timer, untrack = null;
       const end = () => {
+        clearTimeout(timer);
+        untrack?.(); untrack = null;
         try { src?.disconnect(); gain?.disconnect(); } catch { /* ignore */ }
         if (this.bondCueNode?.src === src) this.bondCueNode = null;
       };
       try {
+        const isBattleCue = scope === 'battle';
+        const speed = isBattleCue ? this.battleRate() : 1;
         src = ctx.createBufferSource(); gain = ctx.createGain();
         src.buffer = buf;
+        if (src.playbackRate) src.playbackRate.value = speed;
         gain.gain.value = Math.max(0, Math.min(1.5, volume));
         src.connect(gain); gain.connect(this.sfxGain);
         src.onended = end;
         this.bondCueNode = { src, gain, end };
+        if (isBattleCue) {
+          const reschedule = (ms) => { clearTimeout(timer); timer = setTimeout(end, ms); };
+          untrack = this._trackBattleNode(src, 1, buf.duration || 0, reschedule);
+          timer = setTimeout(end, ((buf.duration || 0) / speed) * 1000 + 250);
+        }
         src.start();
       } catch { end(); }
     }, () => {});
@@ -1557,16 +1628,29 @@ export class AudioManager {
       }
       if (!buf || !this.ctx) { release(); return; }
       try {
+        const speed = limited ? this.battleRate() : 1;
+        const effRate = rate * speed;
         const s = this.ctx.createBufferSource();
         s.buffer = buf;
-        s.playbackRate.value = rate;
+        if (s.playbackRate) s.playbackRate.value = effRate;
         const g = this.ctx.createGain();
         g.gain.value = Math.max(0, Math.min(1.5, volume));
         s.connect(g); g.connect(this.sfxGain);
-        let done = false;
-        const end = () => { if (!done) { done = true; release(); try { g.disconnect(); } catch { /* ignore */ } } };
+        let done = false, timer, untrack = null;
+        const end = () => {
+          if (!done) {
+            done = true;
+            clearTimeout(timer);
+            untrack?.(); untrack = null;
+            release();
+            try { g.disconnect(); } catch { /* ignore */ }
+          }
+        };
         s.onended = end;
-        setTimeout(end, (buf.duration / rate) * 1000 + 250); // safety if onended never fires
+        if (limited) {
+          untrack = this._trackBattleNode(s, rate, buf.duration || 0, (ms) => { clearTimeout(timer); timer = setTimeout(end, ms); });
+        }
+        timer = setTimeout(end, (buf.duration / effRate) * 1000 + 250); // safety if onended never fires
         s.start();
       } catch { release(); }
     }, release);
@@ -1618,7 +1702,7 @@ export class AudioManager {
       }
       const path = unhashedUrl(url).replace(/^\/assets\/audio\/sfx\//, '');
       const sound = req.pool.sounds?.[path];
-      const delay = Math.max(0, sound?.delay || 0);
+      const delay = Math.max(0, sound?.delay || 0) / this.battleRate();
       const due = req.ctx.currentTime + delay;
       const ready = () => {
         if (!this._poolRequestCurrent(req)) { this._dropPoolRequest(req); return; }
@@ -1648,12 +1732,14 @@ export class AudioManager {
     const lo = sound?.minPitch > 0 ? sound.minPitch : 1;
     const hi = sound?.maxPitch >= lo ? sound.maxPitch : lo;
     // [ASSUMED] Uniform draw within the played file's official range; absent cosmetic files use pitch 1 / delay 0.
-    const rate = lo + (hi - lo) * Math.max(0, Math.min(1, this.random()));
-    let src, gain, timer, acquired = false, done = false;
+    const baseRate = lo + (hi - lo) * Math.max(0, Math.min(1, this.random()));
+    const rate = baseRate * this.battleRate();
+    let src, gain, timer, untrack = null, acquired = false, done = false;
     const end = () => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      untrack?.(); untrack = null;
       if (acquired) {
         this.limiter.release(url);
         const index = voices.indexOf(voice);
@@ -1665,7 +1751,7 @@ export class AudioManager {
     const voice = { stop: () => { try { src?.stop(); } catch { /* already ended */ } end(); } };
     try {
       src = ctx.createBufferSource(); gain = ctx.createGain();
-      src.buffer = buf; src.playbackRate.value = rate;
+      src.buffer = buf; if (src.playbackRate) src.playbackRate.value = rate;
       gain.gain.value = Math.max(0, Math.min(1.5, volume));
       src.connect(gain); gain.connect(this.sfxGain);
       if (oldest) oldest.stop();
@@ -1673,6 +1759,7 @@ export class AudioManager {
       if (!acquired) { end(); return; }
       voices.push(voice); this.poolVoices.set(pool.id, voices);
       src.onended = end;
+      untrack = this._trackBattleNode(src, baseRate, buf.duration || 0, (ms) => { clearTimeout(timer); timer = setTimeout(end, ms); });
       src.start(ctx.currentTime);
       timer = setTimeout(end, buf.duration / rate * 1000 + 250);
     } catch { end(); }
@@ -1779,7 +1866,8 @@ export class AudioManager {
       if (verdict === 'preempt') this._stopVoice();
       this.voiceGate.start(slot, o.unitKey ?? null, now);
       const token = ++this.voiceToken;
-      this._playVoice(line.url, token, o.volume, line.fallback, pick);
+      const accelerate = this.inBattlePhase && !slot.startsWith('result') && !VOICE_TAP_SLOTS.includes(slot);
+      this._playVoice(line.url, token, o.volume, line.fallback, pick, accelerate);
       return true;
     } catch (err) { this._warn('voice', err); return false; }
   }
@@ -1808,7 +1896,7 @@ export class AudioManager {
       this._stopVoice();
       this.voiceGate.start(slot, null, typeof performance !== 'undefined' ? performance.now() : Date.now());
       const token = ++this.voiceToken;
-      this._playVoice(line.url, token, 1, line.fallback);
+      this._playVoice(line.url, token, 1, line.fallback, null, false);
       return true;
     } catch (err) { this._warn('voice-preview', err); return false; }
   }
@@ -1819,7 +1907,7 @@ export class AudioManager {
    * `again`: the slot's line picked from the manifest again — played instead (once) when this one was a cosmetic plugin's
    * file that would not load (its entry fell back: see the header).
    */
-  _playVoice(url, token, volume, fallback = null, again = null) {
+  _playVoice(url, token, volume, fallback = null, again = null, accelerate = false) {
     // `token` is the line's own `voiceToken`. Every deferred step below — the decode, a failed fetch, `onended` and the
     // safety timer — can land AFTER this line was taken over or stopped: `voiceToken` has moved on and the channel then
     // belongs to the line that replaced it. So each step re-checks its token and, when it is stale, touches NOTHING:
@@ -1829,8 +1917,8 @@ export class AudioManager {
     const failed = () => {
       if (token !== this.voiceToken) return;   // taken over / stopped meanwhile: not ours to release
       const next = again && this.fellBack.has(url) ? again() : null;
-      if (next && next.url !== url && this.ctx && this.voiceGain) this._playVoice(next.url, token, volume, next.fallback);
-      else if (fallback && fallback !== url && this.ctx && this.voiceGain) this._playVoice(fallback, token, volume);
+      if (next && next.url !== url && this.ctx && this.voiceGain) this._playVoice(next.url, token, volume, next.fallback, null, accelerate);
+      else if (fallback && fallback !== url && this.ctx && this.voiceGain) this._playVoice(fallback, token, volume, null, null, accelerate);
       else this.voiceGate.release();
     };
     this._buffer(url).then((buf) => {
@@ -1838,16 +1926,20 @@ export class AudioManager {
       if (!buf) { failed(); return; }
       if (!this.ctx || !this.voiceGain) { this.voiceGate.release(); return; }
       try {
+        const speed = accelerate ? this.battleRate() : 1;
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
+        if (src.playbackRate) src.playbackRate.value = speed;
         const gain = this.ctx.createGain();
         gain.gain.value = Math.max(0, Math.min(1.5, Number.isFinite(volume) ? volume : 1));
         src.connect(gain); gain.connect(this.voiceGain);
         const node = { src, gain, url, token };
-        let done = false;
+        let done = false, timer, untrack = null;
         const end = () => {
           if (done) return;
           done = true;
+          clearTimeout(timer);
+          untrack?.(); untrack = null;
           // this line's own end (natural, or the safety timer): only the line that still owns the channel may free it.
           // A stale end is the takeover's leftovers — `_stopVoice` already faded it out and released the gate.
           if (token === this.voiceToken) {
@@ -1857,7 +1949,10 @@ export class AudioManager {
           try { gain.disconnect(); } catch { /* ignore */ }
         };
         src.onended = end;
-        setTimeout(end, (buf.duration + 0.3) * 1000); // safety if onended never fires
+        if (accelerate) {
+          untrack = this._trackBattleNode(src, 1, buf.duration || 0, (ms) => { clearTimeout(timer); timer = setTimeout(end, ms + 50); });
+        }
+        timer = setTimeout(end, (buf.duration / speed + 0.3) * 1000); // safety if onended never fires
         src.start();
         this.voiceNode = node;
       } catch (err) {
@@ -2045,7 +2140,7 @@ export class AudioManager {
           const by = this.lastAttacker.get(e[1]);
           if (!by || !IMPACT_TYPES.has(e[3])) continue;
           this.lastAttacker.delete(e[1]); // one impact per attack
-          if (now - by.at <= IMPACT_WINDOW_MS) this.unit(by.def, 'hit', `h${e[1]}`, by.skillIndex ?? undefined, by.skillActive);
+          if (now - by.at <= IMPACT_WINDOW_MS / this.battleRate()) this.unit(by.def, 'hit', `h${e[1]}`, by.skillIndex ?? undefined, by.skillActive);
         } else if (kind === 'heal') {
           this.battle('heal', { unitKey: `heal:${e[1]}`, volume: 0.35 });
         } else if (kind === 'skill' && e[2]) {
@@ -2094,7 +2189,7 @@ export class AudioManager {
           // The cue is the ORIGINAL Arknights stage alarm — the one an enemy entering the exit plays in any normal
           // stage (manifest `sfx.battle.leak`, bank battle.ON_ENEMY_REACHED_EXIT, file b_ui_alarmenter).
           // `LEAK_SFX_GAP_MS` keeps it to one alarm at a time (the official bank's own maxSoundAllowed 1).
-          if (now - (this.lastLeakSfxAt ?? -Infinity) < LEAK_SFX_GAP_MS) continue;
+          if (now - (this.lastLeakSfxAt ?? -Infinity) < LEAK_SFX_GAP_MS / this.battleRate()) continue;
           if (typeof this.getManifest()?.audio?.sfx?.battle?.leak !== 'string') continue;
           this.lastLeakSfxAt = now;
           this.battle('leak', { unitKey: 'leak', volume: 0.85 });
@@ -2137,6 +2232,10 @@ export class AudioManager {
 let manifestGetter = () => null;
 /** App-wide audio manager. */
 export const audio = new AudioManager({ getManifest: () => manifestGetter() });
+
+/** Sync battle speed multiplier for the app-wide audio manager (1× = 1.0, 2× = 1.3; non-battle phases always 1.0). */
+export function setBattleSpeed(speed, active) { audio.setBattleSpeed(speed, active); }
+export function getBattleSpeedRate() { return audio.battleRate(); }
 
 memoryBudget.register('audio', {
   onProfile(p) {
@@ -2207,8 +2306,11 @@ export function installAudio(deps) {
       const sync = (s) => {
         try {
           const pub = s.match?.public ?? null;
-          if (deps.selectRoute(s) !== 'game') audio.stopBondCue();
-          else if (![PHASE.COMBAT, PHASE.UNITE, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE].includes(pub?.phase)) {
+          const route = deps.selectRoute(s);
+          const inBattle = route === 'game' && BATTLE_PHASES.has(pub?.phase);
+          audio.setBattleSpeed(pub?.gameSpeed ?? BATTLE_SPEED_NORMAL, inBattle);
+          if (route !== 'game') audio.stopBondCue();
+          else if (!inBattle) {
             // A new prep gain can precede its m.public phase update. Cancel only the previous battle's cue.
             audio.stopBondCue('battle');
           }
@@ -2217,7 +2319,7 @@ export function installAudio(deps) {
           // and the next round moves on by the table. 联防 shares its round ⇒ same key ⇒ the loop keeps playing.
           // 主界面曲库：paused ⇒ false（静音，不回落默认曲）；否则当前曲 id ⇒ 'home:<id>'。
           const hm = homeMusic.get();
-          const key = bgmKeyFor(deps.selectRoute(s), pub, combatTrackFor(pub?.round), hm.paused ? false : hm.id);
+          const key = bgmKeyFor(route, pub, combatTrackFor(pub?.round), hm.paused ? false : hm.id);
           // 第 13 轮 E：把求解器存下来，setCrisisScreen(false) 才能立刻算回该放的那首
           // （开关合约浮层不改 phase/room/session/bossId ⇒ 那个订阅不会跑）。
           currentKeyFn = () => key;
@@ -2240,11 +2342,14 @@ export function installAudio(deps) {
           clearTimeout(trimTimer);
           trimTimer = null;
         }
-        if (s.match?.public?.phase !== prev?.match?.public?.phase || s.room !== prev?.room || s.session !== prev?.session
+        if (s.match?.public?.phase !== prev?.match?.public?.phase
+          || s.match?.public?.gameSpeed !== prev?.match?.public?.gameSpeed
+          || s.room !== prev?.room || s.session !== prev?.session
           || s.match?.public?.bossId !== prev?.match?.public?.bossId) sync(s);
       });
       return () => {
         if (trimTimer != null) { clearTimeout(trimTimer); trimTimer = null; }
+        audio.setBattleSpeed(BATTLE_SPEED_NORMAL, false);
         try { offRoute?.(); } catch { /* ignore */ }
         try { offHomeMusic?.(); } catch { /* ignore */ }
       };

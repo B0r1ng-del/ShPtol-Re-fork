@@ -70,8 +70,8 @@ test('the order rows\' name cards wear the doctor\'s outfit (B6, docs/SKINS.md):
   // seatArtSrc / chessPortraitUrl 那套只属于房间座位卡与旧的 .dorder 列表，这里改钉当前的挂载点。
   assert.match(src, /import \{ NameCardLayer, namecardOf \} from '\.\.\/ui\/namecards\.js';/);
   assert.match(src, /const myBg = useStore\(\(s\) => s\.bg, Object\.is, cardStore\);/);
-  assert.match(src, /const myHasCard = !!namecardOf\(myBg\);/);
-  assert.match(src, /myHasCard && isSelf \? html`<\$\{NameCardLayer\} card=\$\{myBg\} y=\$\{myBgY\} \/>` : null/);
-  assert.match(src, /class=\$\{cx\('prep-pcard', myHasCard && isSelf && 'has-nc'/);
+  assert.match(src, /const hasNc = !!namecardOf\(cardBg\);/);
+  assert.match(src, /hasNc \? html`<\$\{NameCardLayer\} card=\$\{cardBg\} y=\$\{cardBgY\} \/>` : null/);
+  assert.match(src, /class=\$\{cx\('prep-pcard', hasNc && 'has-nc'/);
   assert.match(read('docs/SKINS.md'), /strategy draft's name cards/);
 });

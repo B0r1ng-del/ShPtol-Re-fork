@@ -37,7 +37,12 @@ const S1 = 'skchr_botany_1';
 const S2 = 'skchr_botany_2';
 
 const bbOf = (chess, id) => skillRec(chess, id)?.bb ?? {};
-const isUrsus = (a) => !!a && a.kind === 'op' && (a.def?.raw?.nationId ?? a.def?.nationId) === 'ursus';
+const isUrsus = (a) => !!a && a.kind === 'op' && ((a.def?.raw?.nationId ?? a.def?.nationId) === 'ursus' || (a.def?.raw?.bonds ?? a.def?.bonds ?? []).includes('ursusShip'));
+const hasPackGar = (unit, chess, n) => {
+  const gids = unit?.def?.raw?.garrisonIds ?? unit?.def?.garrisonIds ?? chess?.garrisonIds;
+  if (Array.isArray(gids)) return gids.some((id) => id === `garrison_${n}_a` || id === `garrison_${n}_b` || id === `pack_garrison_${n}_a` || id === `pack_garrison_${n}_b`);
+  return /^chess_char_\d+_9\d_[ab]$/.test(unit?.def?.id ?? chess?.chessId ?? '');
+};
 const isElite = (e) => !!e && (e.isBoss || e.def?.rank === 'ELITE' || e.def?.rank === 'BOSS');
 /** 目标「未受到侵蚀损伤」：侵蚀量谱为空且不在侵蚀爆发冷却 [ASSUMED]。 */
 const erosionFree = (t) => !!t && !t.findBuff('erosionBurst') && !((t.elem?.erosion ?? 0) > 0);
@@ -103,10 +108,8 @@ export default {
 
       talents: [{
         install(battle, unit) {
-          // ---- 干员自身效果：乌萨斯齐鸣（无条件安装，先于天赋/模组分支）----
-          // 开启技能时（S1/S2 均触发）：范围内每个【乌萨斯】干员 → 已激活的【乌萨斯】+3/+6 层，
-          // 每场战斗最多 12/24 层（unit.mem 记账，跨部署累计 —— unit 是每场战斗的作用域）。
-          battle.on('skillStart', (c) => {
+          // ---- 干员自身效果：乌萨斯齐鸣（仅携带 garrison_981 时安装）----
+          if (hasPackGar(unit, chess, 981)) battle.on('skillStart', (c) => {
             if (c.unit !== unit || unit.ownerId == null || !up(unit)) return;
             unit.mem = unit.mem || {};
             const ps = battle.getPlayer?.(unit.ownerId);

@@ -43,6 +43,11 @@ const count = (v, d) => Math.max(1, Math.floor(num(v, d)));
 /** 干员自身效果（雪崩攻势）：读的盟约与每 3 层的攻击力加成。 */
 const AVALANCHE_BONDS = ['ursusShip', 'preciShip'];
 const AVALANCHE_KEY = 'talent:poca:avalanche';
+const hasPackGar = (unit, chess, n) => {
+  const gids = unit?.def?.raw?.garrisonIds ?? unit?.def?.garrisonIds ?? chess?.garrisonIds;
+  if (Array.isArray(gids)) return gids.some((id) => id === `garrison_${n}_a` || id === `garrison_${n}_b` || id === `pack_garrison_${n}_a` || id === `pack_garrison_${n}_b`);
+  return /^chess_char_\d+_9\d_[ab]$/.test(unit?.def?.id ?? chess?.chessId ?? '');
+};
 
 export default {
   chess_char_6_99_a: (bb, chess) => {
@@ -133,9 +138,8 @@ export default {
       // 攻城手: heaviest first; SIE-X ×atk_scale on her attacks against heavy enemies
       trait: { priority: 'heaviest', ...(xScale !== 1 ? { dmgMul: (b, u, target) => (heavy(target) ? xScale : 1) } : null) },
       install(battle, unit) {
-        // ---- 干员自身效果：雪崩攻势（无条件安装）----
-        // 【乌萨斯】+【精准】**已激活**盟约层数合计每满 3 层 → 攻击力 +1%/+2%（未激活的不纳入，2026-10-13 用户修订）。
-        battle.every(0.5, () => {
+        // ---- 干员自身效果：雪崩攻势（仅携带 garrison_983 时安装）----
+        if (hasPackGar(unit, chess, 983)) battle.every(0.5, () => {
           if (!up(unit)) return;
           const ps = battle.getPlayer?.(unit.ownerId);
           if (!ps) return;

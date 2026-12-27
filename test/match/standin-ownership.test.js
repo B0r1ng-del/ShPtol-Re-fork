@@ -11,6 +11,7 @@ import { C2S, validateC2S, checkNotOwned, OWNERSHIP_LIMITS, checkLoadout } from 
 import { isDroppableChess, standInRecord } from '../../shared/standIn.js';
 import { buildBattleSpec, createBattleFromSpec } from '../../server/sim/spec.js';
 import { DataSource, hasGeneratedData } from '../../server/sim/simdata.js';
+import { filterRawData } from '../../shared/packData.js';
 import { uniteBattleOpts } from '../../server/match/unite.js';
 import { placeClass } from '../../server/match/board.js';
 import { PHASE, GEO } from '../../shared/constants.js';
@@ -132,7 +133,13 @@ test('a not-owned chess keeps its identity and fights as the stand-in: backup se
 /** The browser's DataSource (battle/runner.js loadBrowserSim): own JSON copies of the data files, backups included. */
 function browserSource() {
   const copy = (v) => JSON.parse(JSON.stringify(v));
-  return new DataSource({ chess: copy(DATA.chess), enemies: copy(DATA.enemies), tokens: copy(DATA.tokens), stages: copy(DATA.stages), waves: copy(DATA.waves), backups: copy(DATA.backups) }, null);
+  const raw = {
+    chess: copy(DATA.chess), enemies: copy(DATA.enemies), tokens: copy(DATA.tokens),
+    stages: copy(DATA.stages), waves: copy(DATA.waves), backups: copy(DATA.backups),
+    bonds: copy(DATA.bonds), items: copy(DATA.items), garrisons: copy(DATA.garrisons),
+    bands: copy(DATA.bands), effects: copy(DATA.effects),
+  };
+  return new DataSource(filterRawData({}, raw), null);
 }
 
 test('battleInput: the player\'s not-owned chess carries standIn: true (no loadout fields); client-run and server-run battles are identical', REAL, () => {

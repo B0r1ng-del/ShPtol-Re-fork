@@ -38,8 +38,8 @@
 .gm .shopbar .funds--reference .procurement-assistant { top:calc(57 * var(--shop-unit));bottom:calc(29 * var(--shop-unit));left:2%;right:2%;width:96%; }
 .gm .gm__corner { gap:9px!important;align-items:center!important;padding:0!important; }.gm .gm__corner>.gm__gear,.gm .gm__corner>.fsbtn { position:relative!important;inset:auto!important;transform:none!important;margin:0!important;flex:none;display:grid;place-items:center;padding:0; }
 .gm .gm__corner .gm__gear .icon { display:block;width:var(--corner-icon);height:var(--corner-icon); }.gm .gm__corner .ewheel__btn { display:flex;align-items:center;justify-content:center;height:var(--corner-size);min-height:var(--corner-size);padding:0 10px;box-sizing:border-box; }
-.gm .gm__corner .ewheel__btn.has-sprite { --ewb-w:calc(var(--corner-size) * 151 / 45);width:var(--ewb-w);min-width:0;padding:0;background-size:100% 122.222%;background-position:center top; }
-.gm .gm__corner .ewheel__btn.has-sprite .ewheel__label { height:100%;font-size:clamp(16px,calc(var(--corner-size) * .42),26px); }
+.gm .gm__corner .ewheel__btn.has-sprite { --ewb-w:calc(var(--corner-size) * 151 / 45);--ewb-h:calc(var(--ewb-w) * 55 / 151);width:var(--ewb-w);height:var(--ewb-h);min-width:0;padding:0; }
+.gm .gm__corner .ewheel__btn.has-sprite .ewheel__label { top:10.91%;height:70.91%;font-size:clamp(16px,calc(var(--corner-size) * .42),26px); }
 .gm.has-metrics .gm__aux-tools { border:0;background:none;padding:0; }
 @media(max-width:1600px) {
  .gm.has-shopbar .gm__corner { bottom:calc(var(--battle-shop-height) + 16px); }

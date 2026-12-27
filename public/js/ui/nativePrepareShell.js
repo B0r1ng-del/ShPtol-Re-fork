@@ -4,12 +4,52 @@
 // Desktop (>=960px & aspect >= 4/3): 1:1 Arknights Stronghold Protocol 1280x720 (--pu) layout & native sprites.
 // Compact / narrow screens: responsive flow retaining native textures & 9-slice skins.
 
+import { createContext } from '../../vendor/preact.module.js';
 import { html, useTicker, secondsLeft } from './components.js';
-import { useEffect, useMemo, useState } from '../../vendor/hooks.module.js';
+import { useContext, useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
 import { useStore, shallowEqual } from '../store.js';
 import { TestMark } from './testConsole.js';
 import { NativeOuterBackground } from './nativeAutocheUi.js';
 import { t } from '../../../shared/i18n.js';
+
+/** Context marking that a persistent NativePrepareShell (with shared background) wraps this subtree. */
+export const PrepareShellContext = createContext(null);
+
+export function usePrepareShellActive() {
+  try {
+    return !!useContext(PrepareShellContext)?.active;
+  } catch {
+    return false;
+  }
+}
+
+function usePrepareTopBarFirstEnter() {
+  let ctx = null;
+  try { ctx = useContext(PrepareShellContext); } catch { ctx = null; }
+  const [firstEnter] = useState(() => !ctx?.topBarEnteredRef?.current);
+  useEffect(() => {
+    if (ctx?.topBarEnteredRef) ctx.topBarEnteredRef.current = true;
+  }, [ctx]);
+  return firstEnter;
+}
+
+/**
+ * Persistent `auto_chess_prepare_page` outer shell wrapping 1/3 -> 2/3 -> 3/3 -> 4/4.
+ * Keeps `prefab_auto_chess_prepare_page_bkg` (and its 20s animation clock) mounted across step switches
+ * so backgrounds never flash or reset between phases.
+ */
+export function NativePrepareShell({ manifest = null, dim = false, animated = true, className = '', children }) {
+  const loaded = usePrepareNativeUi();
+  const m = manifest || loaded;
+  const topBarEnteredRef = useRef(false);
+  const ctxVal = useMemo(() => ({ active: true, topBarEnteredRef }), []);
+  return html`<${PrepareShellContext.Provider} value=${ctxVal}>
+    <div class=${`native-prepare-shell ${className}`.trim()} data-testid="native-prepare-shell">
+      <${NativePrepareBackground} manifest=${m} dim=${dim} animated=${animated} />
+      <div class="native-prepare-shell__body">${children}</div>
+    </div>
+  <//>`;
+}
 
 let manifestCache = null;
 let manifestPending = null;
@@ -291,6 +331,7 @@ export function NativePrepareTopBar({
   const m = manifest || loaded;
   const conn = useStore((s) => s.connection, shallowEqual);
   const modeMeta = resolveModeMeta(pub);
+  const firstEnter = usePrepareTopBarFirstEnter();
 
   const returnSp = prepareSprite(m, 'img_return');
   const delayBgSp = prepareSprite(m, 'img_delay_bg');
@@ -306,7 +347,7 @@ export function NativePrepareTopBar({
 
   const pingVal = Number.isFinite(conn?.ping) ? Math.round(conn.ping) : null;
 
-  return html`<header class="prep-top">
+  return html`<header class=${`prep-top${firstEnter ? ' is-first-enter' : ''}`}>
     <div class="prep-top__left">
       <div class="prep-top__exit-col">
         <button type="button" class="prep-top__exit" onClick=${onExit} aria-label=${t('离开')} title=${t('离开')}>
@@ -339,7 +380,7 @@ export function NativePrepareTopBar({
         <div class="prep-top__mascot" aria-hidden="true">
           ${mascotSp ? html`<img src=${mascotSp.url} alt="" draggable=${false} />` : null}
         </div>
-        <div class="prep-top__bubble">
+        <div key=${`${step}-${title}`} class=${`prep-top__bubble${firstEnter ? '' : ' is-swap'}`}>
           <${NineSliceBg} sp=${popSp} scale=${1} className="prep-top__bubble-bg" />
           <span class="prep-top__step num"><b>${step}</b><small>/${of}</small></span>
           <h1 class="prep-top__title">${title}</h1>

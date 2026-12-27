@@ -52,7 +52,7 @@
 .home-identity{position:absolute;left:38px;bottom:196px;display:flex;gap:12px;align-items:center;text-shadow:0 2px 4px #18222c}
 .home-identity__level{display:flex;flex-direction:column;justify-content:center;align-items:center;width:54px;height:54px;border:1px solid #ffffff60;border-radius:50%;font:9px var(--font-num);background:#15232d80}.home-identity__level>span{font-size:24px}
 .home-identity strong{font-size:24px;font-weight:600}.home-identity small{display:block;font:9px var(--font-num);letter-spacing:1.8px;margin-top:6px;color:#d7e4e9}
-.lobby-home .home-menu{position:absolute;right:3.2%;top:17%;width:47%;max-width:690px;display:flex;flex-direction:column;gap:14px;transform:translate(var(--float-x,0px),var(--float-y,0px));transform-origin:right center}
+.lobby-home .home-menu{position:absolute;right:3.2%;top:17%;z-index:2;width:47%;max-width:690px;display:flex;flex-direction:column;gap:14px;transform:translate(var(--float-x,0px),var(--float-y,0px));transform-origin:right center}
 .home-caption{display:flex;justify-content:space-between;align-items:center;padding:0 1px 8px;border-bottom:1px solid #e4eef13b;font:9px var(--font-num);letter-spacing:2px;color:#d6e4e9;text-shadow:0 1px 3px #000}.home-caption .is-online{color:#d4e8db;letter-spacing:1px}
 .home-simulation>button,.home-operators>button,.home-rooms{position:relative;text-align:left;cursor:pointer;font-family:inherit;border:1px solid #f2f7f350;border-radius:2px;color:#172b37;transition:transform .18s,filter .18s,border-color .18s;box-shadow:0 8px 20px #00121d24;overflow:hidden}
 .home-simulation>button:hover,.home-operators>button:hover,.home-rooms:hover{transform:translateY(-2px);filter:brightness(1.07);border-color:#ffcd8c}.home-simulation>button:active,.home-operators>button:active,.home-rooms:active{transform:translateY(0)}
@@ -82,7 +82,7 @@
 .home-setup .lobby-body{position:relative;display:grid;grid-template-columns:1fr 1fr;max-height:65vh;overflow:auto;gap:12px;padding:8px;background:#0b1119}.home-setup .lobby-other{display:none}.home-setup .lobby-left,.home-setup .lobby-right{min-height:0;padding:0}
 .lobby-dynamic-assistant{position:absolute;inset:0;pointer-events:none}.lobby-dynamic-assistant canvas{display:block;pointer-events:none}
 /* 背景板：骨架不含这张图（皮肤 bundle 里的大背景纹理不在任何 atlas 页内），由组件按骨架 bounds 定位 */
-.lobby-dynamic-assistant__backdrop{position:absolute;pointer-events:none;object-fit:fill;will-change:transform}.assistant-interact{position:absolute;width:28%;height:70%;z-index:1;background:transparent;border:0;cursor:pointer;touch-action:manipulation}.assistant-interact:focus-visible{outline:2px dashed #ffbe6c;outline-offset:-12px}
+.lobby-dynamic-assistant__backdrop{position:absolute;pointer-events:none;object-fit:fill;will-change:transform}.assistant-interact{position:absolute;width:28%;height:70%;z-index:0;background:transparent;border:0;cursor:pointer;touch-action:manipulation}.assistant-interact:focus-visible{outline:2px dashed #ffbe6c;outline-offset:-12px}
 /* ★ 用户 2026-11-30：「把台词框移到图二画红框的位置，可以适当缩小字号，
    反正无论哪个干员的台词只能有这么大，可以把台词框里的干员名字删去」。
    红框带 = 身份卡底边与成就统计顶边之间；满高视口实测 y 594..703（高 109px）。

@@ -174,10 +174,12 @@ const VERSION_ONLY = Object.freeze({
 //  2. the fork's content packs, which V2_1 (a 03-14 snapshot) obviously cannot contain: 东国/乌萨斯 盟约效果
 //     (act2autochess_bond_eff_dong/ursus, act2autochess_gar_eff_98x/99x = 东国鬼面/残心一闪), 喀兹戴尔众魂
 //     (KAZDEL_*/kazdel_blade), REM (rem_*/REM_*), 莱茵生命 (RHINE_*/rhine_*).
-// 47 keys, alphabetical ASCII order (uppercase sorts before lowercase, as the audit reports them).
+// 51 keys, alphabetical ASCII order (uppercase sorts before lowercase, as the audit reports them).
 const MISSING_KEYS = Object.freeze({
   'data/versions/act2autochess-v2_1': [
-    'act2autochess_bond_eff_dong', 'act2autochess_bond_eff_ursus', 'act2autochess_gar_eff_982_a', 'act2autochess_gar_eff_982_b',
+    'act2autochess_bond_eff_dong', 'act2autochess_bond_eff_ursus',
+    'act2autochess_equip_9_01_global_buff', 'act2autochess_equip_9_02_global_buff', 'act2autochess_equip_9_03_global_buff', 'act2autochess_equip_9_04_global_buff',
+    'act2autochess_gar_eff_982_a', 'act2autochess_gar_eff_982_b',
     'act2autochess_gar_eff_986_a', 'act2autochess_gar_eff_986_b', 'act2autochess_gar_eff_987_a', 'act2autochess_gar_eff_987_b',
     'act2autochess_gar_eff_990_a', 'act2autochess_gar_eff_990_b', 'act2autochess_gar_eff_991_a', 'act2autochess_gar_eff_991_b',
     'band_first_refresh_present_free_bond_char', 'band_lp_loss_next_round_gain_highest_bond_char', 'band_no_loss_next_round_gain_coin', 'band_round_coin_no_active_bond_shop',

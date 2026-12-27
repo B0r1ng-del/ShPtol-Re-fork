@@ -807,7 +807,7 @@
 
 .assistant-editor__stage {
   position: absolute;
-  inset: 0 300px 0 0;
+  inset: 0;
   touch-action: none;
   cursor: grab;
 }
@@ -932,9 +932,6 @@
 }
 
 @media (max-height: 500px) {
-  .assistant-editor__stage {
-    right: 212px;
-  }
   .assistant-editor__controls {
     width: 194px;
     padding: 12px 10px;

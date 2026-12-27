@@ -81,7 +81,7 @@ export const MEMORY_PROFILES = Object.freeze({
     boardSceneMax: 2,
     boardThemeMax: 2,
     boardMaxDpr: 1.75,
-    fieldMaxDpr: 1.75,
+    fieldMaxDpr: 2,
     vfxGpuBytes: 24 * MiB,
     audioBufferMax: 32,
     audioBufferBytesMax: 32 * MiB,

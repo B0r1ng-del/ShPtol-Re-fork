@@ -22,6 +22,11 @@ const S2_STACK = 'veen:s2stack';
 /** 干员自身效果（奥术共鸣）：读的盟约与每 3 层的攻击力加成（0.5s 周期重读）。 */
 const RESONANCE_BONDS = ['ursusShip', 'arcaneShip'];
 const RESONANCE_KEY = 'talent:veen:resonance';
+const hasPackGar = (unit, chess, n) => {
+  const gids = unit?.def?.raw?.garrisonIds ?? unit?.def?.garrisonIds ?? chess?.garrisonIds;
+  if (Array.isArray(gids)) return gids.some((id) => id === `garrison_${n}_a` || id === `garrison_${n}_b` || id === `pack_garrison_${n}_a` || id === `pack_garrison_${n}_b`);
+  return /^chess_char_\d+_9\d_[ab]$/.test(unit?.def?.id ?? chess?.chessId ?? '');
+};
 
 const bbOf = (chess, id) => skillRec(chess, id)?.bb ?? {};
 const warKey = (unit) => `veen:war:${unit.id}`;
@@ -179,25 +184,27 @@ export default {
         } },
       ],
       install(battle, unit) {
-        // ---- 干员自身效果：奥术共鸣（无条件安装）----
+        // ---- 干员自身效果：奥术共鸣（仅携带 garrison_985 时安装）----
         // 【乌萨斯】+【奥术】**已激活**盟约层数合计每满 3 层 → 攻击力 +1%/+2%（未激活的不纳入，2026-10-13 用户修订）。
-        const resonance = chess?.isGolden ? 0.02 : 0.01;
-        battle.every(0.5, () => {
-          if (!up(unit)) return;
-          const ps = battle.getPlayer?.(unit.ownerId);
-          if (!ps) return;
-          let total = 0;
-          for (const id of RESONANCE_BONDS) {
-            const bond = ps.bonds?.[id];
-            if (bond?.active) total += Math.max(0, num(bond.layers, 0));
-          }
-          const atkPct = Math.floor(total / 3) * resonance;
-          const cur = unit.findBuff(RESONANCE_KEY);
-          if (!(atkPct > 0)) { if (cur) battle.removeBuff(unit, cur); return; }
-          if (!cur || cur.mods?.atkPct !== atkPct) {
-            battle.addBuff(unit, { key: RESONANCE_KEY, persist: true, allowDead: true, refresh: 'replace', mods: { atkPct }, tags: ['talent'] });
-          }
-        }, { owner: unit, immediate: true });
+        if (hasPackGar(unit, chess, 985)) {
+          const resonance = chess?.isGolden ? 0.02 : 0.01;
+          battle.every(0.5, () => {
+            if (!up(unit)) return;
+            const ps = battle.getPlayer?.(unit.ownerId);
+            if (!ps) return;
+            let total = 0;
+            for (const id of RESONANCE_BONDS) {
+              const bond = ps.bonds?.[id];
+              if (bond?.active) total += Math.max(0, num(bond.layers, 0));
+            }
+            const atkPct = Math.floor(total / 3) * resonance;
+            const cur = unit.findBuff(RESONANCE_KEY);
+            if (!(atkPct > 0)) { if (cur) battle.removeBuff(unit, cur); return; }
+            if (!cur || cur.mods?.atkPct !== atkPct) {
+              battle.addBuff(unit, { key: RESONANCE_KEY, persist: true, allowDead: true, refresh: 'replace', mods: { atkPct }, tags: ['talent'] });
+            }
+          }, { owner: unit, immediate: true });
+        }
         // MSC-Y: ASPD while she holds stored energy
         const msc = num(hidden.attack_speed);
         if (msc) toggleBuff(battle, unit, 'trait:veen:stored', () => { const v = stateOf(unit); return v.s + v.t > 0; }, { aspd: msc });

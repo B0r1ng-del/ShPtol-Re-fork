@@ -78,9 +78,6 @@ export function AssistantStage({ actor, position, onReady, paused = false }) {
         if (idle) sp.state.addAnimation(0, idle, true, 0);
       } else timer = setTimeout(complete, 3000);
     };
-    const measure = () => renderer.setSafeRight(quality.mobile ? 0 : measureSafeRight(el));
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
     document.addEventListener('visibilitychange', sync);
     el.addEventListener('assistant-interact', interact);
 
@@ -106,7 +103,6 @@ export function AssistantStage({ actor, position, onReady, paused = false }) {
             return null;
           });
           if (!current()) return;
-          measure();
           if (!await renderer.show(portrait, current, clearLayers) || !current()) return;
           const active = { backdrop: scene, effects: null, stopBackdrop: null };
           layers = active;
@@ -148,7 +144,6 @@ export function AssistantStage({ actor, position, onReady, paused = false }) {
     return () => {
       generation++;
       session.current = null;
-      observer.disconnect();
       document.removeEventListener('visibilitychange', sync);
       el.removeEventListener('assistant-interact', interact);
       clearLayers();

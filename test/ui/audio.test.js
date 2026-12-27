@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bgmKeyFor, resolveBgm, SfxLimiter, AudioManager, normalAttackSfx, installAudio, audio, combatTrackFor, COMBAT_TRACK_SWITCH_ROUND, VoiceGate, resultSpeaker, resultVoiceSlot, VOICE_PRIORITY, VOICE_COOLDOWN_MS, voiceLine, VOICE_TREES } from '../../public/js/audio.js';
+import { bgmKeyFor, resolveBgm, SfxLimiter, AudioManager, normalAttackSfx, installAudio, audio, combatTrackFor, COMBAT_TRACK_SWITCH_ROUND, VoiceGate, resultSpeaker, resultVoiceSlot, VOICE_PRIORITY, VOICE_COOLDOWN_MS, voiceLine, VOICE_TREES, setBattleSpeed, getBattleSpeedRate } from '../../public/js/audio.js';
 import { mediaUrl } from '../../public/js/media.js';
 import { PHASE } from '../../shared/constants.js';
 import { makeBattle, chessRec } from '../helpers/battleHarness.js';
@@ -1205,5 +1205,182 @@ describe('漏怪 sound', () => {
       assert.equal(fw.made.started - before, 1, 'a later leak rings again');
       assert.ok(a.limiter.active <= a.limiter.maxVoices);
     } finally { restore(); }
+  });
+});
+
+describe('battle speed audio acceleration', () => {
+  function speedRig() {
+    const made = [];
+    const timers = [];
+    const listeners = new Map();
+    let nowSec = 0;
+    let nowMs = 0;
+    class Param { constructor() { this.value = 1; } setValueAtTime(v) { this.value = v; } linearRampToValueAtTime(v) { this.value = v; } setTargetAtTime(v) { this.value = v; } cancelScheduledValues() {} }
+    class Node { connect() {} disconnect() {} }
+    class Gain extends Node { constructor() { super(); this.gain = new Param(); } }
+    class Src extends Node {
+      constructor() { super(); this.playbackRate = new Param(); this.stopped = 0; made.push(this); }
+      start() {}
+      stop() { this.stopped++; this.onended?.(); }
+    }
+    class Ctx {
+      get currentTime() { return nowSec; }
+      set currentTime(v) { nowSec = v; }
+      constructor() { this.state = 'running'; this.destination = new Node(); }
+      createGain() { return new Gain(); }
+      createBufferSource() { return new Src(); }
+      decodeAudioData(_ab, ok) { ok({ duration: 2.0 }); }
+      resume() { return Promise.resolve(); }
+      suspend() { return Promise.resolve(); }
+    }
+    const win = {
+      AudioContext: Ctx,
+      document: { hidden: false, addEventListener() {} },
+      addEventListener(t, fn) { listeners.set(t, fn); },
+      removeEventListener(t) { listeners.delete(t); },
+    };
+    const vm = {
+      audio: {
+        sfx: {
+          ui: { click: '/s/click.mp3' },
+          battle: { enemyDie: '/s/edie.mp3' },
+          units: { enemy_slime: { attack: '/s/e_atk.mp3' } },
+        },
+        voice: {
+          char_a: { skill1: '/v/a_s1.mp3', resultThree: '/v/a_r3.mp3', select: '/v/a_sel.mp3' },
+        },
+      },
+    };
+    const a = new AudioManager({ win, getManifest: () => vm, random: () => 0.5 });
+    a.install();
+    listeners.get('pointerdown')?.();
+    a.limiter.unitCooldownMs = 0;
+    a.limiter.urlGapMs = 0;
+    return {
+      a, made, timers,
+      advance(s) { nowSec += s; nowMs += s * 1000; },
+      nowMs: () => nowMs,
+    };
+  }
+
+  test('rates: 1× = 1.0, 2× (gameSpeed=2.6) = 1.3, prep/non-battle always 1.0', () => {
+    const { a } = speedRig();
+    assert.equal(a.battleRate(), 1);
+    a.setBattleSpeed(2.6, false);
+    assert.equal(a.battleRate(), 1, 'non-battle phase keeps rate 1.0');
+    a.setBattleSpeed(2, true);
+    assert.equal(a.battleRate(), 1, 'normal battle speed keeps rate 1.0');
+    a.setBattleSpeed(2.6, true);
+    assert.ok(Math.abs(a.battleRate() - 1.3) < 1e-9, '2× speed maps to 1.3× audio');
+    a.setBattleSpeed(2.6, false);
+    assert.equal(a.battleRate(), 1, 'leaving battle resets rate to 1.0');
+  });
+
+  test('SfxLimiter and VoiceGate cooldowns scale with rateScale', () => {
+    const l = new SfxLimiter({ maxVoices: 9, unitCooldownMs: 130, urlGapMs: 65 });
+    l.setRate(1.3);
+    assert.equal(l.tryAcquire(0, 'u1', 'x'), true);
+    assert.equal(l.tryAcquire(90, 'u1', 'y'), false, '90 < 100');
+    assert.equal(l.tryAcquire(40, 'u2', 'x'), false, '40 < 50');
+    assert.equal(l.tryAcquire(50, 'u2', 'x'), true, 'url gap scaled to 50 ms');
+    assert.equal(l.cooling(99, 'u1'), true);
+    assert.equal(l.cooling(100, 'u1'), false);
+    assert.equal(l.tryAcquire(100, 'u1', 'z'), true, 'unit cooldown scaled to 100 ms');
+
+    const g = new VoiceGate({ gapMs: 1300 });
+    g.setRate(1.3);
+    assert.equal(g.request('skill1', 'u1', 0), 'play');
+    g.start('skill1', 'u1', 0); g.release();
+    assert.equal(g.request('place', 'u2', 999), 'drop', 'global gap scaled to 1000 ms');
+    assert.equal(g.request('place', 'u2', 1000), 'play');
+  });
+
+  test('2× battle accelerates operator voice and enemy SFX, leaves UI / result / previewVoice at 1.0, and live-switches active nodes', async () => {
+    const { a, made, advance } = speedRig();
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+    const tick = () => new Promise((r) => setTimeout(r, 15));
+    try {
+      a.setBattleSpeed(2.6, true);
+      // operator battle voice accelerates to 1.3
+      assert.equal(a.voice('char_a', 'skill1', { unitKey: 1 }), true);
+      await tick();
+      const voiceSrc = a.voiceNode?.src;
+      assert.ok(voiceSrc);
+      assert.ok(Math.abs(voiceSrc.playbackRate.value - 1.3) < 1e-9, `voice rate ${voiceSrc.playbackRate.value}`);
+
+      // live switch 2× → 1× → 2× updates active voice playbackRate immediately
+      advance(0.2);
+      a.setBattleSpeed(2, true);
+      assert.ok(Math.abs(voiceSrc.playbackRate.value - 1.0) < 1e-9, 'live switch to 1× updates active voice');
+      advance(0.2);
+      a.setBattleSpeed(2.6, true);
+      assert.ok(Math.abs(voiceSrc.playbackRate.value - 1.3) < 1e-9, 'live switch back to 2× updates active voice');
+      a._stopVoice();
+
+      // enemy SFX accelerates to 1.3
+      const beforeEnemy = made.length;
+      a.unit('enemy_slime', 'attack', 'e1');
+      await tick();
+      const enemySrc = made.slice(beforeEnemy).at(-1);
+      assert.ok(enemySrc);
+      assert.ok(Math.abs(enemySrc.playbackRate.value - 1.3) < 1e-9, `enemy SFX rate ${enemySrc.playbackRate.value}`);
+
+      // UI SFX stays at 1.0
+      const beforeUi = made.length;
+      a.sfx('click');
+      await tick();
+      const uiSrc = made.slice(beforeUi).at(-1);
+      assert.ok(uiSrc);
+      assert.ok(Math.abs(uiSrc.playbackRate.value - 1.0) < 1e-9, `UI SFX rate ${uiSrc.playbackRate.value}`);
+
+      // resultThree and previewVoice stay at 1.0
+      a.voiceGate.reset();
+      assert.equal(a.voice('char_a', 'resultThree'), true);
+      await tick();
+      assert.ok(Math.abs(a.voiceNode.src.playbackRate.value - 1.0) < 1e-9, 'result voice stays 1.0');
+      a._stopVoice();
+      assert.equal(a.previewVoice('char_a', 'cn'), true);
+      await tick();
+      assert.ok(Math.abs(a.voiceNode.src.playbackRate.value - 1.0) < 1e-9, 'previewVoice stays 1.0');
+      a._stopVoice();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  test('installAudio syncs gameSpeed in battle phases and resets on exit / cleanup', () => {
+    const origPlay = audio.playBgm;
+    audio.playBgm = () => {};
+    let fire = null;
+    try {
+      const state = { route: 'game', match: { public: { phase: PHASE.PREP, round: 1, gameSpeed: 2.6, players: [] } } };
+      const off = installAudio({
+        getManifest: () => manifest, getState: () => state, selectRoute: (s) => s.route,
+        subscribe: (fn) => { fire = fn; return () => {}; },
+      });
+      assert.equal(getBattleSpeedRate(), 1, 'PREP stays 1.0');
+      const prev1 = { ...state, match: { public: { ...state.match.public } } };
+      state.match.public = { ...state.match.public, phase: PHASE.COMBAT, gameSpeed: 2.6 };
+      fire(state, prev1);
+      assert.ok(Math.abs(getBattleSpeedRate() - 1.3) < 1e-9, 'COMBAT 2× → 1.3');
+      const prev2 = { ...state, match: { public: { ...state.match.public } } };
+      state.match.public = { ...state.match.public, gameSpeed: 2 };
+      fire(state, prev2);
+      assert.equal(getBattleSpeedRate(), 1, 'COMBAT 1× → 1.0');
+      const prev3 = { ...state, match: { public: { ...state.match.public } } };
+      state.match.public = { ...state.match.public, phase: PHASE.UNITE, gameSpeed: 2.6 };
+      fire(state, prev3);
+      assert.ok(Math.abs(getBattleSpeedRate() - 1.3) < 1e-9, 'UNITE 2× → 1.3');
+      off();
+      assert.equal(getBattleSpeedRate(), 1, 'cleanup resets rate to 1.0');
+      setBattleSpeed(2.6, true);
+      assert.ok(Math.abs(getBattleSpeedRate() - 1.3) < 1e-9);
+      setBattleSpeed(2, false);
+      assert.equal(getBattleSpeedRate(), 1);
+    } finally {
+      audio.playBgm = origPlay;
+      setBattleSpeed(2, false);
+    }
   });
 });

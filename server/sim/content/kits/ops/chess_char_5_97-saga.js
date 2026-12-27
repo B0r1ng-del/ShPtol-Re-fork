@@ -35,6 +35,11 @@ const GROUND = Object.freeze({ canHitFly: false, groundOnly: true });
 
 /** 干员自身效果（同门切磋）：血线加层数值（普通形态 / 精锐形态）：70% 线 → +12/24（2026-10-16 用户修订）。 */
 const TH = (golden) => (golden ? 24 : 12);
+const hasPackGar = (unit, chess, n) => {
+  const gids = unit?.def?.raw?.garrisonIds ?? unit?.def?.garrisonIds ?? chess?.garrisonIds;
+  if (Array.isArray(gids)) return gids.some((id) => id === `garrison_${n}_a` || id === `garrison_${n}_b` || id === `pack_garrison_${n}_a` || id === `pack_garrison_${n}_b`);
+  return /^chess_char_\d+_9\d_[ab]$/.test(unit?.def?.id ?? chess?.chessId ?? '');
+};
 
 /** Is `e` 重伤 (whoever put it there)? */
 export const isDying = (e) => !!(e && typeof e.findBuff === 'function' && e.findBuff(DYING));
@@ -215,25 +220,25 @@ export default {
           }, { owner: unit });
         }
 
-        // ---- 干员自身效果：同门切磋（无条件安装）----
-        // 自身 + 部署时身前的干员获得「恶鬼血战」血线特质（各按其所属盟约结算；tick 判定，一切形式的生命下降都算）。
-        // [ASSUMED] 部署时判定身前干员；身前干员在嵯峨部署后才站上来的不再补授。
-        battle.on('tick', () => {
-          if (!up(unit) || unit.ownerId == null) return;
-          thresholdLayers(battle, unit);
-        }, { owner: unit });
-        battle.on('deploy', (c) => {
-          if (c.unit !== unit) return;
-          const [fr, fc] = unit.fwd ?? [0, 0];
-          const tr = unit.tileR + fr, tc = unit.tileC + fc;
-          const front = (battle.allyUnits || []).find((a) => a !== unit && a.kind === 'op' && a.alive && a.deployed
-            && a.ownerId === unit.ownerId && a.tileR === tr && a.tileC === tc);
-          if (!front) return;
+        // ---- 干员自身效果：同门切磋（仅携带 garrison_989 时安装）----
+        if (hasPackGar(unit, chess, 989)) {
           battle.on('tick', () => {
-            if (!up(front) || front.ownerId == null) return;
-            thresholdLayers(battle, front);
-          }, { owner: front });
-        }, { owner: unit });
+            if (!up(unit) || unit.ownerId == null) return;
+            thresholdLayers(battle, unit);
+          }, { owner: unit });
+          battle.on('deploy', (c) => {
+            if (c.unit !== unit) return;
+            const [fr, fc] = unit.fwd ?? [0, 0];
+            const tr = unit.tileR + fr, tc = unit.tileC + fc;
+            const front = (battle.allyUnits || []).find((a) => a !== unit && a.kind === 'op' && a.alive && a.deployed
+              && a.ownerId === unit.ownerId && a.tileR === tr && a.tileC === tc);
+            if (!front) return;
+            battle.on('tick', () => {
+              if (!up(front) || front.ownerId == null) return;
+              thresholdLayers(battle, front);
+            }, { owner: front });
+          }, { owner: unit });
+        }
       },
     };
   },

@@ -110,9 +110,9 @@ html:not(.sp-in-match) .toast-host { margin-top: var(--sa-t); }
 
 /* reduced motion: camera-free UI pieces that animate continuously stop (the global rule in theme.css shortens the rest) */
 @media (prefers-reduced-motion: reduce) {
-  .team__status.is-gold, .ff-tile--gate, .title-bg__sweep, .boot__hex { animation: none !important; }
+  .team__status.is-gold, .ff-tile--gate, .ff-tile--gate::after, .title-bg__sweep, .boot__hex { animation: none !important; }
 }
-.sp-reduced-motion .team__status.is-gold, .sp-reduced-motion .ff-tile--gate { animation: none; }
+.sp-reduced-motion .team__status.is-gold, .sp-reduced-motion .ff-tile--gate, .sp-reduced-motion .ff-tile--gate::after { animation: none; }
 
 /* (the shop cards have no ⓘ corner: its invisible 44 px touch area — the 30 px override here lost on specificity to the
    generic rule above — covered the bottom-right quarter of a phone's 67 × 97 px card and half of its 确认购买 strip, so

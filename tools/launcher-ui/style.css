@@ -958,25 +958,31 @@ html, body {
   overflow: hidden;
 }
 .progress-bar span {
+  position: relative;
   display: block;
   height: 100%;
   width: 0%;
+  overflow: hidden;
   background: linear-gradient(90deg, var(--mint-700), var(--mint-400));
   transition: width 0.25s var(--ease-out);
 }
 .progress-bar span.active {
-  background-image: linear-gradient(
-    90deg,
-    var(--mint-700) 0%,
-    var(--mint-400) 50%,
-    var(--mint-700) 100%
-  );
-  background-size: 200% 100%;
+  background-image: linear-gradient(90deg, var(--mint-700), var(--mint-400));
+}
+/* 合成层高光条：宽 100% 的 ::after 叠加斜向白高光，用 translateX 从 -100% 到 100% 扫过，
+   不改 background-position、不触发布局重排；1.6s linear 与原节奏一致。 */
+.progress-bar span.active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 0%, transparent 38%, rgba(255, 255, 255, 0.34) 50%, transparent 62%, transparent 100%);
+  will-change: transform;
   animation: progressShimmer 1.6s linear infinite;
 }
 @keyframes progressShimmer {
-  from { background-position: 200% 0; }
-  to { background-position: 0% 0; }
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
 }
 .progress-text {
   font-size: 11px;
@@ -1271,6 +1277,21 @@ button:disabled {
   }
   .section-hint,
   .source-mode-hint {
+    display: none;
+  }
+}
+
+/* 减弱动效：本页独立加载 style.css，不依赖 theme.css；停止高光扫动并保留静态进度色条，其余过渡/动画近乎瞬时。 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+  .progress-bar span.active::after {
+    animation: none !important;
     display: none;
   }
 }

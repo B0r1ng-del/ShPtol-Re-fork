@@ -25,7 +25,7 @@
 .app-root.is-reference-title .title-dark .title-shard--b {right:-9%;top:5%;width:47vw;height:95vh;rotate:22deg;opacity:.6;animation-delay:-10s}
 .app-root.is-reference-title .title-dark .title-shard--c {left:27%;bottom:-60%;width:53vw;height:87vh;rotate:70deg;opacity:.38;animation-delay:-16s}
 .app-root.is-reference-title .title-dark .title-light {background:linear-gradient(113deg,transparent 44%,#a7b2bc08 49%,#d7e1e612 50%,transparent 56%);opacity:.4;animation:dark-light 18s ease-in-out infinite alternate;}
-.app-root.is-reference-title .title-dark .title-dust {opacity:.17;background-image:radial-gradient(circle,#d2d4d8 0 .7px,transparent 1.5px),radial-gradient(circle,#dac287 0 .5px,transparent 1.2px);background-size:191px 171px,337px 293px;animation:login-dust 45s linear infinite;}
+.app-root.is-reference-title .title-dark .title-dust {opacity:.17;background-image:radial-gradient(circle,#d2d4d8 0 .7px,transparent 1.5px),radial-gradient(circle,#dac287 0 .5px,transparent 1.2px);background-size:191px 171px,337px 293px;}
 .title-dark .title-horizon {position:absolute;left:-20%;right:-20%;height:45%;bottom:-24%;transform:perspective(500px) rotateX(55deg) translateX(calc(var(--login-x)*-.4));background:repeating-linear-gradient(90deg,transparent 0 139px,#b9c4ca0b 140px),repeating-linear-gradient(0deg,transparent 0 89px,#bac6c90a 90px);mask-image:linear-gradient(transparent,#0008);}
 .title-dark .title-grain {position:absolute;inset:0;opacity:.22;background:repeating-linear-gradient(0deg,#ffffff02 0 1px,transparent 1px 4px);pointer-events:none;}
 .app-root.is-reference-title .title-dark .title-main {position:relative;width:min(640px,84vw);margin:0;padding:0;display:flex;align-items:center;flex-direction:column;gap:0;transform:none;}

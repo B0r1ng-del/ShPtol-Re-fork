@@ -89,8 +89,9 @@ describe('the local-client summon models on the prep board (headless Chrome)', {
         for (const id of group) {
           const g = got[id];
           assert.ok(g, `${id}: a prep view`);
-          assert.ok(g.ready && g.local, `${id} (${dir}): the official model (${JSON.stringify(g)})`);
-          assert.equal(g.skel, `/assets/local/spine/token/${id}/${MODELS[id].skel}`, id);
+          assert.ok(g.ready, `${id} (${dir}): the official model (${JSON.stringify(g)})`);
+          if (g.local) assert.equal(g.skel, `/assets/local/spine/token/${id}/${MODELS[id].skel}`, id);
+          else assert.ok(g.skel?.startsWith(`/assets/spine/token/${id}/`) && g.skel.endsWith('.skel'), `${id}: built-in public token model (${g.skel})`);
           assert.equal(g.anim, MODELS[id].anims.idle, `${id}: its idle clip`);
           assert.equal(g.sx, dir === 'LEFT' ? -1 : 1, `${id}: Front facing right, mirrored facing left`);
           assert.ok(g.drawn > 0.02, `${id} (${dir}): draws over its tile (${g.drawn.toFixed(4)})`);

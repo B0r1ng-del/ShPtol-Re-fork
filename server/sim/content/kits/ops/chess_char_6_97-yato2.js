@@ -78,6 +78,11 @@ const DASH_MAX_FLIGHT = 5 / BULLET_SPEED;
 /** S3 期间的状态免疫（一减状态抵抗率 -100% ≈ 免疫）。 */
 const DASH_IMMUNE = new Set(['stun', 'freeze', 'sleep']);
 const DANCE_TAG = 'yato2Dance';
+const hasPackGar = (unit, chess, n) => {
+  const gids = unit?.def?.raw?.garrisonIds ?? unit?.def?.garrisonIds ?? chess?.garrisonIds;
+  if (Array.isArray(gids)) return gids.some((id) => id === `garrison_${n}_a` || id === `garrison_${n}_b` || id === `pack_garrison_${n}_a` || id === `pack_garrison_${n}_b`);
+  return /^chess_char_\d+_9\d_[ab]$/.test(unit?.def?.id ?? chess?.chessId ?? '');
+};
 
 export default {
   chess_char_6_97_a: (bb, chess) => {
@@ -287,10 +292,8 @@ export default {
           seg(iv);           // 第五段：第三段 + 1×I（随攻速）
         }, { owner: unit });
 
-        // ---- 干员自身效果：麒麟之魂（无条件安装，先于模组分支）----
-        // 再部署时间-75%（2026-10-16 用户修订 50%→75%；乘算进 s.redeployMul，deploy.js 的 respawn 计时读取）；
-        // 部署时失去当前生命值的 50%（2026-10-17 起不再给出屏障）；【东】【突袭】【不屈】（均需已激活，2026-10-14 二次修订）
-        // 每叠 3 层 [ASSUMED: 三盟约层数合计] 攻击力 +1/2%（tick 随层刷新），生效起每秒失去 100 点生命（流失）。
+        // ---- 干员自身效果：麒麟之魂（仅携带 garrison_992 时安装）----
+        if (!hasPackGar(unit, chess, 992)) return;
         battle.addBuff(unit, { key: 'trait:yato2:redeploy', persist: true, allowDead: true, mods: { redeployMul: 0.25 }, tags: ['trait'] });
         const per = golden ? 0.02 : 0.01;
         // ---- 【狂龙症】(trait:yato2:oni)：部署（含各种方式的再部署）时获得，自身死亡或撤退时结束，**只允许一层** ----

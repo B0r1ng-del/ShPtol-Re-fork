@@ -41,6 +41,7 @@ import { assetsFor, selectedSkin, skinCharId } from '../ui/skinModel.js';
 
 import { chessLoadout } from '../ui/gameLogic.js';
 import { data, useData, localAsset, DATA_FILES } from '../data.js';
+import { itemText } from '../ui/showTags.js';
 import { useStore, loadPref } from '../store.js';
 import { audio } from '../audio.js';
 import { SkinSection } from '../ui/skinPicker.js';
@@ -636,7 +637,7 @@ function ItemCodex({ m, items, deckRef, onOpen, onTier }) {
         <span class="lo-item__icon"><${Img} src=${itemIconUrl(m, it)} fallback=${html`<${Icon} name="book" />`} /></span>
         <span class="lo-item__body">
           <span class="lo-item__head"><${TierChip} tier=${it.tier} size="sm" /><b class="lo-item__name">${it.name}</b></span>
-          <${RichText} class="lo-item__desc" text=${it.descRaw || it.desc || ''} />
+          <${RichText} class="lo-item__desc" text=${itemText(it)} />
         </span>
         ${it.shopExcluded ? html`<span class="lo-item__tag">${t('特殊获取')}</span>` : null}
         <span class="lo-item__zoom" aria-hidden="true"><${Icon} name="search" /></span>
@@ -650,7 +651,7 @@ function ItemDetail({ m, items, index, all, onIndex, onClose }) {
   const it = items[index];
   if (!it) return null;
   const adv = it.goldenId ? all?.[it.goldenId] : null;
-  const same = adv && (adv.descRaw || adv.desc) === (it.descRaw || it.desc);
+  const same = adv && itemText(adv) === itemText(it);
   const go = (d) => onIndex((index + d + items.length) % items.length);
   return html`<div class="lo-idetail" role="dialog" aria-modal="true" aria-label=${it.name} onMouseDown=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <button type="button" class="lo-idetail__nav is-prev" onClick=${() => go(-1)} aria-label=${t('上一件')}><${Icon} name="chevronLeft" /></button>
@@ -663,9 +664,9 @@ function ItemDetail({ m, items, index, all, onIndex, onClose }) {
         <span class="lo-idetail__icon"><${Img} src=${itemIconUrl(m, it)} fallback=${html`<${Icon} name="book" />`} /></span>
         <div class="lo-idetail__text">
           <span class="lo-idetail__chip">${same ? t('基础 & 进阶效果') : t('基础效果')}</span>
-          <${RichText} as="p" class="lo-idetail__eff" text=${it.descRaw || it.desc || ''} />
+          <${RichText} as="p" class="lo-idetail__eff" text=${itemText(it)} />
           ${adv && !same ? html`<span class="lo-idetail__chip is-adv">${t('进阶效果')}</span>
-            <${RichText} as="p" class="lo-idetail__eff" text=${adv.descRaw || adv.desc || ''} />` : null}
+            <${RichText} as="p" class="lo-idetail__eff" text=${itemText(adv)} />` : null}
           ${it.flavor ? html`<p class="lo-idetail__flavor">${it.flavor}</p>` : null}
         </div>
       </div>

@@ -1464,18 +1464,16 @@ const BROWSER_E2E = process.env.SP_E2E === '1';
 
 describe('浏览器路径：真 Service Worker / 真 import / 渲染（未验证，默认跳过）',
   { skip: BROWSER_E2E ? false : 'set SP_E2E=1 and run on a machine with Chrome (this box has none)' }, () => {
-    test('真注册：`/resource-sw.js` 以 module + scope "/" 注册并接管，`/assets/**` 由 SW 应答', () => {
-      // 真正实现要 puppeteer 驱动（本机没有 Chrome，所以这一段从未运行过）：
+    test('真注册：`/resource-sw.js` 以 module + scope "/" 注册并接管，`/assets/**` 由 SW 应答', { todo: '浏览器真 SW / 真 import 用例尚未实现' }, () => {
+      // 真正实现要 puppeteer 驱动：
       //   1. 起 `startServer({ workshopDir })`，让 welcome 带上 `modAssets`；
       //   2. `page.goto(url)`，等 `navigator.serviceWorker.ready` 与 `controllerchange`；
       //   3. 断言 `(await navigator.serviceWorker.getRegistration('/')).scope === location.origin + '/'`；
       //   4. `fetch('/assets/demo-0.bin')` → 412（未导入）；用 host 的 `importFromServer` 导入之后 → 200 且
       //      `x-sp-resource: 1`；
       //   5. `cache-only` 部署下服务端对 `/assets/demo-0.bin` 回 412，而页面里同一个 URL 由 SW 回 200。
-      assert.ok(false, 'not implemented on this machine (no Chrome)');
     });
 
-    test('真 import：包的 C 层面板模块挂到 slot、渲染出导入界面、CSS 与既有组件不撞', () => {
-      assert.ok(false, 'not implemented on this machine (no Chrome)');
+    test('真 import：包的 C 层面板模块挂到 slot、渲染出导入界面、CSS 与既有组件不撞', { todo: '浏览器真 SW / 真 import 用例尚未实现' }, () => {
     });
   });

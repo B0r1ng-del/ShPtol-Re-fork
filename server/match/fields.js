@@ -32,7 +32,7 @@
 //                                          (keySourceCounts only; settlement bills that same set)
 //   syntheticResult(players, progress)     stand-in when a boss field's client never reported
 import { TICK, SNAPSHOT_EVERY } from '../sim/constants.js';
-import { layerGainRoom } from '../../shared/constants.js';
+import { layerGainRoom, BATTLE_SPEED_NORMAL } from '../../shared/constants.js';
 import { uniteLeft } from '../sim/spec.js';
 import { frontOf } from '../sim/dir.js';
 import { RHINE_BOND, RHINE_CHARACTERS, rhineCapacity, rhineDevice } from '../../shared/rhineResearch.js';
@@ -67,7 +67,7 @@ const TEMP_LAYERS_FLAT = 200;
 
 export const MAX_TICKS_PER_INTERVAL = 8;
 export const INTERVAL_MS = 1000 / 30;
-export const GAME_SPEED = 2;
+export const GAME_SPEED = BATTLE_SPEED_NORMAL;
 export const HARD_CAP_SECONDS = 3700;
 const SNAP_EVERY = Number.isInteger(SNAPSHOT_EVERY) && SNAPSHOT_EVERY > 0 ? SNAPSHOT_EVERY : 3;
 

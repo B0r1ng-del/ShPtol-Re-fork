@@ -260,11 +260,18 @@
 .rewardpill {
   position: absolute; right: .26rem; bottom: 3.26rem; z-index: 6; display: flex; align-items: center; gap: .08rem; padding: .08rem .16rem;
   background: rgba(24, 18, 4, .95); border: 1px solid var(--gold); color: var(--gold); font-size: .17rem; font-weight: 700;
+}
+/* pulse-gold: the glow is painted once on a pointer-transparent pseudo-layer; the loop only fades its opacity
+   (0 -> 1 at 50% -> 0, same 1.6s ease-in-out). Between/without animation the layer rests at opacity 1, so the
+   gold emphasis stays visible. inset -1px aligns the shadow with the button's outer border edge. */
+.rewardpill::after {
+  content: ''; position: absolute; inset: -1px; pointer-events: none;
+  box-shadow: 0 0 .24rem rgba(255, 198, 0, .5); opacity: 1;
   animation: pulse-gold 1.6s ease-in-out infinite;
 }
 .rewardpill .icon { width: .2rem; height: .2rem; }
 .rewardpill__more { padding: 0 .06rem; border: 1px solid var(--gold); font-size: .13rem; line-height: 1.4; }
-@keyframes pulse-gold { 50% { box-shadow: 0 0 .24rem rgba(255, 198, 0, .5); } }
+@keyframes pulse-gold { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
 
 /* ---- two-tap buy / upgrade (research 09 §5): the first tap lifts + enlarges the card and shows 确认购买 ---- */
 /* while a card is armed the bar sits above the detail card its first tap opened (.dpanel, z-index 9): on phones narrower

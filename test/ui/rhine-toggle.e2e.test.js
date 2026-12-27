@@ -66,7 +66,7 @@ describe('莱茵科技 (the shop slot swap)', { skip: !ENABLED && 'set SP_E2E=1 
       return { x: Math.round(r.x), y: Math.round(r.y), right: Math.round(r.right), bottom: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) };
     };
     const hint = document.querySelector('.rhine-dock__hint, .rhine-dock > p');
-    return { dock: box('[data-testid="rhine-dock"]'), toggle: box('[data-testid="rhine-toggle"]'), freeze: box('.toolbtn--ice'), row: box('.shopbar__row'), hint: hint ? hint.textContent.trim() : null, vw: innerWidth, vh: innerHeight };
+    return { dock: box('[data-testid="rhine-dock"]'), toggle: box('[data-testid="rhine-toggle"]'), freeze: box('.toolbtn--ice'), refresh: box('.toolbtn--amber'), row: box('.shopbar__row'), hint: hint ? hint.textContent.trim() : null, vw: innerWidth, vh: innerHeight };
   });
 
   const activate = (page) => page.evaluate((r) => globalThis.__MOCK__.mutate((S) => { S.priv.research = r; }), RESEARCH);
@@ -92,9 +92,12 @@ describe('莱茵科技 (the shop slot swap)', { skip: !ENABLED && 'set SP_E2E=1 
       assert.ok(m.row, 'and the shop row is the one showing');
       assert.ok(m.toggle, 'the 莱茵科技 button appeared with the 盟约');
       assert.ok(m.freeze, 'and 冻结 is still there');
-      // green box: the button sits LEFT of 冻结 on the same tools row
+      assert.ok(m.refresh, 'and 刷新 is still there');
+      // green box: all three buttons sit side-by-side on one tools row: [莱茵科技] [冻结] [刷新]
       assert.ok(m.toggle.right <= m.freeze.x + 2, `the button is left of 冻结 (${m.toggle.right} <= ${m.freeze.x})`);
       assert.ok(Math.abs(m.toggle.y - m.freeze.y) < 4, 'and on the same line as it');
+      assert.ok(m.freeze.right <= m.refresh.x + 2, `冻结 is left of 刷新 (${m.freeze.right} <= ${m.refresh.x})`);
+      assert.ok(Math.abs(m.freeze.y - m.refresh.y) < 4, 'and 刷新 is on the same line (not wrapped)');
       assert.deepEqual(errors, [], 'no console errors');
     } finally { await page.close(); }
   });
@@ -104,7 +107,6 @@ describe('莱茵科技 (the shop slot swap)', { skip: !ENABLED && 'set SP_E2E=1 
     try {
       await activate(page);
       await sleep(400);
-      const shop = await measure(page);
 
       await page.evaluate(() => document.querySelector('[data-testid="rhine-toggle"]').click());
       await sleep(400);
@@ -115,7 +117,7 @@ describe('莱茵科技 (the shop slot swap)', { skip: !ENABLED && 'set SP_E2E=1 
       // blue box: bottom-right, in the shop row's own slot
       assert.ok(rhine.dock.bottom > rhine.vh - 300, 'the picker sits along the bottom edge');
       assert.ok(rhine.dock.right > rhine.vw * 0.8, 'at the right-hand side, where the shop row was');
-      assert.ok(rhine.dock.y >= shop.toggle.bottom - 4, 'and below the tools row, not over it');
+      assert.ok(rhine.dock.y >= rhine.toggle.bottom - 4, 'and below the tools row, not over it');
       assert.equal(await page.$eval('[data-testid="rhine-toggle"]', (el) => el.getAttribute('aria-pressed')), 'true');
 
       await page.evaluate(() => document.querySelector('[data-testid="rhine-toggle"]').click());

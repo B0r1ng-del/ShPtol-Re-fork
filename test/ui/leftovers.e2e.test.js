@@ -211,7 +211,8 @@ describe('client leftovers — mock harness', { skip: !ENABLED && 'set SP_E2E=1 
 
     for (const q of ['phase=COMBAT', 'phase=FINAL_ASSAULT', 'phase=UNITE', 'phase=PREP&variant=solo']) {
       ({ page, problems } = await open(q));
-      assert.ok(await page.$('[data-testid="pause"]'), `${q}: pause control always visible`);
+      const showPause = q !== 'phase=PREP&variant=solo';
+      assert.equal(!!(await page.$('[data-testid="pause"]')), showPause, `${q}: pause visibility`);
       const showSpeed = q === 'phase=COMBAT' || q === 'phase=FINAL_ASSAULT';
       assert.equal(!!(await page.$('[data-testid="battle-speed"]')), showSpeed, `${q}: speed visibility`);
       if (q === 'phase=UNITE' || q === 'phase=PREP&variant=solo') {

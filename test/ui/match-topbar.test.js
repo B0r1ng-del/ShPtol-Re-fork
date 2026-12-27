@@ -105,7 +105,7 @@ test('screens/game.js: the HUD waits for the round-1 goal banner, comes in when 
   assert.doesNotMatch(g, /roundPopShown/, 'no wait for the round plate');
   // 4 s 只是兜底（重连/没有横幅可播时不让 HUD 永久藏起来），不是正常路径
   assert.match(g, /setTimeout\(\(\) => setHudIn\(\(s\) => \(s === 'wait' \? 'enter' : s\)\), 4000\)/);
-  assert.match(g, /<div class=\$\{cx\('gm__hud', hudIn && `is-\$\{hudIn\}`\)\} ref=\$\{hudElRef\}>/);
+  assert.match(g, /<div class=\$\{cx\('gm__hud', hudIn && `is-\$\{hudIn\}`, [^\n]+\)\} ref=\$\{hudElRef\}>/);
   assert.match(g, /held=\$\{hudIn === 'wait'\} \/>/);
 });
 

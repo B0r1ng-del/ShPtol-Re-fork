@@ -28,6 +28,7 @@
 //     所以特殊类只报"回合 4–13 的 S 位",不假装知道具体哪一回合。
 
 import { t, N_ } from '../../../shared/i18n.js';
+import { fillShowTags, itemShowStart } from './showTags.js';
 
 const arr = (v) => (Array.isArray(v) ? v : Object.values(v && typeof v === 'object' ? v : {}));
 const str = (v) => (typeof v === 'string' && v ? v : '');
@@ -134,6 +135,7 @@ export function itemEntry(it) {
   if (!it || typeof it !== 'object') return null;
   const id = str(it.id);
   if (!id) return null;
+  const start = itemShowStart(it);
   return {
     id,
     name: str(it.name) || id,
@@ -141,8 +143,8 @@ export function itemEntry(it) {
     price: num(it.price),
     category: str(it.category),
     itemType: str(it.itemType),
-    desc: str(it.desc),
-    descRaw: str(it.descRaw),
+    desc: fillShowTags(str(it.desc), null, start),
+    descRaw: fillShowTags(str(it.descRaw), null, start),
     // 合成链:upgradeChessId 指向高一档那件,所以列表上能画出"下一档是什么"
     upgradeId: str(it.upgradeChessId) || null,
     mergeable: it.mergeable === true,

@@ -12,7 +12,7 @@ const SUCCESS_SFX = {
   'g.move': 'drop', 'g.equip': 'equip', 'g.art': 'artPlace', 'g.reward': 'pick', 'g.choice': 'pick',
   'g.relic': 'pick',
   'g.choiceRandom': 'confirm',
-  'g.band': 'confirm', 'g.diyBring': 'confirm', 'g.bandSkip': 'back', 'g.infoReady': 'ready', 'g.emote': 'emote', 'g.emoteBurst': 'emote', 'g.destroy': 'back',
+  'g.band': 'confirm', 'g.diyBring': 'confirm', 'g.diyUnready': 'back', 'g.bandSkip': 'back', 'g.infoReady': 'ready', 'g.bondGroup': 'tap', 'g.emote': 'emote', 'g.emoteBurst': 'emote', 'g.destroy': 'back',
   'g.unequip': 'back',
 };
 
@@ -78,12 +78,14 @@ export async function act(t, fields = {}, opts = {}) {
 }
 
 export const actions = {
-  infoReady: (setupRevision = 0) => act('g.infoReady', { setupRevision }),
+  infoReady: (setupRevision = 0, ready = true) => act('g.infoReady', ready === false ? { setupRevision, ready: false } : { setupRevision }, { sfx: ready === false ? 'back' : 'ready' }),
+  bondGroup: (idx, setupRevision = 0) => act('g.bondGroup', { idx, setupRevision }),
   rerollSetup: (setupRevision) => act('room.rerollSetup', { setupRevision }, { sfx: 'confirm' }),
   rerollVote: (voteId, agree) => act('g.rerollVote', { voteId, agree }, { sfx: agree ? 'confirm' : 'back' }),
   cancelReroll: (voteId) => act('room.cancelReroll', { voteId }, { sfx: 'back' }),
   band: (bandId) => act('g.band', { bandId }),
   diyBring: (slots) => act('g.diyBring', { slots }),
+  diyUnready: () => act('g.diyUnready', {}),
   command: (effectId, target) => act('g.command', { effectId, target }, { sfx: 'confirm' }),
   commandChoice: (choiceId, idx) => act('g.commandChoice', { choiceId, idx }, { sfx: 'pick' }),
   peek: (open) => act('g.peek', { open: !!open }, { sfx: false, quiet: true }),

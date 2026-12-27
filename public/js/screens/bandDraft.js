@@ -24,7 +24,9 @@ import { html, Icon, MicroLabel, doctorNo, useTicker, secondsLeft } from '../ui/
 import { useGameData, BandIcon, RichText, PlayerAvatar, LpTower, Sprite } from '../ui/gameComponents.js';
 import { highlightBondRows } from '../ui/richText.js';
 import { ExitModal } from '../ui/matchChrome.js';
-import { NativeDecisionHourglass } from '../ui/nativeAutocheUi.js';
+import {
+  NativeDecisionHourglass,
+} from '../ui/nativeAutocheUi.js';
 import {
   NativePrepareBackground,
   NativePrepareTopBar,
@@ -32,11 +34,14 @@ import {
   NativeTacticalConnector,
   NineSliceBg,
   usePrepareNativeUi,
+  usePrepareShellActive,
   prepareSprite,
 } from '../ui/nativePrepareShell.js';
 import {bandIconUrl} from '../ui/assetUrls.js';
 import { MatchInfoDialog, matchInfoModel } from '../ui/matchInfo.js';
+import { NativeBandSelectedDetailDialog } from '../ui/matchInfo.js';
 import { MatchEnemies } from '../ui/matchEnemies.js';
+import { BriefingMap, NativeBondSection, NativeBannedSection, NativeStageEnemies } from './briefing.js';
 import { aggregateStats, peekStatsRecords, strategyBadgeIds } from '../ui/stats.js';
 import { actions, act } from '../ui/gameActions.js';
 import { normalizeDraft, sortedPlayers, modeOffBonds, bandOffBonds, bandOffLine, pregameStepCount, pregameStepIndex } from '../ui/gameLogic.js';
@@ -54,6 +59,23 @@ import { crisisActive } from '../../../shared/contracts.js';
 import { SQUAD_NAMES } from '../../../shared/constants.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
+
+/** Strip duplicate leading 【effectName】 and tint official active-skill cost (mint) / usage cap (coral). */
+function formatBandDesc(band) {
+  let raw = String(band?.descPrts || band?.descRaw || band?.desc || '');
+  if (band?.effectName) {
+    const escaped = band.effectName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    raw = raw.replace(new RegExp(`^\\s*【${escaped}】\\s*\\n?`), '');
+  }
+  raw = highlightBondRows(raw);
+  if (!raw.includes('<@autochess.green>')) {
+    raw = raw.replace(/(拖拽使用[（(][^）)]+[）)])/g, '<@autochess.green>$1</>');
+  }
+  if (!raw.includes('<@autochess.red>')) {
+    raw = raw.replace(/([（(]每场模拟限\d+次[）)])/g, '<@autochess.red>$1</>');
+  }
+  return raw;
+}
 
 /** Nothing known yet (before the records are read, or none). */
 const NO_RECORDS = Object.freeze({ won: Object.freeze({}), badges: new Set(), trophies: 0 });
@@ -244,6 +266,8 @@ export function BandDraftScreen({ held = null } = {}) {
   const [detailOpen, setDetailOpen] = useState(false);
   const [boostOpen, setBoostOpen] = useState(false);
   const [browsePicked, setBrowsePicked] = useState(false);
+  const [inspectBand, setInspectBand] = useState(null);
+  const inShell = usePrepareShellActive();
 
   const mode = gd.config?.modes?.[pub?.modeId];
   const solo = roomSolo || mode?.type === 'SINGLE' || String(pub?.modeId || '').includes('single');
@@ -410,6 +434,7 @@ export function BandDraftScreen({ held = null } = {}) {
   // the picker's row shows the step header's number (both read the one turn deadline)
   const turnSecs = clock ? secondsLeft(clock.deadline) : null;
   const turnLen = Number(pub?.draft?.turnSeconds) > 0 ? Math.round(pub.draft.turnSeconds) : null;
+  const skipTip = draftTip({ timed, turnSeconds: turnLen, autoName, selected: autoId === sel });
   // 本局信息: the briefing's blocks (built only while the dialog is open) and the draft's state under it
   const info = infoOpen ? matchInfoModel(pub, { bonds: gd.list('bonds'), chess: gd.chess, mode, priv, diyData: { chess: data.get('chess'), backups: data.get('backups') } }) : null;
   const infoStatus = infoOpen ? draftInfoStatus({ myPick, pickName: myPick ? gd.band(myPick)?.name : null, myTurn, turnName, secs: turnSecs,
@@ -426,6 +451,7 @@ export function BandDraftScreen({ held = null } = {}) {
   const fingerSp = prepareSprite(nativeUi, 'youturn_finger');
   const skipSp = prepareSprite(nativeUi, canSkip ? 'btn_skip' : 'btn_skip_disable');
   const groupStarSp = prepareSprite(nativeUi, 'img_group_title_icon_temp_bond');
+  const groupBarBgSp = prepareSprite(nativeUi, 'img_list_title_bkg');
   const groupBracketSp = prepareSprite(nativeUi, 'img_list_title_text_bkg');
   const tileBackSp = prepareSprite(nativeUi, 'team_list_icon_back');
   const tileSelFrameSp = prepareSprite(nativeUi, 'team_list_selected_frame');
@@ -438,7 +464,8 @@ export function BandDraftScreen({ held = null } = {}) {
   const detailIdTitleSp = prepareSprite(nativeUi, 'team_id_title');
   const detailIntroTitleSp = prepareSprite(nativeUi, 'team_intro_title');
   const selectedBigSp = prepareSprite(nativeUi, 'team_info_selected_big_icon');
-  const showPickedShowcase = !!(myPick && !solo && !browsePicked);
+  const awardChessSp = prepareSprite(nativeUi, 'emoji_right_chess');
+  const showPickedShowcase = !!(myPick && (!solo || !!held) && !browsePicked);
   const myPickBand = myPick ? gd.band(myPick) : null;
 
   const topStatus = html`<div class="prep-band-topstatus">
@@ -452,16 +479,16 @@ export function BandDraftScreen({ held = null } = {}) {
     ${!solo ? html`<button type="button" class=${cx('prep-band-skip-pill', !canSkip && 'is-disabled')} data-testid="strategy-skip"
       disabled=${!canSkip || busy === 'skip'}
       onClick=${skip}
-      title=${skipsLeft > 0 ? t('跳过本轮，稍后再选') : t('跳过次数已用完')}>
+      title=${skipsLeft > 0 ? `${t('跳过本轮，稍后再选')} · ${skipTip}` : t('跳过次数已用完')}>
       <${NineSliceBg} sp=${skipSp} scale=${0.85} className="prep-band-skip-pill__bg" />
       <span>${t('跳过选择')}</span>
     </button>` : null}
   </div>`;
 
   // held after the draft (the server is already in BATTLE_CHECK): only to look at
-  return html`<div class=${`screen prep-native prep-band${crisisOn ? ' is-crisis' : ''}${detailOpen ? ' is-detail-open' : ''}${held ? ' is-held' : ''}`}
+  return html`<div class=${`screen prep-native prep-band${crisisOn ? ' is-crisis' : ''}${detailOpen ? ' is-detail-open' : ''}${showPickedShowcase ? ' is-picked-show' : ''}${held ? ' is-held' : ''}${inShell ? ' in-shell' : ''}`}
     inert=${held ? true : undefined} aria-busy=${held ? 'true' : undefined}>
-    <${NativePrepareBackground} manifest=${nativeUi} />
+    ${inShell ? null : html`<${NativePrepareBackground} manifest=${nativeUi} />`}
     ${crisisOn ? html`<div class="crisisveil" aria-hidden="true">
       <span class="crisisveil__mist"></span>
       <span class="crisisveil__pulse"></span>
@@ -484,10 +511,6 @@ export function BandDraftScreen({ held = null } = {}) {
           <${NineSliceBg} sp=${playerBackSp} scale=${0.6} className="prep-radar-panel__bg" />
           ${playerRadarSp ? html`<img class="prep-radar-panel__radar" src=${playerRadarSp.url} alt="" draggable=${false} />` : null}
           ${playerDecSp ? html`<img class="prep-radar-panel__dec" src=${playerDecSp.url} alt="" draggable=${false} />` : null}
-          <div class="prep-radar-panel__hdr" aria-hidden="true">
-            <span>STRONGHOLD PROTOCOL</span>
-            <small>COLLABORATIVE SYSTEM</small>
-          </div>
           <div class="prep-band-plist" ref=${listRef}>
             ${(solo ? players.filter((p) => p.playerId === myId) : draft.order.map((pid) => players.find((p) => p.playerId === pid)).filter(Boolean)).map((p) => {
               const picked = draft.picks.get(p.playerId) || (p.playerId === myId ? myPick : p.bandId) || null;
@@ -501,7 +524,9 @@ export function BandDraftScreen({ held = null } = {}) {
                 class=${cx('prep-pcard', hasNc && 'has-nc', cur && 'is-cur', picked && 'is-done', isSelf && 'is-self')}>
                 ${hasNc ? html`<${NameCardLayer} card=${cardBg} y=${cardBgY} />` : null}
                 ${(cur || isSelf) && selfCardSp ? html`<${NineSliceBg} sp=${selfCardSp} scale=${0.48} className="prep-pcard__selfbg" />` : null}
-                ${(cur || isSelf) ? html`<i class="prep-pcard__arrow" aria-hidden="true"></i>` : null}
+                ${(cur || isSelf) ? (tileSelArrowSp
+                  ? html`<img class="prep-pcard__arrow" src=${tileSelArrowSp.url} alt="" aria-hidden="true" draggable=${false} />`
+                  : html`<i class="prep-pcard__arrow prep-pcard__arrow--fb" aria-hidden="true"></i>`) : null}
                 <div class="prep-pcard__body">
                   <div class="prep-pcard__main">
                     <${PlayerAvatar} player=${p} self=${isSelf} size="sm" />
@@ -511,24 +536,31 @@ export function BandDraftScreen({ held = null } = {}) {
                         <small>#${doctorNo(p.playerId)}</small>
                         ${p.isBot ? html`<span class="prep-pcard__ai">AI</span>` : null}
                       </div>
-                      ${hasSquads ? html`<span class="prep-pcard__squadline"><span class="prep-pcard__squad">${squadTag(p)}</span><span class="prep-pcard__squadname">${squadName(p)}</span></span>` : null}
-                      ${picked ? html`<span class="prep-pcard__sub"><span class="t-mint">${pband?.name || t('已选择')}</span></span>`
-                        : (!cur ? html`<span class="prep-pcard__sub"><span class="t-dim">${t('等待中')}</span></span>`
-                          : (turnSecs != null ? html`<span class="prep-pcard__sub"><b class="num t-gold">${turnSecs}s</b></span>` : null))}
+                      <div class="prep-pcard__badges">
+                        ${awardChessSp ? html`<img class="prep-pcard__award" src=${awardChessSp.url} alt="" draggable=${false} />` : null}
+                        ${hasSquads ? html`<span class="prep-pcard__squadline"><span class="prep-pcard__squad">${squadTag(p)}</span><span class="prep-pcard__squadname">${squadName(p)}</span></span>` : null}
+                        ${picked ? html`<span class="prep-pcard__sub"><span class="t-mint">${pband?.name || t('已选择')}</span></span>`
+                          : (!cur ? html`<span class="prep-pcard__sub"><span class="t-dim">${t('等待中')}</span></span>`
+                            : (turnSecs != null ? html`<span class="prep-pcard__sub"><b class="num t-gold">${turnSecs}s</b></span>` : null))}
+                      </div>
                     </div>
                   </div>
-                  <div class=${`prep-pcard__status${cur ? ' is-cur' : picked ? ' is-done' : ''}`}>
+                  <div class=${`prep-pcard__status${cur ? ' is-cur' : picked ? ' is-done' : ''}`}
+                    role=${picked ? 'button' : undefined}
+                    tabIndex=${picked ? 0 : undefined}
+                    title=${picked ? `${pband?.name || ''} · ${t('查看策略详情')}` : undefined}
+                    onClick=${picked && pband ? () => setInspectBand({ player: p, band: pband }) : undefined}>
                     ${picked && teamCardSp ? html`<${NineSliceBg} sp=${teamCardSp} scale=${0.55} className="prep-pcard__statusbg" />` : null}
                     ${picked ? html`<${BandIcon} bandId=${picked} size="sm" />`
-                      : cur ? html`<${NativeDecisionHourglass} />`
+                      : cur ? html`<${NativeDecisionHourglass} unitScale=${0.9} />`
                       : html`<span class="prep-pcard__dots">···</span>`}
                   </div>
                 </div>
               </div>`;
             })}
           </div>
-          <div class="prep-radar-panel__ftr">
-            ${!solo ? html`<p class="prep-band-tip" data-testid="draft-tip">${draftTip({ timed, turnSeconds: turnLen, autoName: myPick ? null : autoName, selected: autoId === sel })}</p>` : html`<span aria-hidden="true">PERSONNEL CHECKED</span>`}
+          <div class="prep-radar-panel__ftr" aria-hidden="true">
+            <span>PERSONNEL CHECKED</span>
           </div>
         </div>
       </aside>
@@ -557,7 +589,7 @@ export function BandDraftScreen({ held = null } = {}) {
           </div>
           <div class="prep-band-picked__eff">
             ${myPickBand.effectName ? html`<b class="prep-band-detail__effname">【${myPickBand.effectName}】</b>` : null}
-            <${RichText} as="p" text=${highlightBondRows(myPickBand.descPrts || myPickBand.descRaw || myPickBand.desc)} class="prep-band-detail__desc" />
+            <${RichText} as="p" text=${formatBandDesc(myPickBand)} class="prep-band-detail__desc" />
           </div>
           <div class="prep-band-picked__foot">
             <span class="prep-band-picked__wait"><${Icon} name="hourglass" />${draft.done ? t('策略阶段完成，即将进入下一步…') : t('等待其他博士选择策略…')}</span>
@@ -571,9 +603,10 @@ export function BandDraftScreen({ held = null } = {}) {
           { key: 'bond', title: t('盟约型策略'), entries: bands.filter((b) => b.bondIds?.length) },
         ].filter((group) => group.entries.length).map((group) => html`<div class="prep-band-group" key=${group.key} role="group" aria-label=${group.title}>
           <header class="prep-band-group__hdr">
+            ${groupBarBgSp ? html`<${NineSliceBg} sp=${groupBarBgSp} scale=${1} className="prep-band-group__hdrbg" />` : null}
             ${groupStarSp ? html`<img class="prep-band-group__ico" src=${groupStarSp.url} alt="" draggable=${false} />` : null}
             <h3 class="prep-band-group__title">
-              <${NineSliceBg} sp=${groupBracketSp} scale=${0.72} className="prep-band-group__titlebg" />
+              <${NineSliceBg} sp=${groupBracketSp} scale=${0.9} className="prep-band-group__titlebg" />
               <span>${group.title}</span>
             </h3>
           </header>
@@ -598,8 +631,8 @@ export function BandDraftScreen({ held = null } = {}) {
                 ${iconUrl ? html`<img class="prep-band-tile__art" src=${iconUrl} alt=${b.name} draggable=${false} />` : html`<span class="prep-band-tile__fb">${b.name}</span>`}
                 ${showFrame ? html`<span key=${`sf-${b.bandId}`} class="prep-band-tile__selframe" aria-hidden="true">
                   ${tileSelTextSp ? html`<img class="prep-band-tile__seltxt" src=${tileSelTextSp.url} alt="" draggable=${false} />` : null}
-                  ${tileSelFrameSp ? html`<${NineSliceBg} sp=${tileSelFrameSp} scale=${0.78} className="prep-band-tile__selframe-l" />` : null}
-                  ${tileSelFrameSp ? html`<${NineSliceBg} sp=${tileSelFrameSp} scale=${0.78} className="prep-band-tile__selframe-r" />` : null}
+                  ${tileSelFrameSp ? html`<${NineSliceBg} sp=${tileSelFrameSp} scale=${0.9} className="prep-band-tile__selframe-l" />` : null}
+                  ${tileSelFrameSp ? html`<${NineSliceBg} sp=${tileSelFrameSp} scale=${0.9} className="prep-band-tile__selframe-r" />` : null}
                   ${tileSelArrowSp ? html`<img class="prep-band-tile__selarr prep-band-tile__selarr--b" src=${tileSelArrowSp.url} alt="" draggable=${false} />` : null}
                 </span>` : null}
                 ${isTaken ? html`<span class="prep-band-tile__taken">
@@ -655,7 +688,7 @@ export function BandDraftScreen({ held = null } = {}) {
               <div class="prep-band-detail__eff">
                 ${detailIntroTitleSp ? html`<img class="prep-band-detail__lblimg" src=${detailIntroTitleSp.url} alt="" draggable=${false} />` : html`<${MicroLabel} tone="mint">INTRO</${MicroLabel}>`}
                 ${band.effectName ? html`<b class="prep-band-detail__effname">【${band.effectName}】</b>` : null}
-                <${RichText} as="p" text=${highlightBondRows(band.descPrts || band.descRaw || band.desc)} class="prep-band-detail__desc" />
+                <${RichText} as="p" text=${formatBandDesc(band)} class="prep-band-detail__desc" />
               </div>` : html`<p class="t-dim">${t('选择一个策略查看详情')}</p>`}
           </div>
         </div>
@@ -680,9 +713,21 @@ export function BandDraftScreen({ held = null } = {}) {
     <${ExitModal} open=${exit} onClose=${() => setExit(false)} solo=${solo} />
     <${MatchInfoDialog} open=${infoOpen} onClose=${() => setInfoOpen(false)} model=${info}
       enemies=${infoOpen ? html`<${MatchEnemies} pub=${pub} gd=${gd} idScope="minfo" />` : null}
+      nativeBody=${infoOpen && info ? html`<div class="native-minfo-body is-native">
+        <section class="native-minfo-left">
+          <${NativeBondSection} title=${t('核心盟约')} iconName="img_title_icon_perm_bond" bonds=${info.core} model=${info} nativeUi=${nativeUi} />
+          <${NativeBondSection} title=${t('附加盟约')} iconName="img_title_icon_temp_bond" bonds=${info.addon} model=${info} nativeUi=${nativeUi} />
+          <${NativeBannedSection} model=${info} nativeUi=${nativeUi} />
+        </section>
+        <aside class="native-minfo-right">
+          <${BriefingMap} stage=${gd.stage(pub.stageId)} pool="" />
+          <${NativeStageEnemies} pub=${pub} gd=${gd} nativeUi=${nativeUi} />
+        </aside>
+      </div>` : null}
       status=${infoStatus ? html`<span class=${cx('minfo-dlg__turn', `is-${infoStatus.tone}`)}>
         <${Icon} name=${infoStatus.tone === 'mint' ? 'check' : 'hourglass'} />${infoStatus.text}${infoStatus.secs != null ? html`<b class="num">${infoStatus.secs}s</b>` : null}
       </span>` : null} />
+    <${NativeBandSelectedDetailDialog} open=${!!inspectBand?.band} onClose=${() => setInspectBand(null)} player=${inspectBand?.player} band=${inspectBand?.band} />
     ${turnBanner ? html`<${TurnBanner} key=${turnBanner} onDone=${() => setTurnBanner(0)} />` : null}
   </div>`;
 }

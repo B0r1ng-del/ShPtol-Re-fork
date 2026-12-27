@@ -537,13 +537,15 @@ function warmGameData() {
   const go = () => {
     loadGameScreen().catch(() => {});
     rehearsal?.warm?.();
+    import('./ui/nativePrepareShell.js').then((m) => m.preloadPrepareNativeUi(), () => {});
+    import('./ui/nativeAutocheUi.js').then((m) => Promise.all([m.preloadNativeAutocheUi(), m.loadNativeClips()]), () => {});
     const room = store.get().room;
     if (room?.content?.vanilla === false) return;
     if (typeof room?.version === 'string') { data.load('assets').then(() => preloadBootArt(), () => {}); return; }
     data.loadAll(GAME_FILES).then(() => preloadBootArt(), () => {});
   };
-  if (typeof globalThis.requestIdleCallback === 'function') globalThis.requestIdleCallback(go, { timeout: 2500 });
-  else setTimeout(go, 600);
+  if (typeof globalThis.requestIdleCallback === 'function') globalThis.requestIdleCallback(go, { timeout: 800 });
+  else setTimeout(go, 150);
 }
 
 // ---- UI chrome (the connection banner lives in ui/connBanner.js) -----------------------------------

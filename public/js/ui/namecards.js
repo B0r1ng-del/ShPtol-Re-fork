@@ -296,10 +296,10 @@ export function NameCardPicker({ current, y = null, onPick, onAdjust = null, onC
   const officialCard = (c) => {
     if (!c) return null;
     const on = current === c.id;
-    return html`<button key=${c.id} type="button" class=${'nc-pick__card' + (on ? ' is-on' : '')}
+    return html`<button key=${c.id} type="button" class=${'nc-pick__card nc-pick__card--official' + (on ? ' is-on' : '')}
         onClick=${() => pick(c.id)} title=${t(c.name)} data-testid=${'nc-official-' + c.cardId}>
-      <span class="nc-pick__art"><img src=${`/assets/ui/namecard/${c.cardId}.webp`} alt="" loading="lazy" draggable=${false} />
-        <span class="nc-pick__name">${t(c.name)}</span></span>
+      <span class="nc-pick__art"><img src=${`/assets/ui/namecard/${c.cardId}.webp`} alt="" loading="lazy" draggable=${false} /></span>
+      <span class="nc-pick__name">${t(c.name)}</span>
       ${on ? html`<span class="nc-pick__on">${t('使用中')}</span>` : null}</button>`;
   };
   const pick = (id) => {

@@ -1,29 +1,28 @@
-// 「请选择策略」 — the band the event's strategy draft plays when the pick becomes the player's (video 6:46 and 7:18), drawn
-// with the official sprites: the screen dims, a light-grey band slides in from the left carrying the STRONGHOLD PROTOCOL
-// mark (settle/common_logo), the contour map (battleReady/bg_terrain) and the ship's outline (battleReady/rhodes_outline),
-// a teal fill wipes over it with 请选择策略 and the ring (battleReady/bg_ring), and the band folds shut (≈ 1.7 s). The
-// teal square at its right end carries the round plate's robot head (roundStartDialog/round_emoji_head) — [ASSUMED] the
-// footage's face there (a winking cube) has no sprite of its own in the extraction.
-// screens/bandDraft.js shows it with the 轮到你 sound in co-op and in 独立模拟 alike (the maintainer's decision of
-// 2026-10-21, as in PR #643; [ASSUMED] for solo — the footage above shows co-op turns only), once the art is in
-// (ui/protocolBoot.js onBootArt — fetched as a room is entered, the match screen opens and the draft mounts): at once,
-// or as soon as the sprites arrive while the turn is still the player's, up to TURN_BANNER_LATE_MS after it began (a cold
-// cache no longer skips it); never with prefers-reduced-motion — the draft's header says whose turn it is. It never
-// takes a click (pointer-events none). Styles: css/screens/protocol-boot.css (.tbanner).
-import { useEffect } from '../../vendor/hooks.module.js';
+// 「请选择策略」 — renders the official Unity prefab `auto_chess_band_choose_self_dialog` driven by
+// `band_choose_yourturn_banner` (1833ms) once native UI layouts load. Falls back cleanly to the
+// official-sprite CSS band in Node tests / before native layouts finish loading.
+// pointer-events none; respects prefers-reduced-motion.
+import { useCallback, useEffect, useRef } from '../../vendor/hooks.module.js';
 import { html } from './components.js';
 import { uiUrl } from './assetUrls.js';
 import { data } from '../data.js';
 import { t } from '../../../shared/i18n.js';
+import {
+  NativeNode,
+  NativeMatchHeightCanvas,
+  useNativeUi,
+  useNativeAnimation,
+  useNativeViewport,
+} from './nativeAutocheUi.js';
+import { clipIndex, nativeCurveAt, nativeClipDuration } from './nativeUiAnimation.js';
 
-/** How long the band stays (its animation's length). */
-export const TURN_BANNER_MS = 1700;
+/** How long the band stays (its official animation length, `band_choose_yourturn_banner` = 1833ms). */
+export const TURN_BANNER_MS = 1833;
 
 /**
  * The latest the band still starts after the turn began, when its sprites were still loading (ms): it waits for them
  * (§35.18's leftover: a cold cache skipped the solo band at 1 s), but not without end — later, the turn is well under
- * way and the band would only cover it. [ASSUMED] the bound (no official counterpart — the event's client has its art
- * at hand); the band never blocks input meanwhile.
+ * way and the band would only cover it. [ASSUMED] for solo — the footage above shows co-op turns only.
  */
 export const TURN_BANNER_LATE_MS = 5000;
 
@@ -41,10 +40,66 @@ function Art({ k, class: cls, mask = false }) {
  * @param {{ onDone?: Function }} props
  */
 export function TurnBanner({ onDone }) {
-  useEffect(() => {
-    const id = setTimeout(() => onDone?.(), TURN_BANNER_MS);
-    return () => clearTimeout(id);
+  const m = useNativeUi();
+  const vp = useNativeViewport();
+  const motion = useNativeAnimation('yourturn-banner', 'band_choose_yourturn_banner');
+  const doneRef = useRef(false);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  const finishOnce = useCallback(() => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    onDoneRef.current?.();
   }, []);
+
+  const source = m?.layouts?.auto_chess_band_choose_self_dialog;
+  const clip = motion.clips?.band_choose_yourturn_banner;
+  const useNative = !!(source && clip && !vp.portrait);
+  const clipDur = clip ? nativeClipDuration(clip) : TURN_BANNER_MS / 1000;
+
+  useEffect(() => {
+    const id = setTimeout(finishOnce, useNative ? TURN_BANNER_MS + 350 : TURN_BANNER_MS);
+    return () => clearTimeout(id);
+  }, [finishOnce, useNative]);
+
+  useEffect(() => {
+    if (useNative && motion.time >= clipDur) finishOnce();
+  }, [useNative, motion.time, clipDur, finishOnce]);
+
+  if (useNative) {
+    const darkenCurve = clipIndex(clip).tracks.get('back_darken')?.find((c) => c.attribute === 'm_Color.a')?.curve?.m_Curve || null;
+    const animations = [{ clip, time: motion.time, root: source.path, loop: false }];
+    const bind = (n) => {
+      if (n.name === 'text_your_turn') {
+        return {
+          text: t('请选择策略'),
+          style: { fontSize: '42px', fontWeight: 900, color: '#0b1f1b', justifyContent: 'center', letterSpacing: '0.06em' },
+        };
+      }
+      if (n.name === 'back_darken') {
+        const a = darkenCurve
+          ? Math.max(0, Math.min(1, nativeCurveAt(darkenCurve, motion.time)))
+          : (n.image?.color?.a ?? 0);
+        return { style: { background: `rgba(0,0,0,${a.toFixed(3)})` } };
+      }
+      if (n.name === 'back_solid') {
+        return { hideImage: true, style: { background: '#d7dad9' } };
+      }
+      if (n.name === 'back_solid_green') {
+        return { hideImage: true, style: { background: '#47e4be' } };
+      }
+      if (n.name === 'screen_back') {
+        return { style: { background: '#0e2420' } };
+      }
+      return null;
+    };
+    return html`<div class="tbanner tbanner--native" role="status" aria-live="polite" data-testid="turn-banner" style=${{ pointerEvents: 'none' }}>
+      <${NativeMatchHeightCanvas}>
+        <${NativeNode} node=${source} m=${m} bind=${bind} root=${true} animations=${animations} />
+      <//>
+    </div>`;
+  }
+
   const cross = (pos) => html`<i class=${`tbanner__cross tbanner__cross--${pos}`}></i>`;
   return html`<div class="tbanner" role="status" aria-live="polite" data-testid="turn-banner">
     <div class="tbanner__dim"></div>

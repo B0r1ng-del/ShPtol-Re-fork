@@ -35,6 +35,7 @@ import { t } from '../../../../shared/i18n.js';
 // 第 105 轮：胶囊内容槽换成原版四态动画（休整 / 作战 / 协同 / BOSS）。
 // ★ 只替换 group_mid_screen 这一层的内容，root_frame（482×56 外框）与两侧圆环仍由 packet 画。
 import { CapsuleFourState, TRI_TEXT, BOSS_TEXT, BOSS_BAR } from '../capsule/CapsuleFourState.js';
+import { NativeHudFrame } from '../nativeHudFrame.js';
 
 /** 阶段常量（与 shared/constants.js 的 PHASE 逐字同值，已核对）。只用于判场景，不 import 以免循环依赖。 */
 const P_ROUND_START = 'ROUND_START';
@@ -123,15 +124,14 @@ export function buildPatches(packet, status) {
   //   group_rest / group_battle / group_coop 并开了 group_boss，于是领袖战顶栏
   //   一直露着「回合 N」。这里按 status 补一条隐藏，仍走同一条子树传播。
   //   不改 packet：它是客户端导出物，手改会被下次导出覆盖。
-  if (NO_ROUND_STATUSES.has(status)) {
-    for (const [id, n] of Object.entries(packet?.nodes || {})) {
-      if (n?.name === 'root_round') out[id] = { ...(out[id] || {}), active: false };
-      if (n?.name === 'root_frame') {
-        for (const childId of n.children || []) {
-          const frame = packet.nodes[childId];
-          if (frame?.name === 'group_normal' || frame?.name === 'group_boss') {
-            out[childId] = { ...out[childId], active: frame.name === 'group_boss' };
-          }
+  const isBossStatus = NO_ROUND_STATUSES.has(status);
+  for (const [id, n] of Object.entries(packet?.nodes || {})) {
+    if (isBossStatus && n?.name === 'root_round') out[id] = { ...(out[id] || {}), active: false };
+    if (n?.name === 'root_frame') {
+      for (const childId of n.children || []) {
+        const frame = packet.nodes[childId];
+        if (frame?.name === 'group_normal' || frame?.name === 'group_boss') {
+          out[childId] = { ...out[childId], active: isBossStatus ? frame.name === 'group_boss' : frame.name === 'group_normal' };
         }
       }
     }
@@ -469,6 +469,8 @@ export function resetPacketCache() { cache = null; pending = null; }
  * 渲染一个节点子树为 Preact 树。
  * 缺失 rect 的节点整体跳过（宁可少画，也不叠错位）。
  */
+let currentTopBarScale = 1;
+
 function renderNode(packet, id, patches, keyPrefix, inFlex = false, onNodeClick = null, fxSeq = 0, capSlot = null, parentName = '', magOverride = null) {
   const n = packet.nodes[id];
   if (!n) return null;
@@ -506,6 +508,20 @@ function renderNode(packet, id, patches, keyPrefix, inFlex = false, onNodeClick 
   const patch = patches?.[id] || null;
   const wantActive = patch && typeof patch.active === 'boolean' ? patch.active : n.active !== false;
   if (!wantActive) return null;
+
+  if (parentName === 'root_frame' && n.name === 'group_normal') {
+    const colorAlpha = patch?.colorChannels?.a;
+    const effAlpha = colorAlpha != null ? colorAlpha : (patch?.alpha ?? n.alpha);
+    if (effAlpha === 0) return null;
+    const frameSprites = [
+      { url: HUD_PANEL_URL.frame_left, size: [7, 19], border: [5, 8, 1, 10] },
+      { url: HUD_PANEL_URL.frame_mid_normal, size: [183, 34], border: [0, 12, 0, 18] },
+    ];
+    return html`<div key=${keyPrefix + id} class="nth-node" data-nid="group_normal"
+        style=${{ position: 'absolute', left: 'calc(50% - 241px)', top: 'calc(50% - 28px)', width: '482px', height: '56px', pointerEvents: 'none', opacity: effAlpha != null && effAlpha !== 1 ? effAlpha : undefined }}>
+      <${NativeHudFrame} scale=${currentTopBarScale} sprites=${frameSprites} />
+    </div>`;
+  }
 
   // 先套用 rectChannel（改尺寸/位置，单位是 Unity 像素）
   // ⚠ 这里必须同时认 rectChannels（buildPatches 折叠后的复数）与 rectChannel/rectObjects（原始单数）三处。
@@ -852,6 +868,7 @@ export function NativeTopBar({ packet, pub, status = 'hud_rest', scale = 1, patc
     zIndex: 2,
     isolation: 'isolate',
   };
+  currentTopBarScale = scale;
   return html`<div class="nth-root native-hud-center regulation-native-hud20261110" data-native-hud-theme=${packet.themeId || ''} data-native-hud-status=${status} data-fx-seq=${fxSeq} style=${style}>
     ${renderNode(packet, packet.root, merged, '', false, onNodeClick, fxSeq, capSlot, '', magnifier)}
     ${/* ★ 第 181 轮：胶囊上的旧阶段交接场景（CapScene：水壶 / 机器人交战）已整段删除。

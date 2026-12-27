@@ -21,6 +21,7 @@ import { html, Icon, TierChip, Countdown, Button, MicroLabel } from './component
 import { Img, RichText, PlayerAvatar, GIcon } from './gameComponents.js';
 import { itemIconUrl, enemyIconUrl, uiUrl } from './assetUrls.js';
 import { richTextPlain } from './richText.js';
+import { fillShowTags, itemShowStart } from './showTags.js';
 import { sortedPlayers } from './gameLogic.js';
 import { data } from '../data.js';
 import { t, tName } from '../../../shared/i18n.js';
@@ -82,7 +83,7 @@ export function resolveSpCard(card, family) {
   return {
     kind,
     name: tName(card.name) || item?.name || eff?.name || bounty?.name || tactic?.name || t('机变'),
-    desc: cardText(card, item?.descRaw || eff?.descRaw || '', rawRich) || item?.desc || eff?.desc || bounty?.desc || tactic?.desc || '',
+    desc: fillShowTags(cardText(card, item?.descRaw || eff?.descRaw || '', rawRich) || item?.desc || eff?.desc || bounty?.desc || tactic?.desc || '', null, item ? itemShowStart(item) : null),
     tier: Number.isFinite(card.tier) ? card.tier : item?.tier ?? bounty?.tier ?? null,
     icon,
     team: !!team,

@@ -38,7 +38,7 @@ import { html, Icon, MicroLabel } from './components.js';
 // The HUD disc keeps the layout slots for its icon, name and count. Its face is drawn from match state.
 import { NativeLayersDisabled, NativeBondDisc as BondDisc } from './nativeAutocheUi.js';
 import { RichText, UnitThumb, BondGlyph, GIcon } from './gameComponents.js';
-import { sortBonds, bondMembers, nextThreshold, bondTier, bondPhased, bondStage, harmonyMembers, HARMONY_BOND, memberHeadCount, briefingBondTip, diyGetter, diyRecordFor, memberStandIn, standInForText } from './gameLogic.js';
+import { sortBonds, bondMembers, nextThreshold, bondTier, bondPhased, bondStage, harmonyMembers, HARMONY_BOND, memberHeadCount, diyGetter, diyRecordFor, memberStandIn, standInForText } from './gameLogic.js';
 import { bondEffectRecord } from './bondEffect.js';
 import { formatBondEffect } from './richText.js';
 import { bondIconUrl } from './assetUrls.js';
@@ -87,7 +87,8 @@ function BondScroller({ count, children }) {
  *   owner?: string|null }} props — owner: the watched teammate's name (null = your own bonds)
  */
 function BondStripImpl({ bonds, layersDisabled = false, onOpen, openId = null, owner = null }) {
-  const sorted = sortBonds(bonds, (id) => data.lookup('bonds', id));
+  const activeList = Array.isArray(bonds) ? bonds.filter((b) => b && !b.off) : [];
+  const sorted = sortBonds(activeList, (id) => data.lookup('bonds', id));
   // 用户要求（第72轮）：删除「BONDS 部署干员以激活盟约」这个虚线提示框，盟约圆盘区域一直显示。
   // 空态改成渲染真正的空条（.bstrip 但无 .bstrip--empty），保留 tabindex/role 结构：
   // 这样一旦有成员，圆盘就地出现，不需要元素换壳；未激活时它就是一条完全透明的空容器，
@@ -104,18 +105,6 @@ function BondStripImpl({ bonds, layersDisabled = false, onOpen, openId = null, o
     ${shown.map((b) => {
       const rec = data.lookup('bonds', b.bondId);
       const th = Array.isArray(b.thresholds) && b.thresholds.length ? b.thresholds : rec?.thresholds || [];
-      if (b.off) {
-        // a bond the mode never activates, with members: the briefing's grey ✕ disc, no stack count, 本局禁用 under it
-        const name = rec?.name || b.bondId;
-        return html`<div key=${b.bondId} role="listitem" data-bond=${b.bondId} data-off="1"
-            class=${cx('bslot', 'is-off', openId === b.bondId && 'is-open')}>
-          <${BondDisc} name=${name} icon=${bondIconUrl(m, b.bondId)} tier=${0} maxTier=${Math.max(1, th.length)} active=${false}
-            disabled=${true} members=${b.count ?? 0} required=${th[0] ?? 1} selected=${openId === b.bondId}
-            size="sm" showName=${true} layersDisabled=${layersDisabled} onClick=${() => onOpen(b.bondId)}
-            title=${t('{tip} · {n} 名成员', { tip: briefingBondTip(name, 'off'), n: b.count ?? 0 })} />
-          <span class="bslot__count bslot__off">${t('本局禁用')}</span>
-        </div>`;
-      }
       const next = nextThreshold(b.count ?? 0, th);
       return html`<div key=${b.bondId} role="listitem" data-bond=${b.bondId} data-harmony=${b.harmony > 0 ? b.harmony : null}
           class=${cx('bslot', b.active && 'is-active', openId === b.bondId && 'is-open')}>

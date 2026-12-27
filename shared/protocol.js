@@ -1,7 +1,7 @@
 // Normative message catalogue (DESIGN §8). Used by server (validation) and client (building requests).
 // Every client→server message is `{ t, rid?, ...fields }`. Unknown `t` or invalid fields ⇒ ERR.BAD_MSG.
 
-import { DIFFICULTIES, NAME_MAX_LEN, ROOM_CODE_LEN, ROOM_MODES, ULTIMATE_SEATS, HOST_CONFIG_KEYS, HOST_ENEMY_KEYS, HOST_ENEMY_MAX_STEPS, MOD_KEYS, CHEAT_KEYS, EMOTES, GEO, CHAT_MAX_LEN } from './constants.js';
+import { DIFFICULTIES, NAME_MAX_LEN, ROOM_CODE_LEN, ROOM_MODES, ULTIMATE_SEATS, HOST_CONFIG_KEYS, HOST_ENEMY_KEYS, HOST_ENEMY_MAX_STEPS, MOD_KEYS, CHEAT_KEYS, EMOTES, GEO, CHAT_MAX_LEN, BATTLE_SPEED_NORMAL, BATTLE_SPEED_FAST } from './constants.js';
 import { isDroppableChess } from './standIn.js';
 import { diySlotIds, validateDiyPicks } from './diy.js';
 import { cultivatedStats, isPotential, isCultivate, POTENTIAL_DEFAULT, CULTIVATE_DEFAULT, hasPotentialData } from './potential.js';
@@ -732,7 +732,8 @@ export const C2S = {
   'room.contentReady': { cs: isContentHash, ok: isBool, $optional: ['ok'] },
 
   // match
-  'g.infoReady': { setupRevision: (v) => isInt(v, 0, 2 ** 31), $optional: ['setupRevision'] },
+  'g.infoReady': { ready: isBool, setupRevision: (v) => isInt(v, 0, 2 ** 31), $optional: ['ready', 'setupRevision'] },
+  'g.bondGroup': { idx: (v) => v === 0 || v === 1, setupRevision: (v) => isInt(v, 0, 2 ** 31), $optional: ['setupRevision'] },
   'g.rerollVote': { voteId: (v) => isInt(v, 1, 2 ** 31), agree: isBool },
   // 机变 随机分配 vote (fork 二.4): vote for the random allocation instead of picking a card. Half of the alive players
   // is enough — the server then hands the draft's cards out at random, one per alive player. Refused when the mode does
@@ -741,6 +742,7 @@ export const C2S = {
   'g.band': { bandId: isId },
   // 规程 / 两期 选择自编: the slots this match brings (0–2 per tier). Shape only; the match re-checks caps, bans and the roster.
   'g.diyBring': { slots: (v) => isList(v, DIY_LIMITS.slots, isId) },
+  'g.diyUnready': {},
   'g.command': { effectId: isId, target: (v) => isPlain(v) && (
     Object.keys(v).length === 0
     || (Object.keys(v).length === 1 && (isUid(v.uid) || isInt(v.slot, 0, 15)))
@@ -806,7 +808,7 @@ export const C2S = {
   // pause & speed voting (g.pause / g.speed): unanimous consent across connected, alive human players
   // (solo 1/1 applies immediately). Pause is available in all active phases; speed only in COMBAT / boss phases.
   'g.pause': { on: isBool },
-  'g.speed': { speed: v => v === 1 || v === 2 },
+  'g.speed': { speed: v => v === BATTLE_SPEED_NORMAL || v === BATTLE_SPEED_FAST },
   // the stats the own board's units start their next battle with (user playtest #4 item 7; prep phases): answered by
   // the push m.unitStats { seq, round, units: [unitStatsEntry] }; `seq` is echoed so the client keeps the newest answer
   'g.unitStats': { seq: (v) => isInt(v, 0, 2 ** 31), $optional: ['seq'] },

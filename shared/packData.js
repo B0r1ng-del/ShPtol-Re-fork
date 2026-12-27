@@ -589,9 +589,16 @@ export function overlayPackData(mods, data, catalog) {
   for (const [bid, bRec] of Object.entries(catBonds)) {
     if (!isPlain(bRec)) continue;
     if (bRec[PACK_ID_FIELD] != null && packEnabled(mods, bRec[PACK_ID_FIELD])) {
+      const existingBond = Object.hasOwn(bonds, bid) && isPlain(bonds[bid]) ? bonds[bid] : null;
       const nextB = clonePlain(bRec);
-      if (Array.isArray(nextB.members)) nextB.members = mapMemberList(nextB.members);
-      if (Array.isArray(nextB.visibleMembers)) nextB.visibleMembers = mapMemberList(nextB.visibleMembers);
+      const mappedMembers = Array.isArray(nextB.members) ? mapMemberList(nextB.members) : [];
+      const mappedVisible = Array.isArray(nextB.visibleMembers) ? mapMemberList(nextB.visibleMembers) : [];
+      if (Array.isArray(nextB.members) || Array.isArray(existingBond?.members)) {
+        nextB.members = uniqPush(existingBond?.members, mappedMembers);
+      }
+      if (Array.isArray(nextB.visibleMembers) || Array.isArray(existingBond?.visibleMembers)) {
+        nextB.visibleMembers = uniqPush(existingBond?.visibleMembers, mappedVisible);
+      }
       bonds[bid] = nextB;
       if (typeof bRec.effectId === 'string' && Object.hasOwn(catalog.effects || {}, bRec.effectId)) {
         effects[bRec.effectId] = clonePlain(catalog.effects[bRec.effectId]);

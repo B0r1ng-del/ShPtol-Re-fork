@@ -31,7 +31,7 @@ export const THEME_TOKENS = Object.freeze({
   '--tier-1': 'colour', '--tier-2': 'colour', '--tier-3': 'colour', '--tier-4': 'colour', '--tier-5': 'colour', '--tier-6': 'colour',
   '--lv-1': 'colour', '--lv-2': 'colour', '--lv-3': 'colour', '--lv-4': 'colour', '--lv-5': 'colour', '--lv-6': 'colour',
   '--bk-c': 'colour',
-  '--ease-out': 'easing', '--ease-in-out': 'easing',
+  '--ease-out': 'easing', '--ease-in-out': 'easing', '--ease-in': 'easing',
   '--t-fast': 'time', '--t-med': 'time', '--t-slow': 'time',
 });
 

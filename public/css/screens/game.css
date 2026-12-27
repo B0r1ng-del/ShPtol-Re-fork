@@ -1138,7 +1138,6 @@
 .chud__layers { border-color: var(--mint-700); }
 /* a 联防 / 最终攻势 field watched with 前往查看: the ‹ › pill carries 返回战场 (DESIGN §20.15) */
 .chud__layers.is-observing { gap: .1rem; padding-right: .08rem; border-color: rgba(246, 163, 41, .55); }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---- settings modal ------------------------------------------------------------------------------------------------ */
 /* the 设置 trigger of the lobby and the room (ui/settings.js SettingsButton, GitHub #238): the 玩法说明 button's twin; its gear sits
@@ -1214,14 +1213,19 @@
 .set-key { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: .06rem; min-width: .9rem; height: .36rem; padding: 0 .1rem; background: #0a0d0c; border: 1px solid var(--line-2); color: var(--mint-400); font-family: var(--font-num); font-size: calc(.15 * var(--t)); cursor: pointer; }
 .set-key kbd { font: inherit; }
 .set-key:hover, .set-key:focus-visible { border-color: var(--mint-700); }
-.set-key.is-waiting { border-color: var(--amber); color: var(--amber); font-family: inherit; font-size: calc(.13 * var(--t)); animation: set-key-wait 1s ease-in-out infinite alternate; }
+.set-key.is-waiting { position: relative; border-color: var(--amber); color: var(--amber); font-family: inherit; font-size: calc(.13 * var(--t)); }
+/* set-key-wait: the amber glow is a static box-shadow on an overlay layer that only fades (0 -> 1 at 50%);
+   position: relative keeps the layer on the button's box without touching its flex layout, and the layer rests
+   at opacity 1 so the waiting cue stays lit with motion off. */
+.set-key.is-waiting::after { content: ''; position: absolute; inset: -1px; pointer-events: none;
+  box-shadow: 0 0 .12rem rgba(246, 163, 41, .45); opacity: 1; animation: set-key-wait 1s ease-in-out infinite alternate; }
 .set-key.is-fixed { cursor: default; color: var(--text-lo); border-style: dashed; }
 .set-key.is-fixed small { font-family: inherit; font-size: calc(.12 * var(--t)); color: var(--text-dim); }
 .set-keys__note { min-height: 1.5em; font-size: calc(.14 * var(--t)); line-height: 1.5; color: var(--mint-400); }
 .set-keys__note.is-warn { color: var(--amber); }
 .set-keys__more > summary { padding: .06rem 0; font-size: calc(.15 * var(--t)); color: var(--mint-400); cursor: pointer; }
 .set-keys__more[open] > summary { margin-bottom: .08rem; }
-@keyframes set-key-wait { to { box-shadow: 0 0 .12rem rgba(246, 163, 41, .45); } }
+@keyframes set-key-wait { from { opacity: 0; } to { opacity: 1; } }
 /* 素材存储 (ui/settings.js StorageSection): laid out like 问题反馈 below it — a head with its button, a hint, the answer */
 .set-storage { display: flex; flex-direction: column; gap: .08rem; padding-top: .1rem; border-top: 1px solid var(--line); }
 .set-storage__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .08rem; }
@@ -1268,7 +1272,9 @@
 .ff-tile--high { background: linear-gradient(180deg, #5d6a64, #4a5651); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .12), inset 0 -4px 0 rgba(0, 0, 0, .25); }
 .ff-tile--lane { background: linear-gradient(180deg, #2b322f, #252c29); }
 .ff-tile--void { background: transparent; border-color: transparent; }
-.ff-tile--gate { background: radial-gradient(circle, rgba(255, 60, 40, .6), rgba(120, 20, 10, .5)); border: 2px solid #ff4a2e; animation: gate-pulse 1.4s ease-in-out infinite; }
+.ff-tile--gate { background: radial-gradient(circle, rgba(255, 60, 40, .6), rgba(120, 20, 10, .5)); border: 2px solid #ff4a2e; }
+/* gate-pulse: a static red glow on a pseudo-layer that only fades opacity (0 -> 1 at 50% -> 0); rests at 1 */
+.ff-tile--gate::after { content: ''; position: absolute; inset: -2px; pointer-events: none; box-shadow: 0 0 calc(var(--tile) * .4) rgba(255, 60, 40, .8); opacity: 1; animation: gate-pulse 1.4s ease-in-out infinite; }
 .ff-tile--goal { background: radial-gradient(circle, rgba(60, 160, 255, .55), rgba(10, 50, 120, .5)); border: 2px solid #4ab0ff; }
 .ff-tile--mire { background: linear-gradient(180deg, #4a4030, #3c3326); }
 .ff-tile--smog { background: linear-gradient(180deg, #4a4a52, #3a3a42); }
@@ -1282,7 +1288,7 @@
 }
 .ff-tile.is-hover-legal { background: rgba(78, 216, 175, .45); }
 .ff-tile.is-hover-illegal { background: rgba(255, 60, 60, .4); }
-@keyframes gate-pulse { 50% { box-shadow: 0 0 calc(var(--tile) * .4) rgba(255, 60, 40, .8); } }
+@keyframes gate-pulse { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
 .ff-hand-label { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: .1rem; font-size: .13rem; color: var(--text-dim); letter-spacing: .2em; }
 .ff-hand-label i { flex: 1; height: 1px; background: linear-gradient(90deg, var(--line-2), transparent); }
 .ff-slot { box-sizing: border-box; border: 2px dashed rgba(170, 140, 90, .45); background: rgba(120, 90, 50, .16); display: grid; place-items: end start; }

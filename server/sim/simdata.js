@@ -575,6 +575,9 @@ export class DataSource {
       effects: raw.effects && typeof raw.effects === 'object' ? raw.effects : null,
       bonds: raw.bonds && typeof raw.bonds === 'object' ? raw.bonds : null,
       config: raw.config ?? null,
+      ...(raw.items && typeof raw.items === 'object' ? { items: raw.items } : null),
+      ...(raw.garrisons && typeof raw.garrisons === 'object' ? { garrisons: raw.garrisons } : null),
+      ...(raw.bands && typeof raw.bands === 'object' ? { bands: raw.bands } : null),
     };
     this.fallback = fallback;
     this._chess = new Map();

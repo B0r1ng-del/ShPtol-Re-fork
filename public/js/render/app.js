@@ -149,6 +149,7 @@ import { BattlePresentation } from './battlePresentation.js';
 import { TileField } from './tiles.js';
 import { UnitView, ItemView, DeviceView, FORMS, syncView } from './units.js';
 import { FxSystem, ensureDamageFonts, projSpeed } from './fx.js';
+import { RoutePreview } from './fx/routePreview.js';
 import { OfficialFx } from './vfx/system.js';
 import { FxWiring } from './vfx/wiring.js';
 import { MapFx } from './vfx/mapfx.js';
@@ -449,6 +450,8 @@ export async function createFieldView(host, options = {}) {
   });
   ctx.ofx = ofx;
   ctx.wiring = wiring;
+  const routePreview = new RoutePreview({ P, layer: layers.fxAdd, heightAt, ofx, routeKeys: () => wiring.idx?.generic?.route });
+  setupCleanup.push(() => routePreview.destroy());
   // Read the index only after the existing effects path loads it; role selection never calls ready()/index().
   ctx.skillAttackIndex = () => wiring.index;
   const pluginFx = new PluginFxPlayer({ P, layer: layers.vfxOver, assets, cam: () => cam, enabled: () => settings.officialFx !== 'off',
@@ -459,7 +462,15 @@ export async function createFieldView(host, options = {}) {
   function syncOfficialFx() {
     ofx.setTier(board3d ? resolveOfficialFx(settings.officialFx, ofx.available) : 'off');
   }
-  ofx.init().then((ok) => { if (!destroyed && ok) { syncOfficialFx(); wiring.ready(); } }, () => {});
+  ofx.init().then((ok) => {
+    if (destroyed || !ok) return;
+    syncOfficialFx();
+    wiring.ready().then((ready) => {
+      if (destroyed || !ready || !ofx.active) return;
+      const keys = Object.values(wiring.idx?.generic?.route || {}).filter((k) => ofx.lib.has(k));
+      if (keys.length) ofx.lib.preload(keys, { half: ofx.lite }).then(() => { if (!destroyed) ofx.warm?.(keys); }, () => {});
+    }, () => {});
+  }, () => {});
   // battle devices (crates / turrets as sim units): the official crate mesh in the 3D scene, else a Pixi box
   ctx.createBox = (spec) => switchableBox({ board: () => board3d, pixi: () => tiles.createBox(), spec });
   const impostors = new ImpostorAtlas(app.renderer);
@@ -1143,6 +1154,7 @@ export async function createFieldView(host, options = {}) {
     battleMeta = null;
     interp.reset();
     fx.clear();
+    routePreview.clear();
     ofx.clear(); wiring.clear(); pluginFx.clear(); ofxPrevT = null;
     meleePending.clear();
     consumedIds.clear();
@@ -1625,6 +1637,7 @@ export async function createFieldView(host, options = {}) {
     gone.clear();
     interp.reset();
     fx.clear();
+    routePreview.clear();
     ofx.clear(); wiring.clear(); pluginFx.clear(); ofxPrevT = null;
     meleePending.clear();
     consumedIds.clear();
@@ -1646,6 +1659,10 @@ export async function createFieldView(host, options = {}) {
     board3d?.setBattleRect(rect);
     for (const u of Array.isArray(meta.units) ? meta.units : []) applyInfo(u);
     fx.syncKazdel(meta.kazdel, Number(meta.gt ?? meta.t) || 0);
+    // Battle-start enemy route previews (combat / unite / boss only; never on prep scouting boards).
+    if (!battleMeta.prep && Array.isArray(meta.routes) && meta.routes.length) {
+      routePreview.start(meta.routes);
+    }
     // the official effects of this battle's units load now (the prep → battle switch), the board's heights for their
     // depth-tested materials
     if (ofx.active && !battleMeta.prep) {
@@ -2069,11 +2086,14 @@ export async function createFieldView(host, options = {}) {
   // Spine clipping masks (the eyelids on the current roster) each cost a stencil render-pass break (~2–5 ms of GPU on
   // tiled GPUs): kept only for a lone clipped skeleton at high quality; without them SpineActor hides the eyeball slots a
   // closed lid would cut (GitHub #177, spine.js _eyeMaskFallback)
+  const isCoarsePointer = !!globalThis.matchMedia?.('(pointer: coarse)')?.matches;
   let clipAllowed = true;
   function pickClipping() {
+    if (settings.quality !== 'high') return false;
     let n = 0;
     for (const v of views.values()) if (v.actor && v.actor.clipped && v.alive !== false) n++;
-    return settings.quality === 'high' && n <= 1;
+    if (loadLevel === 0 && impInterval === 0 && !isCoarsePointer) return n <= 12;
+    return n <= 1;
   }
   function pickImpostorInterval() {
     let n = 0;
@@ -2131,6 +2151,7 @@ export async function createFieldView(host, options = {}) {
       updateBackdrop(clock);
       if (mode === 'battle') {
         const renderT = interp.update(now / 1000);
+        let routeDt = 0;
         if (Number.isFinite(renderT)) {
           processEvents(renderT);
           const justEnded = presentation.update(renderT, interp.newestT, dt);
@@ -2141,7 +2162,9 @@ export async function createFieldView(host, options = {}) {
           // skill effects' per-frame part reads the views' fresh sample (render/vfx/skillfx.js sync)
           const gdt = presentation.ended ? dt : ofxPrevT == null ? 0 : Math.min(opts.playbackTime ? Infinity : 0.25, Math.max(0, renderT - ofxPrevT));
           ofxPrevT = renderT;
-          if (justEnded) { wiring.clear(); ofx.finish(); pluginFx.finish(); }
+          routeDt = presentation.ended ? 0 : gdt;
+          if (justEnded) { wiring.clear(); ofx.finish(); pluginFx.finish(); routePreview.clear(); }
+          if (routePreview.active) routePreview.update(routeDt, cam);
           pluginFx.update(gdt);
           if (!presentation.ended) { pluginFx.sync(views.values()); wiring.sync(views.values()); }
           // [ASSUMED] Bound long-lived one-shots to two presentation seconds after completion.
@@ -2150,6 +2173,8 @@ export async function createFieldView(host, options = {}) {
             if (!presentation.ended) wiring.tick();
             if (opts.playbackTime) advanceEffectClock(ofx, gdt); else ofx.update(gdt);
           }
+        } else if (battleMeta && !battleMeta.prep && !routePreview.usingOfficial && routePreview.active) {
+          routePreview.update(dt, cam);
         }
       } else if (mode === 'prep') {
         if (ofx.active) ofx.update(dt);
@@ -2460,6 +2485,7 @@ export async function createFieldView(host, options = {}) {
       clearSpinePool();
       holdScene(false); // no scene any more: the quiet budget may free the skeletons (lobby / room / result)
       try { fx.destroy(); } catch { /* ignore */ }
+      try { routePreview.destroy(); } catch { /* ignore */ }
       mapFx.clear();
       try { ofx.destroy(); } catch { /* ignore */ }
       pluginFx.destroy();
@@ -2487,7 +2513,7 @@ export async function createFieldView(host, options = {}) {
     get mode() { return mode; },
     /** Dev hooks (demo / tests). */
     debug: {
-      app, get cam() { return cam; }, get board3d() { return board3d; }, tiles, views, penViews, get leader() { return leader; }, interp, fx, ofx, wiring, ctx, drag, get camKind() { return viewKind(camKind, camOpts); },
+      app, get cam() { return cam; }, get board3d() { return board3d; }, tiles, views, penViews, get leader() { return leader; }, interp, fx, routePreview, ofx, wiring, ctx, drag, get camKind() { return viewKind(camKind, camOpts); },
       promotions, landings, get replaying() { return !!replayTimer; },
       // picking (render/pick.js) at canvas px: the prep piece / battle view / pen view there, the ground tile under it
       pick: { pieceAt, mapCharAt, battleUnitAt, penUnitAt, groundTile },

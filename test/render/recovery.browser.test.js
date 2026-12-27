@@ -43,6 +43,10 @@ describe('renderer recovery after transient resource failures', { skip: !enabled
       await send('g.infoReady', { setupRevision: 0 });
       await page.waitForFunction(() => window.__SP__.store.get().match.public?.phase === 'BAND_DRAFT');
       await send('g.band', { bandId: 'band_bldsk' });
+      await page.waitForFunction(() => ['CUSTOM_CHECK', 'PREP'].includes(window.__SP__.store.get().match.public?.phase));
+      if (await page.evaluate(() => window.__SP__.store.get().match.public?.phase === 'CUSTOM_CHECK')) {
+        await send('g.diyBring', { slots: [] });
+      }
       await page.waitForFunction(() => window.__SP__.store.get().match.public?.phase === 'PREP');
       await page.waitForFunction(() => window.__SP_VIEW__?.kind === 'fallback');
       await send('g.ready', { ready: true });

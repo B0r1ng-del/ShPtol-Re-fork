@@ -2,7 +2,7 @@
 // across connected, alive human players; pause works across all active phases, speed only during combat & boss phases.
 // Installed on Match.prototype by server/match/Match.js (a method container: never instantiated; `this` is the match).
 
-import { PHASE, ERR } from '../../../shared/constants.js';
+import { PHASE, ERR, BATTLE_SPEED_NORMAL, BATTLE_SPEED_FAST } from '../../../shared/constants.js';
 import { BOSS_CLOCK_MS, OK, fail } from './common.js';
 
 const SPEED_PHASES = new Set([PHASE.COMBAT, PHASE.FINAL_ASSAULT, PHASE.HIDDEN_CORE]);
@@ -68,7 +68,7 @@ export class MatchPause {
       && voters.every((p) => this.speedVotes.has(p.playerId))) {
       this.speedVotes.clear();
       changed = false;
-      this._applyBattleSpeed(this.gameSpeed === 1 ? 2 : 1);
+      this._applyBattleSpeed(this.gameSpeed === BATTLE_SPEED_FAST ? BATTLE_SPEED_NORMAL : BATTLE_SPEED_FAST);
     }
     if (changed) this.markPublic();
   }
@@ -94,7 +94,7 @@ export class MatchPause {
 
   setBattleSpeed(ps, speed) {
     if (!ps || ps.isBot || ps.left || !ps.connected || !ps.alive || this._finalEnding) return fail(ERR.WRONG_PHASE);
-    if (speed !== 1 && speed !== 2) return fail(ERR.BAD_MSG);
+    if (speed !== BATTLE_SPEED_NORMAL && speed !== BATTLE_SPEED_FAST) return fail(ERR.BAD_MSG);
     if (!SPEED_PHASES.has(this.phase) || !this.fields.some((f) => f.live && !f.done)) {
       return fail(ERR.WRONG_PHASE, 'speed only available in combat or boss phases');
     }

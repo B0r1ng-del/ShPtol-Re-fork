@@ -7,7 +7,7 @@ import {PHASE} from '../../../shared/constants.js';
 import {NativeNumber} from './nativeNumber.js';
 import {NativeHudFrame} from './nativeHudFrame.js';
 import {nativeAnimatedNode,nativeClipDuration,quatToCss3d} from './nativeUiAnimation.js';
-import {playNativeVehicleMotion,playNativeClipSequence} from './nativeVehicleMotion.js';
+import {playNativeVehicleMotion,playNativeClipSequence,bloodGlowOutOpacity,bloodLineAddClipPath} from './nativeVehicleMotion.js';
 import {getLogicalViewport,subscribeViewportScale,toLogicalRect} from './viewportScale.js';
 
 let manifest=null,pending=null;
@@ -41,8 +41,14 @@ const readNativeViewport=()=>{const vp=getLogicalViewport();return{width:vp.widt
 const notifyNativeViewport=()=>{if(viewportFrame)return;viewportFrame=requestAnimationFrame(()=>{viewportFrame=0;const next=readNativeViewport();for(const listener of viewportListeners)listener(next);});};
 export function useNativeViewport(){const[v,set]=useState(readNativeViewport);useEffect(()=>{if(!viewportListeners.size){globalThis.addEventListener?.('resize',notifyNativeViewport);offViewportScale=subscribeViewportScale(notifyNativeViewport);}viewportListeners.add(set);set(readNativeViewport());return()=>{viewportListeners.delete(set);if(!viewportListeners.size){globalThis.removeEventListener?.('resize',notifyNativeViewport);offViewportScale?.();offViewportScale=null;cancelAnimationFrame(viewportFrame);viewportFrame=0;}};},[]);return {...v,portrait:v.touch&&v.width<v.height&&v.width<=820};}
 export function useNativeScale(){const v=useNativeViewport();return Math.min(v.width/1280,v.height/720);}
+export function NativeMatchHeightCanvas({className='',style=null,children,baseWidth=1280,baseHeight=720,testId=undefined}){
+ const v=useNativeViewport();
+ const scale=Math.min(v.width/baseWidth,v.height/baseHeight);
+ const canvasW=v.width/scale,canvasH=v.height/scale;
+ return h('div',{class:('native-mh-canvas '+className).trim(),'data-testid':testId,style:{position:'absolute',left:'50%',top:'50%',width:canvasW+'px',height:canvasH+'px',transform:`translate(-50%,-50%) scale(${scale})`,transformOrigin:'50% 50%',...style}},children);
+}
 const outcomeTransform=scale=>`translate(-50%,-50%) scale(var(--outcome-scale, ${scale}))`;
-function useNativeAnimation(key,clipName=null,loop=false,scope='full'){
+export function useNativeAnimation(key,clipName=null,loop=false,scope='full'){
  const[state,set]=useState({key,clips:scope==='difficulty'?difficultyClips:clips,time:0});
  useEffect(()=>{
   let alive=true,raf=0,start=null,last=0,animationClips=scope==='difficulty'?difficultyClips:clips;
@@ -51,6 +57,32 @@ function useNativeAnimation(key,clipName=null,loop=false,scope='full'){
   loadNativeClips(scope).then(value=>{animationClips=value;if(alive)raf=requestAnimationFrame(frame);}).catch(()=>{});
   return()=>{alive=false;cancelAnimationFrame(raf);};
  },[key,clipName,loop,scope]);return state.key===key?state:{clips:scope==='difficulty'?difficultyClips:clips,time:0};
+}
+/** Smoothly drives a reversible transition clock between 0 and `durationSec` without mid-flight jumps. */
+export function useNativeSwitchClock(on,durationSec=2/3){
+ const reduced=!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+ const target=on?durationSec:0;
+ const ref=useRef({t:target,last:0});
+ const[time,setTime]=useState(target);
+ useEffect(()=>{
+  if(reduced){ref.current.t=target;setTime(target);return undefined;}
+  if(Math.abs(ref.current.t-target)<1e-4){ref.current.t=target;setTime(target);return undefined;}
+  let alive=true,raf=0;
+  ref.current.last=globalThis.performance?.now?.()??Date.now();
+  const step=now=>{
+   if(!alive)return;
+   const dt=Math.min(0.05,Math.max(0,(now-ref.current.last)/1000));
+   ref.current.last=now;
+   const cur=ref.current.t;
+   const next=on?Math.min(durationSec,cur+dt):Math.max(0,cur-dt);
+   ref.current.t=next;
+   setTime(next);
+   if(Math.abs(next-target)>1e-4)raf=requestAnimationFrame(step);
+  };
+  raf=requestAnimationFrame(step);
+  return()=>{alive=false;cancelAnimationFrame(raf);};
+ },[on,durationSec,target,reduced]);
+ return reduced?target:time;
 }
 export function nativeFind(node,suffix){if(!node)return null;if(node.path.endsWith(suffix))return node;for(const c of node.children||[]){const found=nativeFind(c,suffix);if(found)return found;}return null;}
 export const rgba=c=>c?`rgba(${Math.round(c.r*255)},${Math.round(c.g*255)},${Math.round(c.b*255)},${c.a})`:undefined;
@@ -229,32 +261,162 @@ const BOSS_PROMPT_INK = {
  mat_boss_img_clear_add_sp:'#ff3636',
 };
 
+// All phase-transition, prompt, waiting, downed, ending, broadcast, and matching
+// popups (plus prep-ready button plates) composite nine-slice sprites onto an
+// integer-pixel canvas so fractional stage scaling cannot leave translucent
+// hairline seams along CSS border-image slice boundaries.
+const SEAMLESS_NINE_SLICE_RE = new RegExp(
+ '^(?:' +
+  '\\/(?:round_start_dialog|round_start|round_result_dialog|round_result' +
+  '|help_battle_dialog|help_battle|game_start|game_start_dialog' +
+  '|effect_choose_self_select|multi_boss_prepare_dialog|single_boss_prepare_dialog' +
+  '|hidden_boss_prepare_dialog|battle_waiting_dialog|self_dead_dialog' +
+  '|panel_win_all_boss|panel_win_first_boss|panel_lose_break_one_boss|panel_lose_all_out' +
+  '|settle_ending_dialog|broadcast_panel|auto_chess_matching' +
+  '|auto_chess_cancel_match_dialog|auto_chess_room_matching_dialog|auto_chess_solo_matching_dialog' +
+  '|auto_chess_band_choose_self_dialog)\\/' +
+  '|\\/panel_prep_ready\\/btn_ready\\/group_(?:ready|cancel)\\/panel_btn\\/bg$' +
+ ')'
+);
+
+export function shouldUseSeamlessNineSlice(path) {
+ return typeof path === 'string' && SEAMLESS_NINE_SLICE_RE.test(path);
+}
+
+/**
+ * Compute non-empty source/destination draw rects for a Unity 9-slice sprite.
+ * Handles zero-width border sides and proportional border clamping (matching
+ * Unity GetAdjustedBorders / CSS border-image when borders exceed box size).
+ */
+export function computeNineSliceDrawRects(srcW, srcH, dstW, dstH, border) {
+ const sw0 = Math.round(Number(srcW) || 0);
+ const sh0 = Math.round(Number(srcH) || 0);
+ const w = Math.round(Number(dstW) || 0);
+ const h = Math.round(Number(dstH) || 0);
+ if (sw0 <= 0 || sh0 <= 0 || w <= 0 || h <= 0) return [];
+ const raw = Array.isArray(border) ? border : [0, 0, 0, 0];
+ const l0 = Math.max(0, Math.round(Number(raw[0]) || 0));
+ const b0 = Math.max(0, Math.round(Number(raw[1]) || 0));
+ const r0 = Math.max(0, Math.round(Number(raw[2]) || 0));
+ const t0 = Math.max(0, Math.round(Number(raw[3]) || 0));
+ let sl = l0, sr = r0, st = t0, sb = b0;
+ if (sl + sr > sw0) {
+  const s = sw0 / (sl + sr);
+  sl = Math.floor(sl * s);
+  sr = sw0 - sl;
+ }
+ if (st + sb > sh0) {
+  const s = sh0 / (st + sb);
+  st = Math.floor(st * s);
+  sb = sh0 - st;
+ }
+ if (w === sw0 && h === sh0) {
+  return [{ sx: 0, sy: 0, sw: sw0, sh: sh0, dx: 0, dy: 0, dw: w, dh: h }];
+ }
+ let dl = sl, dr = sr, dt = st, db = sb;
+ if (dl + dr > w) {
+  const s = w / (dl + dr);
+  dl = Math.floor(dl * s);
+  dr = w - dl;
+ }
+ if (dt + db > h) {
+  const s = h / (dt + db);
+  dt = Math.floor(dt * s);
+  db = h - dt;
+ }
+ const xs = [0, sl, sw0 - sr, sw0];
+ const ys = [0, st, sh0 - sb, sh0];
+ const dx = [0, dl, w - dr, w];
+ const dy = [0, dt, h - db, h];
+ const rects = [];
+ for (let y = 0; y < 3; y++) {
+  const sh = ys[y + 1] - ys[y], dh = dy[y + 1] - dy[y];
+  if (sh <= 0 || dh <= 0) continue;
+  for (let x = 0; x < 3; x++) {
+   const sw = xs[x + 1] - xs[x], dw = dx[x + 1] - dx[x];
+   if (sw <= 0 || dw <= 0) continue;
+   rects.push({ sx: xs[x], sy: ys[y], sw, sh, dx: dx[x], dy: dy[y], dw, dh });
+  }
+ }
+ return rects;
+}
+
+const nineSliceImgCache = new Map();
+
 // Fractional stage transforms can leave hairline gaps between translucent
-// CSS border-image patches. Draw the round plate once in integer design pixels.
-function RoundPlate({url, border, size, opacity, fallback}) {
+// CSS border-image patches. Draw the nine-slice once in integer design pixels.
+function RoundPlate({url, border, rect, opacity, filter, clipPath, fallback}) {
  const ref=useRef(null);
  const [failed,setFailed]=useState(false);
- const w=Math.round(size.x), height=Math.round(size.y);
+ const stretchX=!!(rect&&rect.m_AnchorMin&&rect.m_AnchorMax&&rect.m_AnchorMin.x!==rect.m_AnchorMax.x);
+ const stretchY=!!(rect&&rect.m_AnchorMin&&rect.m_AnchorMax&&rect.m_AnchorMin.y!==rect.m_AnchorMax.y);
+ const sd=rect?.m_SizeDelta||{x:0,y:0};
+ const fixedW=!stretchX&&sd.x>0?Math.max(1,Math.round(sd.x)):0;
+ const fixedH=!stretchY&&sd.y>0?Math.max(1,Math.round(sd.y)):0;
+ const needsMeasure=!fixedW||!fixedH;
+ const [measured,setMeasured]=useState(()=>({w:fixedW,h:fixedH}));
+ const w=fixedW||measured.w;
+ const height=fixedH||measured.h;
  const [l,b,r,t]=border;
  useLayoutEffect(()=>{
-  const canvas=ref.current, ctx=canvas?.getContext('2d');
-  if(!ctx){setFailed(true);return;}
-  const img=new Image();
-  img.onload=()=>{
-   const xs=[0,l,img.naturalWidth-r,img.naturalWidth], ys=[0,t,img.naturalHeight-b,img.naturalHeight];
-   const dx=[0,l,w-r,w], dy=[0,t,height-b,height];
-   ctx.clearRect(0,0,w,height);
-   for(let y=0;y<3;y++)for(let x=0;x<3;x++){
-    ctx.drawImage(img,xs[x],ys[y],xs[x+1]-xs[x],ys[y+1]-ys[y],dx[x],dy[y],dx[x+1]-dx[x],dy[y+1]-dy[y]);
-   }
+  if(!needsMeasure)return undefined;
+  const el=ref.current;
+  if(!el)return undefined;
+  const sync=()=>{
+   const mw=fixedW||Math.round(el.offsetWidth||0);
+   const mh=fixedH||Math.round(el.offsetHeight||0);
+   setMeasured(prev=>prev.w===mw&&prev.h===mh?prev:{w:mw,h:mh});
   };
-  img.onerror=()=>setFailed(true);
-  img.src=url;
-  return ()=>{img.onload=img.onerror=null;};
+  sync();
+  if(typeof ResizeObserver==='undefined')return undefined;
+  const ro=new ResizeObserver(sync);
+  ro.observe(el);
+  return ()=>ro.disconnect();
+ },[needsMeasure,fixedW,fixedH]);
+ useLayoutEffect(()=>{
+  if(w<=0||height<=0)return undefined;
+  const canvas=ref.current, ctx=canvas?.getContext?.('2d');
+  if(!ctx){setFailed(true);return undefined;}
+  let alive=true;
+  let img=nineSliceImgCache.get(url);
+  if(img&&img.complete&&img.naturalWidth===0){
+   nineSliceImgCache.delete(url);
+   img=null;
+  }
+  if(!img){
+   img=new Image();
+   img.src=url;
+   nineSliceImgCache.set(url,img);
+  }
+  const draw=()=>{
+   if(!alive||!img.naturalWidth||!img.naturalHeight)return;
+   const rects=computeNineSliceDrawRects(img.naturalWidth,img.naturalHeight,w,height,[l,b,r,t]);
+   ctx.clearRect(0,0,w,height);
+   for(const p of rects)ctx.drawImage(img,p.sx,p.sy,p.sw,p.sh,p.dx,p.dy,p.dw,p.dh);
+  };
+  const onErr=()=>{
+   nineSliceImgCache.delete(url);
+   if(alive)setFailed(true);
+  };
+  if(img.complete&&img.naturalWidth>0){
+   draw();
+   return ()=>{alive=false;};
+  }
+  img.addEventListener('load',draw);
+  img.addEventListener('error',onErr);
+  return ()=>{alive=false;img.removeEventListener('load',draw);img.removeEventListener('error',onErr);};
  },[url,w,height,l,b,r,t]);
- return failed?fallback:h('canvas',{ref,width:w,height,class:'native-ui-image','aria-hidden':'true',
-  style:{position:'absolute',inset:0,width:'100%',height:'100%',pointerEvents:'none',opacity}});
+ const style={position:'absolute',inset:0,width:'100%',height:'100%',pointerEvents:'none',opacity};
+ if(filter)style.filter=filter;
+ if(clipPath)style.clipPath=clipPath;
+ return failed?fallback:h('canvas',{ref,width:Math.max(1,w),height:Math.max(1,height),class:'native-ui-image','aria-hidden':'true',style});
 }
+
+const RGB_CTRL_MATERIALS = new Set([
+ 'm_stripeline', 'm_terrain_1', 'm_wipe_rhodes_outline',
+ 'chain_line', 'chain_line_fx', 'waiting_dots',
+]);
+const colorToHex = c => '#' + [c.r, c.g, c.b].map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
 
 export function NativeNode({node:original,m,bind=()=>null,root=false,animations}){
  if(!original)return null;
@@ -264,52 +426,102 @@ export function NativeNode({node:original,m,bind=()=>null,root=false,animations}
  if(o.show===false||(dormant&&!o.keepInDom))return null;
  const st=root?{position:'relative',width:'100%',height:'100%'}:nativeRectStyle(node.rect);
  if(dormant)st.visibility='hidden';
- if(node.alpha!=null)st.opacity=node.alpha;if(node.mask)st.overflow='hidden'; if(node.interactable===false||o.pointerEvents==='none')st.pointerEvents='none';
+ if(node.alpha!=null)st.opacity=node.alpha;if(node.mask)st.overflow='hidden';
+ if(node.interactable===false||node.blocksRaycasts===false||o.pointerEvents==='none')st.pointerEvents='none';
  const image=node.image,sp=image&&altArtSprite(m.sprites[image.key]);
  let visual=null;
- if(sp&&node.maskGraphic!==false&&!o.hideImage){const color=image.color,material=image.material;const imgStyle={position:'absolute',inset:0,opacity:o.imageOpacity??color?.a??1,pointerEvents:'none'};
-  const bossInk = BOSS_PROMPT_INK[material?.name];
-  const bossTexture = bossInk && BOSS_PROMPT_TEXTURES[image.key];
-  if(material?.imageControl){
-   // [ASSUMED] The source UI-FX vertexR/G control dissolve and B carries intensity; matched against source curves
-   // and the stable reference frames. Reverse second-dissolve uses scalar coverage rather than the native noise.
-   const intensity=Math.max(0,color?.b??material.intensity??1);imgStyle.opacity*=(material.color?.a??1)*Math.min(1,intensity)*(material.revert2&&material.dissolve2?Math.max(0,Math.min(1,color?.g??1)):1);
-   if(intensity>1)imgStyle.filter=`brightness(${intensity})`;
-  }
-  if(material?.dst===1)st.mixBlendMode='plus-lighter';
-  else if(material?.additive||material?.name==='m_add'||material?.name==='sources_glow')st.mixBlendMode='screen';
-  // This postprocess material carries literal animated RGB. Dissolve shaders use those channels as control data.
-  if(material?.name==='color_mosaic'&&color&&original.image?.color){const base=original.image.color.r;if(base>0)imgStyle.filter=`brightness(${Math.max(0,color.r/base)})`;}
-  if(image.type===3){const f=Math.max(0,Math.min(1,o.fill??image.fill??1)),origin=image.fillOrigin||0;
-   if(image.fillMethod===0)imgStyle.clipPath=origin?`inset(0 0 0 ${(1-f)*100}%)`:`inset(0 ${(1-f)*100}% 0 0)`;
-   else if(image.fillMethod===1)imgStyle.clipPath=origin?`inset(0 0 ${(1-f)*100}% 0)`:`inset(${(1-f)*100}% 0 0 0)`;
-   else if(image.fillMethod===4){const start=[180,90,0,270][origin]||0,span=f*360;imgStyle.maskImage=`conic-gradient(from ${image.fillClockwise===false?start-span:start}deg,#000 0deg ${span}deg,transparent ${span}deg)`;}
-  }
-  const promptBg = /^(?:\/multi_boss_prepare_dialog|\/hidden_boss_prepare_dialog)\/bg_mask\//.test(node.path)
-   ? { team_boss_start_bg_999372755888385278:'team_boss_start_bg', 'bg_type_01_-6837376516625004084':'bg_type_01' }[image.key] : null;
-  const url=promptBg ? `/assets/ui/native-autochess/boss-prompt/${promptBg}.png` : image.palette?.[o.palette]||image.url||sp.url;
-  if((image.type===1||image.type===2)&&sp.border.some(Boolean)&&!o.flatImage){
-   const[l,b,r,top]=sp.border;Object.assign(imgStyle,{borderStyle:'solid',borderColor:'transparent',borderWidth:`${top}px ${r}px ${b}px ${l}px`,borderImageSource:`url("${url}")`,borderImageSlice:`${top} ${r} ${b} ${l} fill`,borderImageRepeat:image.type===2?'repeat':'stretch',boxSizing:'border-box'});
-  }else Object.assign(imgStyle,{backgroundImage:`url("${url}")`,backgroundSize:image.type===2?`${sp.size[0]}px ${sp.size[1]}px`:'100% 100%',backgroundRepeat:image.type===2?'repeat':'no-repeat'});
-  if(bossTexture){
-   // Vertex RGB carries dissolve and intensity controls. The material supplies the visible ink.
-   delete imgStyle.backgroundImage;delete imgStyle.borderStyle;
-   Object.assign(imgStyle,{backgroundColor:bossInk,maskImage:`url("/assets/ui/native-autochess/boss-prompt/${bossTexture}.png")`,maskMode:'luminance',maskSize:'100% 100%',maskRepeat:'no-repeat'});
-  }
-  else if(o.tint){delete imgStyle.backgroundImage;Object.assign(imgStyle,{backgroundColor:o.tint,maskImage:`url("${sp.url}")`,maskSize:'100% 100%',maskRepeat:'no-repeat'});}
-  else if(color&&(color.r!==1||color.g!==1||color.b!==1)){
-   // Unity 的 Image.m_Color 是**顶点色乘算**：把贴图当遮罩、颜色走 background-color 才等价。
-   // 原先这里只取了 color.a，RGB 被直接丢弃 ⇒ 所有「纯白模板 + 染色」的件（self_dead 的全屏压暗层、
-   // 各种 UIFX 光晕、num_text 数字、队伍血条线 …）都被画成白色原图。实测全库 725 张图带非白 color。
-   // 乘算用 background-blend-mode: multiply，白底贴图 × 任意色 = 该色，与顶点色一致。
-   const hex='#'+[color.r,color.g,color.b].map(v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0')).join('');
-   delete imgStyle.backgroundImage;delete imgStyle.borderStyle;
-   Object.assign(imgStyle,{backgroundColor:hex,backgroundBlendMode:'multiply',maskImage:`url("${url}")`,maskSize:'100% 100%',maskRepeat:'no-repeat',maskPosition:'center'});
-  }
-  visual=h('span',{class:'native-ui-image',style:imgStyle,'data-material-ink':bossTexture?'1':undefined,'aria-hidden':'true'});
-  if((node.path==='/round_start_dialog/container/bg' ||
-    /^\/panel_prep_ready\/btn_ready\/group_(ready|cancel)\/panel_btn\/bg$/.test(node.path)) && imgStyle.borderImageSource){
-   visual=h(RoundPlate,{url,border:sp.border,size:original.rect.m_SizeDelta,opacity:imgStyle.opacity,fallback:visual});
+ if(image&&node.maskGraphic!==false&&!o.hideImage){
+  const color=image.color,material=image.material,matName=material?.name||'';
+  if(!sp){
+   if(matName==='m_stripeline'){
+    // Unity material m_stripeline: bg_stripe_repeat tiled scale.x=200 over 2400px (12px/tile), speedU=-1.2 (0.8333s/tile)
+    const a=o.imageOpacity??color?.a??0.05;
+    const hex=material?.color?colorToHex(material.color):'#18bc96';
+    visual=h('span',{class:'native-ui-image native-mat-stripeline',style:{position:'absolute',inset:0,pointerEvents:'none',opacity:a,backgroundColor:hex,maskImage:'url("/assets/ui/native-autochess/textures/bg_stripe_repeat.png"), linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%)',WebkitMaskImage:'url("/assets/ui/native-autochess/textures/bg_stripe_repeat.png"), linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%)',maskSize:'12px 100%, 100% 100%',WebkitMaskSize:'12px 100%, 100% 100%',maskRepeat:'repeat-x, no-repeat',WebkitMaskRepeat:'repeat-x, no-repeat',maskComposite:'intersect',WebkitMaskComposite:'source-in'},'aria-hidden':'true'});
+   }else if(matName==='m_wipe_circle_big'||matName==='m_wipe_circle'){
+    const hex=material?.color?colorToHex(material.color):'#18bc96';
+    const a=o.imageOpacity??color?.a??0.12;
+    const innerPct=matName==='m_wipe_circle_big'
+     ?Math.max(68,Math.min(84,(color?.g??0.68)*100+8.8))
+     :Math.max(58,Math.min(82,(color?.g??0.9)*74));
+    visual=h('span',{class:'native-ui-image',style:{position:'absolute',inset:0,pointerEvents:'none',opacity:a,borderRadius:'50%',background:`radial-gradient(circle closest-side, transparent 0%, transparent ${innerPct.toFixed(1)}%, ${hex} ${(innerPct+0.6).toFixed(1)}%, ${hex} 99.4%, transparent 100%)`},'aria-hidden':'true'});
+   }else if(matName==='chain_line'){
+    const hex=material?.color?colorToHex(material.color):'#49d6b0';
+    visual=h('span',{class:'native-ui-image',style:{position:'absolute',inset:0,pointerEvents:'none',opacity:o.imageOpacity??color?.a??0.5,backgroundColor:hex},'aria-hidden':'true'});
+   }else if(matName==='chain_line_fx'){
+    const hex=material?.color?colorToHex(material.color):'#49d6b0';
+    st.mixBlendMode='plus-lighter';
+    visual=h('span',{class:'native-ui-image',style:{position:'absolute',inset:0,pointerEvents:'none',opacity:o.imageOpacity??color?.a??0.8,backgroundColor:hex,maskImage:'url("/assets/ui/native-autochess/textures/fx_line.png")',WebkitMaskImage:'url("/assets/ui/native-autochess/textures/fx_line.png")',maskSize:'100% 100%',maskRepeat:'no-repeat'},'aria-hidden':'true'});
+   }
+  }else{
+   const imgStyle={position:'absolute',inset:0,opacity:o.imageOpacity??color?.a??1,pointerEvents:'none'};
+   const bossInk = BOSS_PROMPT_INK[matName];
+   const bossTexture = bossInk && BOSS_PROMPT_TEXTURES[image.key];
+   const isRgbCtrl = !!(material?.imageControl || RGB_CTRL_MATERIALS.has(matName));
+   if(material?.dst===1)st.mixBlendMode='plus-lighter';
+   else if(material?.additive||matName==='m_add'||matName==='m_add2'||matName==='sources_glow')st.mixBlendMode='screen';
+   if(matName==='m_wipe_black_matte'){
+    imgStyle.backgroundColor='#000000';
+    imgStyle.opacity=o.imageOpacity??color?.a??1;
+    visual=h('span',{class:'native-ui-image',style:imgStyle,'aria-hidden':'true'});
+   }else{
+    if(material?.imageControl && !/^m_wipe_rhodes/.test(matName)){
+     const intensity=Math.max(0,color?.b??material.intensity??1);
+     imgStyle.opacity*=(material.color?.a??1)*Math.min(1,intensity)*(material.revert2&&material.dissolve2?Math.max(0,Math.min(1,color?.g??1)):1);
+     if(matName==='blood_glow_out')imgStyle.opacity*=bloodGlowOutOpacity(color);
+     if(matName==='blood_line_add'&&node.path.startsWith('/multi_boss_prepare_dialog/'))imgStyle.clipPath=bloodLineAddClipPath(color);
+     if(intensity>1)imgStyle.filter=`brightness(${intensity})`;
+    }else if(matName==='m_wipe_rhodes'||matName==='m_wipe_rhodes_glow'||matName==='m_wipe_rhodes_add'){
+     // Vertex R carries dissolve sweep along the ship (1.0 -> 0.09). Map to directional wipe reveal.
+     const r=Math.max(0,Math.min(1,color?.r??0));
+     if(r>0.12){
+      const hidePct=Math.max(0,Math.min(100,(r-0.12)/0.88*100));
+      imgStyle.clipPath=`inset(${hidePct.toFixed(1)}% 0 0 0)`;
+     }
+     if(matName==='m_wipe_rhodes_add'){
+      const g=Math.max(0,Math.min(1,color?.g??1));
+      imgStyle.opacity=(o.imageOpacity??color?.a??1)*Math.min(1,g*1.4);
+     }else if(matName==='m_wipe_rhodes_glow'){
+      imgStyle.filter='brightness(1.8)';
+     }
+    }
+    // This postprocess material carries literal animated RGB. Dissolve shaders use those channels as control data.
+    if(matName==='color_mosaic'&&color&&original.image?.color){const base=original.image.color.r;if(base>0)imgStyle.filter=`brightness(${Math.max(0,color.r/base)})`;}
+    if(image.type===3){const f=Math.max(0,Math.min(1,o.fill??image.fill??1)),origin=image.fillOrigin||0;
+     if(image.fillMethod===0)imgStyle.clipPath=origin?`inset(0 0 0 ${(1-f)*100}%)`:`inset(0 ${(1-f)*100}% 0 0)`;
+     else if(image.fillMethod===1)imgStyle.clipPath=origin?`inset(0 0 ${(1-f)*100}% 0)`:`inset(${(1-f)*100}% 0 0 0)`;
+     else if(image.fillMethod===4){const start=[180,90,0,270][origin]||0,span=f*360;imgStyle.maskImage=`conic-gradient(from ${image.fillClockwise===false?start-span:start}deg,#000 0deg ${span}deg,transparent ${span}deg)`;}
+    }
+    const promptBg = /^(?:\/multi_boss_prepare_dialog|\/hidden_boss_prepare_dialog)\/bg_mask\//.test(node.path)
+     ? { team_boss_start_bg_999372755888385278:'team_boss_start_bg', 'bg_type_01_-6837376516625004084':'bg_type_01' }[image.key] : null;
+    const url=promptBg ? `/assets/ui/native-autochess/boss-prompt/${promptBg}.png` : image.palette?.[o.palette]||image.url||sp.url;
+    if((image.type===1||image.type===2)&&sp.border.some(Boolean)&&!o.flatImage){
+     const[l,b,r,top]=sp.border;Object.assign(imgStyle,{borderStyle:'solid',borderColor:'transparent',borderWidth:`${top}px ${r}px ${b}px ${l}px`,borderImageSource:`url("${url}")`,borderImageSlice:`${top} ${r} ${b} ${l} fill`,borderImageRepeat:image.type===2?'repeat':'stretch',boxSizing:'border-box'});
+    }else Object.assign(imgStyle,{backgroundImage:`url("${url}")`,backgroundSize:image.type===2?`${sp.size[0]}px ${sp.size[1]}px`:'100% 100%',backgroundRepeat:image.type===2?'repeat':'no-repeat'});
+    if(bossTexture){
+     delete imgStyle.backgroundImage;delete imgStyle.borderStyle;
+     Object.assign(imgStyle,{backgroundColor:bossInk,maskImage:`url("/assets/ui/native-autochess/boss-prompt/${bossTexture}.png")`,maskMode:'luminance',maskSize:'100% 100%',maskRepeat:'no-repeat'});
+    }
+    else if(o.tint){delete imgStyle.backgroundImage;Object.assign(imgStyle,{backgroundColor:o.tint,maskImage:`url("${url}")`,WebkitMaskImage:`url("${url}")`,maskSize:'100% 100%',WebkitMaskSize:'100% 100%',maskRepeat:'no-repeat'});}
+    else if(isRgbCtrl){
+     // For _RgbCtrl / imageControl materials, image.color.rgb carries shader control data — real tint is material.color.
+     const mc=material?.color;
+     if(mc&&(mc.r<0.999||mc.g<0.999||mc.b<0.999)){
+      const hex=colorToHex(mc);
+      delete imgStyle.backgroundImage;delete imgStyle.borderStyle;
+      Object.assign(imgStyle,{backgroundColor:hex,maskImage:`url("${url}")`,WebkitMaskImage:`url("${url}")`,maskSize:'100% 100%',WebkitMaskSize:'100% 100%',maskRepeat:'no-repeat',maskPosition:'center'});
+     }
+    }
+    else if(color&&(color.r!==1||color.g!==1||color.b!==1)){
+     const hex=colorToHex(color);
+     delete imgStyle.backgroundImage;delete imgStyle.borderStyle;
+     Object.assign(imgStyle,{backgroundColor:hex,backgroundBlendMode:'multiply',maskImage:`url("${url}")`,maskSize:'100% 100%',maskRepeat:'no-repeat',maskPosition:'center'});
+    }
+    visual=h('span',{class:'native-ui-image',style:imgStyle,'data-material-ink':bossTexture?'1':undefined,'aria-hidden':'true'});
+    if(image.type===1 && imgStyle.borderStyle==='solid' && imgStyle.borderImageSource && !o.tint && shouldUseSeamlessNineSlice(node.path)){
+     visual=h(RoundPlate,{url,border:sp.border,rect:original.rect,opacity:imgStyle.opacity,filter:imgStyle.filter,clipPath:imgStyle.clipPath,fallback:visual});
+    }
+   }
   }
  }
  if(node.maskGraphic===false&&sp){st.maskImage=`url("${sp.url}")`;st.maskSize='100% 100%';st.maskRepeat='no-repeat';}
@@ -914,15 +1126,18 @@ export function NativeShopFunds({value}){
   h('span',{style:{position:'absolute',left:'50%',top:'50%',width:'58px',height:'28px',transform:`translate(-50%,-50%) scale(${scale})`,transformOrigin:'50% 50%'}},h(NativeNumber,{parts:[text],width:58,height:28,size:Math.max(10,Math.min(28,78/text.length)),color:'#f8c62b'})));
 }
 
-export function NativeShopPrice({value,poor=false,tone='gold',class:cls='',title}){
- const m=useNativeUi(),fallbackScale=useNativeScale(),host=useRef(null),[scale,setScale]=useState(fallbackScale),source=m&&nativeFind(m.layouts.autochess_shop_cost_item,poor?'/root_grey':'/root_normal');
+export function NativeShopPrice({value,poor=false,tone='gold',scale:fixedScale=null,class:cls='',title}){
+ const m=useNativeUi(),fallbackScale=useNativeScale(),host=useRef(null),[measuredScale,setScale]=useState(fallbackScale),source=m&&nativeFind(m.layouts.autochess_shop_cost_item,poor?'/root_grey':'/root_normal');
+ const hasFixedScale=Number.isFinite(fixedScale)&&fixedScale>0;
+ const scale=hasFixedScale?fixedScale:measuredScale;
  useLayoutEffect(()=>{
+  if(hasFixedScale)return undefined;
   const el=host.current,shop=el?.closest('.shopbar');
   const update=()=>{const card=el?.closest('.scard')||shop?.querySelector('.scard');const size=card?parseFloat(getComputedStyle(card).height)/175:fallbackScale;if(size>0)setScale(size);};
   const observer=new ResizeObserver(update),card=el?.closest('.scard');
   if(shop)observer.observe(shop);if(card)observer.observe(card);update();
   return()=>observer.disconnect();
- },[fallbackScale]);
+ },[fallbackScale,hasFixedScale]);
  if(!source)return h('span',{ref:host,class:cls,title},value);
  const bind=n=>n.path===source.path?{show:true}:n.name==='text_num'?{style:{translate:'0 4px'},content:h(NativeNumber,{parts:[String(value)],width:22,height:26,size:Math.min(22,36/String(value).length),color:!poor&&tone==='discount'?'#52dfb7':!poor&&tone==='premium'?'#ff8768':rgba(n.text?.color)})}:null;
  return h('span',{ref:host,class:'native-shop-price '+cls,title,style:{width:44*scale+'px',height:35*scale+'px'}},h('span',{style:{position:'absolute',inset:0,width:'44px',height:'35px',transform:`scale(${scale})`,transformOrigin:'0 0'}},h(NativeNode,{node:source,m,bind,root:true})));
@@ -1045,7 +1260,6 @@ export function NativeInfoTitle({kind='enemy',title}){
 /** Original prepare-page decorations and screen-line texture shared by information and strategy screens. */
 export function NativeOuterBackground() {
  const m = useNativeUi();
- const scale = useNativeScale();
  const clips = useNativeClips();
  const host = useRef(null);
  const source = m?.layouts.prefab_auto_chess_prepare_page_bkg;
@@ -1065,19 +1279,23 @@ export function NativeOuterBackground() {
   return () => { document.removeEventListener('visibilitychange', sync); playback.destroy(); };
  }, [source, group, loop]);
  if (!source) return null;
- const bind = node => ['ui_particle','screen_line_flow_light'].includes(node.name) ? {show:false} : node.name === 'bg_add' ? {tint:'#04e4b9'} : null;
+ const bind = node => ['ui_particle','screen_line_flow_light'].includes(node.name) ? {show:false} : node.name === 'bg_add' ? {tint:'#04e4b9'} : node.name === 'back_full' ? {style:{background:'#0c0f0e'}} : null;
  return h('div',{ref:host,class:'native-outer-background','aria-hidden':true},
-  h('div',{style:{position:'absolute',left:'50%',top:'50%',width:'1280px',height:'720px',
-   transform:`translate(-50%,-50%) scale(${scale})`}},h(NativeNode,{node:source,m,bind,root:true})));
+  h(NativeMatchHeightCanvas,{className:'native-outer-background__canvas'},h(NativeNode,{node:source,m,bind,root:true})));
 }
 
 /** Original hourglass outline, two sand reservoirs and the original two-second flip/fill clip. */
-export function NativeDecisionHourglass({label=true}){
- const m=useNativeUi(),motionClips=useNativeClips(),host=useRef(null),source=m&&nativeFind(m.layouts.prefab_auto_chess_band_choose_player_card_item,'/group_player_condition/selecting'),clip=motionClips?.band_choose_player_selecting;
+export function NativeDecisionHourglass({label=true,unitScale=0}={}){
+ const m=useNativeUi(),motionClips=useNativeClips(),vp=useNativeViewport(),host=useRef(null),source=m&&nativeFind(m.layouts.prefab_auto_chess_band_choose_player_card_item,'/group_player_condition/selecting'),clip=motionClips?.band_choose_player_selecting;
  useEffect(()=>{if(!host.current||!source||!clip)return;const play=playNativeVehicleMotion(host.current,source,null,clip,source.path,{reduced:globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches});const sync=()=>document.hidden?play.pause():play.resume();document.addEventListener('visibilitychange',sync);sync();return()=>{document.removeEventListener('visibilitychange',sync);play.destroy();};},[source,clip]);
  if(!source)return h('span',{class:'native-decision-clock'});
+ const narrow=vp.width<960||vp.width/Math.max(1,vp.height)<=4/3;
+ const pu=narrow?Math.max(0.68,Math.min(0.95,vp.width*0.0014)):Math.min(vp.width/1280,vp.height/720);
+ const scale=unitScale>0?+(pu*unitScale).toFixed(4):0;
+ const outerStyle=scale>0?{width:`${(100*scale).toFixed(2)}px`,height:`${(100*scale).toFixed(2)}px`}:undefined;
+ const srcStyle=scale>0?{transform:`scale(${scale})`,transformOrigin:'0 0'}:undefined;
  const bind=n=>n.path===source.path?{show:true}:n.name==='selecting_back'?{show:label}:n.name==='text_selecting'?{show:label,content:t('决策中'),style:{fontSize:'14px',display:'flex',justifyContent:'center',alignItems:'center',color:'#eee'}}:n.name==='sand_drop'?{content:h('i',{class:'decision-sand-grains'})}:null;
- return h('span',{ref:host,class:'native-decision-clock'+(label?'':' is-compact'),'aria-hidden':!label},h('div',{class:'native-decision-clock__source'},h(NativeNode,{node:source,m,bind,root:true})));
+ return h('span',{ref:host,class:'native-decision-clock'+(label?'':' is-compact'),'aria-hidden':!label,style:outerStyle},h('div',{class:'native-decision-clock__source',style:srcStyle},h(NativeNode,{node:source,m,bind,root:true})));
 }
 
 export function NativeStrategyTile({icon,selected=false,taken=false,ownerName='',native=false}){

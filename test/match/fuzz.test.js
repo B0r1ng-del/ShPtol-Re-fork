@@ -28,7 +28,8 @@ function randomIntent(rng, m, ps) {
   const to = () => (rng() < 0.6 ? { area: 'board', row: rng() < 0.8 ? 9 + rng.int(4) : rng.int(19), col: rng() < 0.8 ? 2 + rng.int(9) : rng.int(21) } : { area: 'hand', idx: rng.int(10) });
   switch (t) {
     case 'g.test': return { t, cmd: 'funds', args: { amount: rng.int(100000) } };
-    case 'g.infoReady': return { t, setupRevision: m.setupRevision ?? 0 };
+    case 'g.infoReady': return { t, ready: rng() < 0.7, setupRevision: m.setupRevision ?? 0 };
+    case 'g.bondGroup': return { t, idx: rng.int(2), setupRevision: m.setupRevision ?? 0 };
     case 'g.rerollVote': return { t, voteId: m.setupVote?.id ?? 1 + rng.int(10), agree: rng() < 0.5 };
     case 'g.band': return { t, bandId: rng() < 0.8 ? rng.pick(BANDS) : rng.pick(['constructor', '__proto__', 'band_x', 'a'.repeat(64)]) };
     case 'g.diyBring': return { t, slots: [] };
@@ -55,7 +56,7 @@ function randomIntent(rng, m, ps) {
     case 'g.peek': return { t, open: rng() < 0.5 };
     case 'g.autoplay': return { t, on: rng() < 0.05 };
     case 'g.pause': return { t, on: rng() < 0.5 };
-    case 'g.speed': return { t, speed: rng() < 0.5 ? 1 : 2 };
+    case 'g.speed': return { t, speed: rng() < 0.5 ? 2 : 2.6 };
     // the plugin interaction windows (PLUGIN API v2, docs/PLUGINS.md §10b): random ids and slots — no window of a
     // vanilla match is ever open, so every one of them is a refusal, which is exactly what the fuzz run checks
     case 'g.offer': case 'g.offerRefresh': return { t, pluginId: 'demo', seq: rng.int(1000), offerId: rng.pick(['early-pick', 'x', 'a'.repeat(64)]), idx: rng.int(6) };
@@ -99,8 +100,11 @@ function fuzzOne(seed, { fake, rules }, context = {}) {
     }
     if (step % 20 === 0) checkInvariants(m);
   }
-  // finish the match: everyone left on AI 托管
+  // finish the match: everyone left on AI 托管 (and unpause if the random loop left the match paused)
   for (const ps of m.players.values()) if (!ps.isBot && !ps.left) m.handle(ps.playerId, { t: 'g.autoplay', on: true });
+  if (m.paused) {
+    for (const ps of m.players.values()) if (!ps.isBot && !ps.left && ps.connected && ps.alive) m.handle(ps.playerId, { t: 'g.pause', on: false });
+  }
   h.drive(() => h.ended != null);
   assert.ok(h.ended, `seed ${seed}: match did not end (${m.phase} R${m.round})`);
   assert.equal(h.endedCount, 1);

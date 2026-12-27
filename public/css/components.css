@@ -474,8 +474,8 @@
 @keyframes modal-in { from { opacity: 0; transform: translateY(.14rem) scale(.985); } }
 /* 退场（ui/components.js 的 useLeaving 把节点多留 180ms）：来路怎么进，就怎么退 —— 框往下沉一点、画面一淡，
    而不是当场消失。时长比进场短，关闭不该让人等。 */
-.modal.is-leaving { animation: modal-fade-out 180ms var(--ease-out) forwards; pointer-events: none; }
-.modal__box.is-leaving { animation: modal-out 180ms var(--ease-out) forwards; }
+.modal.is-leaving { animation: modal-fade-out 180ms var(--ease-in) forwards; pointer-events: none; }
+.modal__box.is-leaving { animation: modal-out 180ms var(--ease-in) forwards; }
 @keyframes modal-fade-out { to { opacity: 0; visibility: hidden; } }
 @keyframes modal-out { to { opacity: 0; transform: translateY(.1rem) scale(.99); } }
 /* 被卸载时留下的那张克隆（ui/components.js Modal 的清理函数）：位置固定、不接点击，淡出后自行删除。
@@ -851,7 +851,7 @@
 .toast--success { --tc: var(--mint-400); }
 .toast--warn { --tc: var(--amber); }
 .toast--error { --tc: var(--red-premium); }
-.toast.is-leaving { animation: toast-out var(--t-med) var(--ease-in-out) forwards; }
+.toast.is-leaving { animation: toast-out var(--t-med) var(--ease-in) forwards; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-.12rem); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(-.08rem); } }
 

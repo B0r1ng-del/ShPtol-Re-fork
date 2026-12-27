@@ -110,6 +110,8 @@ test('ioleta-adaptive over real websockets: host-browser pick, timeout takeover 
   const band = Object.values(getData().bands).find((x) => (!Array.isArray(x.modeTypeList) || x.modeTypeList.includes('MULTI'))
     && !taken.has(x.bandId) && x.bandId !== 'band_ioleta');
   await ok({ t: 'g.band', bandId: band.bandId });
+  const afterBand = await c.waitFor('m.public', (p) => p.phase === 'CUSTOM_CHECK' || p.phase === 'PREP' || p.phase === 'SP_DRAFT', 20000);
+  if (afterBand.phase === 'CUSTOM_CHECK') await ok({ t: 'g.diyBring', slots: [] });
 
   const m = matches.at(-1);
   assert.equal(m.bot.id, 'ioleta-adaptive');

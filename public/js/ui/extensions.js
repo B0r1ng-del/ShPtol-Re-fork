@@ -107,7 +107,7 @@ export const MOD_PANEL_REPEATABLE = Object.freeze(['screen.game.shopCard']);
 /**
  * 整屏能替换的**路由闭枚举**：镜像形状层的 `CLIENT_SCREEN_ROUTES`（DESIGN §35.55）。
  * 为什么必须只有四条：`selectRoute` 与 `main.js` 的 `SCREENS` 都只到这四个值，结算与干员调配是路由**内部**的
- * 视图 —— 多写一条就是永远不会命中的死格子。两份名单由 `test/modClientScreens.test.mjs` 钉在一起，
+ * 视图 —— 多写一条就是永远不会命中的死格子。两份名单由 `test/modClientScreens.test.js` 钉在一起，
  * 各说各话就是第二个会漂的真相。
  */
 export const MOD_SCREEN_ROUTES = Object.freeze(['title', 'lobby', 'room', 'game']);

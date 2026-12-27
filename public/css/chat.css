@@ -2,7 +2,9 @@
 .gm {
   --chat-dock-left: max(.18rem, 14px);
   --chat-dock-bottom: max(.18rem, 14px);
-  --chat-toggle-w: max(.88rem, 68px);
+  --chat-ewb-w: max(1.51rem, 32px, calc(72px * var(--sp-ui, 1)));
+  --chat-toggle-h: calc(var(--chat-ewb-w) * 55 / 151);
+  --chat-toggle-w: calc(var(--chat-ewb-w) * 114 / 151);
   --chat-dock-gap: max(.08rem, 6px);
 }
 .gm .chat {
@@ -27,7 +29,7 @@
 .chat__line.boss, .chat__line.boss .chat__channel { color: #ffda74; }
 .chat__line.say { color: #dcecff; }
 .gm .chat.is-folded .chat__log {
-  position: absolute; bottom: calc(var(--corner-size, 44px) + .12rem); width: 100%; height: auto; max-height: 30vh;
+  position: absolute; bottom: calc(var(--chat-toggle-h) + .12rem); width: 100%; height: auto; max-height: 30vh;
   display: flex; flex-direction: column; justify-content: flex-end;
   overflow: hidden; background: none;
 }
@@ -35,15 +37,34 @@
 .is-folded .chat__line { animation: chat-fade 8s linear forwards; }
 @keyframes chat-fade { 0%, 82% { opacity: 1; } 100% { opacity: 0; } }
 .gm .chat__toggle {
-  pointer-events: auto; display: flex; align-items: center; justify-content: center; gap: .06rem;
-  min-width: var(--chat-toggle-w); height: var(--corner-size, max(.34rem, 34px)); min-height: var(--corner-size, max(.34rem, 34px)); padding: 0 .12rem; background: #0808088c; color: #fff;
-  border: 0; cursor: pointer; box-sizing: border-box;
+  position: relative; pointer-events: auto; display: block;
+  width: var(--chat-toggle-w); min-width: var(--chat-toggle-w);
+  height: var(--chat-toggle-h); min-height: var(--chat-toggle-h);
+  padding: 0; background: none; color: #f2f2f2;
+  border: 0; cursor: pointer; box-sizing: border-box; overflow: visible;
+  transition: color var(--t-fast), filter var(--t-fast);
 }
-.chat__toggle svg { width: 1.1em; height: 1.1em; }
-.chat__toggle kbd { font: inherit; }
+.gm .chat__toggle:hover:not(:disabled) { color: #fff; filter: brightness(1.18); }
+.chat__toggle-plate {
+  position: absolute; left: 2%; right: 2%; top: 10.91%; height: 70.91%;
+  border-radius: calc(var(--chat-toggle-h) * 4 / 55);
+  background: linear-gradient(180deg, rgb(113, 113, 113) 0%, rgb(98, 98, 98) 16%, rgb(98, 98, 98) 84%, rgb(114, 114, 114) 100%);
+  box-shadow: 0 calc(var(--chat-toggle-h) * 5 / 55) calc(var(--chat-toggle-h) * 6 / 55) rgba(0, 0, 0, .42);
+  pointer-events: none;
+}
+.chat__toggle-icon {
+  position: absolute; left: 12%; top: 3.6%; height: 64%; width: auto; max-width: 52%;
+  object-fit: contain; pointer-events: none; z-index: 1; user-select: none; -webkit-user-drag: none;
+}
+.chat__toggle-key {
+  position: absolute; left: 60%; right: 6%; top: 10.91%; height: 70.91%;
+  display: flex; align-items: center; justify-content: center;
+  font-family: inherit; font-size: calc(var(--chat-ewb-w) * 18 / 151); font-weight: 700;
+  letter-spacing: .04em; line-height: 1; color: inherit; pointer-events: none; z-index: 1;
+}
 .chat__form { display: flex; align-items: stretch; margin-top: 7px; background: #0009; }
 .gm .chat__input, .gm .chat__send {
-  height: max(34px,2.6em); background: transparent; border: 0; border-radius: 0;
+  height: max(32px, calc(34px * var(--sp-ui, 1)), 2.6em); background: transparent; border: 0; border-radius: 0;
   padding: 0 .75em; font: inherit; color: #fff; box-shadow: none;
 }
 .gm .chat__input { flex: 1; min-width: 0; outline: none; font-weight: 400; }
@@ -54,13 +75,16 @@
 .gm .chat__body .ewheel { position: absolute; left: 0; bottom: calc(100% + 5px); padding: 0; }
 .chat__body .ewheel__panel { left: 0; }
 .gm__corner.is-chat-folded { bottom: var(--chat-dock-bottom); left: calc(var(--chat-dock-left) + var(--chat-toggle-w) + var(--chat-dock-gap)); }
+@media (pointer: coarse) {
+  .gm { --chat-ewb-w: max(1.51rem, 32px, calc(96px * var(--sp-ui, 1))); }
+}
 @media (max-width: 767px), (pointer: coarse) {
-  .gm { --chat-dock-bottom: max(.16rem, 12px); --chat-toggle-w: max(.76rem, 60px); --chat-dock-gap: max(.06rem, 6px); }
+  .gm { --chat-dock-bottom: max(.16rem, 12px); --chat-dock-gap: max(.06rem, 6px); }
   .gm .chat { bottom: var(--chat-dock-bottom); width: min(84vw, 510px); }
   .gm .chat__log { height: min(33vh, 12em); }
   .gm .chat__input { font-size: 16px; }
   .gm__corner.is-chat-folded { bottom: var(--chat-dock-bottom); left: calc(var(--chat-dock-left) + var(--chat-toggle-w) + var(--chat-dock-gap)); }
-  .gm .chat.is-folded .chat__log { bottom: calc(var(--corner-size, 44px) + .12rem); }
+  .gm .chat.is-folded .chat__log { bottom: calc(var(--chat-toggle-h) + .12rem); }
 }
 /* ---- 聊天弹幕 (设置「聊天弹幕」) — the room's lines cross the screen --------------------------------------------- */
 /* A flat layer under the HUD chrome (below the corner window at z 6 and the emote barrage at z 40 is fine: this one is

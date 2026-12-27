@@ -615,6 +615,73 @@ const BY_BUFF = {
   kazdel_blade() {},
   rem_armor: remCarrierStats,
   rem_amplifier: remCarrierStats,
+  // 东国鬼面 (chess_item_9_01_e): 开启技能时流失 hp_loss_ratio 当前生命，本技能期间攻击力 +atk
+  act2autochess_equip_9_01_global_buff(battle, u, p, S) {
+    const lossRatio = num(p.hp_loss_ratio, 0.1), atkPct = num(p.atk, 0.3);
+    S.on('skillStart', (c) => {
+      if (c.unit !== u || !onField(u) || !u.alive) return;
+      const loss = u.hp * lossRatio;
+      if (loss > 0 && u.hp - loss >= 1) battle.loseHp(u, loss, { source: u });
+      const sk = c.skill;
+      const tl = sk && Number.isFinite(sk.timeLeft) ? Math.max(0, sk.timeLeft) : 0;
+      if (tl > 0 && atkPct > 0) S.buff(u, { key: S.key('maskAtk'), duration: tl, refresh: 'replace', mods: directMods({ atk: atkPct }) });
+    });
+  },
+  // 残心一闪 (chess_item_9_02_e): 【东】成员物/法转弱点伤害；与东国鬼面同带生命首次低于 50% 获屏障
+  act2autochess_equip_9_02_global_buff(battle, u, p, S) {
+    const partner = partnerOf(p);
+    S.on('hit', (c) => {
+      if (c.source !== u || !memberOf(battle, u, 'dongShip')) return;
+      weaknessRetype(c.dmg, u, c.target);
+    }, 5);
+    if (!partner) return;
+    const poll = () => {
+      if (!onField(u) || !u.alive) return;
+      u.mem = u.mem || {};
+      if (u.mem.canyinShield || !(u.hp < u.s.maxHp * 0.5)) return;
+      if (!carries(battle, u, partner)) return;
+      u.mem.canyinShield = true;
+      const amount = u.s.maxHp * num(p.shield_ratio, 0.5);
+      if (amount > 0) {
+        battle.addBuff(u, { key: S.key('canyinShield'), shield: amount, visible: true, source: u });
+        fxOn(battle, 'buff', u, 'item:canyin', 'shield', { amount });
+      }
+    };
+    S.on('deploy', (c) => { if (c.unit === u) poll(); });
+    S.every(0.5, poll);
+  },
+  // 乌萨斯军粮 (chess_item_9_03_e): 每 5 秒回复 hp_regen_ratio × 生命上限
+  act2autochess_equip_9_03_global_buff(battle, u, p, S) {
+    const regen = num(p.hp_regen_ratio, 0.04);
+    S.every(5, () => {
+      if (!onField(u) || !u.alive) return;
+      const amount = u.s.maxHp * regen;
+      if (amount > 0) battle.heal(u, u, amount, { self: true });
+    });
+  },
+  // 冰原咆哮 (chess_item_9_04_e): 【乌萨斯】成员按场上其他【乌萨斯】干员数 +atk（与乌萨斯军粮同带提高上限）
+  act2autochess_equip_9_04_global_buff(battle, u, p, S) {
+    const partner = partnerOf(p);
+    const per = num(p.per, 0.04), cap = num(p.cap, 0.2), capCombo = num(p.cap_combo, 0.3);
+    const key = S.key('roar');
+    const poll = () => {
+      if (!onField(u) || !u.alive || !memberOf(battle, u, 'ursusShip')) { battle.removeBuff(u, key); return; }
+      let n = 0;
+      for (const a of battle.allyUnits) {
+        if (a === u || a.kind !== 'op' || !a.alive || !a.deployed || a.ownerId !== u.ownerId) continue;
+        if (memberOf(battle, a, 'ursusShip')) n++;
+      }
+      const max = partner && carries(battle, u, partner) ? capCombo : cap;
+      const atkPct = Math.min(n * per, max);
+      const cur = u.findBuff(key);
+      if (!(atkPct > 0)) { if (cur) battle.removeBuff(u, cur); return; }
+      if (cur && Math.abs((cur.mods?.atkPct ?? 0) - atkPct) < 1e-9) return;
+      if (cur) battle.removeBuff(u, cur);
+      S.buff(u, { key, persist: true, allowDead: true, refresh: 'replace', mods: directMods({ atk: atkPct }) });
+    };
+    S.on('deploy', (c) => { if (c.unit === u) poll(); });
+    S.every(0.5, poll, { immediate: true });
+  },
   // 源石溶剂: the text's "每秒流失 damage 点生命值" is officially 每秒受到 damage 点真实伤害 (PRTS 盟约记录 修正 "并非流失", 备注
   // "造成无来源真实持续环境伤害"; the `periodic_damage` template — also 狂暴宿主 "自身每秒受到N无来源真实伤害"): a damage instance,
   // not a 流失 — shields, damage-taken modifiers and the target-side `hit` effects apply, and it is a "受到伤害" for 受击回复

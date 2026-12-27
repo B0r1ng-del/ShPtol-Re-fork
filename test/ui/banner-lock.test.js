@@ -191,10 +191,22 @@ describe('联防起跑等横幅（缺陷 2）', () => {
     const launchAt = body.indexOf('this._launch([f])');
     assert.ok(markAt > 0, '必须先 markPublic（横幅才有机会排队）');
     assert.ok(laterAt > markAt, 'later() 必须在 markPublic 之后');
-    assert.ok(launchAt > laterAt, '_launch 必须包在 later 回调里，不能与横幅同 tick');
-    // 反例：与横幅同 tick 直接起跑就是缺陷本身
-    const beforeLater = body.slice(0, laterAt);
-    assert.ok(!beforeLater.includes('this._launch([f])'), 'markPublic 与 later 之间不得已经起跑');
+    assert.ok(launchAt > markAt, '_launch 必须位于 markPublic 之后');
+    const laterCall = body.slice(laterAt, body.indexOf(');', laterAt));
+    const namedCb = /UNITE_BANNER_LEAD_MS,\s*(\w+)/.exec(laterCall)?.[1];
+    if (namedCb) {
+      // 延迟回调被提取为具名箭头函数再传给 later()：确认 _launch 只在该函数体内且未被直接调用
+      const cbStart = body.indexOf(`const ${namedCb} = () => {`);
+      assert.ok(cbStart > markAt && cbStart < laterAt, `${namedCb} 必须定义在 markPublic 与 later 之间`);
+      const cbEnd = body.indexOf('};', cbStart);
+      assert.ok(launchAt > cbStart && launchAt < cbEnd, '_launch 必须包在传给 later() 的回调体内');
+      assert.ok(!body.slice(markAt, cbStart).includes('this._launch([f])'), '回调函数体之前不得已经起跑');
+      assert.ok(!body.slice(cbEnd, laterAt).includes('this._launch([f])'), '回调函数体之后到 later 之间不得直接起跑');
+    } else {
+      assert.ok(launchAt > laterAt, '_launch 必须包在 later 回调里，不能与横幅同 tick');
+      const beforeLater = body.slice(0, laterAt);
+      assert.ok(!beforeLater.includes('this._launch([f])'), 'markPublic 与 later 之间不得已经起跑');
+    }
   });
 
   test('延后回调里有相位与销毁守卫（否则会把已结束的联防重新拉起来）', () => {

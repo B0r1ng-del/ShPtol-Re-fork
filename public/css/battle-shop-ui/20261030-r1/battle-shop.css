@@ -56,7 +56,6 @@
 }
 @keyframes sp-battle-shop-20261030-r1-btn-busy-in{ to { opacity: 1; } }
 @keyframes sp-battle-shop-20261030-r1-btn-busy{ from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-@keyframes sp-battle-shop-20261030-r1-spin{ to { transform: rotate(360deg); } }
 .gm .shopbar .btn--primary, .gm .shopbar .btn--amber, .gm .shopbar .btn--ice, .gm .shopbar .btn--danger{
   background-image:
     repeating-linear-gradient(-55deg, rgba(0, 0, 0, .16) 0 2px, transparent 2px 6px),
@@ -141,36 +140,6 @@
 .gm .shopbar .btn--square.btn--lg{ --sq: .64rem; }
 .gm .shopbar .btn--square.btn--xl{ --sq: .84rem; }
 .gm .shopbar .btn--square .btn__icon{ width: 50%; height: 50%; }
-@keyframes sp-battle-shop-20261030-r1-chev-flow{ 0% { opacity: .15; } 25% { opacity: 1; } 55%, 100% { opacity: .15; } }
-@keyframes sp-battle-shop-20261030-r1-seg-flicker{
-  0%, 44% { opacity: 1; }
-  45% { opacity: .45; }
-  50% { opacity: 1; }
-  53% { opacity: .6; }
-  56%, 100% { opacity: 1; }
-}
-@keyframes sp-battle-shop-20261030-r1-modal-fade{ from { opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-modal-in{ from { opacity: 0; transform: translateY(.14rem) scale(.985); } }
-@keyframes sp-battle-shop-20261030-r1-tip-up{ from { transform: translateY(4px); } }
-@keyframes sp-battle-shop-20261030-r1-tip-down{ from { transform: translateY(-4px); } }
-@keyframes sp-battle-shop-20261030-r1-spinner-dash{ 0% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -132; } }
-@keyframes sp-battle-shop-20261030-r1-pb-open{ from { transform: scaleY(0); opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-pb-close{ to { transform: scaleY(0); opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-pb-line{ from { transform: scaleX(0); } }
-@keyframes sp-battle-shop-20261030-r1-pb-wipe{ from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes sp-battle-shop-20261030-r1-pb-sweep{ 0% { left: -30%; opacity: 1; } 100% { left: 120%; opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-rd-open{ from { transform: scale(.9, .78); opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-rd-close{ to { transform: scale(.96, .86); opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-rd-wipe{ from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes sp-battle-shop-20261030-r1-rd-sweep{ 0% { left: -25%; opacity: 1; } 100% { left: 115%; opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-toast-in{ from { opacity: 0; transform: translateY(-.12rem); } }
-@keyframes sp-battle-shop-20261030-r1-toast-out{ to { opacity: 0; transform: translateY(-.08rem); } }
-@keyframes sp-battle-shop-20261030-r1-conn-in{ from { opacity: 0; transform: translate(-50%, .12rem); } }
-@keyframes sp-battle-shop-20261030-r1-conn-in-soft{ from { opacity: 0; visibility: hidden; transform: translate(-50%, .12rem); } }
-@keyframes sp-battle-shop-20261030-r1-blink{ 50% { opacity: .35; } }
-@keyframes sp-battle-shop-20261030-r1-pmenu-in{ from { opacity: 0; transform: translateX(-50%) translateY(-4px); } }
-@keyframes sp-battle-shop-20261030-r1-event-arrive{from{transform:translateY(-12px);opacity:0}to{transform:translateY(0);opacity:1}}
-@keyframes sp-battle-shop-20261030-r1-event-reel{from{transform:translateX(0)}to{transform:translateX(-156px)}}
 .gm .shopbar{max-width:calc(100% - .25rem);animation:sp-battle-shop-20261030-r1-battle-shop-in 320ms ease-out both!important}
 .gm .shopbar__row{max-width:100%;background:#0c24208a;border:1px solid #5187799c;padding:.05rem;gap:.06rem;box-shadow:0 0 .1rem #0d3d33}
 .gm .shopbar__cards{gap:.06rem;animation:sp-battle-shop-20261030-r1-battle-cards-in 300ms ease-out both!important;min-width:0}
@@ -192,7 +161,7 @@
 .gm .shopbar .funds__collapse, .gm .shopbar .funds__pool{position:relative;z-index:2;background:#0a231dd9}
 .gm .shopbar .funds__collapse{margin-top:auto!important;color:#7ef0d2;border-color:#3c8370}
 .gm .shopbar .procurement-assistant{display:block;position:absolute;left:0;right:0;bottom:.34rem;height:1.35rem;z-index:0;pointer-events:none;overflow:hidden}
-.gm .shopbar .procurement-assistant canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+.gm .shopbar .procurement-assistant canvas{display:block;width:100%;height:100%}
 .gm .shopbar .procurement-assistant.is-busy{filter:brightness(1.25);transition:filter .15s}
 @keyframes sp-battle-shop-20261030-r1-battle-shop-in{from{opacity:0;transform:translateY(.2rem)}to{opacity:1;transform:none}}
 @keyframes sp-battle-shop-20261030-r1-battle-cards-in{from{opacity:.3;transform:translateY(.1rem)}to{opacity:1;transform:none}}
@@ -214,15 +183,6 @@
 .gm .shopbar .funds__pool{position:absolute;left:.04rem;bottom:.05rem;margin:0!important;max-width:.77rem}
 .gm .shopbar .funds__collapse{position:absolute;right:.04rem;bottom:.05rem;margin:0!important;max-width:.77rem;padding:.03rem .05rem}
 .gm .shopbar .funds__pool .btn{padding:.03rem .05rem;font-size:.12rem;min-height:.24rem}
-@keyframes sp-battle-shop-20261030-r1-round-robot-body{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.94)}}
-@keyframes sp-battle-shop-20261030-r1-round-robot-head{0%,100%{transform:translateY(0) rotate(-3deg)}40%{transform:translateY(-4px) rotate(3deg)}70%{transform:translateY(1px) rotate(0)}}
-@keyframes sp-battle-shop-20261030-r1-round-robot-book{0%,100%{transform:rotate(-5deg) translateY(0)}50%{transform:rotate(6deg) translateY(-3px)}}
-@keyframes sp-battle-shop-20261030-r1-round-robot-hand{0%,100%{transform:rotate(0)}45%{transform:rotate(-22deg)}65%{transform:rotate(-8deg)}}
-@keyframes sp-battle-shop-20261030-r1-round-pointer{0%,100%{opacity:.4;transform:translateX(-2px)}50%{opacity:1;transform:translateX(2px)}}
-@keyframes sp-battle-shop-20261030-r1-round-funds-glint{0%,100%{transform:scale(1);filter:brightness(1)}50%{transform:scale(1.12);filter:brightness(1.5)}}
-@keyframes sp-battle-shop-20261030-r1-unite-person-hop{0%,100%{transform:translateY(0) rotate(-4deg)}35%{transform:translateY(-5px) rotate(5deg)}70%{transform:translateY(0) scaleY(.95)}}
-@keyframes sp-battle-shop-20261030-r1-unite-person-worry{0%,100%{transform:translateY(0) rotate(3deg)}35%{transform:translateY(-3px) rotate(-6deg)}70%{transform:translateY(1px) rotate(4deg)}}
-@keyframes sp-battle-shop-20261030-r1-unite-arrow-flow{0%{opacity:.3;transform:translateX(-4px);filter:brightness(.8)}50%{opacity:1;transform:translateX(2px);filter:brightness(1.35)}100%{opacity:.3;transform:translateX(4px);filter:brightness(.8)}}
 @media(max-width:1000px) {
 .gm .shopbar .funds{width:1.45rem}
 .gm .shopbar .funds .procurement-assistant{height:1.5rem}
@@ -235,22 +195,6 @@
 .gm .shopbar .funds__pool{max-width:.56rem}
 .gm .shopbar .funds__collapse{max-width:.65rem;font-size:.13rem}
 }
-@keyframes sp-battle-shop-20261030-r1-battle-end-in{ from { opacity: 0; transform: translateY(.12rem); clip-path: inset(0 49% 0 49%); } to { opacity: 1; transform: translateY(0); clip-path: inset(0); } }
-@keyframes sp-battle-shop-20261030-r1-battle-end-glyph-in{ from { opacity: 0; transform: scale(.65) rotate(-8deg); } to { opacity: 1; transform: scale(1) rotate(0); } }
-@keyframes sp-battle-shop-20261030-r1-battle-end-copy-in{ from { opacity: 0; transform: translateX(.24rem); clip-path: inset(0 100% 0 0); } to { opacity: 1; transform: translateX(0); clip-path: inset(0); } }
-@keyframes sp-battle-shop-20261030-r1-battle-end-sub-in{ from { opacity: 0; transform: translateY(.14rem); } to { opacity: 1; transform: translateY(0); } }
-@keyframes sp-battle-shop-20261030-r1-battle-end-scan{ 0% { left: -35%; opacity: 0; } 20% { opacity: .8; } 100% { left: 115%; opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-battle-end-out{ to { opacity: 0; transform: translateY(-.1rem); clip-path: inset(0 49% 0 49%); } }
-@keyframes sp-battle-shop-20261030-r1-round-intro-in{ from { opacity: 0; transform: translateX(2rem); clip-path: inset(0 88% 0 0); } to { opacity: 1; transform: translateX(0); clip-path: inset(0 0 0 0); } }
-@keyframes sp-battle-shop-20261030-r1-round-intro-out{ to { opacity: 0; transform: translateX(-1rem); clip-path: inset(0 0 0 90%); } }
-@keyframes sp-battle-shop-20261030-r1-round-intro-top-in{ from { opacity: 0; transform: translate(-50%, -.3rem); } to { opacity: 1; transform: translate(-50%, 0); } }
-@keyframes sp-battle-shop-20261030-r1-round-intro-top-out{ to { opacity: 0; transform: translate(-50%, -.2rem); } }
-@keyframes sp-battle-shop-20261030-r1-round-intro-icons{ 0%, 28% { opacity: 1; } 48%, 100% { opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-round-intro-rest{ 0%, 35% { opacity: 0; } 55%, 100% { opacity: 1; } }
-@keyframes sp-battle-shop-20261030-r1-round-intro-figure{ from { opacity: 0; transform: translateX(-.55rem); } to { opacity: 1; transform: translateX(0); } }
-@keyframes sp-battle-shop-20261030-r1-round-intro-old{ 0%, 30% { opacity: 1; transform: translateY(0); } 65%, 100% { opacity: .38; transform: translateY(-.18rem); } }
-@keyframes sp-battle-shop-20261030-r1-round-intro-new{ 0%, 28% { opacity: 0; transform: translateY(.28rem); } 65%, 100% { opacity: 1; transform: translateY(0); } }
-@keyframes sp-battle-shop-20261030-r1-round-intro-gain{ from { opacity: 0; transform: translateX(.3rem); } to { opacity: 1; transform: translateX(0); } }
 .gm .shopbar .funds__hex{ background-color:transparent; }
 @font-face{font-family:'SPBattleShop-20261030-r1-Novecentowide-Normal';font-style:normal;font-weight:400;font-display:swap;src:url("/css/battle-shop-ui/20261030-r1/resources/assets/ui/native-autochess/fonts/Novecentowide-Normal.ttf");}
 .gm .shopbar{--shop-unit:calc(var(--shop-base-unit) * var(--shop-fit,1));right:max(env(safe-area-inset-right),calc(10 * var(--shop-unit)));bottom:max(env(safe-area-inset-bottom),calc(8 * var(--shop-unit)));gap:calc(24 * var(--shop-unit));max-width:calc(100% - 24px);}
@@ -309,7 +253,7 @@
 .gm .shopbar .scard__class>span{display:none;}
 .gm .shopbar .scard__prof{width:calc(12 * var(--shop-unit));height:calc(12 * var(--shop-unit));box-sizing:border-box;padding:0;opacity:.9;}
 .gm .shopbar .scard__skill:not(.is-custom){display:none;}
-.gm .shopbar .scard__skill.is-custom{top:calc(30 * var(--shop-unit));right:calc(6 * var(--shop-unit));width:calc(22 * var(--shop-unit));height:calc(22 * var(--shop-unit));}
+.gm .shopbar .scard__skill.is-custom{top:auto;bottom:calc(4 * var(--shop-unit));right:calc(5 * var(--shop-unit));width:calc(22 * var(--shop-unit));height:calc(22 * var(--shop-unit));z-index:2;}
 .gm .shopbar .scard__left{top:calc(10 * var(--shop-unit));bottom:auto;right:calc(5 * var(--shop-unit));font-size:max(8px,calc(8 * var(--shop-unit)));opacity:.85;}
 .gm .shopbar .scard--item .scard__itemart{top:calc(50 * var(--shop-unit));width:calc(80 * var(--shop-unit));height:calc(80 * var(--shop-unit));}
 .gm .shopbar .scard--item .scard__name{padding-left:calc(23 * var(--shop-unit));}
@@ -329,12 +273,10 @@
 .gm .shopbar .scard__bond{font-size:max(7px,calc(13 * var(--shop-unit)));}
 }
 .gm .shopbar .native-ui-node{box-sizing:border-box;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;letter-spacing:normal;font-family:var(--font-ui,Arial,sans-serif);text-shadow:none;animation:none;pointer-events:none}
-@keyframes sp-battle-shop-20261030-r1-native-phase-hide{to{opacity:0}}
 @font-face{font-family:'SPBattleShop-20261030-r1-SourceHanSansCN-Heavy';font-style:normal;font-weight:900;font-display:swap;src:url("/css/battle-shop-ui/20261030-r1/resources/assets/ui/native-autochess/fonts/SourceHanSansCN-Heavy.ttf")}
 @font-face{font-family:'SPBattleShop-20261030-r1-NotoSansHans-Medium';font-style:normal;font-weight:500;font-display:swap;src:url("/css/battle-shop-ui/20261030-r1/resources/assets/ui/native-autochess/fonts/NotoSansHans-Medium.ttf")}
 @font-face{font-family:'SPBattleShop-20261030-r1-Novecentowide-Medium';font-style:normal;font-weight:500;font-display:swap;src:url("/css/battle-shop-ui/20261030-r1/resources/assets/ui/native-autochess/fonts/Novecentowide-Medium.ttf")}
 .gm .shopbar .native-ui-node{font-family:'SPBattleShop-20261030-r1-NotoSansHans-Medium',sans-serif;font-weight:500}
-@keyframes sp-battle-shop-20261030-r1-native-strategy-detail-in{from{opacity:0;transform:translateX(20px)}to{opacity:1;transform:translateX(0)}}
 .gm .shopbar__row>.lvcard{order:0}
 .gm .shopbar__row>.shopbar__item{order:1;padding-left:0;border-left:0}
 .gm .shopbar__row>.shopbar__cards, .gm .shopbar__row>.shopbar__reward{order:2}
@@ -379,23 +321,8 @@
 .gm .shopbar .funds--reference .funds__label{top:.5rem;font-size:max(.14rem,9px)}
 .gm .shopbar .funds--reference .funds__collapse{font-size:max(.18rem,11px)}
 }
-@keyframes sp-battle-shop-20261030-r1-ot-in{ from { opacity: 0; transform: translateY(-.06rem); } }
-@keyframes sp-battle-shop-20261030-r1-ot-pulse{ 0%, 100% { box-shadow: 0 0 .12rem rgba(255, 36, 36, .3); } 50% { box-shadow: 0 0 .32rem rgba(255, 36, 36, .75); border-color: #ff6a6a; } }
-@keyframes sp-battle-shop-20261030-r1-ot-tick{ from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-.3rem); } }
-@keyframes sp-battle-shop-20261030-r1-lp-pend{ 0% { opacity: 0; transform: scale(1.9); } 45% { opacity: 1; transform: scale(.92); } 100% { transform: scale(1); } }
-@keyframes sp-battle-shop-20261030-r1-spmark-dot{ 0%, 100% { opacity: .35; } 40% { opacity: 1; } }
 @keyframes sp-battle-shop-20261030-r1-pop-in{ from { opacity: 0; transform: translateY(.08rem) scale(.97); } }
-@keyframes sp-battle-shop-20261030-r1-bubble-in{ from { opacity: 0; transform: translateY(-50%) scale(.6); } }
-@keyframes sp-battle-shop-20261030-r1-bubble-out{ to { opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-ticker-in{ from { transform: translateX(80%); opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-ticker-out{ to { transform: translateX(-40%); opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-spin{ to { transform: rotate(360deg); } }
 .gm .shopbar .lvcard__key{ font-family: var(--font-num); font-size: .11rem; border: 1px solid var(--line-2); padding: 0 .04rem; color: var(--text-lo); background: rgba(0, 0, 0, .3); }
-@keyframes sp-battle-shop-20261030-r1-set-key-wait{ to { box-shadow: 0 0 .12rem rgba(246, 163, 41, .45); } }
-@keyframes sp-battle-shop-20261030-r1-gate-pulse{ 50% { box-shadow: 0 0 calc(var(--tile) * .4) rgba(255, 60, 40, .8); } }
-@keyframes sp-battle-shop-20261030-r1-float-up{ to { transform: translate(-50%, -.4rem); opacity: 0; } }
-@keyframes sp-battle-shop-20261030-r1-downm-shake{ 0%, 100% { transform: none; } 20%, 60% { transform: translateX(-.06rem); } 40%, 80% { transform: translateX(.06rem); } }
-@keyframes sp-battle-shop-20261030-r1-downm-in{ from { opacity: 0; transform: translateX(.3rem); } }
 .gm .shopbar{
   position: absolute; right: .26rem; bottom: .2rem;
   display: flex; flex-direction: column; align-items: flex-end; gap: .1rem;
@@ -541,7 +468,6 @@
 .gm .shopbar__rwcards{ display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; gap: .08rem; }
 .gm .shopbar__rwcards .scard{ border-color: rgba(255, 198, 0, .5); }
 .gm .shopbar.has-reward .shopbar__row{ border-top-color: var(--gold); }
-@keyframes sp-battle-shop-20261030-r1-pulse-gold{ 50% { box-shadow: 0 0 .24rem rgba(255, 198, 0, .5); } }
 .gm .shopbar.has-armed{ z-index: 10; }
 .gm .shopbar .scard.is-armed{
   z-index: 3; transform: translateY(-.16rem) scale(1.08) !important; border-color: var(--gold);
@@ -604,7 +530,6 @@
 .gm .shopbar.has-reward .rwtag__sub{font-size:7px}
 .gm .shopbar.has-reward .rwtag__later{height:18px;font-size:9px}
 }
-@keyframes sp-battle-shop-20261030-r1-native-choice-confirm-in{ from { opacity:0; } to { opacity:1; } }
 .gm .shopbar{--shop-base-unit:min(.055556vw,.123457vh);--shop-width-fraction:.72;--battle-shop-height:calc(175 * var(--shop-base-unit));--shop-level-width:.61rem;--shop-level-height:.73rem}
 @media(max-width:1000px) {
 .gm .shopbar{--shop-base-unit:min(.076389vw,.192901vh);--shop-width-fraction:.84;--shop-level-width:.6rem;--shop-level-height:.68rem}
@@ -665,7 +590,7 @@
 .gm .shopbar .scard__class>span{display:none;}
 .gm .shopbar .scard__prof{width:calc(12 * var(--shop-unit));height:calc(12 * var(--shop-unit));box-sizing:border-box;padding:0;opacity:.9;}
 .gm .shopbar .scard__skill:not(.is-custom){display:none;}
-.gm .shopbar .scard__skill.is-custom{top:calc(30 * var(--shop-unit));right:calc(6 * var(--shop-unit));width:calc(22 * var(--shop-unit));height:calc(22 * var(--shop-unit));}
+.gm .shopbar .scard__skill.is-custom{top:auto;bottom:calc(4 * var(--shop-unit));right:calc(5 * var(--shop-unit));width:calc(22 * var(--shop-unit));height:calc(22 * var(--shop-unit));z-index:2;}
 .gm .shopbar .scard__left{top:calc(10 * var(--shop-unit));bottom:auto;right:calc(5 * var(--shop-unit));font-size:max(8px,calc(8 * var(--shop-unit)));opacity:.85;}
 .gm .shopbar .scard--item .scard__itemart{top:calc(50 * var(--shop-unit));width:calc(80 * var(--shop-unit));height:calc(80 * var(--shop-unit));}
 .gm .shopbar .scard--item .scard__name{padding-left:calc(23 * var(--shop-unit));}
@@ -677,6 +602,10 @@
 .gm .shopbar .toolbtn:hover:not(:disabled){background:var(--native-tool) center calc(-2.3 * var(--tool-unit))/calc(149 * var(--tool-unit)) calc(89 * var(--tool-unit)) no-repeat;filter:brightness(1.08);box-shadow:none;}
 .gm .shopbar .toolbtn>.hex, .gm .shopbar .toolbtn__free{position:absolute;left:50%;right:auto;top:0;transform:translate(-50%,-50%);font-size:max(9px,calc(14 * var(--tool-unit)));white-space:nowrap;}
 .gm .shopbar .toolbtn__price{position:absolute;left:50%;top:0;transform:translate(-50%,-50%);}
+.gm .shopbar__tools.has-rhine-btn{grid-template-columns:auto auto auto;}
+.gm .shopbar .toolbtn--rhine{width:calc(146 * var(--tool-unit));background:var(--native-tool) center calc(-2.3 * var(--tool-unit))/calc(171 * var(--tool-unit)) calc(89 * var(--tool-unit)) no-repeat;gap:calc(5 * var(--tool-unit));font-size:max(10px,calc(17 * var(--tool-unit)));color:#07241b;}
+.gm .shopbar .toolbtn--rhine:hover:not(:disabled){background:var(--native-tool) center calc(-2.3 * var(--tool-unit))/calc(171 * var(--tool-unit)) calc(89 * var(--tool-unit)) no-repeat;filter:brightness(1.06);}
+.gm .shopbar .toolbtn--rhine>span{display:flex;align-items:center;flex:none;height:calc(31 * var(--tool-unit));line-height:1;white-space:nowrap;}
 .gm .shopbar .shopbar__remain{font-size:calc(18 * var(--shop-unit));padding:calc(5 * var(--shop-unit)) calc(22 * var(--shop-unit));background:transparent;border:0;-webkit-backdrop-filter:none;backdrop-filter:none;color:#d6dedc;}
 .gm .shopbar .shopbar__remain b{font-size:inherit;color:#fff;}
 @media(max-width:1000px) {
@@ -898,6 +827,19 @@
 }
 .gm .shopbar .lvcard.is-armed [data-native-widget-kind="upgrade"]{
   animation:shop-level-confirm-enter 240ms ease-out both;
+}
+/* 确认条 / 扫光 / 升级确认：仅动 transform / opacity / background-position，不触发布局；ease-out 给即时反馈一个利落的收尾。 */
+@keyframes shop-confirm-enter{
+  from{ opacity:0; transform:translateY(.08rem) scale(.96); }
+  to{ opacity:1; transform:none; }
+}
+@keyframes shop-transaction-sweep{
+  from{ background-position:right center; }
+  to{ background-position:left center; }
+}
+@keyframes shop-level-confirm-enter{
+  from{ opacity:0; transform:translateY(.05rem) scale(.94); }
+  to{ opacity:1; transform:none; }
 }
 @media (prefers-reduced-motion: reduce) {
 .gm .shopbar .scard__confirm:not(.is-no), .gm .shopbar .shop-transaction-flash, .gm .shopbar .lvcard.is-armed [data-native-widget-kind="upgrade"]{ animation:none; }
@@ -1429,4 +1371,28 @@
 }
 .gm .shopbar .scard.is-frozen .scard__confirm{
   z-index: 9;
+}
+
+/* Round M16 (图二): custom skill icon sits flush bottom-right beside the operator name bar. */
+.gm .shopbar .scard__skill.is-custom{
+  top: auto;
+  bottom: calc(4 * var(--shop-unit));
+  right: calc(5 * var(--shop-unit));
+  width: calc(22 * var(--shop-unit));
+  height: calc(22 * var(--shop-unit));
+  z-index: 2;
+}
+.gm .shopbar .scard__skill.is-custom::after{
+  right: calc(-2.5 * var(--shop-unit));
+  top: calc(-2.5 * var(--shop-unit));
+  width: calc(6 * var(--shop-unit));
+  height: calc(6 * var(--shop-unit));
+}
+.gm .shopbar .scard__skill.is-custom .scard__mod{
+  right: 0;
+  bottom: calc(100% + calc(2 * var(--shop-unit)));
+  margin-right: 0;
+}
+.gm .shopbar--live-port .scard.has-custom-skill .scard__identity{
+  padding-right: calc(26 * var(--shop-unit));
 }

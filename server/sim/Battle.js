@@ -51,7 +51,7 @@ import { createRng } from './rng.js';
 import { Grid } from './grid.js';
 import { ProjectileSystem } from './projectiles.js';
 import { remainingDistance } from './ai.js';
-import { toDataSource, normalizeRoute, normalizeStage } from './simdata.js';
+import { toDataSource, DataSource, getDefaultSource, normalizeRoute, normalizeStage } from './simdata.js';
 import { installContent } from './content/index.js';
 import { withGameData } from './content/support/index.js';
 import { BattlePlayers } from './battle/players.js';
@@ -93,7 +93,11 @@ export class Battle {
      * `DataSource`（只留 7 张表、形状也不同），而包读的是 `bonds` / `items` / `chess` 这些**原始记录**，所以单独留一份。
      * `opts.data` 本身就是那份原始对象时直接用它（`viewOf` 会与默认数据按表合并，部分表也能照常回落）。
      */
-    this.gameData = opts.data && typeof opts.data === 'object' ? opts.data : this.data.raw;
+    this.gameData = opts.data && typeof opts.data === 'object'
+      ? (opts.data instanceof DataSource
+        ? (opts.data !== getDefaultSource() && !opts.data.fallback && opts.data.raw && typeof opts.data.raw === 'object' ? opts.data.raw : null)
+        : opts.data)
+      : null;
     let stage = opts.stage ?? (opts.stageId ? this.data.getStage(opts.stageId) : null);
     if (stage && !stage._norm) stage = normalizeStage(stage.id ?? opts.stageId, stage);
     this.stage = stage || { id: 'empty', rows: [], devices: [] };

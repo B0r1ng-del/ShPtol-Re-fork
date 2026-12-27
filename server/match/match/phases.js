@@ -454,6 +454,24 @@ export class MatchPhases {
     return OK;
   }
 
+  /**
+   * g.diyUnready: revert a confirmed diyBring while CUSTOM_CHECK is still waiting on other seats.
+   * Refused once all seats are ready and the advance timer has been scheduled.
+   */
+  unreadyDiyBring(ps) {
+    if (this.phase !== PHASE.CUSTOM_CHECK || !this.gd.diyBringLimits) return fail(ERR.WRONG_PHASE);
+    if (!ps || ps.left || ps.spectator || !this.players.has(ps.playerId)) return fail(ERR.NOT_IN_ROOM);
+    if (this._diyAdvanceTimer) return fail(ERR.WRONG_PHASE, 'custom check advancing');
+    if (ps.diyBring == null) return OK;
+    ps.diyBring = null;
+    const built = ps.buildDiyStock(this._diyOff());
+    ps.diyStock = built.stock;
+    ps.diyBanned = built.banned;
+    this.markPrivate(ps);
+    this.markPublic();
+    return OK;
+  }
+
   maybeEndCustom() {
     if (this.phase !== PHASE.CUSTOM_CHECK || this._diyAdvanceTimer) return;
     if (!this.order.every((p) => p.diyBring != null || p.left)) return;

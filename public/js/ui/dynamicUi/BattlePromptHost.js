@@ -113,7 +113,7 @@ function MultiBossPlayerSlot({ player, isSelf }) {
     if (!clip || !source || !host.current) return;
     // Run the player slot's own clip as the transfer reaches the first line key.
     const playback = playNativeClipSequence(host.current, source,
-      [{ clip, delay: 633, fill: 'forwards' }], source.path, { reduced: reducedMotion() });
+      [{ clip, delay: 633, fill: 'both' }], source.path, { reduced: reducedMotion() });
     return () => playback.cancel();
   }, [source, clip]);
   if (!source || !player) return null;

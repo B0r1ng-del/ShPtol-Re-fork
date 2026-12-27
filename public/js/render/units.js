@@ -1999,7 +1999,6 @@ export class UnitView {
         const was = this.actor.clipOn;
         this.actor.setClipping(clip);
         clipFlip = was !== this.actor.clipOn;
-        if (clip && this.ctx.impostors) interval = Math.max(1, interval);
       }
       // a pose that cannot change (a knocked-out operator lying in its held Die pose, a frozen model) is neither re-posed
       // nor redrawn — it would draw the same pixels again; the actor's clock still runs
@@ -3026,7 +3025,7 @@ export class UnitView {
     // a context without slots keeps the random phase. A unit whose slot keeps moving with the frame (the units before it
     // culled on and off in step) is still refreshed after 2 intervals at the latest.
     const turn = this.ctx.impostorSlot ? this.ctx.impostorSlot() : imp.phase;
-    const rescale = Math.abs(sc - imp.sc) > imp.sc * 0.12;
+    const rescale = Math.abs(sc - imp.sc) > imp.sc * (interval <= 2 ? 0.02 : 0.06);
     // a held pose (SpineActor.poseHeld) keeps the image its slot already shows; only its clock moves on
     const still = held && !imp.dirty && !rescale;
     if (still) { this.actor.clock += imp.acc; imp.acc = 0; }
@@ -3058,7 +3057,9 @@ export class UnitView {
     const sp = this.actor.spine;
     sp.alpha = 1;
     if (this._tint !== 0xffffff) { this._tint = 0xffffff; sp.tint = 0xffffff; }
-    const ox = -box.x0 * sc, oy = -box.y0 * sc * yK;
+    const res = (atlas && atlas.res) || R.resolution || 1;
+    const ox = Math.round(-box.x0 * sc * res) / res;
+    const oy = Math.round(-box.y0 * sc * yK * res) / res;
     if (atlas) {
       let slot = imp.slot;
       const clip = !!(this.actor.clipped && this.actor.clipOn);

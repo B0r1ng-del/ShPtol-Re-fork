@@ -18,10 +18,11 @@ describe('expandable bench display', { skip: !ENABLED && 'set SP_E2E=1 and CHROM
   });
   after(async () => { await browser?.close(); await srv?.close(); });
 
-  for (const mode of ['fallback', '2d', '3d']) test(`${mode}: only fifteen bench pieces render and server refill reveals the next queued piece`, async (t) => {
+  for (const mode of ['fallback', '2d', '3d']) test(`${mode}: equipHand renders 5 visible equipment slots and server refill reveals the next queued piece`, async (t) => {
     const h = makeMatch({ mode: 'solo', difficulty: 'NORMAL', seed: 1426 }).start().toPrep(1);
     t.after(() => h.m.dispose());
     const ps = h.ps('p_0');
+    const expectedVisible = ps.equipHand ? 5 : 15;
     for (const p of ps.allChess()) ps.returnCopies(p);
     ps.board.clear(); ps.hand.fill(null); ps.temp.fill(null); ps.recompute();
     const pieces = Array.from({ length: 24 }, () => ps.acquireItem('chess_item_2_03_e_b', { silent: true }));
@@ -46,7 +47,7 @@ describe('expandable bench display', { skip: !ENABLED && 'set SP_E2E=1 and CHROM
       await page.waitForFunction((uids) => uids.every((uid) => globalThis.__SP_VIEW__.pieceScreenRect(uid)), {}, visible);
       const rendered = await page.evaluate((uids) => uids.filter((uid) => globalThis.__SP_VIEW__.pieceScreenRect(uid)), pieces.map((p) => p.uid));
       assert.deepEqual(rendered.sort((a, b) => a - b), visible.sort((a, b) => a - b));
-      assert.equal(rendered.length, 15);
+      assert.equal(rendered.length, expectedVisible);
     };
     await renderState();
     if (process.env.SP_BENCH_SCREENSHOTS) {

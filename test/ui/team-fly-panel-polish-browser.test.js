@@ -43,10 +43,15 @@ async function openFlyPanel(page, server) {
   //   判据改为「连续 3 次采样值相同」，与具体像素无关，视口变了也不用改。
   await page.waitForFunction(() => {
     const fly = document.querySelector('.team__fly');
-    if (!fly) return false;
+    const team = document.querySelector('.team');
+    const meta = document.querySelector('.team__fly-row--banner .team__fly-meta');
+    if (!fly || !team || !meta) return false;
     const cs = getComputedStyle(fly);
     const sig = cs.getPropertyValue('--fly-square').trim() + '|' + cs.getPropertyValue('--fly-left').trim() + '|' + cs.getPropertyValue('--fly-w').trim();
     if (!cs.getPropertyValue('--fly-left').trim() || !cs.getPropertyValue('--fly-square').trim()) return false;
+    const tm = team.getBoundingClientRect();
+    const mb = meta.getBoundingClientRect();
+    if (Math.abs(mb.left - tm.left - tm.width) > 4) return false;
     const w = globalThis;
     w.__flySig = w.__flySig || { last: null, same: 0 };
     if (w.__flySig.last === sig) w.__flySig.same += 1;

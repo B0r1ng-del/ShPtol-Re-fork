@@ -334,6 +334,7 @@ export class FxWiring {
       for (const k of Object.values(g.die || {})) if (k) keys.add(k);
       for (const k of Object.values(g.birth || {})) if (k) keys.add(k);
       for (const k of Object.values(g.status || {})) if (k) keys.add(k);
+      for (const k of Object.values(g.route || {})) if (k) keys.add(k);
     }
     // an attack's rows and projectiles, its sub-abilities' too (index v2: a group's, a funnel attack's)
     const walk = (a, depth = 0) => {

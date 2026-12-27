@@ -174,3 +174,22 @@ test('hidden-layer bonds show activation and tiers without a stack badge or laye
     .find((v) => v.props?.name === DATA.bonds.yanShip.name);
   assert.equal(disc.props.layers, 12, 'stacking bonds keep their badge');
 });
+
+test('in-match bond strip hides disabled (off) bonds completely', () => {
+  const mixed = BondStrip({
+    bonds: [
+      { bondId: 'arcaneShip', count: 2, active: false, off: true },
+      { bondId: 'yanShip', count: 3, active: true, tier: 1, layers: 8 },
+    ],
+    onOpen() {},
+  });
+  assert.equal([...walk(mixed)].some((v) => v.props?.['data-off'] === '1'), false, 'off bond disc must not render');
+  assert.doesNotMatch(textOf(mixed), /本局禁用/);
+  assert.equal([...walk(mixed)].some((v) => v.props?.['data-bond'] === 'yanShip'), true, 'enabled bonds stay');
+
+  const onlyOff = BondStrip({
+    bonds: [{ bondId: 'arcaneShip', count: 2, active: false, off: true }],
+    onOpen() {},
+  });
+  assert.equal(onlyOff.props?.['data-empty'], '1', 'only off bonds renders empty strip');
+});

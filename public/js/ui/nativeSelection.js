@@ -22,9 +22,58 @@ function loadMenu() {
   return pending;
 }
 
+const cleanYellowSellCache = new Map();
+const cleanYellowSellPending = new Map();
+
+/** Remove the 2px black horizontal artifact line (y=145..146) baked into btn_bg_yellow.png via its 18px stripe period. */
+function cleanYellowSellBg(url) {
+  if (!url) return Promise.resolve(url);
+  if (cleanYellowSellCache.has(url)) return Promise.resolve(cleanYellowSellCache.get(url));
+  if (typeof Image === 'undefined' || typeof document === 'undefined') return Promise.resolve(url);
+  if (cleanYellowSellPending.has(url)) return cleanYellowSellPending.get(url);
+  const promise = new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (w > 60 && h > 155) {
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0);
+            ctx.clearRect(30, 143, w - 30, 7);
+            ctx.drawImage(img, 30, 125, w - 30, 7, 30, 143, w - 30, 7);
+            const cleaned = canvas.toDataURL('image/png');
+            cleanYellowSellCache.set(url, cleaned);
+            resolve(cleaned);
+            return;
+          }
+        }
+      } catch { /* fall back to original URL */ }
+      resolve(url);
+    };
+    img.onerror = () => resolve(url);
+    img.src = url;
+  }).finally(() => { cleanYellowSellPending.delete(url); });
+  cleanYellowSellPending.set(url, promise);
+  return promise;
+}
+
 function SellArt({ m, value, board = false }) {
   const source = nativeFind(m.layouts.act2autochess_panel_character_menu, '/util_btn');
   const yellow = localAsset('ui/battle', 'btn_bg_yellow') || '/assets/local/ui/battle/btn_bg_yellow.png';
+  const [yellowBg, setYellowBg] = useState(() => cleanYellowSellCache.get(yellow) || yellow);
+  useEffect(() => {
+    let alive = true;
+    const cached = cleanYellowSellCache.get(yellow);
+    if (cached) { setYellowBg(cached); return undefined; }
+    cleanYellowSellBg(yellow).then((cleaned) => { if (alive && cleaned) setYellowBg(cleaned); });
+    return () => { alive = false; };
+  }, [yellow]);
   const bind = n => {
     if (['collider', 'coin_panel'].includes(n.name)) return { show: false };
     if (n.name === 'pc_key_holder') {
@@ -33,10 +82,10 @@ function SellArt({ m, value, board = false }) {
     }
     if (n.name === 'btn') return {
       hideImage: true,
-      content: html`<span class="native-selection__sell-background" style=${`background-image:url("${yellow}")`}></span>${(n.children || []).map(c => html`<${NativeNode} key=${c.path} node=${c} m=${m} bind=${bind}/>`)}`,
+      content: html`<span class="native-selection__sell-background" style=${`background-image:url("${yellowBg}")`}></span>${(n.children || []).map(c => html`<${NativeNode} key=${c.path} node=${c} m=${m} bind=${bind}/>`)}`,
     };
-    if (n.name === 'icon') return { style: { width: '86px', height: '86px', left: '137px', top: '0px', transform: 'none' } };
-    if (n.name === 'btn_txt') return { text: t('出售'), style: { left: '101px', width: '158px', top: '68px', height: '40px', fontSize: '33px', lineHeight: '1', zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'center' } };
+    if (n.name === 'icon') return { style: { width: '58px', height: '58px', left: '151px', top: '12px', transform: 'none' } };
+    if (n.name === 'btn_txt') return { text: t('出售'), style: { left: '101px', width: '158px', top: '78px', height: '38px', fontSize: '33px', lineHeight: '1', zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'center' } };
     if (n.name === 'price_root') return { style: { transform: 'translate(2px, 8px) scale(1.18)' } };
     if (n.name === 'price_txt') return { content: html`<${NativeNumber} parts=${['+' + value]} width=${70.43} height=${40.72} size=${39} color="#eee7bf" />` };
     return null;

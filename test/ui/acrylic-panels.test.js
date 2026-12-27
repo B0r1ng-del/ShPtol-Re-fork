@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PANELS = readFileSync(path.join(ROOT, 'public/css/screens/game-panels.css'), 'utf8');
-const CHAT = readFileSync(path.join(ROOT, 'public/css/chat.css'), 'utf8');
+const EMOTES = readFileSync(path.join(ROOT, 'public/css/emotes.css'), 'utf8');
 const COMPONENTS = readFileSync(path.join(ROOT, 'public/css/components.css'), 'utf8');
 const GAME = readFileSync(path.join(ROOT, 'public/css/screens/game.css'), 'utf8');
 
@@ -31,8 +31,8 @@ test('the detail card is the acrylic recipe, with the opaque fallback', () => {
   assert.match(dpanel, /background: rgba\(14, 19, 17, \.62\)/, 'translucent fill');
   assert.match(dpanel, /-webkit-backdrop-filter: blur\(\.12rem\) saturate\(1\.6\)/, 'prefixed for Safari');
   assert.match(dpanel, /backdrop-filter: blur\(\.12rem\) saturate\(1\.6\)/);
-  // the recipe is the SAME one the 在线聊天 window and the 表情面板 use (css/chat.css), not a new invention
-  assert.ok(CHAT.includes('backdrop-filter: blur(.12rem) saturate(1.6)'), 'shared recipe');
+  // the recipe is the SAME one the 表情面板 uses (css/emotes.css), not a new invention
+  assert.ok(EMOTES.includes('backdrop-filter: blur(.12rem) saturate(1.6)'), 'shared recipe');
   assert.match(PANELS, /@supports not \(backdrop-filter: blur\(1px\)\) \{\n {2}\.dpanel \{ background: rgba\(14, 19, 17, \.94\); \}/);
   // the frame and the shadow are unchanged: only the plate's material moved
   assert.match(dpanel, /border: 1px solid var\(--line-2\); box-shadow: 0 \.14rem \.4rem rgba\(0, 0, 0, \.65\)/);

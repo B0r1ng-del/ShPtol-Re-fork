@@ -3,6 +3,7 @@ import { equipmentFusion } from '../../../shared/equipmentFusion.js';
 import {html, Icon, roman} from './components.js';
 import {Img, RichText} from './gameComponents.js';
 import {MorphGrantLine} from './detailPanel.js';
+import {itemText} from './showTags.js';
 import {itemIconUrl, avatarUrl} from './assetUrls.js';
 import {t} from '../../../shared/i18n.js';
 import {skinHasModel} from './skins.js';
@@ -65,8 +66,8 @@ export function RegulationEquipmentPanel20261110({item, records, m}) {
   const ingredients = (item.fusionComponents || []).map(lookup).filter(Boolean);
   return html`<article class="sw-detail regulation-equipment-detail20261110">
     <header class="sw-hero"><span class="regulation-equipment-art20261110"><${Img} src=${itemIconUrl(m,item)} fallback=${html`<${Icon} name="shield" />`} /><b>${roman(item.tier)}</b></span><h3 class="sw-hero__name">${item.name}</h3></header>
-    <div class="sw-text"><section>${advanced ? html`<h4 class="sw-text__h regulation-effect-basic">${t('基础效果')}</h4>` : null}<${RichText} as="p" text=${base?.descRaw || base?.desc || ''} /></section>
-      ${advanced ? html`<section><h4 class="sw-text__h regulation-effect-golden">${t('进阶效果')}</h4><${RichText} as="p" text=${advanced.descRaw || advanced.desc || ''} /></section>` : null}
+    <div class="sw-text"><section>${advanced ? html`<h4 class="sw-text__h regulation-effect-basic">${t('基础效果')}</h4>` : null}<${RichText} as="p" text=${itemText(base)} /></section>
+      ${advanced ? html`<section><h4 class="sw-text__h regulation-effect-golden">${t('进阶效果')}</h4><${RichText} as="p" text=${itemText(advanced)} /></section>` : null}
       ${recipe ? html`<section><h4 class="sw-text__h">${t('可合成')}</h4><p>${item.name} + ${lookup(recipe.partnerId).name} → ${lookup(recipe.resultId).name}</p></section>` : null}
       ${ingredients.length === 2 ? html`<section><h4 class="sw-text__h">${t('可合成')}</h4><p>${ingredients[0].name} + ${ingredients[1].name} → ${item.name}</p></section>` : null}
       ${item.giveBondId ? html`<${MorphGrantLine} item=${item} />` : null}

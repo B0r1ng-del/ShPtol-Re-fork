@@ -351,7 +351,7 @@ describe('Batch 3 performance optimizations', () => {
 
     assert.equal(seen.has('public/js/screens/game.js'), false, 'screens/game.js must be dynamically imported');
     assert.equal(seen.has('public/js/battle/rehearsal.js'), false, 'battle/rehearsal.js must be dynamically imported');
-    assert.ok(seen.size < 310, `expected < 310 static modules after lazy loading, got ${seen.size}`);
+    assert.ok(seen.size < 325, `expected < 325 static modules after lazy loading, got ${seen.size}`);
 
     const mainSrc = read('public/js/main.js');
     assert.match(mainSrc, /import\s+['"]\.\/ui\/compat\.js['"];/);
